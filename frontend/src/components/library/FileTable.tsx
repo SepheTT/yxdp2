@@ -26,6 +26,7 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
 import type { LibraryFile, LibraryFileCategory, LibraryFileQuery } from "@/lib/api";
 import { listLibraryFiles } from "@/lib/api";
+import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
 
 type FileTableProps = {
   category?: LibraryFileCategory;
@@ -189,12 +190,14 @@ export default function FileTable({
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[80px]">类型</TableHead>
                   <TableHead className="w-[90px]">大小</TableHead>
-                  <TableHead className="w-[160px]">状态</TableHead>
+                  <TableHead className="w-[220px]">状态</TableHead>
                   <TableHead className="w-[120px]">时间</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {files.map((file) => (
+                {files.map((file) => {
+                  const storageMeta = getStorageStatusMeta(file);
+                  return (
                   <TableRow
                     key={file.file_id}
                     className={cn(
@@ -235,11 +238,20 @@ export default function FileTable({
                             索引:{file.index_status}
                           </Badge>
                         )}
+                        <Badge variant={statusBadgeVariant(storageMeta.tone)} className="text-[11px] px-1.5 py-0 h-5">
+                          {storageMeta.label}
+                        </Badge>
+                        {file.storage_backend ? (
+                          <Badge variant={statusBadgeVariant(file.storage_backend)} className="text-[11px] px-1.5 py-0 h-5">
+                            {getStorageBackendLabel(file.storage_backend)}
+                          </Badge>
+                        ) : null}
                       </div>
                     </TableCell>
                     <TableCell>{formatDate(file.created_at)}</TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </div>

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.core.storage import require_local_path
 from app.services.library_file_service import get_file_or_raise
 
 ALLOWED_RULE_SCOPES = {"case", "general"}
@@ -115,7 +116,7 @@ def _parse_excel_rows(path: Path, *, sheet_name: str | None = None) -> list[tupl
 
 
 def _load_candidate_file_rows(file_row: dict[str, Any], *, sheet_name: str | None = None) -> list[tuple[str | None, int, dict[str, str]]]:
-    path = Path(str(file_row.get("stored_path") or ""))
+    path = require_local_path(file_row)
     suffix = path.suffix.lower()
     if suffix == ".csv":
         return _parse_csv_rows(path, delimiter=",")
@@ -588,4 +589,3 @@ def publish_rule_candidates(
         "published_count": len(published),
         "rules": published,
     }
-

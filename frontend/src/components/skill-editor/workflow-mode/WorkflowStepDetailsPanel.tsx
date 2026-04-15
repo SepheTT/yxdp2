@@ -132,7 +132,7 @@ export function WorkflowStepDetailsPanel({
   return (
     <PageSectionCard
       title="完整编排"
-      description="这里保留完整表单、模板编辑和分支结构维护；右侧 quick edit 只承载常用字段。"
+      description="这里保留完整表单、模板编辑和分支结构维护；右侧快捷编辑只承载常用字段。"
       action={(
         <div className="flex flex-col items-end gap-2">
           <div className="flex flex-wrap justify-end gap-2">
@@ -168,10 +168,10 @@ export function WorkflowStepDetailsPanel({
             </div>
             <h3 className="mt-4 text-base font-semibold text-foreground">还没有步骤</h3>
             <p className="mt-2 text-sm text-muted-foreground">
-              先从右侧目录选一个可编排的子 Skill，或者手动添加主流程步骤与条件分支。
+              先从右侧目录选一个可编排的子技能，或者手动添加主流程步骤与条件分支。
             </p>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              条件分支会基于上一主流程节点的输出或执行结果做判断，所以 beta 版需要先有一个主流程步骤，再把 condition 接在末尾。
+              条件分支会基于上一主流程节点的输出或执行结果做判断，所以当前版本需要先有一个主流程步骤，再把条件节点接在末尾。
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2">
               <Button variant="outline" size="sm" onClick={() => onAddStep()}>
@@ -193,7 +193,7 @@ export function WorkflowStepDetailsPanel({
             </div>
             {quickStartSkills.length > 0 ? (
               <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                这些起步按钮会直接把当前目录里的子 Skill 放进主流程第一步，后面你仍然可以继续插入、复制或改成条件分支。
+                这些起步按钮会直接把当前目录里的子技能放进主流程第一步，后面你仍然可以继续插入、复制或改成条件分支。
               </p>
             ) : null}
           </div>
@@ -210,7 +210,7 @@ export function WorkflowStepDetailsPanel({
             onClick={() => onSelectCanvasNode(step.nodeId)}
           >
             <WorkflowStepCard
-              label={`Step ${index + 1}`}
+              label={`步骤 ${index + 1}`}
               step={step}
               index={index}
               total={steps.length}
@@ -223,8 +223,8 @@ export function WorkflowStepDetailsPanel({
               directReferenceConsumers={directNodeConsumersByNodeId[step.nodeId] ?? []}
               outputKeyConsumers={getOutputKeyConsumers(step, outputKeyConsumersByOutputKey)}
               overflowActions={conditionDraft ? [
-                { key: "to-yes", label: "送到 YES", onClick: () => onRequestMoveMainStepToBranch("yes", index), disabled: steps.length <= 1 },
-                { key: "to-no", label: "送到 NO", onClick: () => onRequestMoveMainStepToBranch("no", index), disabled: steps.length <= 1 },
+                { key: "to-yes", label: "送到是分支", onClick: () => onRequestMoveMainStepToBranch("yes", index), disabled: steps.length <= 1 },
+                { key: "to-no", label: "送到否分支", onClick: () => onRequestMoveMainStepToBranch("no", index), disabled: steps.length <= 1 },
               ] : undefined}
               onUpdate={(patch) => onUpdateStep(index, patch)}
               onInsertAfter={() => onInsertStepAfter(index)}
@@ -249,7 +249,7 @@ export function WorkflowStepDetailsPanel({
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="info">条件分支</Badge>
-                  <Badge variant="outline">yes / no</Badge>
+                  <Badge variant="outline">是 / 否</Badge>
                   {conditionIssues.length > 0 ? <Badge variant="danger">待补齐 {conditionIssues.length}</Badge> : null}
                   <div className="ml-auto flex items-center gap-2">
                     <Button
@@ -258,7 +258,7 @@ export function WorkflowStepDetailsPanel({
                       onClick={onSwapConditionBranches}
                     >
                       <ArrowLeftRight className="h-3.5 w-3.5" />
-                      交换 YES / NO
+                      交换是 / 否分支
                     </Button>
                     <Button
                       variant="ghost"
@@ -301,7 +301,7 @@ export function WorkflowStepDetailsPanel({
                     </div>
                   ) : (
                     <div className="rounded-lg border border-border-faint bg-secondary px-3 py-3 text-sm text-muted-foreground">
-                      会根据上一主流程节点的执行结果，在成功时进入 yes 分支，失败时进入 no 分支。
+                      会根据上一主流程节点的执行结果，在成功时进入是分支，失败时进入否分支。
                     </div>
                   )}
                 </div>
@@ -316,8 +316,8 @@ export function WorkflowStepDetailsPanel({
 
                 <div className="grid gap-4 xl:grid-cols-2">
                   {([
-                    ["yes", "YES 分支", conditionDraft.yesSteps],
-                    ["no", "NO 分支", conditionDraft.noSteps],
+                    ["yes", "是分支", conditionDraft.yesSteps],
+                    ["no", "否分支", conditionDraft.noSteps],
                   ] as const).map(([branchKey, branchLabel, branchSteps]) => (
                     <div key={branchKey} className="space-y-3 rounded-lg border border-border-faint bg-secondary px-4 py-4">
                       <div className="flex items-center justify-between gap-2">
@@ -345,7 +345,7 @@ export function WorkflowStepDetailsPanel({
                               onClick={() => onCopyBranchToOther(branchKey)}
                             >
                               <Copy className="h-3.5 w-3.5" />
-                              追加到{branchKey === "yes" ? "NO" : "YES"}
+                              追加到{branchKey === "yes" ? "否分支" : "是分支"}
                             </Button>
                           ) : null}
                           {branchSteps.length > 0 ? (
@@ -400,7 +400,7 @@ export function WorkflowStepDetailsPanel({
                             outputKeyConsumers={getOutputKeyConsumers(step, outputKeyConsumersByOutputKey)}
                             overflowActions={[
                               { key: "to-main", label: "送回主流程", onClick: () => onRequestMoveBranchStepToMain(branchKey, branchIndex) },
-                              { key: "to-other", label: `送到${branchKey === "yes" ? "NO" : "YES"}`, onClick: () => onRequestMoveBranchStepToOtherBranch(branchKey, branchIndex) },
+                              { key: "to-other", label: `送到${branchKey === "yes" ? "否分支" : "是分支"}`, onClick: () => onRequestMoveBranchStepToOtherBranch(branchKey, branchIndex) },
                             ]}
                             onUpdate={(patch) => onUpdateBranchStep(branchKey, branchIndex, patch)}
                             onInsertAfter={() => onInsertBranchStepAfter(branchKey, branchIndex)}

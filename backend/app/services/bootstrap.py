@@ -786,14 +786,18 @@ def _ensure_seed_directory_table(conn, *, now: str, skill_id: str) -> None:
             conn,
             """
             INSERT INTO files(
-              file_id, original_name, stored_path, file_sha256, file_size_bytes,
-              uploaded_by, created_at, visibility_scope, owner_user_id, source_channel, lifecycle_status
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+              file_sha256, file_size_bytes, uploaded_by, created_at,
+              visibility_scope, owner_user_id, source_channel, lifecycle_status
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 SEED_DIRECTORY_FILE_ID,
                 "case_platform_directory_seed.csv",
-                "/seed/case_platform_directory_seed.csv",
+                None,
+                "virtual",
+                None,
+                "unknown",
                 "seed-case-platform-directory",
                 0,
                 "system",

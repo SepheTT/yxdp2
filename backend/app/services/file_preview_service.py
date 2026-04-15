@@ -6,6 +6,8 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from app.core.storage import resolve_file_reference_path
+
 logger = logging.getLogger(__name__)
 
 MAX_SAMPLE_ROWS = 3
@@ -31,7 +33,11 @@ def _read_document_text(path: Path, *, max_chars: int = MAX_UNSTRUCTURED_CHARS) 
         return ""
 
 
-def read_file_structure(stored_path: str, *, max_sample_rows: int = MAX_SAMPLE_ROWS) -> dict[str, Any]:
+def _resolve_preview_path(file_ref: str | dict[str, Any]) -> Path:
+    return resolve_file_reference_path(file_ref)
+
+
+def read_file_structure(file_ref: str | dict[str, Any], *, max_sample_rows: int = MAX_SAMPLE_ROWS) -> dict[str, Any]:
     """Read headers + sample rows from CSV/TSV/Excel files.
 
     For unstructured files (PDF/Word/TXT), extracts a text excerpt instead.
@@ -43,7 +49,7 @@ def read_file_structure(stored_path: str, *, max_sample_rows: int = MAX_SAMPLE_R
             "text_excerpt": "..."  # only for unstructured files
         }
     """
-    p = Path(stored_path)
+    p = _resolve_preview_path(file_ref)
     suffix = p.suffix.lower()
 
     if suffix in (".csv", ".tsv"):

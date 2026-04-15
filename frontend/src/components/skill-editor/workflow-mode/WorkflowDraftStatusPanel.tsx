@@ -21,6 +21,20 @@ type WorkflowDraftStatusPanelProps = {
   onRequestRevertDraft: () => void;
 };
 
+function getSkillStatusLabel(status?: string | null): string {
+  if (status === "published") return "已发布";
+  if (status === "draft" || !status) return "草稿";
+  return status;
+}
+
+function getRuntimeModeLabel(mode?: string | null): string | null {
+  if (!mode) return null;
+  if (mode === "default") return "标准";
+  if (mode === "deep_agent") return "深度代理";
+  if (mode === "workflow") return "流程";
+  return mode;
+}
+
 export function WorkflowDraftStatusPanel({
   isEditMode,
   skill,
@@ -45,11 +59,11 @@ export function WorkflowDraftStatusPanel({
           <>
             <div className="flex flex-wrap gap-2">
               <Badge variant={skill?.status === "published" ? "success" : "outline"}>
-                skill {skill?.status ?? "draft"}
+                技能 {getSkillStatusLabel(skill?.status)}
               </Badge>
-              {selectedVersion?.is_published ? <Badge variant="success">version published</Badge> : null}
-              {selectedVersion?.runtime_mode ? (
-                <Badge variant="secondary">{selectedVersion.runtime_mode}</Badge>
+              {selectedVersion?.is_published ? <Badge variant="success">版本已发布</Badge> : null}
+              {getRuntimeModeLabel(selectedVersion?.runtime_mode) ? (
+                <Badge variant="secondary">{getRuntimeModeLabel(selectedVersion?.runtime_mode)}</Badge>
               ) : null}
               {latestPublishedVersion && latestPublishedVersion.skill_version_id !== selectedVersionId ? (
                 <Badge variant="outline">最新发布 {latestPublishedVersion.version_label}</Badge>
@@ -64,13 +78,13 @@ export function WorkflowDraftStatusPanel({
           </>
         ) : (
           <div className="rounded-lg border border-border-faint bg-secondary px-3 py-3 text-sm text-muted-foreground">
-            第一次保存会自动创建 Skill 和初始 workflow 版本，然后跳转到完整的版本编辑页。
+            第一次保存会自动创建技能和初始流程版本，然后跳转到完整的版本编辑页。
           </div>
         )}
 
         {isMetaOnlySave ? (
           <div className="rounded-lg border border-info-border bg-info-bg px-3 py-3 text-sm text-info-fg">
-            当前只改了 workflow 名称。保存时会直接更新技能信息，不会新建 workflow 版本。
+            当前只改了流程名称。保存时会直接更新技能信息，不会新建流程版本。
           </div>
         ) : draftValidationIssues.length > 0 ? (
           <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
@@ -86,7 +100,7 @@ export function WorkflowDraftStatusPanel({
           </div>
         ) : (
           <div className="rounded-lg border border-success-border bg-success-bg px-3 py-3 text-sm text-success-fg">
-            当前草稿结构完整，可以保存为新版本。
+            当前草稿已经准备好，可以保存为新版本。
           </div>
         )}
 
@@ -119,7 +133,7 @@ export function WorkflowDraftStatusPanel({
 
         {isEditMode && publishBlockedByUnsavedChanges ? (
           <div className="rounded-lg border border-warning-border bg-warning-bg px-3 py-3 text-sm text-warning-fg">
-            当前编辑区还有未保存的 workflow 修改。请先保存成新版本，再发布你刚保存的版本，避免误把旧版本当成当前草稿发布出去。
+            当前编辑区还有未保存的流程修改。请先保存成新版本，再发布你刚保存的版本，避免误把旧版本当成当前草稿发布出去。
           </div>
         ) : null}
       </div>

@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import AsyncGenerator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -107,7 +108,7 @@ def _resolve_prompt_template(
     merged_inputs = dict(inputs)
     if runtime_mode == "deep_agent" and bound_files:
         sandbox_paths = [
-            f"/input/{(item.get('original_name') or item.get('stored_path', '').rsplit('/', 1)[-1])}"
+            f"/input/{(item.get('original_name') or Path(str(item.get('storage_key') or '')).name or item.get('stored_path', '').rsplit('/', 1)[-1])}"
             for item in bound_files
         ]
         if sandbox_paths:

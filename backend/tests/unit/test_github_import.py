@@ -565,10 +565,82 @@ class TestImportService(unittest.TestCase):
 
         self.assertEqual(result["source_ref"], "commit_sha_xyz")
         self.assertTrue(result["package_id"])
-        listing_sql = mock_execute.call_args_list[2][0][1]
-        listing_args = mock_execute.call_args_list[2][0][2]
+        listing_call = next(
+            call for call in mock_execute.call_args_list
+            if "INSERT INTO skill_market_listings" in call[0][1]
+        )
+        listing_sql = listing_call[0][1]
+        listing_args = listing_call[0][2]
         self.assertIn("source_ref", listing_sql)
         self.assertEqual(listing_args[5], "test-org/skills-repo")
+
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service.execute")
+    @patch("app.core.storage.get_storage")
+    def test_persist_skill_md_file_reuses_existing_managed_file_by_sha(
+        self,
+        mock_get_storage,
+        mock_execute,
+        mock_fetch_one,
+    ):
+        from app.services.github_import_service import _persist_skill_md_file
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            existing_path = Path(tmpdir) / "skill-imports" / "existing.md"
+            existing_path.parent.mkdir(parents=True, exist_ok=True)
+            existing_path.write_text(_GENERAL_SKILL_MD, encoding="utf-8")
+
+            storage = MagicMock()
+            storage.local_path.return_value = existing_path
+            mock_get_storage.return_value = storage
+            mock_fetch_one.return_value = {
+                "file_id": "f-existing",
+                "storage_key": "skill-imports/f-existing.md",
+                "stored_path": str(existing_path),
+            }
+
+            result = _persist_skill_md_file(MagicMock(), content=_GENERAL_SKILL_MD, uploaded_by="admin")
+
+        self.assertEqual(result, str(existing_path))
+        storage.save.assert_not_called()
+        mock_execute.assert_not_called()
+
+    @patch("app.services.github_import_service.fetch_one")
+    @patch("app.services.github_import_service.execute")
+    @patch("app.core.storage.get_storage")
+    def test_persist_skill_md_file_reactivates_archived_managed_file_by_sha(
+        self,
+        mock_get_storage,
+        mock_execute,
+        mock_fetch_one,
+    ):
+        from app.services.github_import_service import _persist_skill_md_file
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            existing_path = Path(tmpdir) / "skill-imports" / "existing.md"
+            existing_path.parent.mkdir(parents=True, exist_ok=True)
+            existing_path.write_text(_GENERAL_SKILL_MD, encoding="utf-8")
+
+            storage = MagicMock()
+            storage.local_path.return_value = existing_path
+            storage.save.return_value = "skill-imports/f-archived.md"
+            mock_get_storage.return_value = storage
+            mock_fetch_one.return_value = {
+                "file_id": "f-archived",
+                "storage_key": None,
+                "stored_path": str(existing_path),
+                "lifecycle_status": "archived",
+            }
+
+            result = _persist_skill_md_file(MagicMock(), content=_GENERAL_SKILL_MD, uploaded_by="admin")
+
+        self.assertEqual(result, str(existing_path))
+        storage.save.assert_called_once()
+        self.assertEqual(mock_execute.call_count, 1)
+        self.assertIn("UPDATE files", mock_execute.call_args[0][1])
+        update_params = mock_execute.call_args[0][2]
+        self.assertEqual(update_params[1], "skill-imports/f-archived.md")
+
 
 
 # ─── T-API: Endpoint Tests ─────────────────────────────────────────

@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Play, Search, X } from "lucide-react";
 import { listSkills, type SkillItem } from "@/lib/api";
@@ -13,116 +13,32 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { buildStudioReturnView } from "@/lib/skill-studio-navigation";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 
-const MODE_CARDS = [
-  {
-    title: "Prompt 编辑器",
-    description: "从零开始创建技能，手动编写 Prompt 模板和输入字段",
-    href: "/skill-studio/prompt",
-    badge: "推荐",
-    badgeVariant: "default" as const,
-    enabled: true,
-    icon: "Prompt",
-  },
-  {
-    title: "AI 对话创建",
-    description: "通过和 AI 对话，自动生成技能配置并创建",
-    href: "/skill-studio/ai-create",
-    badge: null,
-    badgeVariant: "secondary" as const,
-    enabled: true,
-    icon: "AI",
-  },
-  {
-    title: "流程编辑器",
-    description: "Beta：先支持线性编排已有 Skill，并保存成 workflow 版本",
-    href: "/skill-studio/flow",
-    badge: "Beta",
-    badgeVariant: "success" as const,
-    enabled: true,
-    icon: "Flow",
-  },
-  {
-    title: "病历工作台",
-    description: "创建和管理病历类技能（质控、用药点评等），配置文书方案与审核规则",
-    href: "/skill-studio/chart",
-    badge: "New",
-    badgeVariant: "success" as const,
-    enabled: true,
-    icon: "Chart",
-  },
-];
+const STUDIO_SHORTCUTS = [
+  { title: "提示词编辑器", href: "/skill-studio/prompt" },
+  { title: "AI 对话创建", href: "/skill-studio/ai-create" },
+  { title: "流程编辑器", href: "/skill-studio/flow?scope=user" },
+  { title: "病历工作台", href: "/skill-studio/chart" },
+] as const;
 
-type StudioArchetype = "prompt" | "package" | "workflow" | "clinical";
-
-const ARCHETYPE_CARDS: Array<{
-  key: StudioArchetype;
-  title: string;
-  description: string;
-  badge: string;
-}> = [
-  {
-    key: "prompt",
-    title: "Prompt Skill",
-    description: "单个 Prompt / Tool-facing 技能，适合问答、查询、审阅类能力。",
-    badge: "Prompt Studio",
-  },
-  {
-    key: "package",
-    title: "Package Skill",
-    description: "先导入 Package，再进入 Package Studio 决定是否 materialize。",
-    badge: "Package Studio",
-  },
-  {
-    key: "workflow",
-    title: "Workflow Skill",
-    description: "编排多个已存在 Skill，形成可运行的流程入口。",
-    badge: "Flow Studio",
-  },
-  {
-    key: "clinical",
-    title: "Clinical Method Skill",
-    description: "面向病例/病历场景的技能工作台与临床模板化入口。",
-    badge: "Clinical Studio",
-  },
-];
-
-const SOURCE_CHOOSER: Record<
-  StudioArchetype,
-  Array<{
-    title: string;
-    description: string;
-    href: string;
-    tone?: "default" | "outline" | "secondary";
-  }>
-> = {
-  prompt: [
-    { title: "空白创建", description: "直接进入 Prompt Studio，从零编写 Prompt 与输入字段。", href: "/skill-studio/prompt", tone: "default" },
-    { title: "AI 对话创建", description: "通过对话采集需求，再自动生成技能草稿。", href: "/skill-studio/ai-create", tone: "secondary" },
-    { title: "URL 导入", description: "从公开 SKILL.md 地址导入后继续编辑。", href: "/skills#import-url", tone: "outline" },
-    { title: "本地上传", description: "上传本地文件 / ZIP / 目录，先进入 package substrate。", href: "/skills#import-local", tone: "outline" },
-  ],
-  package: [
-    { title: "GitHub 导入", description: "从仓库扫描 skill bundle，并在 Package Studio 中查看兼容性。", href: "/skills#import-repo", tone: "default" },
-    { title: "URL 导入", description: "通过 URL 快速生成 package 与 materialized skill。", href: "/skills#import-url", tone: "outline" },
-    { title: "本地上传", description: "单文件 / ZIP / 目录上传进入统一 package pipeline。", href: "/skills#import-local", tone: "secondary" },
-    { title: "浏览 Package Studio", description: "查看已导入 package，继续 materialize 或回看 provenance。", href: "/skill-packages", tone: "outline" },
-  ],
-  workflow: [
-    { title: "空白创建", description: "创建新的 workflow skill，再逐步添加节点与分支。", href: "/skill-studio/flow?scope=user", tone: "default" },
-    { title: "继续最近 workflow", description: "先进入 Flow Studio，基于已有 prompt/package 继续编排。", href: "/skill-studio/flow?scope=user", tone: "secondary" },
-    { title: "导入基础 Skill", description: "先把 prompt/package 导入系统，再回到 Flow Studio 作为节点素材。", href: "/skills#import-repo", tone: "outline" },
-  ],
-  clinical: [
-    { title: "模板创建", description: "进入病历工作台，基于 chart/workbench 预设创建病例技能。", href: "/skill-studio/chart", tone: "default" },
-    { title: "本地上传", description: "上传临床方法 bundle 或样板 package，再进入 Package Studio。", href: "/skills#import-local", tone: "secondary" },
-    { title: "GitHub 导入", description: "从远程仓库导入 clinical package，再决定是否 materialize。", href: "/skills#import-repo", tone: "outline" },
-  ],
-};
+const IMPORT_ACTIONS = [
+  { title: "GitHub 导入", href: "/skills#import-repo" },
+  { title: "网址导入", href: "/skills#import-url" },
+  { title: "本地上传", href: "/skills#import-local" },
+  { title: "查看已导入内容", href: "/skill-packages" },
+] as const;
 
 type StudioSkillFilter = "all" | "workflow" | "flow-ready" | "other";
 type StudioSortMode = "recent" | "workflow-first" | "name";
@@ -135,6 +51,9 @@ const STUDIO_SORT_MODES: StudioSortMode[] = ["recent", "workflow-first", "name"]
 const STUDIO_STATUS_FILTERS: StudioStatusFilter[] = ["all", "draft", "published", "archived"];
 const STUDIO_VISIBILITY_FILTERS: StudioVisibilityFilter[] = ["all", "personal", "shared", "system"];
 const STUDIO_RUN_FILTERS: StudioRunFilter[] = ["all", "runnable", "blocked"];
+const RECENT_WORK_WINDOW_DAYS = 30;
+const RECENT_WORK_WINDOW_MS = RECENT_WORK_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+const STUDIO_SKILLS_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
 
 function isWorkflowSkill(skill: SkillItem): boolean {
   return skill.skill_category === "workflow";
@@ -142,6 +61,22 @@ function isWorkflowSkill(skill: SkillItem): boolean {
 
 function isFlowReadySkill(skill: SkillItem): boolean {
   return skill.execution_profile === "general_flexible";
+}
+
+function isChartStudioSkill(skill: SkillItem): boolean {
+  return (
+    skill.skill_scope === "case"
+    || (skill.execution_profile === "medical_strict"
+      && (skill.runtime_adapter === "clinical_case"
+        || skill.runtime_adapter === "clinical_event"
+        || skill.capability_type === "chart_qc"
+        || skill.capability_type === "clinical_event"))
+    || skill.capability_type === "chart_qc"
+    || skill.capability_type === "clinical_event"
+    || skill.skill_category === "record"
+    || skill.skill_category === "药学点评"
+    || skill.skill_category === "医疗质控"
+  );
 }
 
 function getSkillTypeLabel(skill: SkillItem): { label: string; variant: "info" | "secondary" | "destructive" } {
@@ -170,12 +105,58 @@ function formatUpdatedAt(value: string | undefined): { primary: string; secondar
   };
 }
 
+function isWithinRecentWorkWindow(value: string | undefined): boolean {
+  if (!value) {
+    return false;
+  }
+  return Date.now() - new Date(value).getTime() <= RECENT_WORK_WINDOW_MS;
+}
+
 function parseFilterValue<T extends string>(value: string | null, allowed: readonly T[], fallback: T): T {
   return value && allowed.includes(value as T) ? (value as T) : fallback;
 }
 
+function buildStudioListSearchParams(input: {
+  query: string;
+  filter: StudioSkillFilter;
+  sortMode: StudioSortMode;
+  statusFilter: StudioStatusFilter;
+  visibilityFilter: StudioVisibilityFilter;
+  runFilter: StudioRunFilter;
+}): URLSearchParams {
+  const params = new URLSearchParams();
+  const normalizedQuery = input.query.trim();
+  if (normalizedQuery) params.set("q", normalizedQuery);
+  if (input.filter !== "all") params.set("type", input.filter);
+  if (input.sortMode !== "recent") params.set("sort", input.sortMode);
+  if (input.statusFilter !== "all") params.set("status", input.statusFilter);
+  if (input.visibilityFilter !== "all") params.set("visibility", input.visibilityFilter);
+  if (input.runFilter !== "all") params.set("run", input.runFilter);
+  return params;
+}
+
 function getSkillVisibilityScope(skill: SkillItem): string {
   return skill.visibility_scope ?? "user";
+}
+
+function getSkillEditorPath(skill: SkillItem): string {
+  if (isWorkflowSkill(skill)) {
+    return `/skill-studio/flow/${skill.skill_id}`;
+  }
+  if (isChartStudioSkill(skill)) {
+    return `/skill-studio/chart/${skill.skill_id}`;
+  }
+  return `/skill-studio/prompt/${skill.skill_id}`;
+}
+
+function getSkillWorkspaceLabel(skill: SkillItem): string {
+  if (isWorkflowSkill(skill)) {
+    return "流程编辑器";
+  }
+  if (isChartStudioSkill(skill)) {
+    return "病历工作台";
+  }
+  return "提示词编辑器";
 }
 
 const RUN_BLOCK_REASON_LABELS: Record<string, string> = {
@@ -217,18 +198,19 @@ function getRunStateMeta(skill: SkillItem): {
 export default function SkillStudioPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
-  const [selectedArchetype, setSelectedArchetype] = useState<StudioArchetype>("prompt");
   const [filter, setFilter] = useState<StudioSkillFilter>(() => parseFilterValue(searchParams.get("type"), STUDIO_SKILL_FILTERS, "all"));
   const [sortMode, setSortMode] = useState<StudioSortMode>(() => parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent"));
   const [statusFilter, setStatusFilter] = useState<StudioStatusFilter>(() => parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all"));
   const [visibilityFilter, setVisibilityFilter] = useState<StudioVisibilityFilter>(() => parseFilterValue(searchParams.get("visibility"), STUDIO_VISIBILITY_FILTERS, "all"));
   const [runFilter, setRunFilter] = useState<StudioRunFilter>(() => parseFilterValue(searchParams.get("run"), STUDIO_RUN_FILTERS, "all"));
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+  const mySkillsSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     listSkills({ include_run_summary: true })
@@ -238,44 +220,29 @@ export default function SkillStudioPage() {
   }, []);
 
   useEffect(() => {
-    const nextQuery = searchParams.get("q") ?? "";
-    const nextFilter = parseFilterValue(searchParams.get("type"), STUDIO_SKILL_FILTERS, "all");
-    const nextSortMode = parseFilterValue(searchParams.get("sort"), STUDIO_SORT_MODES, "recent");
-    const nextStatusFilter = parseFilterValue(searchParams.get("status"), STUDIO_STATUS_FILTERS, "all");
-    const nextVisibilityFilter = parseFilterValue(searchParams.get("visibility"), STUDIO_VISIBILITY_FILTERS, "all");
-    const nextRunFilter = parseFilterValue(searchParams.get("run"), STUDIO_RUN_FILTERS, "all");
+    setCurrentPage(1);
+  }, [query, filter, sortMode, statusFilter, visibilityFilter, runFilter]);
 
-    if (query !== nextQuery) setQuery(nextQuery);
-    if (filter !== nextFilter) setFilter(nextFilter);
-    if (sortMode !== nextSortMode) setSortMode(nextSortMode);
-    if (statusFilter !== nextStatusFilter) setStatusFilter(nextStatusFilter);
-    if (visibilityFilter !== nextVisibilityFilter) setVisibilityFilter(nextVisibilityFilter);
-    if (runFilter !== nextRunFilter) setRunFilter(nextRunFilter);
-  }, [filter, query, runFilter, searchParams, sortMode, statusFilter, visibilityFilter]);
+  const currentStudioSearchParams = buildStudioListSearchParams({
+    query,
+    filter,
+    sortMode,
+    statusFilter,
+    visibilityFilter,
+    runFilter,
+  });
+  const currentStudioView = buildStudioReturnView(pathname, currentStudioSearchParams);
 
   useEffect(() => {
-    const nextParams = new URLSearchParams(searchParams.toString());
-    nextParams.delete("q");
-    nextParams.delete("type");
-    nextParams.delete("sort");
-    nextParams.delete("status");
-    nextParams.delete("visibility");
-    nextParams.delete("run");
-    const normalizedQuery = query.trim();
-    if (normalizedQuery) nextParams.set("q", normalizedQuery);
-    if (filter !== "all") nextParams.set("type", filter);
-    if (sortMode !== "recent") nextParams.set("sort", sortMode);
-    if (statusFilter !== "all") nextParams.set("status", statusFilter);
-    if (visibilityFilter !== "all") nextParams.set("visibility", visibilityFilter);
-    if (runFilter !== "all") nextParams.set("run", runFilter);
-
-    const nextQueryString = nextParams.toString();
-    const currentQueryString = searchParams.toString();
-    if (nextQueryString === currentQueryString) {
+    if (typeof window === "undefined") {
       return;
     }
-    router.replace(nextQueryString ? `${pathname}?${nextQueryString}` : pathname, { scroll: false });
-  }, [filter, pathname, query, router, runFilter, searchParams, sortMode, statusFilter, visibilityFilter]);
+    const currentLocation = `${window.location.pathname}${window.location.search}`;
+    if (currentLocation === currentStudioView) {
+      return;
+    }
+    window.history.replaceState(window.history.state, "", currentStudioView);
+  }, [currentStudioView]);
 
   const sortedSkills = [...skills].sort((left, right) => {
     const leftTs = left.updated_at ? new Date(left.updated_at).getTime() : 0;
@@ -367,9 +334,24 @@ export default function SkillStudioPage() {
     const rightTs = right.updated_at ? new Date(right.updated_at).getTime() : 0;
     return rightTs - leftTs;
   });
+  const totalSkillPages = Math.max(1, Math.ceil(filteredSkills.length / pageSize));
+  const pagedSkills = filteredSkills.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
   const latestWorkflowSkill = sortedSkills.find(isWorkflowSkill) ?? null;
-  const latestFlowReadySkill = sortedSkills.find((skill) => isFlowReadySkill(skill) && !isWorkflowSkill(skill)) ?? null;
-  const currentStudioView = buildStudioReturnView(pathname, searchParams);
+  const recentSkills = sortedSkills.filter((skill) => isWithinRecentWorkWindow(skill.updated_at));
+  const recentWorkflowSkill = recentSkills.find(isWorkflowSkill) ?? null;
+  const recentSingleSkill = recentSkills.find((skill) => (
+    !isWorkflowSkill(skill)
+    && skill.skill_id !== recentWorkflowSkill?.skill_id
+  )) ?? null;
+  const recentFlowReadySkill = recentSkills.find((skill) => (
+    isFlowReadySkill(skill)
+    && !isWorkflowSkill(skill)
+    && skill.skill_id !== recentWorkflowSkill?.skill_id
+    && skill.skill_id !== recentSingleSkill?.skill_id
+  )) ?? null;
   const hasActiveListControls = Boolean(
     query
     || filter !== "all"
@@ -378,6 +360,12 @@ export default function SkillStudioPage() {
     || visibilityFilter !== "all"
     || runFilter !== "all"
   );
+
+  useEffect(() => {
+    if (currentPage > totalSkillPages) {
+      setCurrentPage(totalSkillPages);
+    }
+  }, [currentPage, totalSkillPages]);
 
   function resetListControls() {
     setQuery("");
@@ -406,303 +394,362 @@ export default function SkillStudioPage() {
     return nextQuery ? `${base}?${nextQuery}` : base;
   }
 
-  function resolveChooserHref(href: string): string {
+  function resolveStudioHref(href: string, source: string): string {
     if (href.startsWith("/skill-studio/")) {
-      return withReturnTo(href, "studio-chooser");
+      return withReturnTo(href, source);
     }
     return href;
   }
 
+  const recentWorkCards = [
+    recentWorkflowSkill ? {
+      id: `workflow-${recentWorkflowSkill.skill_id}`,
+      title: "最近 workflow",
+      badge: "流程",
+      skill: recentWorkflowSkill,
+      subtitle: "继续最近更新的一条流程。",
+      actionLabel: "继续流程",
+      href: withReturnTo(`/skill-studio/flow/${recentWorkflowSkill.skill_id}`, "studio-recent"),
+    } : null,
+    recentSingleSkill ? {
+      id: `single-${recentSingleSkill.skill_id}`,
+      title: "最近单技能",
+      badge: isChartStudioSkill(recentSingleSkill) ? "病历" : "单技能",
+      skill: recentSingleSkill,
+      subtitle: `继续在${getSkillWorkspaceLabel(recentSingleSkill)}里编辑这条技能。`,
+      actionLabel: "继续编辑",
+      href: withReturnTo(getSkillEditorPath(recentSingleSkill), "studio-recent"),
+    } : null,
+    recentFlowReadySkill ? {
+      id: `flow-ready-${recentFlowReadySkill.skill_id}`,
+      title: "最近可转 Flow 技能",
+      badge: "可转 Flow",
+      skill: recentFlowReadySkill,
+      subtitle: "把这条通用技能继续编排成可运行流程。",
+      actionLabel: "创建 Flow 版本",
+      href: withReturnTo(`/skill-studio/flow/${recentFlowReadySkill.skill_id}`, "studio-recent"),
+    } : null,
+  ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  const recentWorkOverflowCount = Math.max(
+    0,
+    recentSkills.length - new Set(recentWorkCards.map((card) => card.skill.skill_id)).size,
+  );
+
+  function openAllRecentWork() {
+    resetListControls();
+    setCurrentPage(1);
+    requestAnimationFrame(() => {
+      mySkillsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
+
   return (
-    <>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <Header breadcrumbs={[{ label: "创作中心" }]} />
-      <Main className="space-y-6">
-        <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Studio Entry</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">创作中心</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  从这里进入 Prompt 编辑、AI 对话创建和流程编排入口，快速切换不同的技能创作方式。
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">创建模式 {MODE_CARDS.length} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">技能总数 {skills.length} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">workflow {workflowCount} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">可直接运行 {runnableCount} 个</Badge>
-              </div>
+      <Main className="flex-none space-y-6 overflow-visible">
+        <section className="rounded-lg border border-border-faint bg-background px-6 py-4 shadow-sm">
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Badge variant="outline" className="bg-background">技能创作</Badge>
+              <h1 className="text-3xl font-semibold tracking-tight text-foreground">创作中心</h1>
+              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                创建新技能，或继续上次未完成的工作。
+              </p>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">Prompt 编辑</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">手工精调</div>
-                <div className="mt-1 text-xs text-muted-foreground">适合明确控制模板与字段结构。</div>
-              </div>
-              <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">AI 创建</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">对话起稿</div>
-                <div className="mt-1 text-xs text-muted-foreground">适合快速生成技能草稿与配置。</div>
-              </div>
-              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">Flow 资产</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{workflowCount}</div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  另有 {flowReadyPromptCount} 个通用技能可直接进入 Flow 模式继续编排。
-                </div>
+            <div className="flex flex-col gap-2 border-t border-border-faint pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-xs font-medium tracking-wide text-muted-foreground">快捷直达</div>
+              <div className="flex flex-wrap gap-2">
+                {STUDIO_SHORTCUTS.map((shortcut) => (
+                  <Link key={shortcut.title} href={resolveStudioHref(shortcut.href, "studio-shortcut")}>
+                    <Button variant="ghost" size="sm" className="h-8 rounded-md px-3 text-xs">
+                      {shortcut.title}
+                    </Button>
+                  </Link>
+                ))}
               </div>
             </div>
           </div>
         </section>
 
         <PageSectionCard
-          title="两步开始"
-          description="先选 Skill archetype，再选来源。Phase 3 之后，Skill Studio 首页默认按这两个维度组织入口。"
+          title="开始新工作"
+          description="选择一条工作路径开始，已有内容统一从导入入口进入。"
         >
-          <div className="grid gap-6 px-6 py-6">
-            <div className="space-y-3">
-              <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 1 · 选择 Archetype</div>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                {ARCHETYPE_CARDS.map((card) => (
-                  <button
-                    key={card.key}
-                    type="button"
-                    onClick={() => setSelectedArchetype(card.key)}
-                    className={`rounded-2xl border px-4 py-4 text-left transition-colors ${
-                      selectedArchetype === card.key
-                        ? "border-primary bg-primary/5 shadow-sm"
-                        : "border-border bg-secondary hover:bg-secondary"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="text-sm font-semibold text-foreground">{card.title}</div>
-                      <Badge variant={selectedArchetype === card.key ? "default" : "outline"} className="text-[10px]">
-                        {card.badge}
-                      </Badge>
+          <div className="space-y-4 px-6 py-6">
+            <div className="grid gap-4 xl:grid-cols-3">
+              <Card className="h-full border-border shadow-sm">
+                <CardContent className="flex h-full flex-col gap-4 p-5">
+                  <div className="space-y-2">
+                    <Badge variant="outline" className="text-[10px]">单技能</Badge>
+                    <div className="space-y-1">
+                      <div className="text-base font-semibold text-foreground">创建通用技能</div>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        从零开始创建问答、查询、审阅这类通用技能，适合单步骤场景。
+                      </p>
                     </div>
-                    <p className="mt-3 text-xs leading-5 text-muted-foreground">{card.description}</p>
-                  </button>
-                ))}
-              </div>
+                  </div>
+
+                  <div className="mt-auto flex flex-wrap gap-2">
+                    <Button asChild size="sm">
+                      <Link href={resolveStudioHref("/skill-studio/prompt", "studio-start")}>
+                        空白创建
+                      </Link>
+                    </Button>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-start")}>
+                        AI 对话创建
+                      </Link>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="h-full border-border shadow-sm">
+                <CardContent className="flex h-full flex-col gap-4 p-5">
+                  <div className="space-y-2">
+                    <Badge variant="outline" className="text-[10px]">流程</Badge>
+                    <div className="space-y-1">
+                      <div className="text-base font-semibold text-foreground">编排流程</div>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        把多个已有技能组织成一条可运行流程，适合多步骤任务和协同执行。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-auto space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      <Button asChild size="sm">
+                        <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-start")}>
+                          新建流程
+                        </Link>
+                      </Button>
+                      {latestWorkflowSkill ? (
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={withReturnTo(`/skill-studio/flow/${latestWorkflowSkill.skill_id}`, "studio-start")}>
+                            继续最近流程
+                          </Link>
+                        </Button>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                      <span>
+                        {latestWorkflowSkill ? `最近流程：${latestWorkflowSkill.skill_name}` : "还没有最近流程，可先新建第一条。"}
+                      </span>
+                      {isAdmin ? (
+                        <Link
+                          href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-start")}
+                          className="text-foreground/70 transition-colors hover:text-foreground"
+                        >
+                          新建系统流程
+                        </Link>
+                      ) : null}
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+
+              <Card className="h-full border-border shadow-sm">
+                <CardContent className="flex h-full flex-col gap-4 p-5">
+                  <div className="space-y-2">
+                    <Badge variant="outline" className="text-[10px]">临床</Badge>
+                    <div className="space-y-1">
+                      <div className="text-base font-semibold text-foreground">病历工作台</div>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        创建和管理病例、病历、质控、用药点评等临床技能，统一进入病历工作台继续操作。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-auto flex flex-wrap gap-2">
+                    <Button asChild size="sm">
+                      <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
+                        进入工作台
+                      </Link>
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Step 2 · 选择来源</div>
-                <Badge variant="secondary">{selectedArchetype}</Badge>
-              </div>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                {SOURCE_CHOOSER[selectedArchetype].map((source) => (
-                  <Card key={`${selectedArchetype}-${source.title}`} className="border-border shadow-sm">
-                    <CardHeader className="pb-2">
-                      <CardTitle className="text-base">{source.title}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-3">
-                      <p className="text-sm leading-6 text-muted-foreground">{source.description}</p>
-                      <Link href={resolveChooserHref(source.href)}>
-                        <Button
-                          size="sm"
-                          variant={source.tone ?? "outline"}
-                          className="w-full"
-                        >
-                          进入
-                        </Button>
-                      </Link>
-                    </CardContent>
-                  </Card>
-                ))}
+            <div className="rounded-2xl border border-border bg-secondary/40 px-4 py-4">
+              <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="text-[10px]">统一导入</Badge>
+                    <div className="text-base font-semibold text-foreground">导入已有内容</div>
+                  </div>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    已经有 GitHub 仓库、在线说明或本地文件时，从这里直接进入导入流程。
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {IMPORT_ACTIONS.map((action) => (
+                    <Button key={action.title} asChild size="sm" variant="outline">
+                      <Link href={action.href}>{action.title}</Link>
+                    </Button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
         </PageSectionCard>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {MODE_CARDS.map((card) => {
-            const primaryHref = card.href === "/skill-studio/flow"
-              ? withReturnTo("/skill-studio/flow?scope=user", "studio")
-              : card.href === "/skill-studio/prompt"
-                ? withReturnTo("/skill-studio/prompt", "studio")
-                : card.href === "/skill-studio/ai-create"
-                  ? withReturnTo("/skill-studio/ai-create", "studio")
-                : card.href;
+        {recentWorkCards.length > 0 ? (
+          <PageSectionCard
+            title="继续最近工作"
+            description={`继续最近 ${RECENT_WORK_WINDOW_DAYS} 天内更新的工作项。`}
+            action={(
+              <div className="flex items-center gap-3">
+                {recentWorkOverflowCount > 0 ? (
+                  <span className="text-xs text-muted-foreground">
+                    另外还有 {recentWorkOverflowCount} 条
+                  </span>
+                ) : null}
+                <Button type="button" variant="ghost" size="sm" className="h-8 px-3 text-xs" onClick={openAllRecentWork}>
+                  查看全部最近工作
+                </Button>
+              </div>
+            )}
+          >
+            <div className="grid gap-4 px-6 py-6 md:grid-cols-2 xl:grid-cols-3">
+              {recentWorkCards.map((card) => {
+                const updatedAt = formatUpdatedAt(card.skill.updated_at);
+                return (
+                  <Card key={card.id} className="h-full border-border shadow-sm">
+                    <CardContent className="flex h-full flex-col gap-4 p-5">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <Badge variant="outline" className="text-[10px]">{card.badge}</Badge>
+                          <span className="text-xs text-muted-foreground">{updatedAt.primary}</span>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="text-sm font-medium text-muted-foreground">{card.title}</div>
+                          <div className="text-base font-semibold text-foreground">{card.skill.skill_name}</div>
+                          <p className="text-sm leading-6 text-muted-foreground">{card.subtitle}</p>
+                        </div>
+                      </div>
 
-            return (
-              <Card
-                key={card.title}
-                className={`gap-0 overflow-hidden border-border shadow-sm ${card.enabled ? "transition-shadow hover:shadow-md" : "opacity-70"}`}
-              >
-                <CardHeader className="border-b border-border bg-secondary">
-                  <div className="flex items-center justify-between">
-                    <div className="text-sm font-medium text-muted-foreground">{card.icon}</div>
-                    {card.badge ? <Badge variant={card.badgeVariant} className="text-xs">{card.badge}</Badge> : null}
-                  </div>
-                  <CardTitle className="mt-3 text-base">{card.title}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4 pt-4">
-                  <p className="text-sm text-muted-foreground">{card.description}</p>
-
-                  {card.href === "/skill-studio/flow" ? (
-                    <div className="rounded-2xl border border-border bg-secondary px-3 py-3 text-xs text-muted-foreground">
-                      {latestWorkflowSkill
-                        ? `最近更新的 workflow：${latestWorkflowSkill.skill_name}`
-                        : latestFlowReadySkill
-                          ? `最近可转 Flow 的技能：${latestFlowReadySkill.skill_name}`
-                          : "现在就创建第一条 workflow，后续这里会显示最近入口。"}
-                    </div>
-                  ) : null}
-
-                  <div className="flex flex-wrap gap-2">
-                    <Link href={card.enabled ? primaryHref : "#"} className={card.enabled ? "" : "pointer-events-none"}>
-                      <Button variant="outline" size="sm">
-                        进入{card.title}
-                      </Button>
-                    </Link>
-
-                    {card.href === "/skill-studio/flow" && latestWorkflowSkill ? (
-                      <Link href={withReturnTo(`/skill-studio/flow/${latestWorkflowSkill.skill_id}`, "studio")}>
-                        <Button size="sm">继续最近 workflow</Button>
-                      </Link>
-                    ) : null}
-
-                    {card.href === "/skill-studio/flow" && !latestWorkflowSkill ? (
-                      <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio")}>
-                        <Button size="sm">新建个人 workflow</Button>
-                      </Link>
-                    ) : null}
-
-                    {card.href === "/skill-studio/flow" && isAdmin ? (
-                      <Link href={withReturnTo("/skill-studio/flow?scope=system", "studio")}>
-                        <Button variant="secondary" size="sm">新建系统 workflow</Button>
-                      </Link>
-                    ) : null}
-                  </div>
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
+                      <div className="mt-auto flex items-center justify-between gap-3">
+                        <div className="text-xs text-muted-foreground">{updatedAt.secondary || "最近更新"}</div>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href={card.href}>{card.actionLabel}</Link>
+                        </Button>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </div>
+          </PageSectionCard>
+        ) : null}
 
         <PageSectionCard
           title="我的技能"
-          description="现在可以先筛出 workflow、可转 flow 的通用技能，再决定继续编辑哪一条。"
+          description="搜索、筛选并继续编辑已有技能。"
         >
-          <div className="px-6 py-5">
-            <div className="mb-4 grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-              <div className="space-y-3">
-                <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    className="pl-9"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="搜索技能名称、code 或用途"
-                  />
-                  {query ? (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
-                      onClick={() => setQuery("")}
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  ) : null}
+          <div ref={mySkillsSectionRef} className="px-6 py-5">
+            <div className="mb-4 space-y-3">
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(260px,1.6fr)_repeat(5,minmax(0,1fr))]">
+                  <div className="space-y-1.5 md:col-span-2 xl:col-span-1">
+                    <div className="text-[11px] font-medium text-muted-foreground">搜索</div>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        className="h-9 pl-9"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="搜索技能名称、code 或用途"
+                      />
+                      {query ? (
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2"
+                          onClick={() => setQuery("")}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">类型</div>
+                    <Select value={filter} onValueChange={(value) => setFilter(value as StudioSkillFilter)}>
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部类型 ({filterCounts.all})</SelectItem>
+                        <SelectItem value="workflow">workflow ({filterCounts.workflow})</SelectItem>
+                        <SelectItem value="flow-ready">可转 Flow ({filterCounts["flow-ready"]})</SelectItem>
+                        <SelectItem value="other">其他 ({filterCounts.other})</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">状态</div>
+                    <Select value={statusFilter} onValueChange={(value) => setStatusFilter(value as StudioStatusFilter)}>
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部状态 ({statusCounts.all})</SelectItem>
+                        <SelectItem value="draft">草稿 ({statusCounts.draft})</SelectItem>
+                        <SelectItem value="published">已发布 ({statusCounts.published})</SelectItem>
+                        <SelectItem value="archived">已归档 ({statusCounts.archived})</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">可见性</div>
+                    <Select value={visibilityFilter} onValueChange={(value) => setVisibilityFilter(value as StudioVisibilityFilter)}>
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部可见性 ({visibilityCounts.all})</SelectItem>
+                        <SelectItem value="personal">个人 ({visibilityCounts.personal})</SelectItem>
+                        <SelectItem value="shared">共享 ({visibilityCounts.shared})</SelectItem>
+                        <SelectItem value="system">系统 ({visibilityCounts.system})</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">运行态</div>
+                    <Select value={runFilter} onValueChange={(value) => setRunFilter(value as StudioRunFilter)}>
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">全部运行态 ({runCounts.all})</SelectItem>
+                        <SelectItem value="runnable">可运行 ({runCounts.runnable})</SelectItem>
+                        <SelectItem value="blocked">运行受阻 ({runCounts.blocked})</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted-foreground">排序</div>
+                    <Select value={sortMode} onValueChange={(value) => setSortMode(value as StudioSortMode)}>
+                      <SelectTrigger className="h-9 text-sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="recent">最近更新</SelectItem>
+                        <SelectItem value="workflow-first">workflow 优先</SelectItem>
+                        <SelectItem value="name">按名称</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  {([
-                    ["all", `全部 ${filterCounts.all}`],
-                    ["workflow", `workflow ${filterCounts.workflow}`],
-                    ["flow-ready", `可转 Flow ${filterCounts["flow-ready"]}`],
-                    ["other", `其他 ${filterCounts.other}`],
-                  ] as const).map(([value, label]) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant={filter === value ? "secondary" : "outline"}
-                      size="sm"
-                      onClick={() => setFilter(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {([
-                    ["all", `全部状态 ${statusCounts.all}`],
-                    ["draft", `草稿 ${statusCounts.draft}`],
-                    ["published", `已发布 ${statusCounts.published}`],
-                    ["archived", `已归档 ${statusCounts.archived}`],
-                  ] as const).map(([value, label]) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant={statusFilter === value ? "secondary" : "outline"}
-                      size="sm"
-                      onClick={() => setStatusFilter(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {([
-                    ["all", `全部可见性 ${visibilityCounts.all}`],
-                    ["personal", `个人 ${visibilityCounts.personal}`],
-                    ["shared", `共享 ${visibilityCounts.shared}`],
-                    ["system", `系统 ${visibilityCounts.system}`],
-                  ] as const).map(([value, label]) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant={visibilityFilter === value ? "secondary" : "outline"}
-                      size="sm"
-                      onClick={() => setVisibilityFilter(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {([
-                    ["all", `全部运行态 ${runCounts.all}`],
-                    ["runnable", `可运行 ${runCounts.runnable}`],
-                    ["blocked", `运行受阻 ${runCounts.blocked}`],
-                  ] as const).map(([value, label]) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant={runFilter === value ? "secondary" : "outline"}
-                      size="sm"
-                      onClick={() => setRunFilter(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  {([
-                    ["recent", "最近更新"],
-                    ["workflow-first", "workflow 优先"],
-                    ["name", "按名称"],
-                  ] as const).map(([value, label]) => (
-                    <Button
-                      key={value}
-                      type="button"
-                      variant={sortMode === value ? "secondary" : "outline"}
-                      size="sm"
-                      onClick={() => setSortMode(value)}
-                    >
-                      {label}
-                    </Button>
-                  ))}
                   {hasActiveListControls ? (
                     <Button type="button" variant="ghost" size="sm" onClick={resetListControls}>
                       重置列表
@@ -715,7 +762,9 @@ export default function SkillStudioPage() {
 
                 <div className="space-y-2 rounded-2xl border border-border bg-secondary px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span>当前显示 {filteredSkills.length} / {skills.length} 条</span>
+                    <span>当前筛选 {filteredSkills.length} / {skills.length} 条</span>
+                    <span>·</span>
+                    <span>本页 {pagedSkills.length} 条</span>
                     <span>·</span>
                     <span>{sortMode === "recent" ? "最近更新排序" : sortMode === "workflow-first" ? "workflow 优先排序" : "按名称排序"}</span>
                     {normalizedQuery ? (
@@ -784,43 +833,6 @@ export default function SkillStudioPage() {
                     ) : null}
                   </div>
                 </div>
-              </div>
-
-              <div className="grid gap-3 md:grid-cols-2">
-                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">最近更新的 workflow</div>
-                  <div className="mt-2 text-sm font-semibold text-foreground">
-                    {latestWorkflowSkill?.skill_name || "暂无"}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {latestWorkflowSkill
-                      ? `${new Date(latestWorkflowSkill.updated_at).toLocaleDateString("zh-CN")} · 继续走 Flow 编辑`
-                      : "创建第一条 workflow 后，这里会出现快捷入口。"}
-                  </div>
-                  {latestWorkflowSkill ? (
-                    <Link href={withReturnTo(`/skill-studio/flow/${latestWorkflowSkill.skill_id}`, "studio")} className="mt-3 inline-flex">
-                      <Button variant="outline" size="sm">继续编辑</Button>
-                    </Link>
-                  ) : null}
-                </div>
-
-                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
-                  <div className="text-xs font-medium tracking-wide text-muted-foreground">最近可转 Flow 的技能</div>
-                  <div className="mt-2 text-sm font-semibold text-foreground">
-                    {latestFlowReadySkill?.skill_name || "暂无"}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">
-                    {latestFlowReadySkill
-                      ? "直接进 Flow 模式，为这条通用技能起一个 workflow 版本。"
-                      : "当前没有新的通用技能可转成 Flow。"}
-                  </div>
-                  {latestFlowReadySkill ? (
-                    <Link href={withReturnTo(`/skill-studio/flow/${latestFlowReadySkill.skill_id}`, "studio")} className="mt-3 inline-flex">
-                      <Button variant="outline" size="sm">创建 Flow 版本</Button>
-                    </Link>
-                  ) : null}
-                </div>
-              </div>
             </div>
 
             {loading ? (
@@ -828,18 +840,21 @@ export default function SkillStudioPage() {
             ) : skills.length === 0 ? (
               <EmptyState
                 title="暂无技能"
-                description="点击上方任一创建模式，就可以开始建立第一个技能。"
+                description="可以从上方的开始新工作入口进入对应工作台。"
                 action={(
                   <div className="flex flex-wrap justify-center gap-2">
-                    <Link href={withReturnTo("/skill-studio/prompt", "studio-empty")}>
-                      <Button size="sm">创建 Prompt 技能</Button>
+                    <Link href={resolveStudioHref("/skill-studio/prompt", "studio-empty")}>
+                      <Button size="sm">空白创建</Button>
                     </Link>
-                    <Link href={withReturnTo("/skill-studio/flow?scope=user", "studio-empty")}>
-                      <Button variant="outline" size="sm">创建 Workflow</Button>
+                    <Link href={resolveStudioHref("/skill-studio/ai-create", "studio-empty")}>
+                      <Button variant="outline" size="sm">AI 对话创建</Button>
+                    </Link>
+                    <Link href={resolveStudioHref("/skill-studio/flow?scope=user", "studio-empty")}>
+                      <Button variant="outline" size="sm">新建流程</Button>
                     </Link>
                     {isAdmin ? (
-                      <Link href={withReturnTo("/skill-studio/flow?scope=system", "studio-empty")}>
-                        <Button variant="secondary" size="sm">创建系统 Workflow</Button>
+                      <Link href={resolveStudioHref("/skill-studio/flow?scope=system", "studio-empty")}>
+                        <Button variant="secondary" size="sm">系统流程</Button>
                       </Link>
                     ) : null}
                   </div>
@@ -859,112 +874,131 @@ export default function SkillStudioPage() {
                 )}
               />
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-secondary text-left text-muted-foreground">
-                      <th className="px-4 py-2.5 font-medium">名称</th>
-                      <th className="px-4 py-2.5 font-medium">类型</th>
-                      <th className="px-4 py-2.5 font-medium">状态</th>
-                      <th className="px-4 py-2.5 font-medium">可见性</th>
-                      <th className="px-4 py-2.5 font-medium">更新时间</th>
-                      <th className="px-4 py-2.5 font-medium">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredSkills.map((skill) => {
-                      const skillType = getSkillTypeLabel(skill);
-                      const runState = getRunStateMeta(skill);
-                      const isWorkflow = isWorkflowSkill(skill);
-                      const canFlow = isFlowReadySkill(skill);
-                      const updatedAt = formatUpdatedAt(skill.updated_at);
-                      return (
-                      <tr key={skill.skill_id} className="border-t border-border hover:bg-secondary">
-                        <td className="px-4 py-2.5">
-                          <div className="space-y-1">
-                            <div className="font-medium text-foreground">{skill.skill_name}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {skill.skill_code}
-                              {skill.current_version ? ` · current ${skill.current_version}` : ""}
-                              {skill.published_version ? ` · published ${skill.published_version}` : ""}
-                            </div>
-                            {skill.clinical_intent ? (
-                              <div className="line-clamp-2 text-xs leading-5 text-muted-foreground">
-                                {skill.clinical_intent}
-                              </div>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant={skillType.variant} className="text-xs">
-                              {skillType.label}
-                            </Badge>
-                            {canFlow && !isWorkflow ? <Badge variant="outline" className="text-xs">可转 Flow</Badge> : null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="flex flex-wrap gap-1">
-                            <Badge variant={skill.status === "published" ? "success" : "outline"} className="text-xs">
-                              {skill.status}
-                            </Badge>
-                            {runState ? (
-                              <Badge variant={runState.variant} className="text-xs">
-                                {runState.label}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          {runState?.detail ? (
-                            <div className="mt-1 text-xs text-muted-foreground">{runState.detail}</div>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <Badge
-                            variant={skill.visibility_scope === "system" ? "info" : skill.visibility_scope === "shared" ? "warning" : "secondary"}
-                            className="text-xs"
-                          >
-                            {skill.visibility_scope === "system" ? "系统" : skill.visibility_scope === "shared" ? "共享" : "个人"}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-2.5 text-muted-foreground">
-                          <div className="space-y-1">
-                            <div>{updatedAt.primary}</div>
-                            {updatedAt.secondary ? (
-                              <div className="text-xs">{updatedAt.secondary}</div>
-                            ) : null}
-                          </div>
-                        </td>
-                        <td className="px-4 py-2.5">
-                          <div className="flex items-center gap-1">
-                            {skill.can_run ? (
-                              <Link href={getSkillPrimaryRunHref(skill.skill_id, skill.launch_contract)}>
-                                <Button variant="ghost" size="sm" className="h-7 text-xs">
-                                  <Play className="mr-1 h-3.5 w-3.5" />
-                                  运行
-                                </Button>
-                              </Link>
-                            ) : null}
-                            <Link href={withReturnTo(`/skill-studio/prompt/${skill.skill_id}`, "studio")}>
-                              <Button variant="ghost" size="sm" className="h-7 text-xs">Prompt</Button>
-                            </Link>
-                            {canFlow ? (
-                              <Link href={withReturnTo(`/skill-studio/flow/${skill.skill_id}`, "studio")}>
-                                <Button variant="ghost" size="sm" className="h-7 text-xs">
-                                  {isWorkflow ? "继续 Flow" : "创建 Flow 版本"}
-                                </Button>
-                              </Link>
-                            ) : null}
-                          </div>
-                        </td>
+              <>
+                <div className="overflow-x-auto rounded-2xl border border-border">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="bg-secondary text-left text-muted-foreground">
+                        <th className="px-4 py-2.5 font-medium">名称</th>
+                        <th className="px-4 py-2.5 font-medium">类型</th>
+                        <th className="px-4 py-2.5 font-medium">状态</th>
+                        <th className="px-4 py-2.5 font-medium">可见性</th>
+                        <th className="px-4 py-2.5 font-medium">更新时间</th>
+                        <th className="px-4 py-2.5 font-medium">操作</th>
                       </tr>
-                    )})}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {pagedSkills.map((skill) => {
+                        const skillType = getSkillTypeLabel(skill);
+                        const runState = getRunStateMeta(skill);
+                        const isWorkflow = isWorkflowSkill(skill);
+                        const isChartSkill = isChartStudioSkill(skill);
+                        const canFlow = isFlowReadySkill(skill);
+                        const updatedAt = formatUpdatedAt(skill.updated_at);
+                        const editHref = withReturnTo(getSkillEditorPath(skill), "studio");
+                        return (
+                        <tr key={skill.skill_id} className="border-t border-border hover:bg-secondary">
+                          <td className="px-4 py-2.5">
+                            <div className="space-y-1">
+                              <div className="font-medium text-foreground">{skill.skill_name}</div>
+                              <div className="text-xs text-muted-foreground">
+                                {skill.skill_code}
+                                {skill.current_version ? ` · current ${skill.current_version}` : ""}
+                                {skill.published_version ? ` · published ${skill.published_version}` : ""}
+                              </div>
+                              {skill.clinical_intent ? (
+                                <div className="line-clamp-2 text-xs leading-5 text-muted-foreground">
+                                  {skill.clinical_intent}
+                                </div>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant={skillType.variant} className="text-xs">
+                                {skillType.label}
+                              </Badge>
+                              {canFlow && !isWorkflow ? <Badge variant="outline" className="text-xs">可转 Flow</Badge> : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant={skill.status === "published" ? "success" : "outline"} className="text-xs">
+                                {skill.status}
+                              </Badge>
+                              {runState ? (
+                                <Badge variant={runState.variant} className="text-xs">
+                                  {runState.label}
+                                </Badge>
+                              ) : null}
+                            </div>
+                            {runState?.detail ? (
+                              <div className="mt-1 text-xs text-muted-foreground">{runState.detail}</div>
+                            ) : null}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <Badge
+                              variant={skill.visibility_scope === "system" ? "info" : skill.visibility_scope === "shared" ? "warning" : "secondary"}
+                              className="text-xs"
+                            >
+                              {skill.visibility_scope === "system" ? "系统" : skill.visibility_scope === "shared" ? "共享" : "个人"}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-2.5 text-muted-foreground">
+                            <div className="space-y-1">
+                              <div>{updatedAt.primary}</div>
+                              {updatedAt.secondary ? (
+                                <div className="text-xs">{updatedAt.secondary}</div>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-1">
+                              {skill.can_run ? (
+                                <Link href={getSkillPrimaryRunHref(skill.skill_id, skill.launch_contract)}>
+                                  <Button variant="ghost" size="sm" className="h-7 text-xs">
+                                    <Play className="mr-1 h-3.5 w-3.5" />
+                                    运行
+                                  </Button>
+                                </Link>
+                              ) : null}
+                              <Link href={editHref}>
+                                <Button variant="ghost" size="sm" className="h-7 text-xs">
+                                  {isWorkflow ? "流程" : isChartSkill ? "工作台" : "编辑"}
+                                </Button>
+                              </Link>
+                              {canFlow && !isWorkflow ? (
+                                <Link href={withReturnTo(`/skill-studio/flow/${skill.skill_id}`, "studio")}>
+                                  <Button variant="ghost" size="sm" className="h-7 text-xs">
+                                    创建 Flow 版本
+                                  </Button>
+                                </Link>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      )})}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-3 rounded-2xl border border-border bg-background">
+                  <DataTablePagination
+                    page={currentPage}
+                    pageSize={pageSize}
+                    total={filteredSkills.length}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setCurrentPage(1);
+                    }}
+                    pageSizeOptions={[...STUDIO_SKILLS_PAGE_SIZE_OPTIONS]}
+                  />
+                </div>
+              </>
             )}
           </div>
         </PageSectionCard>
       </Main>
-    </>
+    </div>
   );
 }

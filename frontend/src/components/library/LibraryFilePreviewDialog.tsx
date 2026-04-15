@@ -1,0 +1,397 @@
+"use client";
+
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, Download, FileImage, FileText, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+
+import {
+  ApiRequestError,
+  downloadLibraryFile,
+  fetchLibraryFileBlob,
+  getLibraryFileTextPreview,
+  type LibraryFile,
+  type LibraryFileTextPreview,
+} from "@/lib/api";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+
+const PdfPageViewer = lazy(
+  () =>
+    import("@/components/review-detail/PdfPageViewer").then((module) => ({
+      default: module.PdfPageViewer,
+    })),
+);
+
+type PreviewKind = "pdf" | "image" | "text" | "unsupported";
+type PreviewState = "idle" | "loading" | "ready" | "unsupported" | "error";
+
+type LibraryFilePreviewDialogProps = {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  file: LibraryFile | null;
+};
+
+const IMAGE_EXTENSIONS = new Set([
+  ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg",
+]);
+const TEXT_EXTENSIONS = new Set([
+  ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl",
+  ".yaml", ".yml", ".xml", ".log", ".ini", ".cfg", ".conf",
+  ".py", ".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".html",
+  ".htm", ".sql", ".sh", ".bash", ".zsh",
+]);
+
+function inferPreviewKind(filename: string): PreviewKind {
+  const lowered = filename.toLowerCase();
+  if (lowered.endsWith(".pdf")) return "pdf";
+  const dot = lowered.lastIndexOf(".");
+  const ext = dot >= 0 ? lowered.slice(dot) : "";
+  if (IMAGE_EXTENSIONS.has(ext)) return "image";
+  if (TEXT_EXTENSIONS.has(ext)) return "text";
+  return "unsupported";
+}
+
+function formatBytes(value?: number | null): string {
+  if (!value || value <= 0) return "-";
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
+  return `${(value / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getPreviewErrorMessage(error: unknown, fallback: string): string {
+  if (
+    error instanceof ApiRequestError &&
+    error.status === 404 &&
+    (error.detail === "FILE_MISSING" || error.message === "FILE_MISSING")
+  ) {
+    return "该文件的原始内容已不在本地磁盘，当前无法预览。";
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
+export function LibraryFilePreviewDialog({
+  open,
+  onOpenChange,
+  file,
+}: LibraryFilePreviewDialogProps) {
+  const [state, setState] = useState<PreviewState>("idle");
+  const [errorText, setErrorText] = useState<string | null>(null);
+  const [binaryUrl, setBinaryUrl] = useState<string | null>(null);
+  const [textPreview, setTextPreview] = useState<LibraryFileTextPreview | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const [pageNumber, setPageNumber] = useState(1);
+  const [pageInput, setPageInput] = useState("1");
+  const [numPages, setNumPages] = useState<number | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [pageWidth, setPageWidth] = useState<number>(720);
+
+  const previewKind = useMemo(
+    () => (file ? inferPreviewKind(file.original_name) : "unsupported"),
+    [file],
+  );
+  const sourceFileKnownUnavailable = file?.stored_file_exists === false || !!file?.stored_file_error;
+  const sourceFileAvailable = !sourceFileKnownUnavailable;
+
+  useEffect(() => {
+    if (!binaryUrl) return;
+    return () => URL.revokeObjectURL(binaryUrl);
+  }, [binaryUrl]);
+
+  useEffect(() => {
+    setPageNumber(1);
+    setPageInput("1");
+    setNumPages(null);
+  }, [file?.file_id]);
+
+  useEffect(() => {
+    setPageInput(String(pageNumber));
+  }, [pageNumber]);
+
+  useEffect(() => {
+    if (!open || !file) {
+      setState("idle");
+      setErrorText(null);
+      setBinaryUrl(null);
+      setTextPreview(null);
+      return;
+    }
+
+    let cancelled = false;
+    setState(previewKind === "unsupported" ? "unsupported" : "loading");
+    setErrorText(null);
+    setBinaryUrl(null);
+    setTextPreview(null);
+
+    if (sourceFileKnownUnavailable) {
+      setState("error");
+      setErrorText(
+        file?.stored_file_error === "FILE_PROBE_FAILED"
+          ? "当前环境暂时无法确认原始文件状态，可能是权限、挂载或文件系统异常，当前无法预览。"
+          : file?.stored_file_error
+            ? "这条记录仍依赖旧路径引用或缺少 storage_key，strict 模式下暂时不能直接预览。"
+            : "该文件的原始内容已不在本地磁盘，当前无法预览。",
+      );
+      return;
+    }
+
+    if (previewKind === "unsupported") {
+      return;
+    }
+
+    if (previewKind === "text") {
+      void getLibraryFileTextPreview(file.file_id)
+        .then((result) => {
+          if (cancelled) return;
+          setTextPreview(result);
+          setState("ready");
+        })
+        .catch((error: unknown) => {
+          if (cancelled) return;
+          if (error instanceof ApiRequestError && error.status === 415) {
+            setState("unsupported");
+            return;
+          }
+          setState("error");
+          setErrorText(getPreviewErrorMessage(error, "加载文本预览失败"));
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void fetchLibraryFileBlob(file.file_id, { inline: true })
+      .then((blob) => {
+        if (cancelled) return;
+        setBinaryUrl(URL.createObjectURL(blob));
+        setState("ready");
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setState("error");
+        setErrorText(getPreviewErrorMessage(error, "加载文件预览失败"));
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [file, open, previewKind, sourceFileKnownUnavailable]);
+
+  useEffect(() => {
+    if (!open || previewKind !== "pdf" || !viewportRef.current) return;
+    const element = viewportRef.current;
+    const updateWidth = () => {
+      const nextWidth = Math.max(280, Math.floor(element.clientWidth - 24));
+      setPageWidth(nextWidth);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(() => updateWidth());
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, previewKind, state]);
+
+  async function handleDownload() {
+    if (!file) return;
+    setDownloading(true);
+    try {
+      await downloadLibraryFile(file.file_id, file.original_name);
+    } catch (error) {
+      toast.error(getPreviewErrorMessage(error, "下载失败"));
+    } finally {
+      setDownloading(false);
+    }
+  }
+
+  function handlePdfLoadSuccess(nextNumPages: number) {
+    setNumPages(nextNumPages);
+    setPageNumber((current) => Math.min(Math.max(current, 1), nextNumPages));
+    setState("ready");
+    setErrorText(null);
+  }
+
+  function handlePdfLoadError(error: Error) {
+    setState("error");
+    setErrorText(error.message || "该 PDF 无法正常显示");
+  }
+
+  function handleJumpToPage() {
+    const raw = Number.parseInt(pageInput, 10);
+    if (Number.isNaN(raw) || raw < 1) {
+      toast.error("请输入有效页码");
+      setPageInput(String(pageNumber));
+      return;
+    }
+    const target = numPages ? Math.min(raw, numPages) : raw;
+    setPageNumber(target);
+  }
+
+  const title = file?.original_name || "文件预览";
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-[min(96vw,1200px)] p-0">
+        <div className="flex max-h-[88vh] flex-col">
+          <DialogHeader className="border-b border-border-faint px-6 py-4 pr-12">
+            <DialogTitle className="flex items-center gap-2">
+              {previewKind === "image" ? (
+                <FileImage className="size-4 text-muted-foreground" />
+              ) : (
+                <FileText className="size-4 text-muted-foreground" />
+              )}
+              <span className="truncate">{title}</span>
+            </DialogTitle>
+            <DialogDescription>资料库文件预览</DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-faint px-6 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">{previewKind === "unsupported" ? "下载查看" : "在线预览"}</Badge>
+              <Badge variant="outline">{formatBytes(file?.file_size_bytes)}</Badge>
+              {textPreview?.content_type ? <Badge variant="outline">{textPreview.content_type}</Badge> : null}
+              {previewKind === "pdf" ? <Badge variant="outline">PDF</Badge> : null}
+              {previewKind === "image" ? <Badge variant="outline">图片</Badge> : null}
+              {previewKind === "text" ? <Badge variant="outline">文本</Badge> : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {state === "ready" && previewKind === "pdf" ? (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPageNumber((value) => Math.max(1, value - 1))}
+                    disabled={pageNumber <= 1}
+                  >
+                    上一页
+                  </Button>
+                  <span className="min-w-[88px] text-center text-xs text-muted-foreground">
+                    第 {pageNumber} 页{numPages ? ` / ${numPages}` : ""}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPageNumber((value) => Math.min(numPages ?? value + 1, value + 1))}
+                    disabled={numPages !== null && pageNumber >= numPages}
+                  >
+                    下一页
+                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      value={pageInput}
+                      onChange={(event) => setPageInput(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          handleJumpToPage();
+                        }
+                      }}
+                      className="h-9 w-20"
+                      aria-label="跳转页码"
+                    />
+                    <Button type="button" variant="outline" size="sm" onClick={handleJumpToPage}>
+                      跳转
+                    </Button>
+                  </div>
+                </>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleDownload()}
+                disabled={downloading || !sourceFileAvailable}
+              >
+                {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                下载原文件
+              </Button>
+            </div>
+          </div>
+
+          <div ref={viewportRef} className="flex-1 px-6 py-4">
+            {state === "loading" || state === "idle" ? (
+              <div className="space-y-4">
+                <Skeleton className="h-5 w-48" />
+                <Skeleton className="h-[520px] w-full rounded-xl" />
+              </div>
+            ) : null}
+
+            {state === "ready" && previewKind === "pdf" && binaryUrl ? (
+              <Suspense
+                fallback={
+                  <div className="flex h-[520px] items-center justify-center text-sm text-muted-foreground">
+                    正在加载 PDF 组件…
+                  </div>
+                }
+              >
+                <PdfPageViewer
+                  url={binaryUrl}
+                  headers={{}}
+                  pageNumber={pageNumber}
+                  pageWidth={pageWidth}
+                  title={title}
+                  onDocumentLoadSuccess={handlePdfLoadSuccess}
+                  onDocumentLoadError={handlePdfLoadError}
+                />
+              </Suspense>
+            ) : null}
+
+            {state === "ready" && previewKind === "image" && binaryUrl ? (
+              <div className="flex min-h-[520px] items-center justify-center overflow-auto rounded-lg bg-slate-50 p-4">
+                <img
+                  src={binaryUrl}
+                  alt={title}
+                  className="max-h-[68vh] max-w-full rounded-md object-contain shadow-sm"
+                />
+              </div>
+            ) : null}
+
+            {state === "ready" && previewKind === "text" && textPreview ? (
+              <div className="overflow-hidden rounded-lg border border-border-faint bg-slate-50">
+                {textPreview.truncated ? (
+                  <div className="border-b border-border-faint px-4 py-2 text-xs text-muted-foreground">
+                    文本较长，当前仅显示前 200 KB。
+                  </div>
+                ) : null}
+                <div className="max-h-[68vh] overflow-auto p-4">
+                  <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-6 text-foreground">
+                    {textPreview.content}
+                  </pre>
+                </div>
+              </div>
+            ) : null}
+
+            {state === "unsupported" ? (
+              <Alert>
+                <AlertCircle className="size-4" />
+                <AlertTitle>当前文件类型暂不支持在线预览</AlertTitle>
+                <AlertDescription>
+                  可以继续使用上方的“下载原文件”按钮查看该文件。
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {state === "error" ? (
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" />
+                <AlertTitle>预览加载失败</AlertTitle>
+                <AlertDescription>{errorText || "请稍后重试，或直接下载原文件查看。"}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

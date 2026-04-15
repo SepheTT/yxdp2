@@ -71,6 +71,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Check storage guardrails
+        run: python3 tools/check_storage_guard.py
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

@@ -174,12 +174,14 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertEqual(payload["authoring_bundle"]["section_schema"]["schema_id"], "bundle-schema")
 
     @patch("app.api.v1.chart_studio.publish_version", return_value=[])
+    @patch("app.api.v1.chart_studio.execute")
     @patch("app.api.v1.chart_studio._check_skill_write_access")
     @patch("app.api.v1.chart_studio.fetch_one")
     def test_publish_chart_skill_validates_runtime_bundle_when_legacy_fields_empty(
         self,
         mock_fetch_one,
         mock_check_access,
+        mock_execute,
         mock_publish_version,
     ) -> None:
         from app.api.v1.chart_studio import publish_chart_skill
@@ -199,12 +201,17 @@ class ChartStudioPhase5Tests(unittest.TestCase):
                 "clinical_intent": "legacy intent",
                 "logic_notes": "legacy notes",
             },
-            {"sandbox_run_id": "sb-1", "passed": 1},
+            None,
+            None,
         ]
 
         response = publish_chart_skill("skill-1", conn=object(), current_user=_admin_user())
         self.assertEqual(response["data"]["version_id"], "ver-1")
         mock_publish_version.assert_called_once()
+        sql_calls = mock_execute.call_args_list
+        self.assertEqual(len(sql_calls), 1)
+        self.assertIn("INSERT INTO sandbox_runs", sql_calls[0].args[1])
+        self.assertIsNone(sql_calls[0].args[2][2])
 
     @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-event")
     @patch("app.api.v1.chart_studio.create_skill", return_value="skill-event")

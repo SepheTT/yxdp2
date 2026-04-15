@@ -14,6 +14,14 @@ import {
   getWorkflowRunStatusVariant,
 } from "./workflow-run-presenters";
 
+function getRuntimeModeLabel(mode?: string | null): string | null {
+  if (!mode) return null;
+  if (mode === "default") return "标准";
+  if (mode === "deep_agent") return "深度代理";
+  if (mode === "workflow") return "流程";
+  return mode;
+}
+
 type WorkflowRunOverlayPanelProps = {
   recentWorkflowRuns: GeneralTaskAuditItem[];
   recentRunsLoading: boolean;
@@ -46,7 +54,7 @@ export function WorkflowRunOverlayPanel({
   return (
     <PageSectionCard
       title="历史运行"
-      description="选一条最近运行，把执行状态直接投到画布和右侧 quick edit 里。运行中的 workflow 会自动刷新。"
+      description="选一条最近运行，把执行状态同步到画布和右侧面板里。运行中的流程会自动刷新。"
       action={(
         <div className="flex gap-2">
           <Button variant="ghost" size="sm" onClick={onReload}>
@@ -62,7 +70,7 @@ export function WorkflowRunOverlayPanel({
         </div>
       )}
     >
-      <div className="space-y-4 px-6 py-5">
+      <div className="space-y-3 px-5 py-4">
         {recentRunsError ? (
           <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
             {recentRunsError}
@@ -70,13 +78,15 @@ export function WorkflowRunOverlayPanel({
         ) : null}
 
         {selectedRunOverlaySummary || selectedRunOverlayDetail ? (
-          <div className="space-y-3 rounded-lg border border-info-border bg-info-bg/30 px-4 py-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="info">当前覆盖层</Badge>
-              <Badge variant={getWorkflowRunStatusVariant(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}>
-                {getWorkflowRunStatusLabel(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}
-              </Badge>
-              <span className="text-xs text-muted-foreground">{selectedRunOverlayLabel}</span>
+          <div className="space-y-2 rounded-lg border border-info-border bg-info-bg/30 px-3 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Badge variant="info">当前回放</Badge>
+                <Badge variant={getWorkflowRunStatusVariant(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}>
+                  {getWorkflowRunStatusLabel(selectedRunOverlaySummary?.status ?? selectedRunOverlayDetail?.status)}
+                </Badge>
+                <span className="truncate text-xs text-muted-foreground">{selectedRunOverlayLabel}</span>
+              </div>
               {formatWorkflowRunDuration(selectedRunOverlaySummary?.duration_ms ?? selectedRunOverlayDetail?.duration_ms) ? (
                 <span className="text-xs text-muted-foreground">
                   {formatWorkflowRunDuration(selectedRunOverlaySummary?.duration_ms ?? selectedRunOverlayDetail?.duration_ms)}
@@ -87,7 +97,7 @@ export function WorkflowRunOverlayPanel({
             {selectedRunOverlayLoading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
-                正在加载这次 workflow 运行的详细轨迹...
+                正在加载这次流程运行的详细轨迹...
               </div>
             ) : selectedRunOverlayError ? (
               <div className="rounded-lg border border-danger-border bg-danger-bg px-3 py-3 text-sm text-danger-fg">
@@ -97,13 +107,13 @@ export function WorkflowRunOverlayPanel({
               <WorkflowTracePanel trace={selectedRunOverlayDetail.workflow_trace} mode="summary" />
             ) : (
               <div className="rounded-lg border border-border-faint bg-background px-3 py-3 text-sm text-muted-foreground">
-                这次运行暂时没有可投到画布上的逐步轨迹；如果是刚发起的运行，等待一会儿后会自动刷新。
+                这次运行暂时还没有可展示到画布上的执行记录；如果是刚发起的运行，等待一会儿后会自动刷新。
               </div>
             )}
           </div>
         ) : (
           <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
-            还没有选中运行覆盖层。可以从下面最近运行里选一条，把执行状态投到画布节点上。
+            还没有选中要查看的运行记录。可以从下面最近运行里选一条，把执行状态同步到画布节点上。
           </div>
         )}
 
@@ -116,7 +126,7 @@ export function WorkflowRunOverlayPanel({
 
         {!recentRunsLoading && recentWorkflowRuns.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-sm text-muted-foreground">
-            这个 workflow 还没有历史运行。发布并跑过一次后，就可以把运行轨迹覆盖到画布上。
+            这个流程还没有历史运行。发布并跑过一次后，就可以把运行轨迹覆盖到画布上。
           </div>
         ) : null}
 
@@ -126,13 +136,13 @@ export function WorkflowRunOverlayPanel({
               <label className="text-xs font-medium text-muted-foreground">最近运行</label>
               <span className="text-xs text-muted-foreground">{recentWorkflowRuns.length} 条</span>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {recentWorkflowRuns.map((run) => (
                 <button
                   key={run.run_id}
                   type="button"
                   className={cn(
-                    "flex w-full items-start gap-3 rounded-lg border px-3 py-3 text-left transition-colors",
+                    "flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors",
                     selectedRunOverlayId === run.run_id
                       ? "border-info-border bg-info-bg/30"
                       : "border-border-faint bg-background hover:bg-secondary",
@@ -144,12 +154,12 @@ export function WorkflowRunOverlayPanel({
                       <Badge variant={getWorkflowRunStatusVariant(run.status)}>
                         {getWorkflowRunStatusLabel(run.status)}
                       </Badge>
-                      {run.runtime_mode ? <Badge variant="outline">{run.runtime_mode}</Badge> : null}
+                      {getRuntimeModeLabel(run.runtime_mode) ? <Badge variant="outline">{getRuntimeModeLabel(run.runtime_mode)}</Badge> : null}
                       <span className="text-xs text-muted-foreground">
                         {formatWorkflowRunTimestamp(run.created_at)}
                       </span>
                     </div>
-                    <div className="font-mono text-xs text-foreground">{run.run_id.slice(0, 8)}</div>
+                    <div className="font-mono text-[11px] text-foreground/80">#{run.run_id.slice(0, 8)}</div>
                     {run.error_text ? (
                       <p className="line-clamp-2 text-xs text-danger-fg">{run.error_text}</p>
                     ) : (

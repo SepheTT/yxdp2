@@ -105,14 +105,14 @@ export default function ChartSkillListPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "创作中心", href: "/skill-studio" },
           { label: "病历工作台" },
         ]}
       />
       <Main>
         <div className="mb-4 flex items-center justify-between">
           <div>
-            <h2 className="text-xl font-bold">临床技能工作台</h2>
+            <h2 className="text-xl font-bold">病历工作台</h2>
             <p className="text-caption-light text-muted-foreground mt-0.5">
               创建和管理病例型与事件触发型临床技能
             </p>

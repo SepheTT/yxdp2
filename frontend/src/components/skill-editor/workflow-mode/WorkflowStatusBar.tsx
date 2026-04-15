@@ -56,7 +56,7 @@ export function WorkflowStatusBar({
         </StatusItem>
 
         <StatusItem icon={<AlertTriangle className="h-4 w-4" />} label="就绪度">
-          {issueCount > 0 ? <Badge variant="danger">待补齐 {issueCount}</Badge> : <Badge variant="success">结构完整</Badge>}
+          {issueCount > 0 ? <Badge variant="danger">待补齐 {issueCount}</Badge> : <Badge variant="success">已准备好</Badge>}
           {warningCount > 0 ? <Badge variant="warning">提醒 {warningCount}</Badge> : null}
         </StatusItem>
 

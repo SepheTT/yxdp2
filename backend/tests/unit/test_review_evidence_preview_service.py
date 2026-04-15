@@ -7,6 +7,20 @@ from unittest.mock import MagicMock, patch
 
 
 class TestReviewEvidencePreviewService(unittest.TestCase):
+    def test_require_existing_file_masks_malformed_storage_key_as_not_found(self) -> None:
+        from app.core.storage import StorageKeyError
+        from app.services.review_evidence_preview_service import (
+            ReviewEvidencePreviewNotFound,
+            _require_existing_file,
+        )
+
+        with patch(
+            "app.services.review_evidence_preview_service.require_local_path",
+            side_effect=StorageKeyError("STORAGE_KEY_MUST_BE_RELATIVE"),
+        ):
+            with self.assertRaises(ReviewEvidencePreviewNotFound):
+                _require_existing_file({"storage_backend": "local", "storage_key": "/bad/path.pdf"})
+
     @patch("app.services.review_evidence_preview_service.check_review_read_access", return_value=None)
     @patch("app.services.review_evidence_preview_service.fetch_one")
     def test_resolve_review_kb_evidence_chunk_success(
@@ -63,6 +77,65 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
         self.assertEqual(result["source_chunk_id"], "kb-chunk-1")
         self.assertEqual(result["page_no"], 12)
         self.assertEqual(result["chunk_text"], "完整 chunk 文本")
+        self.assertTrue(result["original_preview_available"])
+
+    @patch("app.services.review_evidence_preview_service.check_review_read_access", return_value=None)
+    @patch("app.services.review_evidence_preview_service.fetch_one")
+    def test_resolve_review_kb_evidence_chunk_uses_storage_key_suffix_for_preview_flag(
+        self,
+        mock_fetch_one,
+        _mock_acl,
+    ) -> None:
+        from app.services.review_evidence_preview_service import resolve_review_kb_evidence_chunk
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            pdf_path = Path(tmp_dir) / "evidence.bin"
+            pdf_path.write_bytes(b"%PDF-1.4 test")
+
+            mock_fetch_one.side_effect = [
+                {
+                    "evidence_id": "ev-1",
+                    "source_id": "doc-kb-1",
+                    "source_chunk_id": "kb-chunk-1",
+                    "doc_title": "卒中指南",
+                    "doc_version": "2024",
+                    "page_no": 12,
+                    "paragraph_id": "p12_3",
+                    "quote_text": "引用摘录",
+                },
+                {
+                    "kb_chunk_id": "kb-chunk-1",
+                    "doc_id": "doc-kb-1",
+                    "page_no": 12,
+                    "paragraph_id": "p12_3",
+                    "chunk_text": "完整 chunk 文本",
+                },
+                {"exists": 1},
+                {
+                    "file_id": "file-kb-1",
+                    "storage_backend": "local",
+                    "storage_key": "uploads/file-kb-1.pdf",
+                    "stored_path": None,
+                    "original_name": None,
+                    "file_sha256": "a" * 64,
+                    "file_size_bytes": pdf_path.stat().st_size,
+                },
+            ]
+
+            with patch(
+                "app.services.review_evidence_preview_service.require_local_path",
+                return_value=pdf_path,
+            ):
+                result = resolve_review_kb_evidence_chunk(
+                    MagicMock(),
+                    run_id="run-1",
+                    evidence_id="ev-1",
+                    user_id="viewer-1",
+                    role="viewer",
+                    department=None,
+                    is_department_head=False,
+                )
+
         self.assertTrue(result["original_preview_available"])
 
     @patch("app.services.review_evidence_preview_service.check_review_read_access", return_value=None)
@@ -142,6 +215,7 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
         self.assertEqual(result["content_type"], "application/pdf")
         self.assertEqual(result["content_length"], file_size)
         self.assertEqual(result["etag"], "\"kb-doc-kb-1-bbbbbbbbbbbb\"")
+        self.assertEqual(result["resolved_path"], str(pdf_path))
 
     @patch("app.services.review_evidence_preview_service.check_review_read_access", return_value=None)
     @patch("app.services.review_evidence_preview_service.fetch_one")
@@ -179,6 +253,49 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
         self.assertEqual(result["source_id"], "file-case-1")
         self.assertEqual(result["preview_supported"], "pdf")
         self.assertEqual(result["etag"], "\"case-file-case-1-cccccccccccc\"")
+        self.assertEqual(result["resolved_path"], str(pdf_path))
+
+    @patch("app.services.review_evidence_preview_service.check_review_read_access", return_value=None)
+    @patch("app.services.review_evidence_preview_service.fetch_one")
+    def test_resolve_review_document_source_uses_storage_key_suffix_when_name_missing(
+        self,
+        mock_fetch_one,
+        _mock_acl,
+    ) -> None:
+        from app.services.review_evidence_preview_service import resolve_review_document_source
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            pdf_path = Path(tmp_dir) / "fallback.pdf"
+            pdf_path.write_bytes(b"%PDF-1.4 fallback")
+
+            mock_fetch_one.return_value = {
+                "file_id": "file-case-2",
+                "storage_backend": "local",
+                "storage_key": "uploads/file-case-2.pdf",
+                "stored_path": None,
+                "original_name": None,
+                "file_sha256": "d" * 64,
+                "file_size_bytes": pdf_path.stat().st_size,
+            }
+
+            with patch(
+                "app.services.review_evidence_preview_service.require_local_path",
+                return_value=pdf_path,
+            ):
+                result = resolve_review_document_source(
+                    MagicMock(),
+                    run_id="run-1",
+                    source_kind="case",
+                    source_id="file-case-2",
+                    user_id="viewer-1",
+                    role="viewer",
+                    department=None,
+                    is_department_head=False,
+                )
+
+        self.assertEqual(result["content_type"], "application/pdf")
+        self.assertEqual(result["preview_supported"], "pdf")
+        self.assertEqual(result["original_name"], "file-case-2.pdf")
 
     def test_etag_matches_accepts_exact_and_weak_tokens(self) -> None:
         from app.services.review_evidence_preview_service import etag_matches

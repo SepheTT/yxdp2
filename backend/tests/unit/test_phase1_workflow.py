@@ -50,8 +50,23 @@ class Phase1WorkflowTests(unittest.TestCase):
         with get_conn() as conn:
             execute(
                 conn,
-                "INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
-                (file_id, name, str(path), "sha", path.stat().st_size, utc_now_iso()),
+                """
+                INSERT INTO files(
+                  file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+                  file_sha256, file_size_bytes, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    file_id,
+                    name,
+                    str(path),
+                    "local",
+                    f"uploads/{file_id}.pdf",
+                    "available",
+                    "sha",
+                    path.stat().st_size,
+                    utc_now_iso(),
+                ),
             )
             conn.commit()
 

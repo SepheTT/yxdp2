@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 import mimetypes
 import urllib.parse
@@ -11,8 +12,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.deps import get_db, get_user_id, require_role
-from app.core.config import normalize_stored_path
 from app.core.database import fetch_all, fetch_one
+from app.core.storage import StorageKeyError, require_local_path
 from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.schemas.common import fail, ok
@@ -36,6 +37,23 @@ from app.services.kb_service import (
 from app.services.upload_service import save_uploaded_files
 
 router = APIRouter(tags=["kb"])
+logger = logging.getLogger(__name__)
+
+
+def _display_name_for_file(file_row: dict) -> str:
+    original_name = str(file_row.get("original_name") or "").strip()
+    if original_name:
+        return original_name
+
+    storage_key = str(file_row.get("storage_key") or "").strip()
+    if storage_key:
+        return Path(storage_key).name
+
+    stored_path = str(file_row.get("stored_path") or "").strip()
+    if stored_path:
+        return stored_path.replace("\\", "/").rsplit("/", 1)[-1]
+
+    return "document"
 
 
 # ─── Feature gate ────────────────────────────────────────────────────
@@ -274,18 +292,21 @@ def download_kb_document(
 
     file_row = fetch_one(
         conn,
-        "SELECT stored_path, original_name FROM files WHERE file_id = %s",
+        "SELECT storage_backend, storage_key, stored_path, original_name FROM files WHERE file_id = %s",
         (doc["source_file_id"],),
     )
     if not file_row:
         raise HTTPException(status_code=404, detail="文件记录不存在")
 
-    stored_path = normalize_stored_path(file_row["stored_path"])
-    file_path = Path(stored_path)
+    try:
+        file_path = require_local_path(file_row)
+    except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        logger.warning("Failed to resolve KB source file for download", exc_info=exc)
+        raise HTTPException(status_code=404, detail="原始文件已丢失")
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="原始文件已丢失")
 
-    original_name = file_row.get("original_name") or "document"
+    original_name = _display_name_for_file(file_row)
     content_type = mimetypes.guess_type(original_name)[0] or "application/octet-stream"
 
     # ASCII-safe fallback + RFC 5987 filename*
@@ -299,7 +320,7 @@ def download_kb_document(
     encoded_name = urllib.parse.quote(original_name)
 
     return FileResponse(
-        path=stored_path,
+        path=str(file_path),
         media_type=content_type,
         headers={
             "Content-Disposition": (

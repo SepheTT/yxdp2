@@ -1187,9 +1187,11 @@ def _execute_preview_skill(args: Dict[str, Any], *, context: Any = None) -> str:
 
 def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
     """Resolve a file_id to stored_path + original_name with visibility check."""
+    from app.core.storage import require_local_path
     from app.core.database import fetch_one
     row = fetch_one(conn, """
-        SELECT f.file_id, f.stored_path, f.original_name, f.lifecycle_status,
+        SELECT f.file_id, f.stored_path, f.storage_backend, f.storage_key,
+               f.original_name, f.lifecycle_status,
                f.visibility_scope, f.owner_user_id
         FROM files f
         WHERE f.file_id = %s AND f.lifecycle_status = 'active'
@@ -1199,9 +1201,8 @@ def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
     # Visibility check: system files visible to all, user/default files visible to all, others only to owner
     if row["visibility_scope"] == "user" and row["owner_user_id"] not in (user_id, "default"):
         raise ValueError(f"No access to file: {file_id}")
-    from app.core.config import normalize_stored_path
     d = dict(row)
-    d["stored_path"] = normalize_stored_path(d.get("stored_path", ""))
+    d["stored_path"] = str(require_local_path(d))
     return d
 
 
@@ -1331,16 +1332,21 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                             # data_source → PG table import (Stage II)
                             try:
                                 file_info = _resolve_file_for_preview(conn, file_id=fid, user_id=user_id)
-                                stored_path = file_info["stored_path"]
                                 original_name = file_info["original_name"]
-                                suffix = Path(stored_path).suffix.lower()
+                                file_name = str(
+                                    original_name
+                                    or file_info.get("storage_key")
+                                    or file_info.get("stored_path")
+                                    or ""
+                                )
+                                suffix = Path(file_name).suffix.lower()
                                 if suffix in (".csv", ".tsv"):
                                     from app.services.data_table_service import import_csv_as_table
                                     imported = import_csv_as_table(
                                         conn,
                                         skill_id,
                                         fid,
-                                        stored_path,
+                                        file_info,
                                         original_name,
                                         owner_user_id=user_id,
                                     )
@@ -1350,7 +1356,7 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                                         conn,
                                         skill_id,
                                         fid,
-                                        stored_path,
+                                        file_info,
                                         original_name,
                                         owner_user_id=user_id,
                                     )
@@ -1818,7 +1824,7 @@ async def api_studio_ai_create(
             for fid in req.file_ids[:settings.studio_max_files]:
                 try:
                     file_info = _resolve_file_for_preview(conn, file_id=fid, user_id=user_id)
-                    structure = read_file_structure(file_info["stored_path"])
+                    structure = read_file_structure(file_info)
                     structure["file_id"] = fid
                     structure["original_name"] = file_info["original_name"]
                     file_structures.append(structure)

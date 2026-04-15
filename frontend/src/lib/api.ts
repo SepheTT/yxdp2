@@ -1943,7 +1943,7 @@ export async function createSandboxRun(payload: SandboxRunPayload): Promise<Sand
 export type LatestSandboxRun = {
   sandbox_run_id: string;
   skill_version_id: string;
-  test_file_id: string;
+  test_file_id: string | null;
   run_mode: string;
   passed: boolean;
   response: SandboxRunResult;
@@ -3143,6 +3143,13 @@ export type LibraryFile = {
   index_status: string | null;
   is_searchable: boolean;
   graph_status: string | null;
+  storage_backend?: "local" | "virtual" | "s3" | "oss" | "minio" | string | null;
+  storage_key?: string | null;
+  storage_status?: "available" | "missing" | "unknown" | string | null;
+  storage_last_checked_at?: string | null;
+  storage_missing_detected_at?: string | null;
+  stored_file_exists?: boolean | null;
+  stored_file_error?: string | null;
 };
 
 export type LibraryFileListResponse = {
@@ -3186,6 +3193,14 @@ export type FileReferences = {
   review_count: number;
 };
 
+export type LibraryFileTextPreview = {
+  file_id: string;
+  original_name: string;
+  content_type: string;
+  content: string;
+  truncated: boolean;
+};
+
 export type LibraryDuplicateFile = {
   file_id: string;
   original_name: string;
@@ -3202,7 +3217,8 @@ export type LibraryDuplicateFile = {
   review_count: number;
   reference_count: number;
   recommended_keep: boolean;
-  stored_file_exists: boolean;
+  stored_file_exists: boolean | null;
+  stored_file_error?: string | null;
 };
 
 export type LibraryDuplicateGroup = {
@@ -3232,6 +3248,69 @@ export type LibraryDuplicateCleanupResponse = {
     file_sha256: string;
     kept_file_id: string;
   }>;
+};
+
+export type LibraryStorageIntegrityRun = {
+  scan_run_id?: string;
+  scan_mode: "manual" | "scheduled" | "pre_cutover" | string;
+  started_at: string;
+  ended_at?: string | null;
+  total_files: number;
+  missing_count: number;
+  newly_missing_count: number;
+  notes: Record<string, unknown>;
+};
+
+export type LibraryStorageIntegrityOverview = {
+  summary: {
+    active_local_files: number;
+    available_files: number;
+    missing_files: number;
+    unknown_files: number;
+    virtual_files: number;
+  };
+  latest_scan: LibraryStorageIntegrityRun | null;
+  recent_runs: LibraryStorageIntegrityRun[];
+  baseline_scan: LibraryStorageIntegrityRun | null;
+  maintenance_in_progress: boolean;
+};
+
+export type LibraryStorageIntegrityScanResult = {
+  scan_mode: "manual" | "scheduled" | "pre_cutover" | string;
+  started_at: string;
+  ended_at: string;
+  total_files: number;
+  missing_count: number;
+  newly_missing_count: number;
+  notes: Record<string, unknown>;
+  scan_run_recorded?: boolean;
+  scan_run_record_error?: string;
+  gate?: {
+    passes: boolean;
+    expected_missing: number | null;
+    tolerance: number | null;
+    baseline_scan_run_id?: string | null;
+    reason: string;
+  };
+};
+
+export type LibraryStorageIntegrityArchiveResult = {
+  archived_count: number;
+  healed_count?: number;
+  reason_counts: Record<string, number>;
+  healed_files_sample?: Array<{
+    file_id: string;
+    original_name?: string | null;
+    source_channel?: string | null;
+    healed_storage_key?: string | null;
+  }>;
+  archived_files_sample: Array<{
+    file_id: string;
+    original_name?: string | null;
+    source_channel?: string | null;
+    reason: string;
+  }>;
+  archived_at: string;
 };
 
 export async function listLibraryFiles(
@@ -3305,6 +3384,43 @@ export async function getFileReferences(fileId: string): Promise<FileReferences>
   });
 }
 
+export function getLibraryFileDownloadUrl(fileId: string, options?: { inline?: boolean }): string {
+  const search = options?.inline ? "?inline=1" : "";
+  return `${API_BASE}/library/files/${encodeURIComponent(fileId)}/download${search}`;
+}
+
+export async function fetchLibraryFileBlob(
+  fileId: string,
+  options?: { inline?: boolean },
+): Promise<Blob> {
+  const response = await fetch(getLibraryFileDownloadUrl(fileId, options), {
+    headers: libraryHeaders(),
+  });
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+  return response.blob();
+}
+
+export async function downloadLibraryFile(
+  fileId: string,
+  suggestedName?: string,
+): Promise<void> {
+  const blob = await fetchLibraryFileBlob(fileId);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = suggestedName || "file";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export async function getLibraryFileTextPreview(fileId: string): Promise<LibraryFileTextPreview> {
+  return requestJson<LibraryFileTextPreview>(`/library/files/${fileId}/text-preview`, {
+    headers: libraryHeaders(),
+  });
+}
+
 export async function listLibraryDuplicateGroups(): Promise<LibraryDuplicateGroupsResponse> {
   return requestJson<LibraryDuplicateGroupsResponse>("/library/duplicates", {
     headers: libraryHeaders(),
@@ -3332,6 +3448,37 @@ export async function reprocessLibraryFile(fileId: string): Promise<{
     method: "POST",
     headers: libraryHeaders(),
     body: JSON.stringify({}),
+  });
+}
+
+export async function getLibraryStorageIntegrityOverview(): Promise<LibraryStorageIntegrityOverview> {
+  return requestJson<LibraryStorageIntegrityOverview>("/library/storage-integrity", {
+    headers: libraryHeaders(),
+  });
+}
+
+export async function runLibraryStorageIntegrityScan(payload?: {
+  scan_mode?: "manual" | "scheduled" | "pre_cutover";
+  recent_grace_minutes?: number;
+  phase?: "baseline" | "cutover";
+  allowed_residual_missing?: number;
+  notes?: Record<string, unknown>;
+}): Promise<LibraryStorageIntegrityScanResult> {
+  return requestJson<LibraryStorageIntegrityScanResult>("/library/storage-integrity/scan", {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify(payload ?? {}),
+  });
+}
+
+export async function archiveStrictIncompatibleLibraryFiles(payload?: {
+  confirm?: boolean;
+  sample_limit?: number;
+}): Promise<LibraryStorageIntegrityArchiveResult> {
+  return requestJson<LibraryStorageIntegrityArchiveResult>("/library/storage-integrity/archive-strict-incompatible", {
+    method: "POST",
+    headers: libraryHeaders(),
+    body: JSON.stringify(payload ?? {}),
   });
 }
 

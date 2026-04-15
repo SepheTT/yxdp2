@@ -17,9 +17,12 @@ from zipfile import BadZipFile, ZipFile
 
 from app.core.config import get_settings
 from app.core.database import utc_now_iso
+from app.core.storage import require_local_path
 from app.services.document_report_service import assemble_document_report
 from app.services.document_runtime_service import build_document_scan_bundle
 from app.services.general_agent_runtime_service import (
+    _collect_stage_file_warnings,
+    _iter_promptable_files,
     DeepAgentError,
     _persist_artifacts,
     cleanup_staged_dir,
@@ -93,12 +96,36 @@ def _is_blocked_legacy_scan_structure_command(command: str, version_meta: dict[s
 
 
 def _runtime_file_display_name(file_meta: dict[str, Any]) -> str:
+    legacy_name = str(file_meta.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
     return str(
         file_meta.get("_staged_name")
         or file_meta.get("original_name")
-        or Path(str(file_meta.get("stored_path") or "")).name
+        or Path(str(file_meta.get("storage_key") or "")).name
+        or legacy_name
         or "uploaded-file"
     )
+
+
+def _resolve_runtime_file_path(file_meta: dict[str, Any]) -> Path:
+    if file_meta.get("storage_key") or file_meta.get("storage_backend"):
+        return require_local_path(file_meta)
+    raw_path = str(file_meta.get("runtime_path") or "").strip()
+    if not raw_path and file_meta.get("_carry_over"):
+        raw_path = str(file_meta.get("stored_path") or "").strip()
+    if not raw_path:
+        raise ValueError("file_meta missing storage_backend/storage_key/runtime_path")
+    path = Path(raw_path)
+    if not path.is_absolute():
+        raise ValueError("runtime file path must be absolute")
+    resolved = path.resolve()
+    settings = get_settings()
+    allowed_roots = (
+        Path(settings.storage_root).resolve(strict=False),
+        Path(settings.sandbox_staged_dir).resolve(strict=False),
+    )
+    if not any(resolved.is_relative_to(root) for root in allowed_roots):
+        raise ValueError("runtime_path outside managed storage")
+    return resolved
 
 
 def _load_version_meta_object(version_meta: dict[str, Any], field_name: str) -> dict[str, Any] | None:
@@ -370,7 +397,7 @@ def _infer_tool_runtime_strategy(
     if ppt_file is None:
         return strategy
 
-    path = Path(str(ppt_file.get("stored_path") or "")).resolve()
+    path = _resolve_runtime_file_path(ppt_file)
     size_bytes: int | None = None
     slide_count: int | None = None
     try:
@@ -701,13 +728,13 @@ def _build_tool_runtime_prompt(
     has_node = "node_runtime" in capabilities
 
     file_lines = [
-        f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"
-        for bf in bound_files
+        f"- /input/{_runtime_file_display_name(bf)}"
+        for bf in _iter_promptable_files(bound_files)
     ]
     if runtime_files:
         file_lines.extend(
-            f"- /input/{rf.get('_staged_name') or rf.get('original_name', Path(rf['stored_path']).name)}  [用户上传]"
-            for rf in runtime_files
+            f"- /input/{_runtime_file_display_name(rf)}  [用户上传]"
+            for rf in _iter_promptable_files(runtime_files)
         )
     file_listing = "\n".join(file_lines) or "- /input 目录当前为空"
     entrypoint_hints = version_meta.get("entrypoint_hints") or []
@@ -889,6 +916,9 @@ def run_tool_runtime_agent(
 
     sandbox_session_id = str(uuid.uuid4())
     warnings: list[str] = []
+    warnings.extend(_collect_stage_file_warnings(bound_files, label="bound"))
+    if runtime_files:
+        warnings.extend(_collect_stage_file_warnings(runtime_files, label="runtime"))
     trace_steps: list[dict[str, Any]] = []
     artifacts: list[dict] = []
     total_start = time.monotonic()

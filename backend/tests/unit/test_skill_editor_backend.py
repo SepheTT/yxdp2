@@ -248,6 +248,23 @@ class TestDeepAgentTemplateResolution(unittest.TestCase):
         self.assertIn("/input/contacts.csv", resolved)
         self.assertIn("张三", resolved)
 
+    def test_auto_injects_storage_key_filename_for_deep_agent(self):
+        from app.api.v1.skill_test import _resolve_prompt_template
+
+        resolved = _resolve_prompt_template(
+            "读取 {{file_path}}",
+            {},
+            runtime_mode="deep_agent",
+            bound_files=[{
+                "file_id": "f1",
+                "storage_key": "uploads/runtime/report.pdf",
+                "stored_path": None,
+                "original_name": None,
+            }],
+        )
+
+        self.assertIn("/input/report.pdf", resolved)
+
 
 # ─── api_list_models endpoint test ───────────────────────────────────
 
@@ -974,6 +991,48 @@ class TestSandboxRunsLatest(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         data = resp.json()["data"]
         self.assertEqual(data["response"], {})
+
+
+class TestSandboxRunsCreate(unittest.TestCase):
+    """Test the POST /sandbox/runs endpoint."""
+
+    def _make_client(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+
+        from app.api.v1.sandbox import router
+
+        app = FastAPI()
+        app.include_router(router)
+        return TestClient(app, raise_server_exceptions=False)
+
+    @patch("app.api.v1.sandbox.logger")
+    @patch("app.api.v1.sandbox.run_sandbox")
+    @patch("app.api.v1.sandbox.get_db")
+    def test_returns_400_when_test_file_is_not_resolvable(
+        self,
+        mock_get_db,
+        mock_run_sandbox,
+        mock_logger,
+    ):
+        from app.core.storage import FileResolverError
+
+        mock_get_db.return_value = MagicMock()
+        mock_run_sandbox.side_effect = FileResolverError("STRICT_MODE_REQUIRES_STORAGE_KEY")
+
+        client = self._make_client()
+        resp = client.post(
+            "/sandbox/runs",
+            json={
+                "skill_version_id": "sv-123",
+                "test_file_id": "file-123",
+                "run_mode": "quick",
+            },
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "STRICT_MODE_REQUIRES_STORAGE_KEY")
+        mock_logger.warning.assert_called_once()
 
 
 class TestSandboxStateBuilder(unittest.TestCase):

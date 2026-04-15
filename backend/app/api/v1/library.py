@@ -4,22 +4,31 @@ and file-bindings facade for Skill ↔ File binding.
 Upload:  POST /api/v1/library/files/upload
 Files:   GET /files, GET /files/{id}, PATCH /files/{id}, DELETE /files/{id}
          GET /files/{id}/references, POST /files/{id}/reprocess
+         GET /files/{id}/download, GET /files/{id}/text-preview
 Folders: GET /folders, POST /folders, PATCH /folders/{id}, DELETE /folders/{id}
 Bindings: GET /skills/{id}/file-bindings, POST /skills/{id}/file-bindings,
           DELETE /skills/{id}/file-bindings/{bid}
 """
 from __future__ import annotations
 
+import logging
 import re
-from pathlib import PurePosixPath
-from typing import Optional
+import mimetypes
+import urllib.parse
+from pathlib import Path, PurePosixPath
+from typing import Any, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, UploadFile
-from pydantic import BaseModel
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
+from app.core.storage import StorageKeyError, require_local_path
+from app.core.advisory_locks import StorageMaintenanceLocked
 from app.schemas.auth import CurrentUser
 from app.schemas.common import fail, ok
+
+logger = logging.getLogger(__name__)
 
 
 def _assert_skill_access(conn, skill_id: str, current_user: CurrentUser) -> None:
@@ -46,6 +55,13 @@ from app.services.ingest_service import (
     extract_inline_context,
     store_inline_context,
 )
+from app.services.storage_integrity_service import (
+    archive_strict_incompatible_files,
+    build_storage_scan_notes,
+    get_storage_integrity_overview,
+    scan_storage_integrity,
+    StorageIntegrityScanNotesError,
+)
 from app.services.library_file_service import (
     archive_duplicate_file_groups,
     get_file_or_raise,
@@ -54,6 +70,7 @@ from app.services.library_file_service import (
     list_library_files,
     patch_library_file,
     reprocess_file,
+    _serialize_library_file_row,
     soft_delete_file,
 )
 from app.services.library_folder_service import (
@@ -320,9 +337,15 @@ def upload_library_files(
     # Chat PDF uses text_layer_only (pymupdf, <1s); Library uses full adaptive (may OCR).
     # Commit after each file so results survive even if client disconnects.
     for rec in result.uploaded:
-        is_pdf = rec["stored_path"].lower().endswith(".pdf")
+        file_name = str(
+            rec.get("original_name")
+            or rec.get("storage_key")
+            or rec.get("stored_path")
+            or ""
+        )
+        is_pdf = Path(file_name).suffix.lower() == ".pdf"
         pdf_mode = "text_layer_only" if (is_chat_upload and is_pdf) else "legacy"
-        inline_ctx = extract_inline_context(rec["stored_path"], pdf_mode=pdf_mode)
+        inline_ctx = extract_inline_context(require_local_path(rec), pdf_mode=pdf_mode)
         if inline_ctx:
             store_inline_context(conn, file_id=rec["file_id"], inline_context=inline_ctx)
             conn.commit()
@@ -333,7 +356,13 @@ def upload_library_files(
     enqueue_failed: list[dict] = []
     enqueue_failed_file_ids: set[str] = set()
     for rec in result.uploaded:
-        is_pdf = rec["stored_path"].lower().endswith(".pdf")
+        file_name = str(
+            rec.get("original_name")
+            or rec.get("storage_key")
+            or rec.get("stored_path")
+            or ""
+        )
+        is_pdf = Path(file_name).suffix.lower() == ".pdf"
         strategy_override = "adaptive" if (is_chat_upload and is_pdf) else None
         doc_meta = create_pending_kb_document(
             conn, file_record=rec, doc_type=effective_doc_type,
@@ -342,7 +371,7 @@ def upload_library_files(
         )
         try:
             enqueue_library_ingest(
-                conn, doc_id=doc_meta["doc_id"], stored_path=rec["stored_path"],
+                conn, doc_id=doc_meta["doc_id"],
             )
         except IngestEnqueueError:
             enqueue_failed.append({
@@ -401,6 +430,116 @@ def _parse_bool_form(value: Optional[str], *, default: bool) -> bool:
     return value.lower() in ("true", "1", "yes")
 
 
+_TEXT_PREVIEW_BYTES = 200_000
+_CONTENT_TYPE_FALLBACKS = {
+    ".md": "text/markdown",
+    ".markdown": "text/markdown",
+    ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".tsv": "text/tab-separated-values",
+    ".json": "application/json",
+    ".jsonl": "application/json",
+    ".yaml": "application/yaml",
+    ".yml": "application/yaml",
+    ".xml": "application/xml",
+    ".log": "text/plain",
+}
+_TEXT_PREVIEW_MIME_TYPES = {
+    "application/json",
+    "application/ld+json",
+    "application/xml",
+    "application/yaml",
+    "application/x-yaml",
+    "application/javascript",
+    "application/x-javascript",
+    "application/sql",
+}
+_TEXT_PREVIEW_EXTENSIONS = {
+    ".txt", ".md", ".markdown", ".csv", ".tsv", ".json", ".jsonl",
+    ".yaml", ".yml", ".xml", ".log", ".ini", ".cfg", ".conf",
+    ".py", ".js", ".jsx", ".ts", ".tsx", ".css", ".scss", ".html",
+    ".htm", ".sql", ".sh", ".bash", ".zsh",
+}
+
+def _display_name_for_file(row: dict) -> str:
+    original_name = str(row.get("original_name") or "").strip()
+    if original_name:
+        return original_name
+
+    storage_key = str(row.get("storage_key") or "").strip()
+    if storage_key:
+        return Path(storage_key).name
+
+    stored_path = str(row.get("stored_path") or "").strip()
+    if stored_path:
+        return stored_path.replace("\\", "/").rsplit("/", 1)[-1]
+
+    return "file"
+
+
+def _guess_library_content_type(original_name: str) -> str:
+    guessed = mimetypes.guess_type(original_name)[0]
+    if guessed:
+        return guessed
+    return _CONTENT_TYPE_FALLBACKS.get(Path(original_name).suffix.lower(), "application/octet-stream")
+
+
+def _build_content_disposition(original_name: str, disposition: str) -> str:
+    suffix = Path(original_name).suffix or ""
+    try:
+        original_name.encode("ascii")
+        ascii_fallback = original_name
+    except UnicodeEncodeError:
+        ascii_fallback = f"file{suffix}"
+    encoded_name = urllib.parse.quote(original_name)
+    return (
+        f'{disposition}; filename="{ascii_fallback}"; '
+        f"filename*=UTF-8''{encoded_name}"
+    )
+
+
+def _resolve_library_file_response(
+    conn,
+    *,
+    file_id: str,
+    user_id: str,
+    is_admin: bool,
+) -> tuple[dict, Path, str, str]:
+    try:
+        row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
+
+    try:
+        file_path = require_local_path(row)
+    except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        logger.warning("Failed to resolve library file for download/preview", exc_info=exc)
+        raise HTTPException(status_code=404, detail="FILE_MISSING")
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="FILE_MISSING")
+
+    original_name = _display_name_for_file(row)
+    content_type = _guess_library_content_type(original_name)
+    return row, file_path, original_name, content_type
+
+
+def _supports_text_preview(original_name: str, content_type: str) -> bool:
+    if content_type.startswith("text/"):
+        return True
+    if content_type in _TEXT_PREVIEW_MIME_TYPES:
+        return True
+    return Path(original_name).suffix.lower() in _TEXT_PREVIEW_EXTENSIONS
+
+
+def _decode_preview_text(raw: bytes) -> str:
+    for encoding in ("utf-8", "utf-8-sig", "gb18030", "gbk"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
 # ─── File list / detail ──────────────────────────────────────────────
 
 
@@ -442,12 +581,84 @@ class DuplicateCleanupBody(BaseModel):
     file_sha256: Optional[str] = None
 
 
+class StorageIntegrityScanBody(BaseModel):
+    scan_mode: str = "manual"
+    recent_grace_minutes: int = Field(default=5, ge=0, le=10080)
+    phase: Optional[str] = None
+    allowed_residual_missing: Optional[int] = None
+    notes: Optional[dict[str, Any]] = None
+
+
+class StorageIntegrityArchiveBody(BaseModel):
+    confirm: bool = False
+    sample_limit: int = Field(default=20, ge=1, le=200)
+
+
+def _build_storage_scan_notes(body: StorageIntegrityScanBody) -> dict[str, Any]:
+    try:
+        return build_storage_scan_notes(
+            scan_mode=body.scan_mode,
+            phase=body.phase,
+            allowed_residual_missing=body.allowed_residual_missing,
+            notes=body.notes,
+        )
+    except StorageIntegrityScanNotesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 @router.get("/duplicates")
 def get_duplicate_groups(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     result = list_duplicate_file_groups(conn, user_id=current_user.user_id)
+    return ok(result)
+
+
+@router.get("/storage-integrity")
+def get_storage_integrity(
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    return ok(get_storage_integrity_overview(conn))
+
+
+@router.post("/storage-integrity/scan")
+def run_storage_integrity_scan(
+    body: StorageIntegrityScanBody = Body(default=StorageIntegrityScanBody()),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    try:
+        result = scan_storage_integrity(
+            conn,
+            scan_mode=body.scan_mode,
+            notes=_build_storage_scan_notes(body),
+            recent_grace_minutes=body.recent_grace_minutes,
+        )
+    except StorageMaintenanceLocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    conn.commit()
+    return ok(result)
+
+
+@router.post("/storage-integrity/archive-strict-incompatible")
+def archive_storage_integrity_strict_incompatible(
+    body: StorageIntegrityArchiveBody = Body(default=StorageIntegrityArchiveBody()),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+):
+    if not body.confirm:
+        raise HTTPException(status_code=400, detail="ARCHIVE_STRICT_INCOMPATIBLE_REQUIRES_CONFIRM")
+    try:
+        result = archive_strict_incompatible_files(conn, sample_limit=body.sample_limit)
+    except StorageMaintenanceLocked as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    conn.commit()
     return ok(result)
 
 
@@ -476,7 +687,63 @@ def get_file(
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
-    return ok(row)
+    return ok(_serialize_library_file_row(row))
+
+
+@router.get("/files/{file_id}/download")
+def download_file(
+    file_id: str,
+    inline: bool = Query(default=False),
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    _row, file_path, original_name, content_type = _resolve_library_file_response(
+        conn,
+        file_id=file_id,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    disposition = "inline" if inline else "attachment"
+    return FileResponse(
+        path=str(file_path),
+        media_type=content_type,
+        headers={
+            "Content-Disposition": _build_content_disposition(original_name, disposition),
+        },
+    )
+
+
+@router.get("/files/{file_id}/text-preview")
+def get_file_text_preview(
+    file_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+    is_admin: bool = Depends(get_is_admin),
+):
+    _row, file_path, original_name, content_type = _resolve_library_file_response(
+        conn,
+        file_id=file_id,
+        user_id=user_id,
+        is_admin=is_admin,
+    )
+    if not _supports_text_preview(original_name, content_type):
+        raise HTTPException(status_code=415, detail="PREVIEW_NOT_SUPPORTED")
+
+    with file_path.open("rb") as handle:
+        raw = handle.read(_TEXT_PREVIEW_BYTES + 1)
+
+    truncated = len(raw) > _TEXT_PREVIEW_BYTES
+    if truncated:
+        raw = raw[:_TEXT_PREVIEW_BYTES]
+
+    return ok({
+        "file_id": file_id,
+        "original_name": original_name,
+        "content_type": content_type,
+        "content": _decode_preview_text(raw),
+        "truncated": truncated,
+    })
 
 
 # ─── File patch (rename / move / archive / restore) ──────────────────

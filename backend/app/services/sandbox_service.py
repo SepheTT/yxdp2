@@ -2,6 +2,7 @@ from __future__ import annotations
 import uuid
 
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.core.storage import require_local_path
 from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
 from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
@@ -139,11 +140,13 @@ def run_sandbox(conn, payload: dict) -> dict:
 
     file_row = fetch_one(
         conn,
-        "SELECT file_id, original_name, stored_path FROM files WHERE file_id = %s",
+        "SELECT file_id, original_name, stored_path, storage_backend, storage_key FROM files WHERE file_id = %s",
         (payload["test_file_id"],),
     )
     if not file_row:
         raise ValueError("test_file_id not found")
+    file_row = dict(file_row)
+    file_row["stored_path"] = str(require_local_path(file_row))
 
     compiled_dsl = loads_json(version.get("compiled_dsl_json"), {})
     result, messages = validate_compiled_skill(

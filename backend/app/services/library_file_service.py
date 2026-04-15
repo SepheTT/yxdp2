@@ -8,6 +8,12 @@ from typing import Any, Optional
 from pathlib import Path
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.storage import (
+    FileResolverError,
+    require_local_path,
+    resolve_file_reference_path,
+    resolver_error_code,
+)
 from app.services.object_access_policy import build_object_read_where, _lookup_user_department
 
 
@@ -57,6 +63,7 @@ def list_library_files(
 
     where_clauses = [vis_sql]
     params: list = list(vis_params)
+    where_clauses.append("COALESCE(f.source_channel, '') <> 'sentinel'")
 
     if scope in ("system", "user"):
         where_clauses.append("f.visibility_scope = %s")
@@ -137,7 +144,8 @@ def list_library_files(
     offset = (max(1, page) - 1) * page_size
     data_params = list(params) + [page_size, offset]
     data_sql = f"""
-        SELECT f.file_id, f.original_name, f.stored_path,
+        SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend, f.storage_key,
+               f.storage_status, f.storage_last_checked_at, f.storage_missing_detected_at,
                f.file_size_bytes, f.visibility_scope, f.owner_user_id,
                f.folder_id, f.source_channel, f.lifecycle_status,
                f.created_at,
@@ -152,28 +160,7 @@ def list_library_files(
     """
     rows = fetch_all(conn, data_sql, tuple(data_params))
 
-    items = []
-    for r in rows:
-        items.append({
-            "file_id": r["file_id"],
-            "original_name": r["original_name"],
-            "file_size_bytes": r["file_size_bytes"],
-            "visibility_scope": r["visibility_scope"],
-            "owner_user_id": r["owner_user_id"],
-            "folder_id": r.get("folder_id"),
-            "source_channel": r["source_channel"],
-            "lifecycle_status": r["lifecycle_status"],
-            "created_at": r["created_at"],
-            "doc_id": r.get("doc_id"),
-            "doc_type": r.get("doc_type"),
-            "parse_status": r.get("parse_status"),
-            "index_status": r.get("index_status"),
-            "is_searchable": bool(r.get("is_searchable")),
-            "graph_status": r.get("graph_status"),
-            "graph_domain": r.get("graph_domain"),
-            "graph_domain_stale": bool(r.get("graph_domain_stale", False)),
-            "graph_entity_count": r.get("graph_entity_count", 0),
-        })
+    items = [_serialize_library_file_row(dict(row), include_probe=False) for row in rows]
 
     return {
         "items": items,
@@ -183,16 +170,56 @@ def list_library_files(
     }
 
 
-def _stored_file_exists(stored_path: Optional[str]) -> bool:
+def _probe_stored_file(file_ref: Any) -> tuple[bool, str | None]:
     """Best-effort check whether the stored file still exists on disk."""
-    if not stored_path:
-        return False
-    from app.core.config import normalize_stored_path
-
+    if not file_ref:
+        return False, "FILE_REFERENCE_EMPTY"
     try:
-        return Path(normalize_stored_path(stored_path)).is_file()
+        return resolve_file_reference_path(file_ref).is_file(), None
+    except FileResolverError as exc:
+        return False, resolver_error_code(exc) or "FILE_RESOLUTION_FAILED"
     except Exception:
-        return False
+        return False, "FILE_PROBE_FAILED"
+
+
+def _stored_file_exists(file_ref: Any) -> bool:
+    exists, _error = _probe_stored_file(file_ref)
+    return exists
+
+
+def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = True) -> dict[str, Any]:
+    """Convert a file row into the stable library API payload shape."""
+    if include_probe:
+        stored_file_exists, stored_file_error = _probe_stored_file(row)
+    else:
+        stored_file_exists, stored_file_error = None, None
+    return {
+        "file_id": row["file_id"],
+        "original_name": row.get("original_name"),
+        "file_size_bytes": row.get("file_size_bytes"),
+        "visibility_scope": row.get("visibility_scope"),
+        "owner_user_id": row.get("owner_user_id"),
+        "folder_id": row.get("folder_id"),
+        "source_channel": row.get("source_channel"),
+        "lifecycle_status": row.get("lifecycle_status"),
+        "created_at": row.get("created_at"),
+        "storage_backend": row.get("storage_backend"),
+        "storage_key": row.get("storage_key"),
+        "storage_status": row.get("storage_status"),
+        "storage_last_checked_at": row.get("storage_last_checked_at"),
+        "storage_missing_detected_at": row.get("storage_missing_detected_at"),
+        "doc_id": row.get("doc_id"),
+        "doc_type": row.get("doc_type"),
+        "parse_status": row.get("parse_status"),
+        "index_status": row.get("index_status"),
+        "is_searchable": bool(row.get("is_searchable")),
+        "graph_status": row.get("graph_status"),
+        "graph_domain": row.get("graph_domain"),
+        "graph_domain_stale": bool(row.get("graph_domain_stale", False)),
+        "graph_entity_count": row.get("graph_entity_count", 0),
+        "stored_file_exists": stored_file_exists,
+        "stored_file_error": stored_file_error,
+    }
 
 
 def _score_duplicate_candidate(row: dict[str, Any]) -> tuple:
@@ -206,13 +233,26 @@ def _score_duplicate_candidate(row: dict[str, Any]) -> tuple:
     5. deterministic file_id tie-break
     """
     total_refs = int(row.get("skill_count", 0) or 0) + int(row.get("chat_count", 0) or 0) + int(row.get("review_count", 0) or 0)
+    stored_file_score = 1 if str(row.get("storage_status") or "").strip().lower() == "available" else 0
     return (
         1 if row.get("is_searchable") else 0,
-        1 if _stored_file_exists(row.get("stored_path")) else 0,
+        stored_file_score,
         total_refs,
         str(row.get("created_at") or ""),
         str(row.get("file_id") or ""),
     )
+
+
+def _duplicate_scan_status_probe(row: dict[str, Any]) -> tuple[bool | None, str | None]:
+    """Derive duplicate-manager file availability from the latest scan state.
+
+    The duplicate dialog is a bulk view; it avoids live disk probes and instead
+    relies on the last recorded storage scan result.
+    """
+    status = str(row.get("storage_status") or "").strip().lower()
+    if status == "missing":
+        return False, None
+    return None, None
 
 
 def _list_duplicate_file_rows(
@@ -234,10 +274,13 @@ def _list_duplicate_file_rows(
             f.file_size_bytes,
             f.created_at,
             f.source_channel,
+            f.storage_status,
             f.visibility_scope,
             f.owner_user_id,
             f.folder_id,
             f.stored_path,
+            f.storage_backend,
+            f.storage_key,
             COALESCE(lf.folder_name, '根目录') AS folder_name,
             kd.doc_id,
             kd.index_status,
@@ -313,6 +356,7 @@ def list_duplicate_file_groups(
             chat_count = int(item.get("chat_count", 0) or 0)
             review_count = int(item.get("review_count", 0) or 0)
             total_refs = skill_count + chat_count + review_count
+            stored_file_exists, stored_file_error = _duplicate_scan_status_probe(item)
             files.append({
                 "file_id": item["file_id"],
                 "original_name": item["original_name"],
@@ -329,7 +373,8 @@ def list_duplicate_file_groups(
                 "review_count": review_count,
                 "reference_count": total_refs,
                 "recommended_keep": item["file_id"] == keeper_id,
-                "stored_file_exists": _stored_file_exists(item.get("stored_path")),
+                "stored_file_exists": stored_file_exists,
+                "stored_file_error": stored_file_error,
             })
         groups.append({
             "file_sha256": sha256,
@@ -414,7 +459,9 @@ def get_file_or_raise(
                    kd.is_searchable, kd.graph_status
             FROM files f
             LEFT JOIN kb_documents kd ON kd.source_file_id = f.file_id
-            WHERE f.file_id = %s AND {vis_sql}""",
+            WHERE f.file_id = %s
+              AND COALESCE(f.source_channel, '') <> 'sentinel'
+              AND {vis_sql}""",
         (file_id, *vis_params),
     )
     if not row:
@@ -532,7 +579,8 @@ def patch_library_file(
     execute(conn, f"UPDATE files SET {', '.join(sets)} WHERE file_id = %s", tuple(params))
     conn.commit()
 
-    return get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
+    return _serialize_library_file_row(row)
 
 
 # ─── Soft delete ─────────────────────────────────────────────────────
@@ -693,6 +741,9 @@ def reprocess_file(
             "file_id": file_id,
             "original_name": row["original_name"],
             "stored_path": stored_path,
+            "storage_backend": row.get("storage_backend"),
+            "storage_key": row.get("storage_key"),
+            "storage_status": row.get("storage_status"),
             "visibility_scope": row["visibility_scope"],
             "owner_user_id": row["owner_user_id"],
             "source_channel": row.get("source_channel", "library_upload"),
@@ -701,7 +752,7 @@ def reprocess_file(
         doc_id = doc_meta["doc_id"]
 
         from app.services.ingest_service import enqueue_library_ingest
-        index_status = enqueue_library_ingest(conn, doc_id=doc_id, stored_path=stored_path)
+        index_status = enqueue_library_ingest(conn, doc_id=doc_id)
 
         return {
             "file_id": file_id,

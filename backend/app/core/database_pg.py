@@ -12,10 +12,12 @@ from __future__ import annotations
 
 from functools import lru_cache
 import logging
+from pathlib import Path
 from typing import Any, Optional
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -31,12 +33,134 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import Engine
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_stored_path
+from app.core.storage import derive_storage_key_from_stored_path
 
 metadata = MetaData()
 logger = logging.getLogger(__name__)
 
 SCHEMA_MIGRATION_LOCK_ID = 2026040501
+
+
+def _sync_local_storage_keys_from_existing_paths(conn: Any) -> int:
+    rows = conn.execute(text("""
+        SELECT file_id, stored_path, storage_key
+        FROM files
+        WHERE COALESCE(storage_backend, 'local') <> 'virtual'
+          AND stored_path IS NOT NULL
+        ORDER BY file_id
+    """)).mappings().all()
+    updates: list[dict[str, str]] = []
+    for row in rows:
+        file_id = str(row.get("file_id") or "").strip()
+        if not file_id:
+            continue
+        derived_key = derive_storage_key_from_stored_path(str(row.get("stored_path") or ""), require_exists=True)
+        if not derived_key:
+            continue
+        current_key = str(row.get("storage_key") or "").strip()
+        if current_key == derived_key:
+            continue
+        updates.append({
+            "file_id": file_id,
+            "storage_key": derived_key,
+        })
+    if updates:
+        conn.execute(
+            text("UPDATE files SET storage_key = :storage_key WHERE file_id = :file_id"),
+            updates,
+        )
+    return len(updates)
+
+
+def _sync_skill_md_file_ids_from_existing_paths(conn: Any) -> int:
+    rows = conn.execute(
+        text(
+            """
+            SELECT sv.skill_version_id, sv.skill_md_path
+            FROM skill_versions sv
+            WHERE sv.skill_md_file_id IS NULL
+              AND sv.skill_md_path IS NOT NULL
+            ORDER BY sv.skill_version_id
+            """
+        )
+    ).mappings().all()
+    updates: list[dict[str, str]] = []
+    unmatched_count = 0
+    for row in rows:
+        version_id = str(row.get("skill_version_id") or "").strip()
+        skill_md_path = str(row.get("skill_md_path") or "").strip()
+        if not version_id or not skill_md_path:
+            continue
+        file_row = None
+        derived_key = derive_storage_key_from_stored_path(skill_md_path, require_exists=True)
+        if derived_key:
+            file_row = conn.execute(
+                text(
+                    """
+                    SELECT file_id
+                    FROM files
+                    WHERE storage_key = :storage_key
+                      AND COALESCE(lifecycle_status, 'active') = 'active'
+                    ORDER BY created_at DESC, file_id DESC
+                    LIMIT 1
+                    """
+                ),
+                {"storage_key": derived_key},
+            ).mappings().first()
+        if not file_row:
+            candidate_paths: list[str] = []
+            for candidate in (
+                skill_md_path,
+                normalize_stored_path(skill_md_path),
+                str(Path(normalize_stored_path(skill_md_path)).resolve(strict=False)),
+            ):
+                value = str(candidate or "").strip()
+                if value and value not in candidate_paths:
+                    candidate_paths.append(value)
+            for candidate_path in candidate_paths:
+                file_row = conn.execute(
+                    text(
+                        """
+                        SELECT file_id
+                        FROM files
+                        WHERE stored_path = :stored_path
+                          AND COALESCE(lifecycle_status, 'active') = 'active'
+                        ORDER BY created_at DESC, file_id DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"stored_path": candidate_path},
+                ).mappings().first()
+                if file_row:
+                    break
+        file_id = str((file_row or {}).get("file_id") or "").strip()
+        if not file_id:
+            unmatched_count += 1
+            continue
+        updates.append(
+            {
+                "skill_version_id": version_id,
+                "skill_md_file_id": file_id,
+            }
+        )
+    if updates:
+        conn.execute(
+            text(
+                """
+                UPDATE skill_versions
+                SET skill_md_file_id = :skill_md_file_id
+                WHERE skill_version_id = :skill_version_id
+                """
+            ),
+            updates,
+        )
+    if unmatched_count:
+        logger.info(
+            "Could not backfill skill_md_file_id for %s skill_versions rows from legacy skill_md_path values",
+            unmatched_count,
+        )
+    return len(updates)
 
 # ─── Table Definitions ───────────────────────────────────────────────
 
@@ -45,7 +169,12 @@ files = Table(
     metadata,
     Column("file_id", String, primary_key=True),
     Column("original_name", String, nullable=False),
-    Column("stored_path", String, nullable=False),
+    Column("stored_path", String),
+    Column("storage_backend", String, nullable=False, server_default="local"),
+    Column("storage_key", String),
+    Column("storage_status", String, nullable=False, server_default="unknown"),
+    Column("storage_last_checked_at", String),
+    Column("storage_missing_detected_at", String),
     Column("file_sha256", String, nullable=False),
     Column("file_size_bytes", Integer, nullable=False),
     Column("uploaded_by", String, server_default="default"),
@@ -135,6 +264,7 @@ skill_versions = Table(
     Column("release_note", Text),
     Column("pack_format", String, server_default="native_json"),
     Column("skill_md_path", Text),
+    Column("skill_md_file_id", String, ForeignKey("files.file_id")),
     Column("runtime_mode", String, server_default="default"),
     Column("execution_protocol", String, server_default="code_block_v1"),
     Column("agent_policy_json", Text),
@@ -519,12 +649,30 @@ review_document_access_log = Table(
     Index("idx_review_doc_access_source_created", "source_kind", "source_id", "created_at"),
 )
 
+storage_integrity_scan_runs = Table(
+    "storage_integrity_scan_runs",
+    metadata,
+    Column("scan_run_id", String, primary_key=True),
+    Column("scan_mode", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("ended_at", String),
+    Column("total_files", Integer, nullable=False),
+    Column("missing_count", Integer, nullable=False),
+    Column("newly_missing_count", Integer, nullable=False),
+    Column("notes_json", Text),
+    CheckConstraint(
+        "scan_mode IN ('manual', 'scheduled', 'pre_cutover')",
+        name="ck_storage_integrity_scan_runs_mode",
+    ),
+    Index("idx_storage_integrity_scan_runs_started_at", "started_at"),
+)
+
 sandbox_runs = Table(
     "sandbox_runs",
     metadata,
     Column("sandbox_run_id", String, primary_key=True),
     Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=True),
     Column("kb_snapshot_id", String),
     Column("run_mode", String, nullable=False),
     Column("passed", Integer, nullable=False),
@@ -1071,6 +1219,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS default_launch_contract_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS section_schema_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS facts_contract_json TEXT",
@@ -1581,14 +1730,143 @@ def init_pg_tables() -> None:
         # ── PR1-library: Unified library schema migrations ──────────────
         # files: new columns for unified library
         for col_sql in [
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_backend VARCHAR DEFAULT 'local'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_key VARCHAR",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_status VARCHAR DEFAULT 'unknown'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_last_checked_at TEXT",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_missing_detected_at TEXT",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS folder_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
+            "ALTER TABLE sandbox_runs ALTER COLUMN test_file_id DROP NOT NULL",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR DEFAULT 'active'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS inline_context TEXT",
         ]:
             conn.execute(text(col_sql))
+
+        # Allow startup maintenance/backfill to run even if a prior boot already
+        # installed a stricter write-time storage_key gate.
+        conn.execute(text("ALTER TABLE files DROP CONSTRAINT IF EXISTS ck_files_storage_key_required"))
+        conn.execute(text("ALTER TABLE files ALTER COLUMN stored_path DROP NOT NULL"))
+        conn.execute(text("ALTER TABLE files ALTER COLUMN storage_backend SET DEFAULT 'local'"))
+        conn.execute(text("ALTER TABLE files ALTER COLUMN storage_status SET DEFAULT 'unknown'"))
+        synced_storage_keys = _sync_local_storage_keys_from_existing_paths(conn)
+        if synced_storage_keys:
+            logger.info("Synced %s local file rows to verified storage_key values", synced_storage_keys)
+        synced_skill_md_file_ids = _sync_skill_md_file_ids_from_existing_paths(conn)
+        if synced_skill_md_file_ids:
+            logger.info("Synced %s skill_versions rows to storage-backed skill_md_file_id values", synced_skill_md_file_ids)
+        conn.execute(text("""
+            UPDATE files
+            SET storage_backend = CASE
+                WHEN COALESCE(source_channel, '') = 'sentinel' THEN 'virtual'
+                ELSE 'local'
+            END
+            WHERE storage_backend IS NULL
+              AND (
+                storage_key IS NOT NULL
+                OR COALESCE(source_channel, '') = 'sentinel'
+              )
+        """))
+        conn.execute(text("UPDATE files SET storage_status = 'unknown' WHERE storage_status IS NULL"))
+        conn.execute(text("""
+            UPDATE files
+            SET lifecycle_status = 'archived',
+                owner_user_id = COALESCE(owner_user_id, 'system'),
+                visibility_scope = COALESCE(visibility_scope, 'system'),
+                storage_backend = 'virtual',
+                storage_key = NULL
+            WHERE COALESCE(source_channel, '') = 'sentinel'
+              AND COALESCE(lifecycle_status, 'active') = 'active'
+        """))
+
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_files_storage_backend_key
+            ON files(storage_backend, storage_key)
+            WHERE storage_backend <> 'virtual' AND storage_key IS NOT NULL
+        """))
+
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_files_storage_backend'
+                      AND conrelid = 'files'::regclass
+                ) THEN
+                    ALTER TABLE files
+                        ADD CONSTRAINT ck_files_storage_backend
+                        CHECK (storage_backend IN ('local', 'virtual', 's3', 'oss', 'minio'))
+                        NOT VALID;
+                END IF;
+            END $$;
+        """))
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_files_storage_status'
+                      AND conrelid = 'files'::regclass
+                ) THEN
+                    ALTER TABLE files
+                        ADD CONSTRAINT ck_files_storage_status
+                        CHECK (storage_status IN ('available', 'missing', 'unknown'))
+                        NOT VALID;
+                END IF;
+            END $$;
+        """))
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_files_storage_reference'
+                      AND conrelid = 'files'::regclass
+                ) THEN
+                    ALTER TABLE files
+                        ADD CONSTRAINT ck_files_storage_reference
+                        CHECK (
+                            (storage_backend = 'virtual' AND storage_key IS NULL)
+                            OR
+                            (storage_backend <> 'virtual' AND (storage_key IS NOT NULL OR stored_path IS NOT NULL))
+                        )
+                        NOT VALID;
+                END IF;
+            END $$;
+        """))
+        conn.execute(text("""
+            CREATE OR REPLACE FUNCTION enforce_files_storage_key_write()
+            RETURNS trigger AS $$
+            BEGIN
+                IF COALESCE(NEW.storage_backend, 'local') = 'virtual' THEN
+                    IF COALESCE(BTRIM(NEW.storage_key), '') <> '' THEN
+                        RAISE EXCEPTION 'virtual files must not set storage_key (file_id=%)', COALESCE(NEW.file_id, '<unknown>');
+                    END IF;
+                    RETURN NEW;
+                END IF;
+
+                IF COALESCE(BTRIM(NEW.storage_key), '') = '' THEN
+                    RAISE EXCEPTION 'non-virtual files require storage_key (file_id=%)', COALESCE(NEW.file_id, '<unknown>');
+                END IF;
+
+                RETURN NEW;
+            END;
+            $$ LANGUAGE plpgsql
+        """))
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgname = 'trg_files_enforce_storage_key_write'
+                      AND tgrelid = 'files'::regclass
+                ) THEN
+                    CREATE TRIGGER trg_files_enforce_storage_key_write
+                    BEFORE INSERT OR UPDATE OF storage_backend, storage_key, stored_path
+                    ON files
+                    FOR EACH ROW
+                    EXECUTE FUNCTION enforce_files_storage_key_write();
+                END IF;
+            END $$;
+        """))
 
         # File dedup indexes (split by scope) — must run AFTER columns above exist
         conn.execute(text("""
@@ -1853,7 +2131,11 @@ def init_pg_tables() -> None:
             FROM files AS f
             WHERE d.parse_strategy IS NULL
               AND d.source_file_id = f.file_id
-              AND LOWER(f.stored_path) LIKE '%.pdf'
+              AND (
+                LOWER(COALESCE(f.original_name, '')) LIKE '%.pdf'
+                OR LOWER(COALESCE(f.storage_key, '')) LIKE '%.pdf'
+                OR LOWER(COALESCE(f.stored_path, '')) LIKE '%.pdf'
+              )
         """))
 
         # Backfill status_updated_at from created_at

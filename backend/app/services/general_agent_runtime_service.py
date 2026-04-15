@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+from app.core.storage import FILE_RESOLVER_MODE_STRICT, FileResolverError, require_local_path, resolver_error_code
 
 logger = logging.getLogger(__name__)
 _LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
@@ -27,6 +28,32 @@ class DeepAgentError(RuntimeError):
     def __init__(self, message: str, partial_trace: dict | None = None):
         super().__init__(message)
         self.partial_trace = partial_trace
+
+
+def _runtime_input_display_name(file_row: dict[str, Any]) -> str:
+    legacy_name = str(file_row.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    raw_name = (
+        file_row.get("_staged_name")
+        or file_row.get("original_name")
+        or Path(str(file_row.get("storage_key") or "")).name
+        or legacy_name
+    )
+    return str(raw_name or "file")
+
+
+def _collect_stage_file_warnings(files: list[dict[str, Any]], *, label: str) -> list[str]:
+    warnings: list[str] = []
+    for file_row in files:
+        error = str(file_row.get("_stage_error") or "").strip()
+        if not error:
+            continue
+        file_id = str(file_row.get("file_id") or "").strip() or "unknown-file"
+        warnings.append(f"{label}_file_skipped:{file_id}({error})")
+    return warnings
+
+
+def _iter_promptable_files(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [file_row for file_row in files if not str(file_row.get("_stage_error") or "").strip()]
 
 
 def _load_version_meta_object(version_meta: dict[str, Any], field_name: str) -> dict[str, Any] | None:
@@ -377,7 +404,8 @@ def resolve_bound_files(
 
     placeholders = ", ".join(["%s"] * len(readable_doc_ids))
     rows = fetch_all(conn, f"""
-        SELECT f.file_id, f.stored_path, f.file_sha256, f.original_name, kd.doc_id, f.folder_id
+        SELECT f.file_id, f.stored_path, f.storage_backend, f.storage_key,
+               f.file_sha256, f.original_name, kd.doc_id, f.folder_id
         FROM kb_documents kd
         JOIN files f ON f.file_id = kd.source_file_id
         WHERE kd.doc_id IN ({placeholders})
@@ -386,23 +414,24 @@ def resolve_bound_files(
         ORDER BY f.original_name
     """, tuple(readable_doc_ids))
 
-    from app.core.config import normalize_stored_path
     result = []
     for r in rows:
         d = dict(r)
         if selected_collection_id_set and not selected_doc_id_set and str(d.get("folder_id") or "") not in selected_collection_id_set:
             continue
-        d["stored_path"] = normalize_stored_path(d.get("stored_path", ""))
+        d["stored_path"] = str(require_local_path(d))
         result.append(d)
     return result
 
 
 def freeze_bound_files_snapshot(files: list[dict]) -> str:
-    """Create a JSON snapshot of bound files for immutable audit."""
+    """Create a storage-aware JSON snapshot of bound files for immutable audit."""
     snapshot = [
         {
             "file_id": f["file_id"],
             "stored_path": f["stored_path"],
+            "storage_backend": f.get("storage_backend"),
+            "storage_key": f.get("storage_key"),
             "file_sha256": f["file_sha256"],
             "original_name": f.get("original_name"),
         }
@@ -425,12 +454,38 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
     """Copy a list of file dicts into staged_dir with dedup and path-traversal protection."""
     from app.core.config import normalize_stored_path
 
+    strict_mode = get_settings().file_resolver_mode == FILE_RESOLVER_MODE_STRICT
     for bf in files:
-        raw_path = bf["stored_path"]
-        src = Path(raw_path)
-        if not src.is_file():
-            # Rebase path for cross-environment compatibility (Docker ↔ local)
-            src = Path(normalize_stored_path(raw_path))
+        raw_path = str(bf.get("stored_path") or "")
+        src = Path("")
+        if bf.get("storage_key") or bf.get("storage_backend"):
+            try:
+                src = require_local_path(bf)
+            except FileResolverError as exc:
+                if strict_mode:
+                    bf["_stage_error"] = resolver_error_code(exc) or "FILE_RESOLUTION_FAILED"
+                    logger.warning(
+                        "Skipping runtime file staging in strict mode for file_id=%s: %s",
+                        bf.get("file_id"),
+                        bf["_stage_error"],
+                    )
+                    continue
+                src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
+            except Exception as exc:
+                if strict_mode:
+                    bf["_stage_error"] = "FILE_RESOLUTION_FAILED"
+                    logger.warning(
+                        "Skipping runtime file staging in strict mode for file_id=%s after unexpected resolver failure",
+                        bf.get("file_id"),
+                        exc_info=exc,
+                    )
+                    continue
+                src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
+        else:
+            src = Path(raw_path)
+            if not src.is_file():
+                # Rebase path for cross-environment compatibility (Docker ↔ local)
+                src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
         if src.is_file():
             raw_name = bf.get("original_name") or src.name
             dest_name = Path(raw_name).name  # strips directory components
@@ -472,8 +527,8 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
     from app.core.database import fetch_all, fetch_one, get_conn
 
     for rf in runtime_files:
-        stored = rf.get("stored_path", "")
-        if not stored.lower().endswith(".pdf"):
+        file_name = str(rf.get("original_name") or rf.get("storage_key") or rf.get("stored_path") or "")
+        if not file_name.lower().endswith(".pdf"):
             continue
         file_id = rf.get("file_id")
         if not file_id:
@@ -604,15 +659,18 @@ def run_deep_agent(
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     max_steps = agent_policy.get("max_steps", 12)
     timeout = settings.sandbox_timeout_seconds
+    warnings: list[str] = []
 
     # Stage input files
     input_dir = stage_input_files(run_id, bound_files, runtime_files=runtime_files)
+    warnings.extend(_collect_stage_file_warnings(bound_files, label="bound"))
+    if runtime_files:
+        warnings.extend(_collect_stage_file_warnings(runtime_files, label="runtime"))
     run_staged_dir = _get_staged_dir() / run_id
     output_dir = run_staged_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sandbox_session_id = str(uuid.uuid4())
-    warnings: list[str] = []
     artifacts: list[dict] = []
     output_text = ""
     last_stderr = ""  # for classify_exit disambiguation
@@ -734,13 +792,13 @@ def run_deep_agent(
                     )
             # Build agent instructions
             file_lines = [
-                f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"
-                for bf in bound_files
+                f"- /input/{_runtime_input_display_name(bf)}"
+                for bf in _iter_promptable_files(bound_files)
             ]
             if runtime_files:
                 file_lines.extend(
-                    f"- /input/{rf.get('_staged_name') or rf.get('original_name', Path(rf['stored_path']).name)}  [用户上传]"
-                    for rf in runtime_files
+                    f"- /input/{_runtime_input_display_name(rf)}  [用户上传]"
+                    for rf in _iter_promptable_files(runtime_files)
                 )
             file_listing = "\n".join(file_lines)
             skill_section = ""

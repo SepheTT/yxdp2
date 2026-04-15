@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Artifact,
   ArtifactHeader,
@@ -18,18 +18,31 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Copy, Download, CheckIcon, Pencil, Eye } from "lucide-react";
-import dynamic from "next/dynamic";
 import { CodeArtifact } from "./CodeArtifact";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 
 import type { PlateArtifactApi } from "./PlateMarkdownRenderer";
 
-// Lazy-load Plate to avoid bundling it on first page load
-const PlateMarkdownRenderer = dynamic(
+type PlateMarkdownRendererProps = {
+  markdown: string;
+  readOnly?: boolean;
+  enableAI?: boolean;
+  apiRef?: React.MutableRefObject<import("./PlateMarkdownRenderer").PlateArtifactApi | null>;
+  onContentDirty?: () => void;
+};
+
+const PlateMarkdownRendererLazy = lazy(
   () => import("./PlateMarkdownRenderer").then((m) => ({ default: m.PlateMarkdownRenderer })),
-  { ssr: false, loading: () => <div className="p-4 text-sm text-muted-foreground">加载编辑器...</div> },
-) as React.ComponentType<{ markdown: string; readOnly?: boolean; enableAI?: boolean; apiRef?: React.MutableRefObject<import("./PlateMarkdownRenderer").PlateArtifactApi | null> }>;
+);
+
+function PlateMarkdownRenderer(props: PlateMarkdownRendererProps) {
+  return (
+    <Suspense fallback={<div className="p-4 text-sm text-muted-foreground">加载编辑器...</div>}>
+      <PlateMarkdownRendererLazy {...props} />
+    </Suspense>
+  );
+}
 
 const FEATURE_PLATE = process.env.NEXT_PUBLIC_FEATURE_ARTIFACT_PLATE !== "false";
 /** Max markdown size for Plate readonly rendering (bytes) */

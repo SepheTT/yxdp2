@@ -1,0 +1,36 @@
+{
+  "path_stored_path": [
+    "backend/app/services/deep_agent_tool_runtime_service.py"
+  ],
+  "direct_stored_path_io": [],
+  "normalize_stored_path": [
+    "backend/app/core/config.py",
+    "backend/app/core/database_pg.py",
+    "backend/app/core/storage.py",
+    "backend/app/services/deep_agent_tool_runtime_service.py",
+    "backend/app/services/general_agent_runtime_service.py",
+    "backend/app/services/general_task_service.py",
+    "backend/app/services/library_file_service.py",
+    "backend/app/services/ingest_service.py",
+    "backend/app/services/storage_integrity_service.py",
+    "backend/app/api/v1/chat.py"
+  ],
+  "import_normalize_stored_path": [
+    "backend/app/core/database_pg.py",
+    "backend/app/core/storage.py",
+    "backend/app/services/deep_agent_tool_runtime_service.py",
+    "backend/app/services/general_agent_runtime_service.py",
+    "backend/app/services/general_task_service.py",
+    "backend/app/services/library_file_service.py",
+    "backend/app/services/ingest_service.py",
+    "backend/app/services/storage_integrity_service.py",
+    "backend/app/api/v1/chat.py"
+  ],
+  "insert_into_files": [
+    "backend/app/mcp/tools.py",
+    "backend/app/services/upload_service.py",
+    "backend/app/services/skill_service.py",
+    "backend/app/services/bootstrap.py",
+    "backend/app/services/github_import_service.py"
+  ]
+}

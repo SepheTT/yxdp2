@@ -651,8 +651,13 @@ def register_tools(mcp: FastMCP) -> None:
         import hashlib
         import uuid as _uuid
 
-        from app.core.config import get_settings
         from app.core.database import execute as db_execute, utc_now_iso
+        from app.core.storage import (
+            STORAGE_BACKEND_LOCAL,
+            STORAGE_STATUS_AVAILABLE,
+            build_file_storage_key,
+            get_storage,
+        )
 
         # Size guard: 10MB decoded (base64 is ~33% larger)
         MAX_ENCODED_LEN = 14 * 1024 * 1024  # ~10MB decoded
@@ -667,7 +672,6 @@ def register_tools(mcp: FastMCP) -> None:
         if len(raw_bytes) > 10 * 1024 * 1024:
             raise McpToolError("error", "FILE_TOO_LARGE", "Decoded file exceeds 10MB limit")
 
-        settings = get_settings()
         file_id = str(_uuid.uuid4())
         # Sanitize filename
         from pathlib import Path as _Path
@@ -675,12 +679,10 @@ def register_tools(mcp: FastMCP) -> None:
         if safe_name in (".", ".."):
             safe_name = "upload"
 
-        # Save to uploads dir
-        dest_dir = settings.uploads_dir / "mcp"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        suffix = _Path(safe_name).suffix
-        dest_path = dest_dir / f"{file_id}{suffix}"
-        dest_path.write_bytes(raw_bytes)
+        storage_key = build_file_storage_key("mcp", file_id, safe_name)
+        storage = get_storage()
+        storage.save(storage_key, raw_bytes)
+        dest_path = storage.local_path(storage_key)
 
         sha256 = hashlib.sha256(raw_bytes).hexdigest()
         uploader = identity.platform_user_id or identity.im_user_id or "system"
@@ -688,11 +690,23 @@ def register_tools(mcp: FastMCP) -> None:
 
         try:
             db_execute(conn, """
-                INSERT INTO files (file_id, original_name, stored_path, file_size_bytes,
-                                   file_sha256, uploaded_by, visibility_scope,
+                INSERT INTO files (file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+                                   file_size_bytes, file_sha256, uploaded_by, visibility_scope,
                                    owner_user_id, source_channel, lifecycle_status, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, 'user', %s, 'mcp', 'active', %s)
-            """, (file_id, safe_name, str(dest_path), len(raw_bytes), sha256, uploader, uploader, now))
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'user', %s, 'mcp', 'active', %s)
+            """, (
+                file_id,
+                safe_name,
+                str(dest_path),
+                STORAGE_BACKEND_LOCAL,
+                storage_key,
+                STORAGE_STATUS_AVAILABLE,
+                len(raw_bytes),
+                sha256,
+                uploader,
+                uploader,
+                now,
+            ))
             conn.commit()
         except Exception:
             try:

@@ -880,7 +880,8 @@ def publish_chart_skill(
                 cp_ids.add(cpid)
 
     # Create auto-pass sandbox record so publish_version's sandbox check passes.
-    # sandbox_runs requires test_file_id NOT NULL — use a sentinel file.
+    # Auto-pass rows intentionally do not point at a source file. Downstream
+    # queries that join sandbox_runs -> files must therefore use LEFT JOIN.
     latest_sandbox = fetch_one(
         conn,
         "SELECT sandbox_run_id, passed FROM sandbox_runs WHERE skill_version_id = %s ORDER BY created_at DESC LIMIT 1",
@@ -888,18 +889,6 @@ def publish_chart_skill(
     )
     if not latest_sandbox or int(latest_sandbox.get("passed") or 0) != 1:
         now = utc_now_iso()
-        sentinel_file_id = f"chart-studio-publish-sentinel-{version_id[:8]}"
-        # Ensure sentinel file row exists (idempotent)
-        existing_file = fetch_one(conn, "SELECT file_id FROM files WHERE file_id = %s", (sentinel_file_id,))
-        if not existing_file:
-            execute(
-                conn,
-                """
-                INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, uploaded_by, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (sentinel_file_id, "chart_studio_publish_sentinel.txt", "", "0" * 64, 0, current_user.user_id, now),
-            )
         response_payload = {
             "source": "chart_studio_auto_pass",
             "actor": current_user.user_id,
@@ -920,7 +909,7 @@ def publish_chart_skill(
             (
                 str(uuid.uuid4()),
                 version_id,
-                sentinel_file_id,
+                None,
                 "quick",
                 1,
                 dumps_json(response_payload),
