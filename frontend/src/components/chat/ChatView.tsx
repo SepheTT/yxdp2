@@ -19,7 +19,7 @@ import {
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
-import { RunProgressList, RunStatusStrip } from "@/components/chat/RunProgress";
+import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
@@ -586,16 +586,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          {activeRunProgress ? (
-            <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
-              <div className="mx-auto max-w-3xl">
-                <RunStatusStrip
-                  title="技能执行进度"
-                  runProgress={activeRunProgress.runProgress}
-                />
-              </div>
-            </div>
-          ) : null}
           <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
             <div className="mx-auto flex max-w-3xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
               <div className="min-w-0">
@@ -940,7 +930,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 // user turn paired with an assistant text summary. The tool card
                 // adds nothing for the user — hide it when a text reply follows,
                 // so the UI feels like a pure conversation. Artifacts still
-                // auto-open in the side panel; progress is shown via RunStatusStrip.
+                // auto-open in the side panel.
                 const toolCallId = String(part.toolInvocation.toolCallId || "");
                 const isPinnedSynthetic = toolCallId.startsWith("pinned-");
                 const hasFollowingText = message.parts!.slice(i + 1).some((p) => p.type === "text");
