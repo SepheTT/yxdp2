@@ -220,9 +220,11 @@ export function LibraryFilePreviewDialog({
     }
   }
 
-  function handlePdfLoadSuccess(nextNumPages: number) {
+  function handlePdfLoadSuccess(nextNumPages: number | null) {
     setNumPages(nextNumPages);
-    setPageNumber((current) => Math.min(Math.max(current, 1), nextNumPages));
+    if (nextNumPages) {
+      setPageNumber((current) => Math.min(Math.max(current, 1), nextNumPages));
+    }
     setState("ready");
     setErrorText(null);
   }

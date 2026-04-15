@@ -83,14 +83,14 @@ function HeroMetricCard({
   return (
     <div
       className={[
-        "rounded-xl border px-2.5 py-2.5 shadow-sm",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-[10px] font-medium tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-1 text-lg font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
     </div>
   );
 }
@@ -291,14 +291,13 @@ export default function MarketPage(): JSX.Element {
       <Header breadcrumbs={[{ label: "技能市场" }]} />
       <Main className="space-y-6">
         <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
-          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6">
-            <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-              <div className="space-y-3">
-                <Badge variant="outline" className="bg-background/70">Marketplace</Badge>
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">技能市场</h1>
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">技能市场</h1>
               </div>
 
-              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 xl:min-w-[608px]">
                 <HeroMetricCard label="市场技能" value={listings.length} />
                 <HeroMetricCard label="我的安装" value={installs.length} />
                 <HeroMetricCard label="标签筛选" value={tag || "全部"} />
@@ -307,9 +306,9 @@ export default function MarketPage(): JSX.Element {
             </div>
           </div>
 
-          <div className="border-t border-border-faint bg-background px-6 py-5">
-            <Tabs defaultValue="browse" className="space-y-5">
-              <TabsList>
+          <div className="border-t border-border-faint bg-background px-4 py-2.5">
+            <Tabs defaultValue="browse" className="space-y-3.5">
+              <TabsList className="gap-3">
                 <TabsTrigger value="browse">市场浏览</TabsTrigger>
                 <TabsTrigger value="installed">我的已安装</TabsTrigger>
               </TabsList>

@@ -302,7 +302,8 @@ def _index_document_chunks(
     doc_row = fetch_one(
         conn,
         """SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version,
-                  visibility_scope, owner_user_id, source_file_id, doc_type, parse_strategy
+                  visibility_scope, owner_user_id, source_file_id, source_channel,
+                  doc_type, parse_strategy
            FROM kb_documents WHERE doc_id = %s""",
         (doc_id,),
     )
@@ -371,6 +372,7 @@ def _index_document_chunks(
         doc_type=doc_type,
         chunk_count=len(chunks),
         is_skill_bound=bool(bound_row),
+        source_channel=(doc_row or {}).get("source_channel"),
     )
 
     index_status = "success"

@@ -24,6 +24,10 @@ TRIGRAPH_MIN_CHUNKS = 3
 # doc_types eligible for trigraph building
 TRIGRAPH_ELIGIBLE_DOC_TYPES = {"guideline", "paper", "consensus"}
 
+# User-initiated KB uploads should build trigraphs by default, even when the
+# uploaded file is still tagged as a generic "other" document.
+TRIGRAPH_ACTIVE_UPLOAD_CHANNELS = frozenset({"library_upload", "kb_upload", "kb_submission"})
+
 
 def enqueue_library_ingest(
     conn,
@@ -324,11 +328,13 @@ def should_build_trigraph(
     doc_type: str,
     chunk_count: int,
     is_skill_bound: bool = False,
+    source_channel: str | None = None,
 ) -> bool:
     """Determine whether a document qualifies for tri-graph building.
 
     Conditions (all must be true):
-    1. doc_type is in TRIGRAPH_ELIGIBLE_DOC_TYPES OR file is bound to a skill
+    1. doc_type is in TRIGRAPH_ELIGIBLE_DOC_TYPES, OR file is bound to a skill,
+       OR file came from a user-initiated KB upload channel
        (when FEATURE_LINEARRAG_GENERAL is enabled, any doc_type is eligible)
     2. chunk_count >= TRIGRAPH_MIN_CHUNKS
     """
@@ -337,7 +343,8 @@ def should_build_trigraph(
         type_eligible = True
     else:
         type_eligible = (doc_type or "").lower() in TRIGRAPH_ELIGIBLE_DOC_TYPES
-    if not (type_eligible or is_skill_bound):
+    active_upload = (source_channel or "").lower() in TRIGRAPH_ACTIVE_UPLOAD_CHANNELS
+    if not (type_eligible or is_skill_bound or active_upload):
         return False
     if chunk_count < TRIGRAPH_MIN_CHUNKS:
         return False

@@ -51,6 +51,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 SELECT d.doc_id, d.doc_title, d.parse_strategy,
                        COALESCE(d.version_label, 'uploaded') AS doc_version,
                        d.visibility_scope, d.owner_user_id, d.source_file_id,
+                       d.source_channel,
                        d.doc_type, f.storage_backend, f.storage_key, f.stored_path, f.folder_id
                 FROM kb_documents d
                 JOIN files f ON f.file_id = d.source_file_id
@@ -206,6 +207,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 doc_type=doc_type,
                 chunk_count=len(chunks),
                 is_skill_bound=bool(bound_row),
+                source_channel=row.get("source_channel"),
             )
 
             # ── All success (or partial success) ──

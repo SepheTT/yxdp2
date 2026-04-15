@@ -1,12 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
-import { Document, Page, pdfjs } from "react-pdf";
-
-if (typeof window !== "undefined") {
-  const basePath = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").replace(/\/$/, "");
-  pdfjs.GlobalWorkerOptions.workerSrc = `${basePath}/pdfjs/pdf.worker.min.mjs`;
-}
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type PdfPageViewerProps = {
   url: string;
@@ -14,9 +8,13 @@ type PdfPageViewerProps = {
   pageNumber: number;
   pageWidth: number;
   title: string;
-  onDocumentLoadSuccess: (numPages: number) => void;
+  onDocumentLoadSuccess: (numPages: number | null) => void;
   onDocumentLoadError: (error: Error) => void;
 };
+
+function isDirectObjectUrl(url: string): boolean {
+  return url.startsWith("blob:") || url.startsWith("data:");
+}
 
 export function PdfPageViewer({
   url,
@@ -27,41 +25,78 @@ export function PdfPageViewer({
   onDocumentLoadSuccess,
   onDocumentLoadError,
 }: PdfPageViewerProps) {
-  const file = useMemo(() => ({ url }), [url]);
-  const options = useMemo(() => ({ httpHeaders: headers }), [headers]);
+  const [objectUrl, setObjectUrl] = useState<string | null>(() => (isDirectObjectUrl(url) ? url : null));
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  useEffect(() => {
+    if (isDirectObjectUrl(url)) {
+      setObjectUrl(url);
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+
+    setObjectUrl(null);
+
+    void fetch(url, {
+      headers,
+      signal: controller.signal,
+      credentials: "same-origin",
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(`PDF 加载失败 (${response.status})`);
+        }
+        return response.blob();
+      })
+      .then((blob) => {
+        if (!active) return;
+        const nextUrl = URL.createObjectURL(blob);
+        setObjectUrl(nextUrl);
+      })
+      .catch((error: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        onDocumentLoadError(error instanceof Error ? error : new Error("PDF 加载失败"));
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [headers, onDocumentLoadError, url]);
+
+  useEffect(() => {
+    if (!objectUrl || objectUrl === url) {
+      return;
+    }
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [objectUrl, url]);
+
+  const viewerUrl = useMemo(() => {
+    if (!objectUrl) return "";
+    return `${objectUrl}#page=${pageNumber}&view=FitH`;
+  }, [objectUrl, pageNumber]);
 
   return (
     <div
       data-testid="document-source-pdf-frame"
       className="flex min-h-[520px] w-full justify-center rounded-lg bg-white p-3"
     >
-      <Document
-        file={file}
-        options={options}
-        onLoadSuccess={(pdf) => onDocumentLoadSuccess(pdf.numPages)}
-        onLoadError={onDocumentLoadError}
-        onSourceError={onDocumentLoadError}
-        loading={
-          <div className="flex h-[520px] w-full items-center justify-center text-sm text-muted-foreground">
-            正在加载 PDF…
-          </div>
-        }
-        error={null}
-      >
-        <Page
-          pageNumber={pageNumber}
-          width={pageWidth}
-          renderAnnotationLayer={false}
-          renderTextLayer={false}
-          loading={
-            <div className="flex h-[520px] w-full items-center justify-center text-sm text-muted-foreground">
-              正在渲染页面…
-            </div>
-          }
-          onLoadError={onDocumentLoadError}
-          onRenderError={onDocumentLoadError}
+      {viewerUrl ? (
+        <iframe
+          ref={iframeRef}
+          title={title}
+          src={viewerUrl}
+          className="h-[520px] w-full rounded-md border border-border-faint bg-white"
+          style={{ maxWidth: `${pageWidth}px` }}
+          onLoad={() => onDocumentLoadSuccess(null)}
         />
-      </Document>
+      ) : (
+        <div className="flex h-[520px] w-full items-center justify-center text-sm text-muted-foreground">
+          正在加载 PDF…
+        </div>
+      )}
     </div>
   );
 }

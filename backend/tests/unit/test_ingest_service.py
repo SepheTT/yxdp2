@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.services.ingest_service import (
+    TRIGRAPH_ACTIVE_UPLOAD_CHANNELS,
     TRIGRAPH_ELIGIBLE_DOC_TYPES,
     TRIGRAPH_MIN_CHUNKS,
     enqueue_library_ingest,
@@ -44,6 +45,24 @@ class TestShouldBuildTrigraph(unittest.TestCase):
             should_build_trigraph(doc_type="unknown", chunk_count=10, is_skill_bound=True)
         )
 
+    def test_active_library_upload_overrides_type(self):
+        self.assertTrue(
+            should_build_trigraph(
+                doc_type="unknown",
+                chunk_count=10,
+                source_channel="library_upload",
+            )
+        )
+
+    def test_chat_upload_does_not_override_type(self):
+        self.assertFalse(
+            should_build_trigraph(
+                doc_type="unknown",
+                chunk_count=10,
+                source_channel="chat_upload",
+            )
+        )
+
     def test_skill_bound_but_too_few_chunks(self):
         self.assertFalse(
             should_build_trigraph(doc_type="unknown", chunk_count=1, is_skill_bound=True)
@@ -65,6 +84,12 @@ class TestShouldBuildTrigraph(unittest.TestCase):
 
     def test_all_eligible_types_present(self):
         self.assertEqual(TRIGRAPH_ELIGIBLE_DOC_TYPES, {"guideline", "paper", "consensus"})
+
+    def test_all_active_upload_channels_present(self):
+        self.assertEqual(
+            TRIGRAPH_ACTIVE_UPLOAD_CHANNELS,
+            frozenset({"library_upload", "kb_upload", "kb_submission"}),
+        )
 
 
 class TestEnqueueLibraryIngest(unittest.TestCase):
@@ -223,6 +248,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
                     doc_type="unknown",
                     chunk_count=4,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
     @patch("app.core.config.get_settings")
@@ -276,6 +302,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
                     doc_type="guideline",
                     chunk_count=5,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
 
@@ -462,6 +489,7 @@ class TestGraphStatusWriteback(unittest.TestCase):
                     doc_type="unknown",
                     chunk_count=5,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
     @patch("app.core.config.get_settings")
@@ -503,6 +531,7 @@ class TestGraphStatusWriteback(unittest.TestCase):
                     doc_type="guideline",
                     chunk_count=5,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
 

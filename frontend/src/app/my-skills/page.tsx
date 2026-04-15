@@ -18,7 +18,6 @@ import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -122,14 +121,14 @@ function HeroMetricCard({
   return (
     <div
       className={[
-        "rounded-xl border px-2.5 py-2.5 shadow-sm",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-[10px] font-medium tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-1 text-lg font-semibold tracking-tight text-foreground">{value}</div>
+      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
     </div>
   );
 }
@@ -329,34 +328,30 @@ export default function MySkillsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "我的技能" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr] lg:items-center">
-            <div className="space-y-3">
-              <Badge variant="outline" className="bg-background/70">My Skills</Badge>
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground">我的技能</h1>
-            </div>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">我的技能</h1>
+              </div>
 
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-              <HeroMetricCard label="我创建的" value={myCreated.length} />
-              <HeroMetricCard label="已安装" value={installs.length} />
-              <HeroMetricCard label="系统技能" value={systemSkills.length} />
-              <HeroMetricCard label="共享技能" value={sharedSkills.length} />
-              <HeroMetricCard
-                label="运行入口"
-                value={canUsePublicRun ? "开放" : "受限"}
-                tone="success"
-              />
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-5 xl:min-w-[760px]">
+                <HeroMetricCard label="我创建的" value={myCreated.length} />
+                <HeroMetricCard label="已安装" value={installs.length} />
+                <HeroMetricCard label="系统技能" value={systemSkills.length} />
+                <HeroMetricCard label="共享技能" value={sharedSkills.length} />
+                <HeroMetricCard
+                  label="运行入口"
+                  value={canUsePublicRun ? "开放" : "受限"}
+                  tone="success"
+                />
+              </div>
             </div>
           </div>
-        </section>
 
-        <PageSectionCard
-          title="技能视图"
-          description="按来源和所有权整理技能，保持原有的编辑、分享和运行操作。"
-        >
-          <div className="px-6 py-5">
-            <Tabs defaultValue="created" className="space-y-5">
-              <TabsList className="gap-4">
+          <div className="border-t border-border-faint bg-background px-4 py-2.5">
+            <Tabs defaultValue="created" className="space-y-3.5">
+              <TabsList className="gap-3">
                 <TabsTrigger value="created">
                   我创建的
                   {!loading && myCreated.length > 0 ? (
@@ -456,7 +451,7 @@ export default function MySkillsPage(): JSX.Element {
               </TabsContent>
             </Tabs>
           </div>
-        </PageSectionCard>
+        </section>
       </Main>
     </>
   );

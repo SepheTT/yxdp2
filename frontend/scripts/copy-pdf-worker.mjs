@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 
-const workerSource = require.resolve("pdfjs-dist/build/pdf.worker.min.mjs");
+const workerSource = require.resolve("pdfjs-dist/legacy/build/pdf.worker.min.mjs");
 const targetPath = join(process.cwd(), "public", "pdfjs", "pdf.worker.min.mjs");
 
 mkdirSync(dirname(targetPath), { recursive: true });

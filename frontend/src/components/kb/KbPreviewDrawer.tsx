@@ -29,13 +29,34 @@ import { classifyChunkContent } from "./classifyChunkContent";
 
 // ─── Chunk renderer ──────────────────────────────────────────────────
 
+const IMAGE_PLACEHOLDER_TEXT = "[图片片段，当前未识别出文本]";
+
+function sanitizeChunkPreviewText(text: string): string {
+  if (!text) return "";
+
+  const sanitized = text
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, IMAGE_PLACEHOLDER_TEXT)
+    .replace(/\[(?:image|Image)\s*\d+\]\([^)]+\)/g, IMAGE_PLACEHOLDER_TEXT)
+    .replace(/\[(?:image|Image)\s*\d+\]/g, IMAGE_PLACEHOLDER_TEXT)
+    .replace(
+      new RegExp(`${IMAGE_PLACEHOLDER_TEXT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*${IMAGE_PLACEHOLDER_TEXT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})+`, "g"),
+      IMAGE_PLACEHOLDER_TEXT,
+    );
+
+  return sanitized;
+}
+
 function ChunkRenderer({ chunk }: { chunk: KbChunkItem }) {
   const contentType = classifyChunkContent(chunk.chunk_text);
+  const displayText =
+    contentType === "html"
+      ? chunk.chunk_text
+      : sanitizeChunkPreviewText(chunk.chunk_text);
 
   if (contentType === "mixed") {
     return (
       <pre className="whitespace-pre-wrap break-words rounded bg-secondary p-3 text-xs leading-relaxed font-mono">
-        {chunk.chunk_text}
+        {displayText}
       </pre>
     );
   }
@@ -47,7 +68,7 @@ function ChunkRenderer({ chunk }: { chunk: KbChunkItem }) {
   // markdown or text → MarkdownRenderer
   return (
     <MarkdownRenderer
-      content={chunk.chunk_text}
+      content={displayText}
       className="prose prose-sm max-w-none text-sm"
     />
   );

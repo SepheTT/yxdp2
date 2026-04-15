@@ -157,11 +157,13 @@ export function DocumentSourcePreviewDialog({
     }
   }
 
-  function handlePdfLoadSuccess(nextNumPages: number) {
+  function handlePdfLoadSuccess(nextNumPages: number | null) {
     setNumPages(nextNumPages);
     setState("ready");
     setErrorText(null);
-    setPageNumber((currentPage) => Math.min(Math.max(currentPage, 1), nextNumPages));
+    if (nextNumPages) {
+      setPageNumber((currentPage) => Math.min(Math.max(currentPage, 1), nextNumPages));
+    }
   }
 
   function handlePdfLoadError(error: Error) {

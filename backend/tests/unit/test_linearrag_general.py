@@ -274,6 +274,19 @@ class TestShouldBuildTrigraphGeneral(unittest.TestCase):
         mock_settings.return_value = MagicMock(feature_linearrag_general_enabled=True)
         self.assertFalse(should_build_trigraph(doc_type="report", chunk_count=1))
 
+    @patch("app.services.ingest_service.get_settings")
+    def test_general_disabled_still_accepts_active_kb_upload(self, mock_settings: MagicMock) -> None:
+        from app.services.ingest_service import should_build_trigraph
+
+        mock_settings.return_value = MagicMock(feature_linearrag_general_enabled=False)
+        self.assertTrue(
+            should_build_trigraph(
+                doc_type="report",
+                chunk_count=5,
+                source_channel="library_upload",
+            )
+        )
+
 
 # ── Stage 2: Router domain gating ────────────────────────────────────
 
