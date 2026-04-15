@@ -936,6 +936,17 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 );
               }
               if (part.type === "tool-invocation" && "toolInvocation" in part) {
+                // Pinned-skill sessions: backend writes a synthetic tool_call per
+                // user turn paired with an assistant text summary. The tool card
+                // adds nothing for the user — hide it when a text reply follows,
+                // so the UI feels like a pure conversation. Artifacts still
+                // auto-open in the side panel; progress is shown via RunStatusStrip.
+                const toolCallId = String(part.toolInvocation.toolCallId || "");
+                const isPinnedSynthetic = toolCallId.startsWith("pinned-");
+                const hasFollowingText = message.parts!.slice(i + 1).some((p) => p.type === "text");
+                if (isPinnedSynthetic && hasFollowingText) {
+                  return null;
+                }
                 return (
                   <ToolInvocationCard
                     key={i}
@@ -944,7 +955,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                     onOpenArtifact={onOpenArtifact}
                     autoOpenedRef={autoOpenedRef}
                     hydratedRef={hydratedRef}
-                    runProgress={runProgressByToolCall[String(part.toolInvocation.toolCallId || "")]}
+                    runProgress={runProgressByToolCall[toolCallId]}
                   />
                 );
               }

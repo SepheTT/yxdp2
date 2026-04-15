@@ -134,8 +134,8 @@ def list_sessions(
     limit: int = 50,
     offset: int = 0,
 ) -> dict[str, Any]:
-    # Exclude pinned_skill sessions from normal chat list
-    type_filter = "AND (cs.session_type IS NULL OR cs.session_type IN ('chat', 'scheduled_notify'))"
+    # Include pinned_skill sessions now that they share the /chat URL with regular chats.
+    type_filter = "AND (cs.session_type IS NULL OR cs.session_type IN ('chat', 'scheduled_notify', 'pinned_skill'))"
     total_row = fetch_one(
         conn,
         f"""
@@ -505,6 +505,8 @@ def create_pinned_session(
     """Create a new pinned_skill session for a specific skill."""
     session_id = str(uuid.uuid4())
     now = utc_now_iso()
+    skill_row = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id = %s", (skill_id,))
+    initial_title = (skill_row or {}).get("skill_name") or "技能对话"
     execute(
         conn,
         """
@@ -515,7 +517,7 @@ def create_pinned_session(
         )
         VALUES (%s, %s, %s, %s, 'active', 'pinned_skill', %s, 0, %s, %s)
         """,
-        (session_id, "技能对话", user_id, model_name, skill_id, now, now),
+        (session_id, initial_title, user_id, model_name, skill_id, now, now),
     )
     conn.commit()
     return get_session(conn, session_id)  # type: ignore[return-value]
