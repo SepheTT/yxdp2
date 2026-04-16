@@ -390,8 +390,8 @@ export type SkillRunConfig = {
 };
 
 export type SkillScope = "case" | "general";
-export type EntryShellPolicy = "auto" | "chat" | "general_run" | "case_workspace";
-export type PreferredEntryShell = "chat" | "general_run" | "case_workspace";
+export type EntryShellPolicy = "auto" | "chat" | "case_workspace";
+export type PreferredEntryShell = "chat" | "case_workspace";
 
 export type SkillRunConfigV2 = {
   skill_id: string;

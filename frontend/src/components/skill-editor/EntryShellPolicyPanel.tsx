@@ -26,13 +26,11 @@ type Props = {
 const POLICY_LABELS: Record<EntryShellPolicy, string> = {
   auto: "自动",
   chat: "Chat",
-  general_run: "General Run",
   case_workspace: "Case Workspace",
 };
 
 const RESOLVED_LABELS = {
   chat: "对话壳",
-  general_run: "分析页",
   case_workspace: "病例工作台",
 } as const;
 

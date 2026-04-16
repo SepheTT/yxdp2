@@ -32,8 +32,11 @@ function normalizeCanonicalEntryShellPolicy(
   if (executionProfile === "medical_strict") {
     return normalized === "case_workspace" ? "case_workspace" : "auto";
   }
-  if (normalized === "chat" || normalized === "general_run") {
-    return normalized;
+  if (normalized === "general_run") {
+    return "chat";
+  }
+  if (normalized === "chat") {
+    return "chat";
   }
   return "auto";
 }
@@ -59,10 +62,9 @@ export function resolveCanonicalPreferredEntryShell(
   if (options.executionProfile === "medical_strict") {
     return "case_workspace";
   }
-  if (runtimeMode === "deep_agent" || launchMode === "workspace" || launchMode === "chat") {
-    return "chat";
-  }
-  return "general_run";
+  void runtimeMode;
+  void launchMode;
+  return "chat";
 }
 
 function deriveCapabilityFamily({

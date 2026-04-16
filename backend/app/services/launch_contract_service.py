@@ -9,6 +9,7 @@ import logging
 from typing import Any, Optional
 
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.skill_config_service import infer_skill_scope
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,10 @@ def infer_launch_contract(
     """
     from app.core.database import loads_json
 
+    runner_scope = _resolve_runner_scope(skill, version)
+    if runner_scope != "case":
+        return _chat_contract()
+
     # 1. Explicit contract on version
     if version:
         explicit = loads_json(version.get("launch_contract_json"), None)
@@ -114,14 +119,7 @@ def infer_launch_contract(
     if _has_document_units(reasoning_schema):
         return _job_contract(result_surface="artifact_preview")
 
-    # 5. General-flexible skill without reasoning_schema → chat
-    #    These are conversational skills (translation, Q&A, etc.)
-    execution_profile = str(skill.get("execution_profile") or "").strip()
-    has_reasoning = isinstance(reasoning_schema, dict) and bool(reasoning_schema.get("reasoning_units"))
-    if execution_profile == "general_flexible" and not has_reasoning:
-        return _chat_contract()
-
-    # 6. Default
+    # 5. Default
     return _job_contract(result_surface="review_detail")
 
 
@@ -136,6 +134,20 @@ def _has_document_units(reasoning_schema: Optional[dict[str, Any]]) -> bool:
         isinstance(u, dict) and u.get("unit_type") in ("summary", "education")
         for u in units
     )
+
+
+def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any]]) -> str:
+    runtime_adapter = str((version or {}).get("runtime_adapter") or (skill or {}).get("runtime_adapter") or "").strip().lower()
+    domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
+    execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()
+
+    if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
+        return "general"
+    if runtime_adapter == "clinical_case" or domain_engine == "clinical":
+        return "case"
+    if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
+        return "general"
+    return infer_skill_scope((skill or {}).get("skill_scope"), execution_profile=execution_profile)
 
 
 # ---------------------------------------------------------------------------

@@ -268,7 +268,7 @@ export function getAllowedEntryShellPolicies(skillScope?: string | null): EntryS
   if (skillScope !== "general") {
     return ["auto", "case_workspace"];
   }
-  return ["auto", "chat", "general_run"];
+  return ["auto", "chat"];
 }
 
 export function normalizeEntryShellPolicyForDraft(
@@ -276,6 +276,9 @@ export function normalizeEntryShellPolicyForDraft(
   skillScope?: string | null,
 ): EntryShellPolicy {
   const normalized = String(raw ?? "").trim();
+  if (skillScope === "general" && normalized === "general_run") {
+    return "chat";
+  }
   const allowed = new Set(getAllowedEntryShellPolicies(skillScope));
   if (allowed.has(normalized as EntryShellPolicy)) {
     return normalized as EntryShellPolicy;

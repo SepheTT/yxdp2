@@ -35,27 +35,36 @@ test("case shell resolves to case entry href", () => {
   assert(getSkillPrimaryRunHref("skill-1", "case_workspace") === "/skills/skill-1/case");
 });
 
-test("general run shell resolves to canonical run href", () => {
-  assert(getSkillPrimaryRunHref("skill-1", "general_run") === "/skills/skill-1/run");
+test("legacy general run shell resolves to chat entry href", () => {
+  assert(getSkillPrimaryRunHref("skill-1", "general_run") === "/skills/skill-1/chat");
 });
 
-test("missing preferred shell falls back to canonical run entry", () => {
+test("launch contract fallback resolves non-case skills to chat and case skills to case", () => {
   assert(
-    getSkillPrimaryRunHref("skill-1", { mode: "workspace", result_surface: "workspace_editor", entry_label: "打开工作台", supports_inline_edit: true, export_formats: [], history_mode: "session" })
-      === "/skills/skill-1/run",
+    getSkillPrimaryRunHref(
+      "skill-1",
+      null,
+      { mode: "chat", result_surface: "chat_session", entry_label: "开始对话", supports_inline_edit: false, export_formats: [], history_mode: "session" },
+    ) === "/skills/skill-1/chat",
+  );
+  assert(
+    getSkillPrimaryRunHref(
+      "skill-1",
+      { mode: "workspace", result_surface: "workspace_editor", entry_label: "打开工作台", supports_inline_edit: true, export_formats: [], history_mode: "session" },
+    ) === "/skills/skill-1/case",
   );
   assert(getSkillPrimaryRunHref("skill-1", null) === "/skills/skill-1/run");
 });
 
-test("entry shell label only comes from preferred shell", () => {
+test("entry shell label normalizes legacy shell and can fall back to launch contract", () => {
   assert(getSkillEntryShellLabel("chat") === "对话");
   assert(getSkillEntryShellLabel("case_workspace") === "工作台");
-  assert(getSkillEntryShellLabel("general_run") === "分析");
+  assert(getSkillEntryShellLabel("general_run") === "对话");
   assert(
     getSkillEntryShellLabel(
       null,
-      { mode: "workspace", result_surface: "workspace_editor", entry_label: "打开工作台", supports_inline_edit: true, export_formats: [], history_mode: "session" },
-    ) === null,
+      { mode: "chat", result_surface: "chat_session", entry_label: "开始对话", supports_inline_edit: false, export_formats: [], history_mode: "session" },
+    ) === "对话",
   );
 });
 

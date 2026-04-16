@@ -169,15 +169,27 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["mode"], "chat")
         self.assertEqual(c["result_surface"], "chat_session")
 
-    def test_general_flexible_with_reasoning_schema_is_job(self):
-        """general_flexible skill WITH reasoning_schema stays job."""
+    def test_general_flexible_ignores_legacy_job_launch_contract(self):
+        """General skills always normalize to chat even if a legacy job contract is stored."""
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="general_flexible"),
+            version=self._version(
+                launch_contract_json='{"mode":"job","result_surface":"review_detail"}',
+            ),
+        )
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["result_surface"], "chat_session")
+
+    def test_general_flexible_with_reasoning_schema_is_chat(self):
+        """Non-case skills stay chat-first even when reasoning_schema is present."""
         schema = {"reasoning_units": [{"unit_type": "review", "unit_name": "检查"}]}
         c = infer_launch_contract(
             skill=self._skill(execution_profile="general_flexible"),
             version=self._version(),
             reasoning_schema=schema,
         )
-        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["result_surface"], "chat_session")
 
     def test_medical_strict_without_reasoning_schema_is_job(self):
         """medical_strict skill without reasoning_schema → still job."""
@@ -188,13 +200,13 @@ class TestInferLaunchContract(unittest.TestCase):
         self.assertEqual(c["mode"], "job")
         self.assertEqual(c["result_surface"], "review_detail")
 
-    def test_clinical_event_runtime_adapter_is_job_artifact_preview(self):
+    def test_clinical_event_runtime_adapter_is_chat(self):
         c = infer_launch_contract(
             skill=self._skill(execution_profile="medical_strict"),
             version=self._version(runtime_adapter="clinical_event"),
         )
-        self.assertEqual(c["mode"], "job")
-        self.assertEqual(c["result_surface"], "artifact_preview")
+        self.assertEqual(c["mode"], "chat")
+        self.assertEqual(c["result_surface"], "chat_session")
 
     def test_education_unit_triggers_artifact_preview(self):
         schema = {

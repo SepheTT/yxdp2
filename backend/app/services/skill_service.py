@@ -52,8 +52,7 @@ ALLOWED_RUNTIME_ADAPTERS = {
     "research",
     "compliance",
 }
-ALLOWED_ENTRY_SHELL_POLICIES = {"auto", "chat", "general_run", "case_workspace"}
-ALLOWED_PREFERRED_ENTRY_SHELLS = {"chat", "general_run", "case_workspace"}
+ALLOWED_ENTRY_SHELL_POLICIES = {"auto", "chat", "case_workspace"}
 
 
 def _normalize_text(value: str) -> str:
@@ -148,6 +147,8 @@ def _normalize_entry_shell_policy(raw: Any, *, field_name: str = "entry_shell_po
     value = str(raw or "").strip().lower()
     if not value:
         return "auto"
+    if value == "general_run":
+        return "chat"
     if value not in ALLOWED_ENTRY_SHELL_POLICIES:
         raise ValueError(
             f"{field_name} must be one of: " + ", ".join(sorted(ALLOWED_ENTRY_SHELL_POLICIES))
@@ -278,24 +279,10 @@ def resolve_preferred_entry_shell(
     *,
     launch_contract: dict[str, Any] | None = None,
 ) -> str:
-    explicit_policy = _coerce_entry_shell_policy(
-        (version or {}).get("entry_shell_policy") or (skill or {}).get("entry_shell_policy")
-    )
-    if explicit_policy in ALLOWED_PREFERRED_ENTRY_SHELLS:
-        return explicit_policy
-
     runner_scope = _resolve_runner_scope_for_skill(skill, version=version)
     if runner_scope == "case":
         return "case_workspace"
-
-    runtime_adapter = str(
-        (version or {}).get("runtime_adapter")
-        or (skill or {}).get("runtime_adapter")
-        or ""
-    ).strip().lower()
-    if runtime_adapter == "deep_agent":
-        return "chat"
-    return "general_run"
+    return "chat"
 
 
 def _apply_skill_package_summary(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:

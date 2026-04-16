@@ -113,6 +113,15 @@ test("versionToEditorDraft hydrates entry_shell_policy and normalizes it by scop
   assert.equal(caseDraft.entry_shell_policy, "auto");
 });
 
+test("versionToEditorDraft maps legacy general_run entry shell policy to chat for general skills", () => {
+  const draft = versionToEditorDraft({
+    ...baseVersion,
+    skill_scope: "general",
+    entry_shell_policy: "general_run" as any,
+  });
+  assert.equal(draft.entry_shell_policy, "chat");
+});
+
 test("versionToEditorDraft preserves _rawSkillConfig for merge-safe saves", () => {
   const draft = versionToEditorDraft(baseVersion);
   assert.equal(

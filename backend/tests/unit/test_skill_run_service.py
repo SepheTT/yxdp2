@@ -336,7 +336,7 @@ class TestSkillRunApiVisibility(unittest.TestCase):
         self.assertEqual(data["input_schema"]["fields"][0]["key"], "query")
         self.assertTrue(data["skill_config_json"]["run_contract"]["needs_data_source"])
         self.assertEqual(data["output_schema_json"]["fields"][0]["key"], "answer")
-        self.assertEqual(data["preferred_entry_shell"], "general_run")
+        self.assertEqual(data["preferred_entry_shell"], "chat")
 
     @patch("app.services.skill_run_service.fetch_one")
     def test_run_config_v2_prefers_explicit_entry_shell_policy_over_legacy_launch_mode(self, mock_fetch_one):
