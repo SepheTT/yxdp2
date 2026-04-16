@@ -1,4 +1,4 @@
-import type { LaunchContract } from "@/lib/api";
+import type { EntryShellPolicy, LaunchContract } from "@/lib/api";
 
 export type FieldSchema = {
   key: string;
@@ -259,6 +259,26 @@ export type EditorDraft = {
   required_assets: RequiredAssetName[];
   derived_views: DerivedViewsConfig;
   run_contract: RunContract;
+  entry_shell_policy: EntryShellPolicy;
   launch_contract: LaunchContract;
   _rawSkillConfig: Record<string, unknown>;
 };
+
+export function getAllowedEntryShellPolicies(skillScope?: string | null): EntryShellPolicy[] {
+  if (skillScope !== "general") {
+    return ["auto", "case_workspace"];
+  }
+  return ["auto", "chat", "general_run"];
+}
+
+export function normalizeEntryShellPolicyForDraft(
+  raw: unknown,
+  skillScope?: string | null,
+): EntryShellPolicy {
+  const normalized = String(raw ?? "").trim();
+  const allowed = new Set(getAllowedEntryShellPolicies(skillScope));
+  if (allowed.has(normalized as EntryShellPolicy)) {
+    return normalized as EntryShellPolicy;
+  }
+  return "auto";
+}

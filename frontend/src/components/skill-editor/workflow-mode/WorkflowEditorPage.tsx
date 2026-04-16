@@ -13,6 +13,7 @@ import { useAuth } from "@/lib/auth-context";
 import {
   type SkillItem,
   type SkillVersion,
+  type EntryShellPolicy,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -134,6 +135,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
   const [error, setError] = useState<string | null>(null);
   const [skillName, setSkillName] = useState("");
   const [workflowIntent, setWorkflowIntent] = useState("");
+  const [entryShellPolicy, setEntryShellPolicy] = useState<EntryShellPolicy>("auto");
   const [createScope, setCreateScope] = useState<WorkflowCatalogScope>(initialCreateScope);
   const [steps, setSteps] = useState<WorkflowStepDraft[]>([]);
   const [conditionDraft, setConditionDraft] = useState<WorkflowConditionDraft | null>(null);
@@ -372,6 +374,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     setVersions,
     setSelectedVersionId,
     setWorkflowIntent,
+    setEntryShellPolicy,
     setCreateScope,
     setSteps,
     setConditionDraft,
@@ -495,6 +498,7 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
     createScope,
     skillName,
     workflowIntent,
+    entryShellPolicy,
     draftWorkflowDefinition,
     currentValidationError,
     hasSkillNameChange,
@@ -529,7 +533,11 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
           : null;
   const latestPublishedRunHref = isEditMode && skillId && latestPublishedVersion
     ? withStudioReturnTo(
-        getSkillPrimaryRunHref(skillId, latestPublishedVersion.launch_contract),
+        getSkillPrimaryRunHref(
+          skillId,
+          latestPublishedVersion.preferred_entry_shell ?? null,
+          latestPublishedVersion.launch_contract,
+        ),
         studioReturnHref,
       )
     : null;
@@ -1197,6 +1205,8 @@ export function WorkflowEditorPage({ skillId, initialCreateScope = "user", entry
         skillCode={skill?.skill_code}
         visibilityLabel={isEditMode ? describeVisibility(skill?.visibility_scope) : createScope === "system" ? "系统" : "个人"}
         studioReturnHref={studioReturnHref}
+        entryShellPolicy={entryShellPolicy}
+        onEntryShellPolicyChange={setEntryShellPolicy}
       />
       <WorkflowFullDetailDrawer
         open={detailDrawerOpen}

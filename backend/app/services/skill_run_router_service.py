@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import date, datetime, time, timezone
 from typing import Any
 
 from app.core.config import get_settings
-from app.core.database import fetch_one, loads_json
-from app.graph.progress import get_progress, subscribe
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.graph.progress import ProgressEvent, get_progress, push_complete, push_event, subscribe
 from app.llm.data_stream_format import (
     format_data_part,
     format_finish,
@@ -16,10 +17,25 @@ from app.llm.data_stream_format import (
 from app.schemas.reviews import CreateReviewRequest
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.general_run_event_service import list_general_run_events
+from app.services.review_run_event_service import (
+    append_review_run_event,
+    list_review_run_events,
+    record_review_cancelled_broadcast,
+)
 from app.services.general_task_service import create_general_task, get_general_task
 from app.services.object_access_policy import check_object_read_access
 from app.services.review_access_policy import check_review_read_access
-from app.services.review_service import create_review_with_progress
+from app.services.report_service import export_report
+from app.services.review_evidence_preview_service import (
+    resolve_review_document_source,
+    resolve_review_kb_evidence_chunk,
+)
+from app.services.review_service import (
+    _abort_review_workflow_job,
+    create_review_queued,
+    get_review_detail,
+    retry_review_queued,
+)
 from app.services.clinical_method_bundle_service import (
     CLINICAL_CASE_RUNTIME_ADAPTER,
     CLINICAL_EVENT_RUNTIME_ADAPTER,
@@ -38,6 +54,25 @@ class SkillRunRouteError(Exception):
 
 def _error_detail(code: str, message: str) -> dict[str, str]:
     return {"error": code, "message": message}
+
+
+def _normalize_date_filter(raw: str | None, *, is_end: bool) -> str | None:
+    if not raw:
+        return None
+    value = str(raw).strip()
+    if not value:
+        return None
+    try:
+        if "T" in value:
+            dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        else:
+            day = date.fromisoformat(value)
+            dt = datetime.combine(day, time.max if is_end else time.min)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.isoformat()
+    except ValueError:
+        return value
 
 
 def _normalize_skill_scope(skill: dict[str, Any] | None) -> str:
@@ -163,6 +198,11 @@ def _validate_general_request(payload: SkillRunCreateRequest) -> None:
 def map_general_task_error(exc: ValueError) -> SkillRunRouteError:
     msg = str(exc)
     code = msg.upper()
+    if code == "SERVICE_UNAVAILABLE":
+        return SkillRunRouteError(
+            503,
+            _error_detail("skill_runs_create_disabled", "技能运行入口正在维护中，请稍后重试。"),
+        )
     if "not found" in msg.lower():
         return SkillRunRouteError(404, msg)
     if code == "DEEP_AGENT_DISABLED":
@@ -466,11 +506,15 @@ def _format_case_progress_text(event: dict[str, Any]) -> str:
     detail = _normalize_text(event.get("detail"))
 
     if event_type == "complete":
+        if status == "cancelled":
+            return "病例运行已取消。"
         return "病例运行已完成，可在 run 详情中查看结构化结果与报告。"
     if event_type == "error":
         return f"病例运行失败：{detail or '请查看运行详情。'}"
     if status == "queued":
         return "病例运行已进入队列。"
+    if status == "cancel_requested":
+        return "病例运行正在取消。"
     if status == "start":
         return f"开始：{label}"
     if status == "done":
@@ -544,7 +588,7 @@ async def create_skill_run_stream(
             is_admin=is_admin,
         )
         try:
-            run_id, _status = create_review_with_progress(
+            run_id, _status = await create_review_queued(
                 conn,
                 review_payload,
                 user_id=user_id,
@@ -620,7 +664,7 @@ async def create_skill_run_stream(
         raise map_general_task_error(exc) from exc
 
 
-def create_skill_run(
+async def create_skill_run(
     conn: Any,
     payload: SkillRunCreateRequest,
     *,
@@ -644,7 +688,7 @@ def create_skill_run(
         is_admin=is_admin,
     )
     try:
-        run_id, status = create_review_with_progress(
+        run_id, status = await create_review_queued(
             conn,
             review_payload,
             user_id=user_id,
@@ -686,6 +730,141 @@ def _normalize_case_progress_events(run_id: str, after_seq: int) -> list[dict[st
             }
         )
     return normalized
+
+
+def list_skill_runs(
+    conn: Any,
+    *,
+    status: str | None = None,
+    review_type: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    keyword: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    from app.services.object_access_policy import build_object_read_where
+    from app.services.review_access_policy import build_review_read_where
+
+    case_vis_sql, case_vis_params = build_review_read_where(
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    general_vis_sql, general_vis_params = build_object_read_where(
+        user_id=user_id,
+        role=role,
+        department=department,
+        table_alias="gr",
+        owner_column="user_id",
+    )
+
+    where_clauses = [
+        f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
+        "(srv.runner_scope <> 'general' OR gr.parent_run_id IS NULL)",
+    ]
+    params: list[Any] = [*case_vis_params, *general_vis_params]
+
+    if status:
+        where_clauses.append("srv.status = %s")
+        params.append(status)
+    if review_type:
+        where_clauses.append("(srv.runner_scope = 'case' AND rr.review_types_json LIKE %s)")
+        params.append(f'%"{review_type}"%')
+    if date_from:
+        where_clauses.append("srv.created_at >= %s")
+        params.append(_normalize_date_filter(date_from, is_end=False) or date_from)
+    if date_to:
+        where_clauses.append("srv.created_at <= %s")
+        params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
+    if keyword:
+        like_value = f"%{keyword}%"
+        if role == "admin":
+            where_clauses.append(
+                """
+                (
+                    srv.run_id LIKE %s
+                    OR (srv.runner_scope = 'case' AND rc.case_name LIKE %s)
+                    OR (srv.runner_scope = 'case' AND rc.patient_id_masked LIKE %s)
+                    OR (srv.runner_scope = 'general' AND (COALESCE(s.skill_name, '') LIKE %s OR COALESCE(s.skill_code, '') LIKE %s))
+                )
+                """
+            )
+            params.extend([like_value, like_value, like_value, like_value, like_value])
+        else:
+            where_clauses.append(
+                """
+                (
+                    srv.run_id LIKE %s
+                    OR (srv.runner_scope = 'case' AND rr.owner_user_id = %s AND rc.case_name LIKE %s)
+                    OR (srv.runner_scope = 'general' AND (COALESCE(s.skill_name, '') LIKE %s OR COALESCE(s.skill_code, '') LIKE %s))
+                )
+                """
+            )
+            params.extend([like_value, user_id, like_value, like_value, like_value])
+
+    where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
+    base_sql = """
+        FROM skill_runs_view srv
+        LEFT JOIN review_runs rr ON rr.run_id = srv.run_id
+        LEFT JOIN review_cases rc ON rc.case_id = rr.case_id
+        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+        LEFT JOIN skills s ON s.skill_id = srv.skill_id
+    """
+
+    total_row = fetch_one(conn, f"SELECT COUNT(1) AS total {base_sql}{where_sql}", tuple(params))
+    total = int(total_row.get("total") or 0) if total_row else 0
+    offset = max(page - 1, 0) * page_size
+
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT
+            srv.run_id,
+            srv.runner_scope,
+            srv.skill_id AS primary_skill_id,
+            rr.case_id,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN COALESCE(rc.case_name, CONCAT('共享分析 #', LEFT(srv.run_id, 6)))
+                ELSE COALESCE(s.skill_name, s.skill_code, srv.skill_id, srv.run_id)
+            END AS case_name,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN COALESCE(rc.patient_id_masked, '-')
+                ELSE COALESCE(s.skill_code, 'GENERAL')
+            END AS patient_id_masked,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN COALESCE(rr.review_types_json, '[]')
+                ELSE '[]'
+            END AS review_types_json,
+            srv.status,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN COALESCE(rr.final_outcome, '')
+                ELSE ''
+            END AS final_outcome,
+            srv.created_at,
+            srv.duration_ms,
+            COALESCE(rr.owner_user_id, gr.user_id, 'system') AS operator
+        {base_sql}
+        {where_sql}
+        ORDER BY srv.created_at DESC
+        LIMIT %s OFFSET %s
+        """,
+        tuple([*params, page_size, offset]),
+    )
+
+    for row in rows:
+        row["review_types"] = loads_json(row.pop("review_types_json"), [])
+    return {
+        "items": rows,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
 
 
 def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, Any] | None) -> dict[str, Any]:
@@ -732,9 +911,69 @@ def _extract_primary_skill_id(review_row: dict[str, Any]) -> str | None:
     return None
 
 
+def _load_skill_run_base_row(conn: Any, run_id: str) -> dict[str, Any] | None:
+    return fetch_one(
+        conn,
+        """
+        SELECT run_id, runner_scope, skill_id, status, owner_user_id, user_id, cancel_requested_at
+        FROM skill_runs_view
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+
+
+def _ensure_case_skill_run_base(conn: Any, run_id: str) -> dict[str, Any]:
+    base_row = _load_skill_run_base_row(conn, run_id)
+    if not base_row:
+        raise SkillRunRouteError(404, "skill run not found")
+    if str(base_row.get("runner_scope") or "") == "general":
+        raise SkillRunRouteError(
+            409,
+            _error_detail("general_run_unsupported", "该操作当前仅支持 case run"),
+        )
+    return base_row
+
+
+def _ensure_case_skill_run_access(
+    conn: Any,
+    run_id: str,
+    *,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+    base_row: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if base_row is None:
+        _ensure_case_skill_run_base(conn, run_id)
+    elif str(base_row.get("runner_scope") or "") == "general":
+        raise SkillRunRouteError(
+            409,
+            _error_detail("general_run_unsupported", "该操作当前仅支持 case run"),
+        )
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    if acl_error == "run_not_found":
+        raise SkillRunRouteError(404, "skill run not found")
+    if acl_error:
+        raise SkillRunRouteError(403, "access denied")
+
+    review_row = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
+    if not review_row:
+        raise SkillRunRouteError(404, "skill run not found")
+    return review_row
+
+
 def _derive_case_detail_status(review_row: dict[str, Any], progress: dict[str, Any] | None) -> str:
     persisted_status = str(review_row.get("status") or "queued").strip() or "queued"
-    if persisted_status in {"success", "failed", "blocked"}:
+    if persisted_status in {"success", "failed", "blocked", "cancelled"}:
         return persisted_status
 
     events = (progress or {}).get("events") if isinstance(progress, dict) else None
@@ -759,6 +998,7 @@ def _normalize_case_run_detail(
     *,
     progress: dict[str, Any] | None = None,
     audit_row: dict[str, Any] | None = None,
+    events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     case_snapshot_version = review_row.get("case_snapshot_version")
     if case_snapshot_version is not None:
@@ -766,7 +1006,7 @@ def _normalize_case_run_detail(
             case_snapshot_version = int(case_snapshot_version)
         except (TypeError, ValueError):
             case_snapshot_version = None
-    normalized_events = _normalize_case_progress_events(str(review_row.get("run_id") or ""), after_seq=0)
+    normalized_events = list(events or [])
 
     trace, trace_version = parse_review_run_trace_view(review_row, audit_row=audit_row)
 
@@ -797,6 +1037,313 @@ def _normalize_case_run_detail(
     }
 
 
+async def cancel_skill_run(
+    conn: Any,
+    run_id: str,
+    *,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    base_row = _load_skill_run_base_row(conn, run_id)
+    if not base_row:
+        raise SkillRunRouteError(404, "skill run not found")
+
+    if str(base_row.get("runner_scope") or "") == "general":
+        acl_error = check_object_read_access(
+            conn,
+            table_name="general_runs",
+            id_column="run_id",
+            id_value=run_id,
+            user_id=user_id,
+            role=role,
+            owner_column="user_id",
+        )
+        if acl_error == "not_found":
+            raise SkillRunRouteError(404, "skill run not found")
+        if acl_error:
+            raise SkillRunRouteError(403, "access denied")
+        raise SkillRunRouteError(
+            409,
+            _error_detail("general_cancel_not_supported", "Phase 1 暂不支持 general run 取消"),
+        )
+
+    review_row = _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+        base_row=base_row,
+    )
+    if role != "admin" and str(review_row.get("owner_user_id") or "") != user_id:
+        raise SkillRunRouteError(403, "can only cancel your own analysis runs")
+
+    current_status = str(review_row.get("status") or "").strip() or "queued"
+    already_requested = bool(str(review_row.get("cancel_requested_at") or "").strip())
+    if current_status in {"success", "failed", "blocked", "cancelled"}:
+        return {
+            "run_id": run_id,
+            "runner_scope": "case",
+            "status": current_status,
+            "cancel_requested": bool(review_row.get("cancel_requested_at")),
+        }
+
+    requested_at = utc_now_iso()
+    won_cancel = bool(fetch_one(
+        conn,
+        """
+        UPDATE review_runs
+        SET cancel_requested_at = %s
+        WHERE run_id = %s
+          AND cancel_requested_at IS NULL
+          AND status NOT IN (%s, %s, %s, %s)
+        RETURNING run_id
+        """,
+        (requested_at, run_id, "success", "failed", "blocked", "cancelled"),
+    ))
+    if won_cancel:
+        await _abort_review_workflow_job(get_settings().redis_url, run_id)
+
+    refreshed = fetch_one(
+        conn,
+        "SELECT run_id, status, cancel_requested_at FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    ) or {}
+    refreshed_status = str(refreshed.get("status") or current_status).strip() or current_status
+    refreshed_cancel_requested = bool(str(refreshed.get("cancel_requested_at") or "").strip())
+
+    if not won_cancel:
+        return {
+            "run_id": run_id,
+            "runner_scope": "case",
+            "status": (
+                "cancel_requested"
+                if refreshed_cancel_requested and refreshed_status not in {"success", "failed", "blocked", "cancelled"}
+                else refreshed_status
+            ),
+            "cancel_requested": refreshed_cancel_requested or already_requested,
+        }
+
+    if refreshed_status in {"enqueueing", "queued"}:
+        execute(
+            conn,
+            """
+            UPDATE review_runs
+            SET status = %s,
+                ended_at = %s
+            WHERE run_id = %s
+              AND status IN (%s, %s)
+            """,
+            ("cancelled", requested_at, run_id, "enqueueing", "queued"),
+        )
+        append_review_run_event(
+            conn,
+            run_id,
+            event_type="cancelled",
+            status="cancelled",
+            label="已取消",
+            payload={"type": "complete", "status": "cancelled", "node": "__complete__"},
+        )
+        record_review_cancelled_broadcast(conn, run_id, created_at=requested_at)
+        conn.commit()
+        await asyncio.to_thread(push_complete, run_id, "cancelled")
+        return {
+            "run_id": run_id,
+            "runner_scope": "case",
+            "status": "cancelled",
+            "cancel_requested": True,
+        }
+
+    if not refreshed_cancel_requested:
+        refreshed = fetch_one(
+            conn,
+            "SELECT run_id, status, cancel_requested_at FROM review_runs WHERE run_id = %s",
+            (run_id,),
+        ) or refreshed
+
+    if not already_requested:
+        append_review_run_event(
+            conn,
+            run_id,
+            event_type="cancel_requested",
+            status="cancel_requested",
+            label="取消中",
+            payload={"status": "cancel_requested", "node": "__cancel_requested__"},
+        )
+        conn.commit()
+        await asyncio.to_thread(
+            push_event,
+            run_id,
+            ProgressEvent(node="__cancel_requested__", status="cancel_requested", label="取消中"),
+        )
+    return {
+        "run_id": run_id,
+        "runner_scope": "case",
+        "status": refreshed_status,
+        "cancel_requested": True,
+    }
+
+
+def get_case_skill_run_review_detail(
+    conn: Any,
+    run_id: str,
+    *,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    detail = get_review_detail(
+        conn,
+        run_id,
+        current_user_id=user_id,
+        current_user_role=role,
+        current_user_department=department,
+        current_user_is_department_head=is_department_head,
+    )
+    if not detail:
+        raise SkillRunRouteError(404, "skill run not found")
+    return detail
+
+
+async def retry_case_skill_run(
+    conn: Any,
+    run_id: str,
+    *,
+    reason: str,
+    user_id: str,
+    role: str,
+) -> dict[str, Any]:
+    run_row = fetch_one(conn, "SELECT owner_user_id FROM review_runs WHERE run_id = %s", (run_id,))
+    if not run_row:
+        raise SkillRunRouteError(404, "skill run not found")
+    if role != "admin" and run_row.get("owner_user_id") != user_id:
+        raise SkillRunRouteError(403, "can only retry your own analysis runs")
+    try:
+        new_run_id, status = await retry_review_queued(
+            conn,
+            run_id,
+            reason=reason,
+            user_id=user_id,
+            role=role,
+        )
+    except ValueError as exc:
+        raise SkillRunRouteError(400, str(exc)) from exc
+    return {"run_id": new_run_id, "status": status, "runner_scope": "case"}
+
+
+def approve_case_skill_run(
+    conn: Any,
+    run_id: str,
+    *,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    run = fetch_one(
+        conn,
+        "SELECT run_id, owner_user_id, department_id, status, approval_status "
+        "FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not run:
+        raise SkillRunRouteError(404, "skill run not found")
+    if not is_department_head:
+        raise SkillRunRouteError(403, "not_department_head")
+    if run.get("owner_user_id") == user_id:
+        raise SkillRunRouteError(403, "cannot_approve_own_run")
+    if not department or department != run.get("department_id"):
+        raise SkillRunRouteError(403, "access_denied")
+    if run.get("status") != "success":
+        raise SkillRunRouteError(409, "run_not_success")
+    if run.get("approval_status") != "pending":
+        raise SkillRunRouteError(409, "not_pending_approval")
+
+    execute(
+        conn,
+        "UPDATE review_runs SET approval_status = 'approved', approved_by = %s, approved_at = %s WHERE run_id = %s",
+        (user_id, utc_now_iso(), run_id),
+    )
+    return {"run_id": run_id, "approval_status": "approved", "runner_scope": "case"}
+
+
+def set_case_skill_run_visibility(
+    conn: Any,
+    run_id: str,
+    *,
+    visibility_scope: str,
+    user_id: str,
+    role: str,
+) -> dict[str, Any]:
+    if visibility_scope not in {"user", "shared", "system"}:
+        raise SkillRunRouteError(400, f"invalid visibility_scope: {visibility_scope}")
+    row = fetch_one(
+        conn,
+        "SELECT run_id, owner_user_id FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not row:
+        raise SkillRunRouteError(404, "skill run not found")
+    if row.get("owner_user_id") != user_id and role != "admin":
+        raise SkillRunRouteError(403, "not owner of this review")
+    execute(
+        conn,
+        "UPDATE review_runs SET visibility_scope = %s WHERE run_id = %s",
+        (visibility_scope, run_id),
+    )
+    return {"run_id": run_id, "visibility_scope": visibility_scope, "runner_scope": "case"}
+
+
+def export_case_skill_run_report(
+    conn: Any,
+    run_id: str,
+    *,
+    fmt: str,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> tuple[str, str]:
+    _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    run = fetch_one(conn, "SELECT status, approval_status FROM review_runs WHERE run_id = %s", (run_id,))
+    if not run or run.get("status") != "success":
+        raise SkillRunRouteError(409, "run_not_exportable")
+    if run.get("approval_status") == "pending":
+        raise SkillRunRouteError(409, "pending_approval")
+    try:
+        return export_report(conn, run_id, fmt, current_user_id=user_id, current_user_role=role)
+    except ValueError as exc:
+        status = 501 if "not yet implemented" in str(exc) else 404
+        raise SkillRunRouteError(status, str(exc)) from exc
+
+
 def get_skill_run_detail(
     conn: Any,
     run_id: str,
@@ -806,8 +1353,19 @@ def get_skill_run_detail(
     department: str | None,
     is_department_head: bool,
 ) -> dict[str, Any]:
-    general_row = fetch_one(conn, "SELECT run_id, skill_id FROM general_runs WHERE run_id = %s", (run_id,))
-    if general_row:
+    base_row = fetch_one(
+        conn,
+        """
+        SELECT run_id, runner_scope, skill_id, status
+        FROM skill_runs_view
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not base_row:
+        raise SkillRunRouteError(404, "skill run not found")
+
+    if str(base_row.get("runner_scope") or "") == "general":
         _ensure_general_engine_enabled()
         acl_error = check_object_read_access(
             conn,
@@ -830,8 +1388,6 @@ def get_skill_run_detail(
         return _normalize_general_run_detail(detail, skill_meta)
 
     review_row = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
-    if not review_row:
-        raise SkillRunRouteError(404, "skill run not found")
 
     acl_error = check_review_read_access(
         conn,
@@ -851,12 +1407,21 @@ def get_skill_run_detail(
     if primary_skill_id:
         skill_meta = _load_skill_route_meta(conn, primary_skill_id)
     progress = get_progress(run_id)
+    event_items = _normalize_case_progress_events(run_id, after_seq=0)
+    if not event_items:
+        event_items = list_review_run_events(conn, run_id, after_seq=0)
     audit_row = fetch_one(
         conn,
         "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
         (run_id,),
     )
-    return _normalize_case_run_detail(review_row, skill_meta, progress=progress, audit_row=audit_row)
+    return _normalize_case_run_detail(
+        review_row,
+        skill_meta,
+        progress=progress,
+        audit_row=audit_row,
+        events=event_items,
+    )
 
 
 def get_skill_run_events(
@@ -869,8 +1434,19 @@ def get_skill_run_events(
     department: str | None,
     is_department_head: bool,
 ) -> dict[str, Any]:
-    general_row = fetch_one(conn, "SELECT run_id FROM general_runs WHERE run_id = %s", (run_id,))
-    if general_row:
+    base_row = fetch_one(
+        conn,
+        """
+        SELECT run_id, runner_scope
+        FROM skill_runs_view
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not base_row:
+        raise SkillRunRouteError(404, "skill run not found")
+
+    if str(base_row.get("runner_scope") or "") == "general":
         _ensure_general_engine_enabled()
         acl_error = check_object_read_access(
             conn,
@@ -890,10 +1466,6 @@ def get_skill_run_events(
             "items": list_general_run_events(conn, run_id, after_seq=after_seq),
         }
 
-    review_row = fetch_one(conn, "SELECT run_id FROM review_runs WHERE run_id = %s", (run_id,))
-    if not review_row:
-        raise SkillRunRouteError(404, "skill run not found")
-
     acl_error = check_review_read_access(
         conn,
         run_id=run_id,
@@ -907,7 +1479,7 @@ def get_skill_run_events(
     if acl_error:
         raise SkillRunRouteError(403, "access denied")
 
-    return {
-        "runner_scope": "case",
-        "items": _normalize_case_progress_events(run_id, after_seq),
-    }
+    items = _normalize_case_progress_events(run_id, after_seq)
+    if not items:
+        items = list_review_run_events(conn, run_id, after_seq=after_seq)
+    return {"runner_scope": "case", "items": items}

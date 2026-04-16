@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
+  ApiRequestError,
   type KbBinding,
   type RuleCollectionOption,
   type SkillDataTable,
@@ -47,10 +49,14 @@ import { FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
+import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
+import {
+  getSkillRunEventStatusMeta,
+  getSkillRunStatusMeta,
+  isTerminalSkillRunStatus,
+} from "./skillRunStatus";
 
 type GeneralInputValue = string | boolean;
-
-const TERMINAL_STATUSES = new Set(["success", "failed", "blocked"]);
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -304,6 +310,7 @@ function groupKbBindingsByCollection(bindings: KbBinding[]): KbBindingCollection
 }
 
 export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Element {
+  const router = useRouter();
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
   const [generalInputs, setGeneralInputs] = useState<Record<string, GeneralInputValue>>({});
   const [generalFallbackText, setGeneralFallbackText] = useState("");
@@ -341,6 +348,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [runDetail, setRunDetail] = useState<SkillRunDetail | null>(null);
   const [runEvents, setRunEvents] = useState<SkillRunEvent[]>([]);
   const [refreshTick, setRefreshTick] = useState(0);
+  const maintenanceStatus = useSkillRunsMaintenanceStatus();
+  const runStatusMeta = getSkillRunStatusMeta(runDetail?.status);
 
   const generalFields = useMemo(() => parseInputFields(config?.input_schema), [config?.input_schema]);
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
@@ -608,7 +617,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         }
         setRunDetail(detail);
         setRunEvents(eventsResponse.items ?? []);
-        if (!TERMINAL_STATUSES.has(String(detail.status))) {
+        if (!isTerminalSkillRunStatus(detail.status)) {
           timer = window.setTimeout(() => {
             void poll();
           }, 2500);
@@ -785,12 +794,20 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       setRefreshTick((current) => current + 1);
       toast.success(config.skill_scope === "case" ? "病例运行已创建" : "通用任务已提交");
     } catch (error) {
+      if (
+        error instanceof ApiRequestError
+        && error.status === 503
+        && error.error_code === "skill_runs_create_disabled"
+      ) {
+        router.push("/status/skill-runs-maintenance");
+        return;
+      }
       const message = error instanceof Error ? error.message : "提交运行失败";
       toast.error(message);
     } finally {
       setSubmitting(false);
     }
-  }, [buildCasePayload, buildGeneralPayload, config]);
+  }, [buildCasePayload, buildGeneralPayload, config, router]);
 
   const refreshRun = useCallback(() => {
     if (!activeRunId) {
@@ -1133,13 +1150,14 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const traceFlags = runTrace && isObjectRecord(runTrace.flags) ? runTrace.flags : null;
   const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
   const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
-  const runPrefersWorkspace = config.launch_contract?.mode === "workspace";
+  const runPrefersWorkspace = config.preferred_entry_shell === "chat";
 
   return (
     <>
       <Header fixed />
       <Main>
         <div className="space-y-6" data-testid="unified-skill-run-page">
+          <SkillRunsMaintenanceNotice status={maintenanceStatus} />
           <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div className="space-y-3">
@@ -1175,10 +1193,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 </p>
                 {runPrefersWorkspace ? (
                   <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-caption text-muted-foreground">
-                    <span>当前 Skill 的正式入口是 Workspace，统一运行页保留为调试/兼容入口。</span>
-                    <Link href={`/skills/${skillId}/workspace`}>
+                    <span>当前 Skill 的正式入口是对话壳，统一运行页保留为调试/兼容入口。</span>
+                    <Link href={`/skills/${skillId}/chat`}>
                       <Button size="sm" variant="outline">
-                        打开 Workspace
+                        打开对话入口
                       </Button>
                     </Link>
                   </div>
@@ -1534,7 +1552,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 )}
 
                 <div className="flex flex-wrap items-center gap-3 pt-2">
-                  <Button data-testid="create-run-button" onClick={handleSubmit} disabled={submitting}>
+                  <Button
+                    data-testid="create-run-button"
+                    onClick={handleSubmit}
+                    disabled={submitting || maintenanceStatus?.create_accept === false}
+                  >
                     {submitting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
                     创建运行
                   </Button>
@@ -1558,17 +1580,15 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant={statusBadgeVariant(runDetail?.status)} data-testid="skill-run-status-badge">
-                      {runDetail?.status || "queued"}
+                    <Badge variant={runStatusMeta.badge} data-testid="skill-run-status-badge">
+                      {runStatusMeta.label}
                     </Badge>
-                    {runDetail?.runner_scope === "case" ? (
-                      <Link href={`/reviews/${activeRunId}`} data-testid="open-review-detail-link">
-                        <Button variant="outline" size="sm">
-                          <FileText className="mr-2 h-4 w-4" />
-                          打开病例详情
-                        </Button>
-                      </Link>
-                    ) : null}
+                    <Link href={`/skill-runs/${activeRunId}`} data-testid="open-review-detail-link">
+                      <Button variant="outline" size="sm">
+                        <FileText className="mr-2 h-4 w-4" />
+                        {runDetail?.runner_scope === "case" ? "打开运行详情" : "查看详情"}
+                      </Button>
+                    </Link>
                     <Button variant="outline" size="sm" onClick={refreshRun}>
                       <RefreshCw className="mr-2 h-4 w-4" />
                       刷新
@@ -1924,13 +1944,15 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                   {runEvents.length > 0 ? (
                     <div className="space-y-3">
-                      {runEvents.map((event) => (
+                      {runEvents.map((event) => {
+                        const eventStatusMeta = getSkillRunEventStatusMeta(event.status);
+                        return (
                         <div
                           key={event.event_id}
                           className="rounded-[12px] border border-border-faint bg-background px-4 py-3"
                         >
                           <div className="flex flex-wrap items-center gap-2">
-                            <Badge variant={statusBadgeVariant(event.status)}>{event.status}</Badge>
+                            <Badge variant={eventStatusMeta.badge}>{eventStatusMeta.label}</Badge>
                             <span className="text-sm font-medium">{event.label || event.event_type}</span>
                             <span className="text-xs text-muted-foreground">#{event.seq}</span>
                           </div>
@@ -1941,7 +1963,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                             <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
                           ) : null}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   ) : (
                     <div className="rounded-[12px] border border-dashed border-border-faint px-4 py-6 text-sm text-muted-foreground">

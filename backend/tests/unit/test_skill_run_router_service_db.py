@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -100,30 +101,32 @@ class TestSkillRunRouterServiceDb(unittest.TestCase):
             execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_id,))
             conn.commit()
 
-    @patch("app.services.skill_run_router_service.create_review_with_progress")
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     def test_create_skill_run_case_routes_without_skills_runtime_adapter_column(
         self,
-        mock_create_review_with_progress,
+        mock_create_review_queued,
     ) -> None:
         skill_id = self._insert_skill()
-        mock_create_review_with_progress.return_value = ("run-case-db", "queued")
+        mock_create_review_queued.return_value = ("run-case-db", "queued")
         payload = SkillRunCreateRequest(skill_id=skill_id, input_files=["file-1"])
 
         try:
             with get_conn() as conn:
-                result = create_skill_run(
-                    conn,
-                    payload,
-                    user_id="member-1",
-                    is_admin=False,
-                    role="member",
+                result = asyncio.run(
+                    create_skill_run(
+                        conn,
+                        payload,
+                        user_id="member-1",
+                        is_admin=False,
+                        role="member",
+                    )
                 )
         finally:
             self._cleanup_skill(skill_id)
 
         self.assertEqual(result["runner_scope"], "case")
         self.assertEqual(result["run_id"], "run-case-db")
-        mock_create_review_with_progress.assert_called_once()
+        mock_create_review_queued.assert_called_once()
 
     @patch("app.services.skill_run_router_service.create_general_task")
     @patch("app.services.skill_run_router_service.get_settings")
@@ -147,12 +150,14 @@ class TestSkillRunRouterServiceDb(unittest.TestCase):
 
         try:
             with get_conn() as conn:
-                result = create_skill_run(
-                    conn,
-                    payload,
-                    user_id="member-1",
-                    is_admin=False,
-                    role="member",
+                result = asyncio.run(
+                    create_skill_run(
+                        conn,
+                        payload,
+                        user_id="member-1",
+                        is_admin=False,
+                        role="member",
+                    )
                 )
         finally:
             self._cleanup_skill(skill_id)

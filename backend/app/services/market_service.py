@@ -5,7 +5,11 @@ import uuid
 from typing import Optional
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
-from app.services.skill_service import _apply_skill_canonical_fields, _apply_skill_package_summary
+from app.services.skill_service import (
+    _apply_skill_canonical_fields,
+    _apply_skill_package_summary,
+    resolve_preferred_entry_shell,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +26,7 @@ def _load_preferred_versions(conn, skill_ids: list[str]) -> dict[str, dict]:
         WITH ranked AS (
             SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
                    launch_contract_json, reasoning_schema_json, is_published,
-                   package_id,
+                   package_id, entry_shell_policy,
                    ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
                    ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
             FROM skill_versions
@@ -30,7 +34,7 @@ def _load_preferred_versions(conn, skill_ids: list[str]) -> dict[str, dict]:
         )
         SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
                launch_contract_json, reasoning_schema_json, is_published, rn_latest, rn_pub,
-               package_id
+               package_id, entry_shell_policy
         FROM ranked
         WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
         """,
@@ -110,6 +114,7 @@ def _build_installed_version(row: dict) -> dict | None:
         "output_object_types_json": row.get("version_output_object_types_json"),
         "launch_contract_json": row.get("version_launch_contract_json"),
         "reasoning_schema_json": row.get("version_reasoning_schema_json"),
+        "entry_shell_policy": row.get("version_entry_shell_policy"),
         "package_id": row.get("version_package_id"),
         "package_source_type": row.get("package_source_type"),
         "package_source_ref": row.get("package_source_ref"),
@@ -316,6 +321,12 @@ def list_listings(
         row.update(enriched)
         row.update(_apply_skill_package_summary(row, version=version))
         row["launch_contract"] = infer_launch_contract(skill=row, version=version)
+        row["entry_shell_policy"] = (version or {}).get("entry_shell_policy") or "auto"
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            version,
+            launch_contract=row["launch_contract"],
+        )
     return rows
 
 
@@ -347,6 +358,12 @@ def get_listing(conn, listing_id: str) -> Optional[dict]:
         from app.services.launch_contract_service import infer_launch_contract
 
         row["launch_contract"] = infer_launch_contract(skill=row, version=version)
+        row["entry_shell_policy"] = (version or {}).get("entry_shell_policy") or "auto"
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            version,
+            launch_contract=row["launch_contract"],
+        )
     return row
 
 
@@ -620,6 +637,7 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
                sv.runtime_status AS version_runtime_status,
                sv.compatibility_status AS version_compatibility_status,
                sv.pack_format AS version_pack_format,
+               sv.entry_shell_policy AS version_entry_shell_policy,
                sv.output_object_types_json AS version_output_object_types_json,
                sv.launch_contract_json AS version_launch_contract_json,
                sv.reasoning_schema_json AS version_reasoning_schema_json,
@@ -660,5 +678,11 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
         row["launch_contract"] = infer_launch_contract(
             skill=row,
             version=installed_version,
+        )
+        row["entry_shell_policy"] = (installed_version or {}).get("entry_shell_policy") or "auto"
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            installed_version,
+            launch_contract=row["launch_contract"],
         )
     return rows

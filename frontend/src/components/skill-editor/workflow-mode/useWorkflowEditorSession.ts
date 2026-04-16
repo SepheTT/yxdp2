@@ -4,6 +4,7 @@ import { useCallback, useEffect, type Dispatch, type SetStateAction } from "reac
 import {
   getSkillDetail,
   listSkillVersions,
+  type EntryShellPolicy,
   type SkillItem,
   type SkillVersion,
 } from "@/lib/api";
@@ -40,6 +41,7 @@ type UseWorkflowEditorSessionOptions = {
   setVersions: Dispatch<SetStateAction<SkillVersion[]>>;
   setSelectedVersionId: Dispatch<SetStateAction<string>>;
   setWorkflowIntent: Dispatch<SetStateAction<string>>;
+  setEntryShellPolicy: Dispatch<SetStateAction<EntryShellPolicy>>;
   setCreateScope: Dispatch<SetStateAction<WorkflowCatalogScope>>;
   setSteps: Dispatch<SetStateAction<WorkflowStepDraft[]>>;
   setConditionDraft: Dispatch<SetStateAction<WorkflowConditionDraft | null>>;
@@ -78,6 +80,7 @@ export function useWorkflowEditorSession({
   setVersions,
   setSelectedVersionId,
   setWorkflowIntent,
+  setEntryShellPolicy,
   setCreateScope,
   setSteps,
   setConditionDraft,
@@ -90,6 +93,7 @@ export function useWorkflowEditorSession({
     clearRunOverlay();
     setSelectedVersionId(version.skill_version_id);
     setWorkflowIntent(version.clinical_intent ?? "");
+    setEntryShellPolicy(version.entry_shell_policy ?? "auto");
     setSelectedCanvasNodeId(null);
 
     if (version.runtime_mode !== "workflow") {
@@ -117,6 +121,7 @@ export function useWorkflowEditorSession({
     setRawWorkflowPreview,
     setSelectedCanvasNodeId,
     setSelectedVersionId,
+    setEntryShellPolicy,
     setSteps,
     setUnsupportedReason,
     setWorkflowIntent,
@@ -150,6 +155,7 @@ export function useWorkflowEditorSession({
       } else {
         setSelectedVersionId("");
         setWorkflowIntent("");
+        setEntryShellPolicy("auto");
         setSteps([]);
         setConditionDraft(null);
         setUnsupportedReason(null);
@@ -167,6 +173,7 @@ export function useWorkflowEditorSession({
     setLoading,
     setRawWorkflowPreview,
     setSelectedVersionId,
+    setEntryShellPolicy,
     setSkill,
     setSkillName,
     setSteps,
@@ -186,6 +193,7 @@ export function useWorkflowEditorSession({
     setSkill(null);
     setVersions([]);
     setSelectedVersionId("");
+    setEntryShellPolicy("auto");
     setConditionDraft(null);
     setUnsupportedReason(null);
     setRawWorkflowPreview(JSON.stringify(buildLinearWorkflowDefinition([], null), null, 2));
@@ -198,6 +206,7 @@ export function useWorkflowEditorSession({
     setLoading,
     setRawWorkflowPreview,
     setSelectedVersionId,
+    setEntryShellPolicy,
     setSkill,
     setUnsupportedReason,
     setVersions,

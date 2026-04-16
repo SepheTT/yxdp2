@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import {
-  type LaunchContract,
   MarketListing,
   SkillInstall,
   installMarketSkill,
@@ -10,6 +9,7 @@ import {
   listMyInstalls,
   uninstallMarketSkill,
 } from "@/lib/api";
+import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -62,15 +62,6 @@ function trustLevelLabel(value?: string | null): string {
   return labels[raw] ?? (raw || "未认证");
 }
 
-function launchModeLabel(launchContract?: LaunchContract | null): string | null {
-  if (!launchContract) return null;
-  return launchContract.mode === "chat"
-    ? "对话"
-    : launchContract.mode === "workspace"
-      ? "工作台"
-      : "分析";
-}
-
 function HeroMetricCard({
   label,
   value,
@@ -105,7 +96,7 @@ function ListingCard({
   onInstall: (listingId: string) => void;
 }) {
   const categoryLabel = skillCategoryLabel(item.skill_category);
-  const modeLabel = launchModeLabel(item.launch_contract);
+  const modeLabel = getSkillEntryShellLabel(item.preferred_entry_shell ?? null, item.launch_contract);
   const trustLabel = trustLevelLabel(item.trust_level);
   const secondaryLine = String(item.display_description || item.skill_code || item.skill_name || "暂无说明").trim();
 
@@ -172,7 +163,7 @@ function InstalledCard({
   onUninstall: (installId: string) => void;
 }) {
   const categoryLabel = skillCategoryLabel(item.skill_category);
-  const modeLabel = launchModeLabel(item.launch_contract);
+  const modeLabel = getSkillEntryShellLabel(item.preferred_entry_shell ?? null, item.launch_contract);
   const trustLabel = trustLevelLabel(item.trust_level);
   const secondaryLine = String(item.display_description || item.skill_code || item.skill_name || "暂无说明").trim();
 

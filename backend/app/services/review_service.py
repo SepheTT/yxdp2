@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -17,6 +18,7 @@ from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest
+from app.services.review_run_event_service import append_review_run_event, record_review_cancelled_broadcast
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
     build_review_run_trace_payload,
@@ -25,6 +27,68 @@ from app.services.trace_view_service import (
 from app.services.visibility_policy import visibility_where
 
 _logger = logging.getLogger(__name__)
+
+
+_TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled"}
+_ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
+_ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
+
+
+def _get_abort_review_pool_lock() -> asyncio.Lock:
+    global _ABORT_REVIEW_POOL_LOCK
+    if _ABORT_REVIEW_POOL_LOCK is None:
+        _ABORT_REVIEW_POOL_LOCK = asyncio.Lock()
+    return _ABORT_REVIEW_POOL_LOCK
+
+
+def _progress_event_dict(event: ProgressEvent | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(event, ProgressEvent):
+        return event.to_dict()
+    return dict(event or {})
+
+
+def _append_review_progress_event(conn: Any, run_id: str, event: ProgressEvent | dict[str, Any]) -> dict[str, Any]:
+    event_dict = _progress_event_dict(event)
+    return append_review_run_event(
+        conn,
+        run_id,
+        event_type=str(event_dict.get("type") or event_dict.get("status") or "progress"),
+        status=str(event_dict.get("status") or "progress"),
+        label=str(event_dict.get("label") or event_dict.get("node") or ""),
+        detail=str(event_dict.get("detail") or ""),
+        payload=event_dict,
+    )
+
+
+def _append_review_terminal_event(
+    conn: Any,
+    run_id: str,
+    *,
+    event_type: str,
+    status: str,
+    label: str,
+    detail: str = "",
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    event_payload = {
+        "type": event_type,
+        "status": status,
+        "node": "__terminal__",
+        "label": label,
+    }
+    if detail:
+        event_payload["detail"] = detail
+    if payload:
+        event_payload.update(payload)
+    return append_review_run_event(
+        conn,
+        run_id,
+        event_type=event_type,
+        status=status,
+        label=label,
+        detail=detail,
+        payload=event_payload,
+    )
 
 
 def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
@@ -45,6 +109,7 @@ def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
             duration_ms = NULL
         WHERE run_id = %s
           AND status = %s
+          AND cancel_requested_at IS NULL
         RETURNING status, engine_profile, started_at
         """,
         ("running", started_at, run_id, "queued"),
@@ -83,6 +148,28 @@ async def _enqueue_review_workflow_job(redis_url: str, run_id: str) -> None:
             await close_coro()
         else:
             await redis.close()
+
+
+async def _abort_review_workflow_job(redis_url: str, run_id: str) -> bool:
+    from arq.connections import create_pool, RedisSettings
+    from arq.constants import default_queue_name
+    from arq.jobs import Job
+
+    lock = _get_abort_review_pool_lock()
+    async with lock:
+        redis = _ABORT_REVIEW_POOL_CACHE.get(redis_url)
+        if redis is None:
+            redis = await create_pool(RedisSettings.from_dsn(redis_url))
+            _ABORT_REVIEW_POOL_CACHE[redis_url] = redis
+
+    job = Job(run_id, redis, _queue_name=default_queue_name)
+    try:
+        return await job.abort(timeout=0)
+    except TimeoutError:
+        return False
+    except Exception as exc:
+        _logger.info("abort_job best-effort failed for %s: %s", run_id, exc)
+        return False
 
 
 def _mark_review_run_failed(
@@ -129,19 +216,19 @@ def _mark_review_run_failed(
         conn.commit()
 
 
-def _mark_review_run_enqueue_failed(run_id: str, error_text: str) -> None:
+def _mark_review_run_enqueue_failed(run_id: str, error_text: str, *, only_if_status: str = "queued") -> None:
     _mark_review_run_failed(
         run_id,
         error_text,
         error_stage="enqueue",
-        only_if_status="queued",
+        only_if_status=only_if_status,
     )
 
 
-def _log_review_enqueue_failure(run_id: str, exc: Exception) -> None:
+def _log_review_enqueue_failure(run_id: str, exc: Exception, *, only_if_status: str = "queued") -> None:
     _logger.exception("Failed to enqueue review workflow for run_id=%s", run_id, exc_info=exc)
     try:
-        _mark_review_run_enqueue_failed(run_id, str(exc))
+        _mark_review_run_enqueue_failed(run_id, str(exc), only_if_status=only_if_status)
     except Exception:
         _logger.exception("Failed to persist enqueue failure for run_id=%s", run_id)
 
@@ -157,22 +244,40 @@ def _consume_review_enqueue_result(done_task: Any) -> None:
             _logger.exception("enqueue done callback double-failure")
 
 
-def janitor_cleanup_stale_review_runs(conn: Any | None = None, *, max_age_minutes: int = 40) -> int:
-    """Mark stale running review runs as failed during startup recovery."""
+def janitor_cleanup_stale_review_runs(
+    conn: Any | None = None,
+    *,
+    max_age_minutes: int = 40,
+    max_enqueue_minutes: int = 5,
+) -> int:
+    """Mark stale enqueueing/queued/running review runs as failed during startup recovery."""
     if conn is None:
         with get_conn() as managed_conn:
-            cleaned = janitor_cleanup_stale_review_runs(managed_conn, max_age_minutes=max_age_minutes)
+            cleaned = janitor_cleanup_stale_review_runs(
+                managed_conn,
+                max_age_minutes=max_age_minutes,
+                max_enqueue_minutes=max_enqueue_minutes,
+            )
             managed_conn.commit()
             return cleaned
 
-    cutoff_iso = (datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)).isoformat()
+    now_dt = datetime.now(timezone.utc)
+    running_cutoff_iso = (now_dt - timedelta(minutes=max_age_minutes)).isoformat()
+    enqueue_cutoff_iso = (now_dt - timedelta(minutes=max_enqueue_minutes)).isoformat()
     stale_rows = fetch_all(
         conn,
-        """SELECT run_id, COALESCE(started_at, created_at) AS activity_at
+        """SELECT run_id,
+                  status,
+                  COALESCE(enqueued_at, started_at::timestamptz, created_at::timestamptz) AS activity_at
            FROM review_runs
-           WHERE status = 'running'
-             AND COALESCE(started_at, created_at) < %s""",
-        (cutoff_iso,),
+           WHERE (
+                status = 'enqueueing'
+                AND COALESCE(created_at::timestamptz, started_at::timestamptz, enqueued_at) < %s::timestamptz
+           ) OR (
+                status IN ('queued', 'running')
+                AND COALESCE(enqueued_at, started_at::timestamptz, created_at::timestamptz) < %s::timestamptz
+           )""",
+        (enqueue_cutoff_iso, running_cutoff_iso),
     )
     if not stale_rows:
         return 0
@@ -183,13 +288,20 @@ def janitor_cleanup_stale_review_runs(conn: Any | None = None, *, max_age_minute
         run_id = str(row.get("run_id") or "").strip()
         if not run_id:
             continue
-        reason = f"stale review run auto-recovered after {max_age_minutes}m timeout"
+        status = str(row.get("status") or "").strip() or "running"
+        if status == "enqueueing":
+            reason = f"stale review run auto-recovered after {max_enqueue_minutes}m enqueue timeout"
+            event_label = "排队超时"
+            event_payload = {"error_stage": "startup_recovery", "max_enqueue_minutes": max_enqueue_minutes}
+        else:
+            reason = f"stale review run auto-recovered after {max_age_minutes}m timeout"
+            event_label = "运行已过期"
+            event_payload = {"error_stage": "startup_recovery", "max_age_minutes": max_age_minutes}
         trace_payload = build_review_run_trace_payload(
             errors=[reason],
             error_stage="startup_recovery",
         )
-        execute(
-            conn,
+        result = conn.execute(
             """UPDATE review_runs
                SET status = 'failed',
                    error_text = COALESCE(error_text, %s),
@@ -197,14 +309,26 @@ def janitor_cleanup_stale_review_runs(conn: Any | None = None, *, max_age_minute
                    trace_version = CASE WHEN trace_json IS NULL THEN %s ELSE trace_version END,
                    ended_at = COALESCE(ended_at, %s)
                WHERE run_id = %s
-                 AND status = 'running'""",
+                 AND status = %s""",
             (
                 reason[:500],
                 dumps_json(trace_payload) if trace_payload is not None else None,
                 PHASE1_TRACE_VERSION if trace_payload is not None else None,
                 now,
                 run_id,
+                status,
             ),
+        )
+        if int(getattr(result, "rowcount", 0) or 0) <= 0:
+            continue
+        _append_review_terminal_event(
+            conn,
+            run_id,
+            event_type="error",
+            status="failed",
+            label=event_label,
+            detail=reason,
+            payload=event_payload,
         )
         _logger.warning("Janitor marked stale review run as failed: %s", run_id)
         cleaned += 1
@@ -1494,7 +1618,7 @@ def create_review(
         is_admin=(_user_role == "admin"),
     )
 
-    # Freeze PDF parse strategy (consistent with create_review_with_progress)
+    # Freeze PDF parse strategy (consistent with queued review creation path)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps
     runtime_options["_parse_strategy"] = _get_ps(conn)
     _assert_kb_bindings_ready(
@@ -1610,142 +1734,6 @@ def _resolve_review_input(
     return review_types, selected_skill_ids
 
 
-def create_review_with_progress(
-    conn: Any,
-    payload: CreateReviewRequest,
-    *,
-    user_id: str = "system",
-    role: str = "",
-    case_id_override: Optional[str] = None,
-) -> tuple[str, str]:
-    """Create review records synchronously, then run workflow in a background thread with progress events.
-
-    Returns immediately with (run_id, "queued"). Progress is streamed via SSE.
-    """
-    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
-    _load_files(conn, payload.file_ids)
-    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
-
-    now = utc_now_iso()
-    run_id = str(uuid.uuid4())
-    runtime_options = payload.runtime_options.model_dump()
-    runtime_options["selected_skill_ids"] = selected_skill_ids
-    runtime_options["_user_id"] = user_id
-    runtime_options = _sanitize_debug_override_runtime(runtime_options)
-
-    # Pre-compute accessible KB doc IDs for graph KB pre-filtering
-    from app.services.library_access_service import resolve_readable_doc_ids
-    _user_role = "admin"  # default for backward compat / system user
-    if user_id != "system":
-        from app.services.auth_service import get_user_by_id
-        _u = get_user_by_id(conn, user_id)
-        if _u:
-            _user_role = _u.get("role", "admin")
-    accessible_kb_ids = resolve_readable_doc_ids(
-        conn, user_id=user_id, is_admin=(_user_role == "admin"),
-    )
-    runtime_options["_accessible_kb_doc_ids"] = accessible_kb_ids
-
-    # Freeze PDF parse strategy at run creation time for audit traceability.
-    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
-    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
-
-    _assert_kb_bindings_ready(
-        conn,
-        selected_skill_ids,
-        review_types,
-        strict_mode=bool(runtime_options.get("strict_mode", True)),
-        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
-    )
-
-    # Phase 1: resolve approval status and department snapshot
-    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
-
-    case_id, case_version = _ensure_review_case(
-        conn,
-        payload,
-        now=now,
-        user_id=user_id,
-        department_id=_dept_id,
-        case_id_override=case_id_override,
-    )
-
-    execute(
-        conn,
-        """
-        INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
-          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
-          department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            run_id,
-            case_id,
-            dumps_json(review_types),
-            dumps_json(selected_skill_ids),
-            "case",
-            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
-            "queued",
-            "normal",
-            dumps_json(runtime_options),
-            engine_profile,
-            case_version,
-            user_id,
-            "user",
-            _dept_id,
-            _approval_status,
-            now,
-        ),
-    )
-    conn.commit()
-
-    # Push initial progress event BEFORE starting thread to avoid SSE race condition.
-    # Without this, frontend may connect to SSE before the thread pushes any event,
-    # causing get_progress() to return None and SSE to close prematurely.
-    push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
-
-    def _run_in_thread():
-        try:
-            with get_conn() as bg_conn:
-                claim = claim_review_run_for_execution(bg_conn, run_id)
-                if not claim.get("claimed"):
-                    _logger.info(
-                        "Skipping background review thread for run_id=%s because status=%s",
-                        run_id,
-                        claim.get("status"),
-                    )
-                    return
-
-                def _callback(event: ProgressEvent) -> None:
-                    push_event(run_id, event)
-
-                state = _build_workflow_state(bg_conn, run_id)
-                effective_engine_profile = str(claim.get("engine_profile") or engine_profile or "medical_strict")
-                final_state = run_engine_workflow(
-                    effective_engine_profile,
-                    bg_conn,
-                    state,
-                    progress_callback=_callback,
-                )
-                bg_conn.commit()
-                push_complete(run_id, final_state.get("status", "success"))
-        except Exception as exc:
-            _logger.exception("Background workflow failed for run_id=%s", run_id)
-            try:
-                _mark_review_run_failed(run_id, str(exc), error_stage="execution")
-            except Exception:
-                _logger.exception("Failed to mark run_id=%s as failed in DB", run_id)
-            push_error(run_id, str(exc)[:500])
-        finally:
-            threading.Timer(300, cleanup, args=[run_id]).start()
-
-    thread = threading.Thread(target=_run_in_thread, daemon=True)
-    thread.start()
-
-    return run_id, "queued"
-
-
 def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
     """Create a review and enqueue processing to the ARQ worker.
 
@@ -1778,7 +1766,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         is_admin=(_user_role == "admin"),
     )
 
-    # Freeze PDF parse strategy (consistent with create_review / create_review_with_progress)
+    # Freeze PDF parse strategy (consistent with queued review creation path)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps2
     runtime_options["_parse_strategy"] = _get_ps2(conn)
 
@@ -1821,6 +1809,14 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
             "user",
             now,
         ),
+    )
+    _append_review_terminal_event(
+        conn,
+        run_id,
+        event_type="queued",
+        status="queued",
+        label="排队中",
+        payload={"node": "__queued__"},
     )
     conn.commit()
 
@@ -1865,14 +1861,166 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     return run_id, "queued"
 
 
+async def create_review_queued(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    user_id: str = "system",
+    role: str = "",
+    case_id_override: Optional[str] = None,
+) -> tuple[str, str]:
+    """Create a case review run and hand it off to the durable ARQ queue."""
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
+    _load_files(conn, payload.file_ids)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
-def retry_review(
+    now = utc_now_iso()
+    run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    from app.services.library_access_service import resolve_readable_doc_ids
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+
+    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=(_user_role == "admin"),
+    )
+    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
+
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        review_types,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
+
+    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
+    case_id, case_version = _ensure_review_case(
+        conn,
+        payload,
+        now=now,
+        user_id=user_id,
+        department_id=_dept_id,
+        case_id_override=case_id_override,
+    )
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_runs(
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
+          department_id, approval_status, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            run_id,
+            case_id,
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
+            "enqueueing",
+            "normal",
+            dumps_json(runtime_options),
+            engine_profile,
+            case_version,
+            user_id,
+            "user",
+            _dept_id,
+            _approval_status,
+            now,
+        ),
+    )
+    _append_review_terminal_event(
+        conn,
+        run_id,
+        event_type="enqueueing",
+        status="enqueueing",
+        label="排队中",
+        payload={"node": "__enqueueing__"},
+    )
+    conn.commit()
+
+    settings = get_settings()
+    try:
+        await _enqueue_review_workflow_job(settings.redis_url, run_id)
+    except Exception as exc:
+        _log_review_enqueue_failure(run_id, exc, only_if_status="enqueueing")
+        current = fetch_one(conn, "SELECT status FROM review_runs WHERE run_id = %s", (run_id,)) or {}
+        current_status = str(current.get("status") or "failed").strip() or "failed"
+        if current_status == "cancelled":
+            return run_id, "cancelled"
+        try:
+            with get_conn() as err_conn:
+                _append_review_terminal_event(
+                    err_conn,
+                    run_id,
+                    event_type="error",
+                    status="failed",
+                    label="排队失败",
+                    detail=str(exc)[:500],
+                )
+                err_conn.commit()
+        except Exception:
+            _logger.exception("Failed to append enqueue error event for run_id=%s", run_id)
+        try:
+            push_error(run_id, str(exc)[:500])
+        except Exception:
+            _logger.exception("Failed to emit enqueue error progress for run_id=%s", run_id)
+        return run_id, "failed"
+
+    enqueued_at = utc_now_iso()
+    update_result = execute(
+        conn,
+        """
+        UPDATE review_runs
+        SET status = %s,
+            enqueued_at = %s
+        WHERE run_id = %s
+          AND status = %s
+        """,
+        ("queued", enqueued_at, run_id, "enqueueing"),
+    )
+    conn.commit()
+    if getattr(update_result, "rowcount", 0):
+        _append_review_terminal_event(
+            conn,
+            run_id,
+            event_type="queued",
+            status="queued",
+            label="排队中",
+            payload={"node": "__queued__"},
+        )
+        conn.commit()
+        push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
+        return run_id, "queued"
+
+    current = fetch_one(conn, "SELECT status FROM review_runs WHERE run_id = %s", (run_id,)) or {}
+    return run_id, str(current.get("status") or "queued")
+
+
+
+def _build_retry_review_payload(
     conn: Any,
     run_id: str,
     reason: str = "manual_retry",
     runtime_options_patch: Optional[dict[str, Any]] = None,
     user_id: str = "system",
-) -> tuple[str, str]:
+) -> tuple[CreateReviewRequest, str, str]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
         raise ValueError("run not found")
@@ -1906,11 +2054,31 @@ def retry_review(
         runtime_options=runtime_opts,
     )
 
-    return create_review_with_progress(
+    return payload, effective_user_id, str(base["case_id"])
+
+
+async def retry_review_queued(
+    conn: Any,
+    run_id: str,
+    reason: str = "manual_retry",
+    runtime_options_patch: Optional[dict[str, Any]] = None,
+    user_id: str = "system",
+    role: str = "",
+) -> tuple[str, str]:
+    payload, effective_user_id, case_id = _build_retry_review_payload(
+        conn,
+        run_id,
+        reason=reason,
+        runtime_options_patch=runtime_options_patch,
+        user_id=user_id,
+    )
+
+    return await create_review_queued(
         conn,
         payload,
         user_id=effective_user_id,
-        case_id_override=base["case_id"],
+        role=role,
+        case_id_override=case_id,
     )
 
 
@@ -2397,48 +2565,3 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     report_path = get_settings().reports_dir / f"{run_id}.md"
     Path(report_path).write_text(report_text, encoding="utf-8")
     return report_text
-
-
-def create_batch_reviews(conn: Any, payload, *, user_id: str = "system") -> dict:
-    """Create multiple reviews, one per file_id. Each runs independently."""
-    import uuid as _uuid
-
-    batch_id = str(_uuid.uuid4())
-    items = []
-
-    max_batch = 20
-    file_ids = payload.file_ids[:max_batch]
-
-    for idx, file_id in enumerate(file_ids):
-        # Build individual review request
-        from app.schemas.reviews import PatientContext, RuntimeOptions
-
-        case_name = f"{payload.case_name_prefix}_{idx + 1}"
-
-        patient_ctx = PatientContext(**(payload.patient_context if isinstance(payload.patient_context, dict) else {}))
-        runtime_opts = RuntimeOptions(**(payload.runtime_options if isinstance(payload.runtime_options, dict) else {}))
-
-        single_request = CreateReviewRequest(
-            case_name=case_name,
-            patient_id_masked=payload.patient_id_masked,
-            file_ids=[file_id],
-            source_type=payload.source_type,
-            visit_date=payload.visit_date,
-            skill_ids=payload.skill_ids if payload.skill_ids else [],
-            review_types=payload.review_types if payload.review_types else None,
-            patient_context=patient_ctx,
-            runtime_options=runtime_opts,
-        )
-
-        try:
-            run_id, status = create_review_with_progress(conn, single_request, user_id=user_id)
-            items.append({"file_id": file_id, "run_id": run_id, "status": status})
-        except Exception as exc:
-            _logger.warning("Batch review failed for file_id=%s: %s", file_id, exc)
-            items.append({"file_id": file_id, "run_id": "", "status": f"error: {str(exc)[:200]}"})
-
-    return {
-        "batch_id": batch_id,
-        "total": len(items),
-        "items": items,
-    }

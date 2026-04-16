@@ -1,0 +1,355 @@
+"use client";
+
+import { useCallback, useMemo, useState } from "react";
+import { BookOpenText, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { listSkillVersions, type SkillVersion } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+type RulePreviewItem = {
+  id: string;
+  group: string;
+  field: string;
+  check: string;
+  suggestion: string;
+  ruleRef: string;
+  singleReject: boolean;
+};
+
+type RulePreviewSection = {
+  title: string;
+  sectionType: string;
+  resultFileKey: string;
+  itemCount: number;
+  items: RulePreviewItem[];
+};
+
+type GlobalRulePreview = {
+  id: string;
+  checkpoint: string;
+  condition: string;
+  action: string;
+  severity: string;
+};
+
+type RulePreviewData = {
+  sourceTitle: string;
+  sourcePath: string;
+  notes: string;
+  ruleCount: number;
+  singleRejectRules: string[];
+  sections: RulePreviewSection[];
+  globalRules: GlobalRulePreview[];
+  reportSeverityRulesCount: number;
+};
+
+type Props = {
+  skillId: string;
+  skillName: string;
+  buttonLabel?: string;
+  buttonVariant?: React.ComponentProps<typeof Button>["variant"];
+  buttonSize?: React.ComponentProps<typeof Button>["size"];
+  className?: string;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function asStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+}
+
+function buildRulePreview(version: SkillVersion | null): RulePreviewData | null {
+  if (!version) {
+    return null;
+  }
+
+  const authoringMeta = asRecord(version.authoring_meta) ?? {};
+  const factsContract = asRecord(version.facts_contract) ?? {};
+  const reportTemplate = asRecord(version.report_template) ?? {};
+  const compiledDsl = asRecord(version.compiled_dsl) ?? {};
+
+  const outputs = Array.isArray(factsContract.outputs) ? factsContract.outputs : [];
+  const sections: RulePreviewSection[] = outputs
+    .map((output) => {
+      const record = asRecord(output);
+      const checklist = asRecord(record?.checklist);
+      const items = Array.isArray(checklist?.items) ? checklist.items : [];
+      return {
+        title: String(record?.checklist_category || record?.section_type || "未命名规则组"),
+        sectionType: String(record?.section_type || record?.checklist_category || "未命名文书"),
+        resultFileKey: String(record?.result_file_key || ""),
+        itemCount: items.length,
+        items: items
+          .map((item) => {
+            const rule = asRecord(item);
+            return {
+              id: String(rule?.id || ""),
+              group: String(rule?.group || "规则"),
+              field: String(rule?.field || "未命名字段"),
+              check: String(rule?.check || ""),
+              suggestion: String(rule?.suggestion || ""),
+              ruleRef: String(rule?.rule_ref || ""),
+              singleReject: Boolean(rule?.single_reject),
+            };
+          })
+          .filter((item) => item.id || item.field || item.check),
+      };
+    })
+    .filter((section) => section.itemCount > 0);
+
+  const globalRules = (Array.isArray(compiledDsl.rules) ? compiledDsl.rules : [])
+    .map((item) => {
+      const rule = asRecord(item);
+      return {
+        id: String(rule?.rule_id || ""),
+        checkpoint: String(rule?.checkpoint || "未命名全局规则"),
+        condition: String(rule?.condition || ""),
+        action: String(rule?.action || ""),
+        severity: String(rule?.severity || ""),
+      };
+    })
+    .filter((item) => item.id || item.checkpoint);
+
+  const severityRules = Array.isArray(reportTemplate.severity_rules)
+    ? reportTemplate.severity_rules
+    : [];
+
+  return {
+    sourceTitle: String(authoringMeta.source_document_title || "未配置规则来源"),
+    sourcePath: String(authoringMeta.source_document_path || ""),
+    notes: String(authoringMeta.local_policy_notes || version.logic_notes || ""),
+    ruleCount:
+      typeof authoringMeta.rule_count === "number"
+        ? authoringMeta.rule_count
+        : sections.reduce((sum, section) => sum + section.itemCount, 0),
+    singleRejectRules: asStringArray(authoringMeta.single_reject_rules),
+    sections,
+    globalRules,
+    reportSeverityRulesCount: severityRules.length,
+  };
+}
+
+export function ChartRulePreviewButton({
+  skillId,
+  skillName,
+  buttonLabel = "规则依据/清单",
+  buttonVariant = "outline",
+  buttonSize = "sm",
+  className,
+}: Props) {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [version, setVersion] = useState<SkillVersion | null>(null);
+
+  const preview = useMemo(() => buildRulePreview(version), [version]);
+
+  const handleOpen = useCallback(async (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) {
+      return;
+    }
+    if (version || loading) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const versions = await listSkillVersions(skillId);
+      const selected = versions.find((item) => item.is_published) ?? versions[0] ?? null;
+      setVersion(selected);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "加载规则清单失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [loading, skillId, version]);
+
+  return (
+    <>
+      <Button
+        size={buttonSize}
+        variant={buttonVariant}
+        className={className}
+        onClick={() => void handleOpen(true)}
+      >
+        <BookOpenText className="h-3.5 w-3.5" />
+        {buttonLabel}
+      </Button>
+
+      <Dialog
+        open={open}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setOpen(false);
+          } else {
+            void handleOpen(true);
+          }
+        }}
+      >
+        <DialogContent className="max-w-5xl gap-3 p-[24px]">
+          <DialogHeader>
+            <DialogTitle>{skillName || "规则清单"}</DialogTitle>
+            <DialogDescription>
+              直接查看这条病历质控 skill 的规则依据、全局复核逻辑和分段检查项。
+            </DialogDescription>
+          </DialogHeader>
+          {loading ? (
+            <div className="flex h-[420px] items-center justify-center">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : !preview ? (
+            <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+              暂未读取到规则清单。
+            </div>
+          ) : (
+            <Tabs defaultValue="basis" className="gap-3">
+              <TabsList>
+                <TabsTrigger value="basis">规则依据</TabsTrigger>
+                <TabsTrigger value="checklists">规则清单</TabsTrigger>
+              </TabsList>
+              <TabsContent value="basis">
+                <ScrollArea className="h-[65vh] pr-4">
+                  <div className="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm">规则来源</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-2 text-sm text-muted-foreground">
+                        <div className="font-medium text-foreground">
+                          {preview.sourceTitle || "未配置规则来源"}
+                        </div>
+                        {preview.sourcePath ? (
+                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B]">
+                            {preview.sourcePath}
+                          </div>
+                        ) : null}
+                        {preview.notes ? (
+                          <p className="leading-6">{preview.notes}</p>
+                        ) : null}
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm">规则概览</CardTitle>
+                      </CardHeader>
+                      <CardContent className="grid grid-cols-2 gap-3 text-sm">
+                        <div className="rounded-sm border border-border px-3 py-3">
+                          <div className="text-[12px] text-muted-foreground">结构化规则数</div>
+                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.ruleCount}</div>
+                        </div>
+                        <div className="rounded-sm border border-border px-3 py-3">
+                          <div className="text-[12px] text-muted-foreground">分段规则组</div>
+                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.sections.length}</div>
+                        </div>
+                        <div className="rounded-sm border border-border px-3 py-3">
+                          <div className="text-[12px] text-muted-foreground">全局复核规则</div>
+                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.globalRules.length}</div>
+                        </div>
+                        <div className="rounded-sm border border-border px-3 py-3">
+                          <div className="text-[12px] text-muted-foreground">严重缺陷升级规则</div>
+                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.reportSeverityRulesCount}</div>
+                        </div>
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm">单项否决规则</CardTitle>
+                      </CardHeader>
+                      <CardContent className="flex flex-wrap gap-2">
+                        {preview.singleRejectRules.length > 0 ? preview.singleRejectRules.map((rule) => (
+                          <Badge key={rule} variant="secondary">{rule}</Badge>
+                        )) : (
+                          <p className="text-sm text-muted-foreground">未标注单项否决规则。</p>
+                        )}
+                      </CardContent>
+                    </Card>
+
+                    <Card>
+                      <CardHeader className="pb-2">
+                        <CardTitle className="text-sm">全局复核逻辑</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        {preview.globalRules.length > 0 ? preview.globalRules.map((rule) => (
+                          <div key={rule.id} className="rounded-sm border border-border px-3 py-3">
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="text-sm font-medium text-foreground">{rule.checkpoint}</div>
+                              {rule.severity ? <Badge variant="outline">{rule.severity}</Badge> : null}
+                            </div>
+                            {rule.condition ? (
+                              <p className="mt-2 text-[12px] leading-5 text-muted-foreground">
+                                触发条件：{rule.condition}
+                              </p>
+                            ) : null}
+                            {rule.action ? (
+                              <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+                                输出动作：{rule.action}
+                              </p>
+                            ) : null}
+                          </div>
+                        )) : (
+                          <p className="text-sm text-muted-foreground">暂无全局复核逻辑。</p>
+                        )}
+                      </CardContent>
+                    </Card>
+                  </div>
+                </ScrollArea>
+              </TabsContent>
+              <TabsContent value="checklists">
+                <ScrollArea className="h-[65vh] pr-4">
+                  <div className="space-y-4">
+                    {preview.sections.map((section) => (
+                      <Card key={`${section.sectionType}-${section.resultFileKey || section.title}`}>
+                        <CardHeader className="pb-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <CardTitle className="text-sm">{section.title}</CardTitle>
+                            <Badge variant="outline">{section.itemCount} 条</Badge>
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-3">
+                          {section.items.map((item) => (
+                            <div key={item.id || `${section.title}-${item.ruleRef}-${item.field}`} className="rounded-sm border border-border px-3 py-3">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {item.ruleRef ? <Badge variant="outline">{item.ruleRef}</Badge> : null}
+                                {item.group ? <Badge variant="secondary">{item.group}</Badge> : null}
+                                {item.singleReject ? <Badge>单项否决</Badge> : null}
+                              </div>
+                              <div className="mt-2 text-sm font-medium text-foreground">
+                                {item.field}
+                              </div>
+                              {item.check ? (
+                                <p className="mt-1 text-[12px] leading-6 text-muted-foreground">
+                                  {item.check}
+                                </p>
+                              ) : null}
+                              {item.suggestion ? (
+                                <p className="mt-1 text-[12px] leading-6 text-muted-foreground">
+                                  整改建议：{item.suggestion}
+                                </p>
+                              ) : null}
+                            </div>
+                          ))}
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </ScrollArea>
+              </TabsContent>
+            </Tabs>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

@@ -10,6 +10,7 @@ Usage:
 """
 from __future__ import annotations
 
+import json
 from functools import lru_cache
 import logging
 from pathlib import Path
@@ -162,6 +163,57 @@ def _sync_skill_md_file_ids_from_existing_paths(conn: Any) -> int:
         )
     return len(updates)
 
+
+def _backfill_general_entry_shell_policies(conn: Any) -> int:
+    rows = conn.execute(text("""
+        SELECT
+            sv.skill_version_id,
+            sv.entry_shell_policy,
+            sv.launch_contract_json,
+            s.skill_scope,
+            s.execution_profile
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE COALESCE(sv.entry_shell_policy, 'auto') = 'auto'
+    """)).mappings().all()
+
+    updates: list[dict[str, str]] = []
+    for row in rows:
+        skill_scope = str(row.get("skill_scope") or "").strip().lower()
+        execution_profile = str(row.get("execution_profile") or "").strip().lower()
+        if not skill_scope:
+            skill_scope = "general" if execution_profile == "general_flexible" else "case"
+        if skill_scope != "general":
+            continue
+
+        launch_mode = ""
+        raw_contract = row.get("launch_contract_json")
+        if raw_contract:
+            try:
+                launch_mode = str((json.loads(raw_contract) or {}).get("mode") or "").strip().lower()
+            except Exception:
+                launch_mode = ""
+        if launch_mode not in {"workspace", "chat"}:
+            continue
+
+        updates.append(
+            {
+                "skill_version_id": str(row.get("skill_version_id") or ""),
+                "entry_shell_policy": "chat",
+            }
+        )
+
+    if updates:
+        conn.execute(
+            text(
+                "UPDATE skill_versions "
+                "SET entry_shell_policy = :entry_shell_policy "
+                "WHERE skill_version_id = :skill_version_id"
+            ),
+            updates,
+        )
+    return len(updates)
+
 # ─── Table Definitions ───────────────────────────────────────────────
 
 files = Table(
@@ -281,6 +333,7 @@ skill_versions = Table(
     Column("runtime_bundle_json", Text),
     Column("authoring_bundle_json", Text),
     Column("launch_contract_json", Text),
+    Column("entry_shell_policy", String, nullable=False, server_default="auto"),
     Column("output_object_types_json", Text),
     Column("snapshot_digest", String),
     Column("snapshot_path", Text),
@@ -455,7 +508,9 @@ review_runs = Table(
     Column("error_text", Text),
     Column("warning_text", Text),
     Column("started_at", String),
+    Column("enqueued_at", DateTime(timezone=True)),
     Column("ended_at", String),
+    Column("cancel_requested_at", DateTime(timezone=True)),
     Column("duration_ms", Integer),
     Column("aggregated_findings_json", Text),
     Column("missing_facts_raw_json", Text),
@@ -470,6 +525,21 @@ review_runs = Table(
     Column("trace_version", String),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
+)
+
+review_run_events = Table(
+    "review_run_events",
+    metadata,
+    Column("event_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("seq", Integer, nullable=False),
+    Column("event_type", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("label", String),
+    Column("detail", Text),
+    Column("payload_json", Text),
+    Column("created_at", String, nullable=False),
+    Index("idx_review_run_events_run_seq", "run_id", "seq", unique=True),
 )
 
 case_structured_facts = Table(
@@ -713,7 +783,9 @@ general_runs = Table(
     Column("trace_version", String),
     Column("error_stage", String),
     Column("started_at", String),
+    Column("enqueued_at", DateTime(timezone=True)),
     Column("ended_at", String),
+    Column("cancel_requested_at", DateTime(timezone=True)),
     Column("duration_ms", Integer),
     Column("created_at", String, nullable=False),
     Column("parent_run_id", String, ForeignKey("general_runs.run_id")),
@@ -941,6 +1013,8 @@ scheduled_tasks = Table(
     Column("last_run_id", String),
     Column("last_run_status", String),
     Column("last_run_at", String),
+    Column("last_skip_at", String),
+    Column("last_skip_reason", String),
     Column("next_run_at", String),
     Column("total_runs", Integer, server_default="0"),
     Column("total_failures", Integer, server_default="0"),
@@ -1255,6 +1329,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_bundle_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_bundle_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS launch_contract_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS entry_shell_policy VARCHAR DEFAULT 'auto'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS output_object_types_json TEXT",
         "CREATE INDEX IF NOT EXISTS idx_skill_versions_package_id ON skill_versions (package_id)",
         "CREATE INDEX IF NOT EXISTS idx_skill_versions_runtime_adapter ON skill_versions (runtime_adapter)",
@@ -1281,6 +1356,8 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (
@@ -1320,8 +1397,23 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS analysis_result_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_status VARCHAR DEFAULT 'skipped'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        """CREATE TABLE IF NOT EXISTS review_run_events (
+           event_id VARCHAR PRIMARY KEY,
+           run_id VARCHAR NOT NULL REFERENCES review_runs(run_id),
+           seq INTEGER NOT NULL,
+           event_type VARCHAR NOT NULL,
+           status VARCHAR NOT NULL,
+           label VARCHAR,
+           detail TEXT,
+           payload_json TEXT,
+           created_at VARCHAR NOT NULL
+        )""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS idx_review_run_events_run_seq
+           ON review_run_events (run_id, seq)""",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
         # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
@@ -1629,6 +1721,27 @@ def init_pg_tables() -> None:
                 END $$;
             """))
 
+        # skill_runs_view depends on review/general run time columns, so drop it
+        # before widening legacy VARCHAR columns to TIMESTAMPTZ and recreate it
+        # later from the canonical definition below.
+        conn.execute(text("DROP VIEW IF EXISTS skill_runs_view"))
+
+        for tbl in ("review_runs", "general_runs"):
+            for col in ("enqueued_at", "cancel_requested_at"):
+                conn.execute(text(f"""
+                    DO $$ BEGIN
+                        IF EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = '{tbl}' AND column_name = '{col}'
+                              AND data_type NOT IN ('timestamp with time zone')
+                        ) THEN
+                            ALTER TABLE {tbl}
+                                ALTER COLUMN {col} TYPE TIMESTAMPTZ
+                                USING NULLIF({col}, '')::timestamptz;
+                        END IF;
+                    END $$;
+                """))
+
         # PR7: LinearRAG composite indexes (functional index needs raw DDL)
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS idx_tg_entities_doc_text
@@ -1717,6 +1830,8 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_inputs_json TEXT",
             "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS scheduled_task_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
+            "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS last_skip_at VARCHAR",
+            "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS last_skip_reason VARCHAR",
         ]:
             conn.execute(text(col_sql))
 
@@ -2466,6 +2581,68 @@ def init_pg_tables() -> None:
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions(artifact_id)"
         ))
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW skill_runs_view AS
+            SELECT
+                rr.run_id,
+                'case'::VARCHAR AS runner_scope,
+                rr.primary_skill_id AS skill_id,
+                NULL::VARCHAR AS skill_version_id,
+                NULL::VARCHAR AS parent_run_id,
+                NULL::VARCHAR AS scheduled_task_id,
+                rr.case_id,
+                rr.status,
+                rr.final_outcome,
+                NULL::VARCHAR AS runtime_mode,
+                NULL::VARCHAR AS execution_protocol,
+                rr.error_text,
+                rr.warning_text,
+                rr.created_at,
+                rr.enqueued_at,
+                rr.started_at,
+                rr.ended_at,
+                rr.cancel_requested_at,
+                rr.duration_ms,
+                rr.owner_user_id,
+                NULL::VARCHAR AS user_id,
+                rr.visibility_scope,
+                rr.department_id,
+                rr.trace_json,
+                rr.trace_version
+            FROM review_runs rr
+            UNION ALL
+            SELECT
+                gr.run_id,
+                'general'::VARCHAR AS runner_scope,
+                gr.skill_id,
+                gr.skill_version_id,
+                gr.parent_run_id,
+                gr.scheduled_task_id,
+                NULL::VARCHAR AS case_id,
+                gr.status,
+                NULL::VARCHAR AS final_outcome,
+                gr.runtime_mode,
+                gr.execution_protocol,
+                gr.error_text,
+                NULL::TEXT AS warning_text,
+                gr.created_at,
+                gr.enqueued_at,
+                gr.started_at,
+                gr.ended_at,
+                gr.cancel_requested_at,
+                gr.duration_ms,
+                NULL::VARCHAR AS owner_user_id,
+                gr.user_id,
+                gr.visibility_scope,
+                gr.department_id,
+                gr.trace_json,
+                gr.trace_version
+            FROM general_runs gr
+        """))
+
+        updated_shell_policies = _backfill_general_entry_shell_policies(conn)
+        if updated_shell_policies:
+            logger.info("backfilled %s general skill version entry shell policies", updated_shell_policies)
 
         conn.commit()
 

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 
 class TestCaseRetrievalKeyMigration(unittest.TestCase):
@@ -164,16 +165,16 @@ class TestCaseRetrievalKeyMigration(unittest.TestCase):
 
 
 class TestReviewRetryUsesCaseSnapshot(unittest.TestCase):
-    @patch("app.services.review_service.create_review_with_progress", return_value=("run-2", "queued"))
+    @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock, return_value=("run-2", "queued"))
     @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
     @patch("app.services.review_service.fetch_one")
     def test_retry_review_reuses_existing_case_id(
         self,
         mock_fetch_one,
         _mock_fetch_all,
-        mock_create_with_progress,
+        mock_create_queued,
     ) -> None:
-        from app.services.review_service import retry_review
+        from app.services.review_service import retry_review_queued
 
         mock_fetch_one.side_effect = [
             {
@@ -191,10 +192,10 @@ class TestReviewRetryUsesCaseSnapshot(unittest.TestCase):
             },
         ]
 
-        retry_review(MagicMock(), "run-1", user_id="bob")
+        asyncio.run(retry_review_queued(MagicMock(), "run-1", user_id="bob"))
 
-        self.assertEqual(mock_create_with_progress.call_args.kwargs["user_id"], "alice")
-        self.assertEqual(mock_create_with_progress.call_args.kwargs["case_id_override"], "case-1")
+        self.assertEqual(mock_create_queued.call_args.kwargs["user_id"], "alice")
+        self.assertEqual(mock_create_queued.call_args.kwargs["case_id_override"], "case-1")
 
     @patch("app.services.review_service.fetch_all", return_value=[])
     @patch("app.services.review_service.fetch_one")

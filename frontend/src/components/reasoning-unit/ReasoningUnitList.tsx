@@ -25,7 +25,7 @@ export function ReasoningUnitList({ schema, issues, onSchemaChange }: Props) {
   );
 
   const units = schema.reasoning_units;
-  const severityOptions = schema.aggregation_policy.severity_order;
+  const severityOptions = schema.aggregation_policy?.severity_order ?? ["严重缺陷", "一般缺陷", "提示"];
 
   const updateUnit = useCallback((unitId: string, updates: Partial<ReasoningUnit>) => {
     onSchemaChange({

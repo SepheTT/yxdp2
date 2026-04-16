@@ -51,6 +51,7 @@ import TestRunner from "@/components/skill-editor/TestRunner";
 import { PlatformAuthoringPanel } from "@/components/skill-editor/PlatformAuthoringPanel";
 import { RunContractPanel } from "@/components/skill-editor/RunContractPanel";
 import { LaunchContractPanel } from "@/components/skill-editor/LaunchContractPanel";
+import { EntryShellPolicyPanel } from "@/components/skill-editor/EntryShellPolicyPanel";
 import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 export default function PromptNewPage() {
@@ -146,6 +147,7 @@ export default function PromptNewPage() {
           executionProfile: "general_flexible",
           runtimeMode: draft.runtime_mode,
           runContract: draft.run_contract,
+          entryShellPolicy: draft.entry_shell_policy,
           launchContract: draft.launch_contract,
         }),
       };
@@ -542,6 +544,19 @@ export default function PromptNewPage() {
                             runtimeMode={draft.runtime_mode}
                             onChange={(updated) =>
                               dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                            }
+                            saving={saving}
+                          />
+
+                          <Separator />
+
+                          <EntryShellPolicyPanel
+                            value={draft.entry_shell_policy}
+                            skillScope={skillScope}
+                            runtimeMode={draft.runtime_mode}
+                            launchContract={draft.launch_contract}
+                            onChange={(updated) =>
+                              dispatch({ type: "SET_ENTRY_SHELL_POLICY", payload: updated })
                             }
                             saving={saving}
                           />

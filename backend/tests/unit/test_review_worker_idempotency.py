@@ -43,6 +43,11 @@ elif not hasattr(sys.modules["arq.connections"], "create_pool"):
 if not hasattr(sys.modules["arq"], "connections"):
     sys.modules["arq"].connections = sys.modules["arq.connections"]  # type: ignore[attr-defined]
 
+if "arq.constants" not in sys.modules:
+    constants = types.ModuleType("arq.constants")
+    constants.default_queue_name = "arq:queue"  # type: ignore[attr-defined]
+    sys.modules["arq.constants"] = constants
+
 
 def _insert_review_case(conn, case_id: str) -> None:
     now = utc_now_iso()
@@ -145,6 +150,7 @@ def _cleanup_review_fixture(run_id: str, case_id: str, file_id: str | None = Non
             "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE run_id = %s)",
             (run_id,),
         )
+        execute(conn, "DELETE FROM review_run_events WHERE run_id = %s", (run_id,))
         execute(conn, "DELETE FROM findings WHERE run_id = %s", (run_id,))
         execute(conn, "DELETE FROM audit_runs WHERE run_id = %s", (run_id,))
         execute(conn, "DELETE FROM case_structured_facts WHERE case_id = %s", (case_id,))
@@ -180,6 +186,7 @@ class TestClaimReviewRunForExecution(unittest.TestCase):
         conn.commit.assert_called_once()
         first_query = mock_fetch_one.call_args_list[0].args[1]
         self.assertIn("UPDATE review_runs", first_query)
+        self.assertIn("cancel_requested_at IS NULL", first_query)
 
     @patch("app.services.review_service.fetch_one")
     def test_claim_review_run_for_execution_skips_non_queued_run(self, mock_fetch_one):
@@ -222,6 +229,101 @@ class TestEnqueueReviewWorkflowJob(unittest.IsolatedAsyncioTestCase):
         pool.aclose.assert_awaited_once()
 
 
+class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
+    @patch("app.services.review_service._append_review_terminal_event")
+    @patch("app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="vlm_ocr")
+    @patch("app.services.library_access_service.resolve_readable_doc_ids", return_value=[])
+    @patch("app.services.review_service.push_event")
+    @patch("app.services.review_service._enqueue_review_workflow_job", new_callable=AsyncMock)
+    @patch("app.services.review_service._resolve_review_approval_and_dept", return_value=("none", None))
+    @patch("app.services.review_service._assert_kb_bindings_ready")
+    @patch("app.services.review_service._ensure_review_case", return_value=("case-1", 1))
+    @patch("app.services.review_service._apply_engine_routing", return_value="medical_strict")
+    @patch("app.services.review_service._load_files")
+    @patch("app.services.review_service._resolve_review_input", return_value=(["chart_qc_case_review"], ["skill-1"]))
+    @patch("app.services.review_service.get_settings")
+    @patch("app.services.review_service.execute")
+    async def test_create_review_queued_transitions_to_queued_after_enqueue(
+        self,
+        mock_execute,
+        mock_settings,
+        _mock_resolve_input,
+        _mock_load_files,
+        _mock_apply_engine,
+        _mock_ensure_case,
+        _mock_assert_kb,
+        _mock_approval,
+        mock_enqueue,
+        mock_push_event,
+        _mock_accessible_docs,
+        _mock_parse_strategy,
+        _mock_append_event,
+    ):
+        from app.schemas.reviews import CreateReviewRequest
+        from app.services.review_service import create_review_queued
+
+        conn = MagicMock()
+        mock_settings.return_value.redis_url = "redis://127.0.0.1:6379/0"
+
+        payload = CreateReviewRequest(
+            case_name="case",
+            patient_id_masked="p-1",
+            file_ids=["file-1"],
+            source_type="inpatient",
+            patient_context={},
+            skill_ids=["skill-1"],
+        )
+
+        run_id, status = await create_review_queued(conn, payload, user_id="system", role="member")
+
+        self.assertEqual(status, "queued")
+        self.assertTrue(run_id)
+        self.assertGreaterEqual(mock_execute.call_count, 2)
+        self.assertIn("INSERT INTO review_runs", mock_execute.call_args_list[0].args[1])
+        self.assertEqual(mock_execute.call_args_list[0].args[2][6], "enqueueing")
+        self.assertIn("UPDATE review_runs", mock_execute.call_args_list[1].args[1])
+        self.assertEqual(mock_execute.call_args_list[1].args[2][0], "queued")
+        self.assertEqual(conn.commit.call_count, 3)
+        mock_enqueue.assert_awaited_once()
+        mock_push_event.assert_called_once()
+
+    @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock)
+    @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
+    @patch("app.services.review_service.fetch_one")
+    async def test_retry_review_queued_reuses_existing_case_and_enqueue_path(
+        self,
+        mock_fetch_one,
+        _mock_fetch_all,
+        mock_create_review_queued,
+    ):
+        from app.services.review_service import retry_review_queued
+
+        mock_create_review_queued.return_value = ("run-2", "queued")
+        mock_fetch_one.side_effect = [
+            {
+                "case_id": "case-1",
+                "runtime_options_json": '{"_user_id": "alice", "strict_mode": true}',
+                "review_types_json": '["stroke_medication_review"]',
+                "skill_ids_json": "[]",
+            },
+            {
+                "case_name": "test",
+                "patient_id_masked": "anon",
+                "source_type": "other",
+                "visit_date": None,
+                "patient_context_json": "{}",
+            },
+        ]
+
+        conn = MagicMock()
+        run_id, status = await retry_review_queued(conn, "run-1", user_id="bob", role="member")
+
+        self.assertEqual((run_id, status), ("run-2", "queued"))
+        self.assertEqual(mock_create_review_queued.call_args.kwargs["user_id"], "alice")
+        self.assertEqual(mock_create_review_queued.call_args.kwargs["case_id_override"], "case-1")
+        self.assertEqual(mock_create_review_queued.call_args.kwargs["role"], "member")
+
+
 class TestReviewEnqueueFailureObservability(unittest.TestCase):
     @patch("app.services.review_service.execute")
     @patch("app.services.review_service.get_conn")
@@ -252,7 +354,7 @@ class TestReviewEnqueueFailureObservability(unittest.TestCase):
         _log_review_enqueue_failure("run-1", exc)
 
         mock_logger.exception.assert_called()
-        mock_mark_failed.assert_called_once_with("run-1", "redis boom")
+        mock_mark_failed.assert_called_once_with("run-1", "redis boom", only_if_status="queued")
 
     @patch("app.services.review_service._logger")
     def test_consume_review_enqueue_result_logs_double_failure(self, mock_logger):
@@ -291,6 +393,7 @@ class TestReviewEnqueueFailureObservability(unittest.TestCase):
 
 
 class TestReviewWorkerIdempotency(unittest.TestCase):
+    @patch("app.worker.append_review_run_event")
     @patch("app.worker.push_error")
     @patch("app.worker.execute")
     @patch("app.worker.run_engine_workflow")
@@ -305,6 +408,7 @@ class TestReviewWorkerIdempotency(unittest.TestCase):
         mock_run_engine_workflow,
         mock_execute,
         mock_push_error,
+        _mock_append_event,
     ):
         from app.worker import _execute_review_workflow_sync
 
@@ -332,6 +436,7 @@ class TestReviewWorkerIdempotency(unittest.TestCase):
         err_conn.commit.assert_called_once()
         mock_push_error.assert_called_once_with("run-1", "db blew up")
 
+    @patch("app.worker.append_review_run_event")
     @patch("app.worker.run_engine_workflow")
     @patch("app.worker._build_workflow_state")
     @patch("app.worker.claim_review_run_for_execution")
@@ -342,6 +447,7 @@ class TestReviewWorkerIdempotency(unittest.TestCase):
         mock_claim,
         mock_build_state,
         mock_run_engine_workflow,
+        _mock_append_event,
     ):
         from app.worker import _execute_review_workflow_sync
 
@@ -419,15 +525,17 @@ class TestReviewWorkflowFailureSmokeDb(unittest.TestCase):
 
 
 class TestReviewRunJanitor(unittest.TestCase):
-    @patch("app.services.review_service.execute")
+    @patch("app.services.review_service._append_review_terminal_event")
     @patch("app.services.review_service.fetch_all")
-    def test_janitor_cleanup_stale_review_runs_marks_failed(self, mock_fetch_all, mock_execute):
+    def test_janitor_cleanup_stale_review_runs_marks_failed(self, mock_fetch_all, mock_append_event):
         from app.services.review_service import janitor_cleanup_stale_review_runs
 
         conn = MagicMock()
+        conn.execute.return_value.rowcount = 1
         mock_fetch_all.return_value = [
             {
                 "run_id": "run-1",
+                "status": "running",
                 "activity_at": "2026-04-16T00:00:00+00:00",
             }
         ]
@@ -435,21 +543,53 @@ class TestReviewRunJanitor(unittest.TestCase):
         cleaned = janitor_cleanup_stale_review_runs(conn, max_age_minutes=40)
 
         self.assertEqual(cleaned, 1)
-        mock_execute.assert_called_once()
-        sql = mock_execute.call_args.args[1]
+        conn.execute.assert_called_once()
+        sql = conn.execute.call_args.args[0]
         self.assertIn("UPDATE review_runs", sql)
+        mock_append_event.assert_called_once()
         conn.commit.assert_called_once()
 
-    @patch("app.services.review_service.execute")
+    @patch("app.services.review_service._append_review_terminal_event")
+    @patch("app.services.review_service.fetch_all")
+    def test_janitor_cleanup_stale_review_runs_marks_stale_enqueueing_failed(
+        self,
+        mock_fetch_all,
+        mock_append_event,
+    ):
+        from app.services.review_service import janitor_cleanup_stale_review_runs
+
+        conn = MagicMock()
+        conn.execute.return_value.rowcount = 1
+        mock_fetch_all.return_value = [
+            {
+                "run_id": "run-enqueueing-1",
+                "status": "enqueueing",
+                "activity_at": "2026-04-16T00:00:00+00:00",
+            }
+        ]
+
+        cleaned = janitor_cleanup_stale_review_runs(conn, max_enqueue_minutes=5)
+
+        self.assertEqual(cleaned, 1)
+        conn.execute.assert_called_once()
+        params = conn.execute.call_args.args[1]
+        self.assertIn("enqueue timeout", params[0])
+        self.assertEqual(params[-1], "enqueueing")
+        mock_append_event.assert_called_once()
+        self.assertEqual(mock_append_event.call_args.kwargs["label"], "排队超时")
+        conn.commit.assert_called_once()
+
+    @patch("app.services.review_service._append_review_terminal_event")
     @patch("app.services.review_service.fetch_all", return_value=[])
-    def test_janitor_cleanup_stale_review_runs_noop_when_empty(self, _mock_fetch_all, mock_execute):
+    def test_janitor_cleanup_stale_review_runs_noop_when_empty(self, _mock_fetch_all, mock_append_event):
         from app.services.review_service import janitor_cleanup_stale_review_runs
 
         conn = MagicMock()
         cleaned = janitor_cleanup_stale_review_runs(conn, max_age_minutes=40)
 
         self.assertEqual(cleaned, 0)
-        mock_execute.assert_not_called()
+        conn.execute.assert_not_called()
+        mock_append_event.assert_not_called()
         conn.commit.assert_not_called()
 
 
@@ -488,7 +628,7 @@ class TestReviewRunJanitorDb(unittest.TestCase):
                     (run_id,),
                 )
 
-            self.assertEqual(cleaned, 1)
+            self.assertGreaterEqual(cleaned, 1)
             self.assertEqual(row["status"], "failed")
             self.assertIn("stale review run auto-recovered after 40m timeout", row["error_text"])
             self.assertEqual(row["trace_version"], PHASE1_TRACE_VERSION)
@@ -507,7 +647,8 @@ class TestReviewWorkerFailureRecoveryDb(unittest.TestCase):
     def tearDownClass(cls) -> None:
         close_pool()
 
-    def test_execute_review_workflow_sync_marks_failed_after_transaction_abort(self) -> None:
+    @patch("app.worker.append_review_run_event")
+    def test_execute_review_workflow_sync_marks_failed_after_transaction_abort(self, _mock_append_event) -> None:
         from app.worker import _execute_review_workflow_sync
 
         run_id = str(uuid.uuid4())

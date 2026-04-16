@@ -628,7 +628,13 @@ def _resolve_run_content(conn, content_ref: str) -> str:
     if kind == "output":
         row = fetch_one(
             conn,
-            "SELECT output FROM general_runs WHERE run_id = %s",
+            """
+            SELECT gr.output
+            FROM skill_runs_view srv
+            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+            WHERE srv.run_id = %s
+              AND srv.runner_scope = 'general'
+            """,
             (run_id,),
         )
         return (row or {}).get("output") or ""

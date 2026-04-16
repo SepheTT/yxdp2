@@ -1,0 +1,368 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { RefreshCcw } from "lucide-react";
+import {
+  type SkillRunDetail,
+  type SkillRunEvent,
+  getUnifiedSkillRunDetail,
+  getUnifiedSkillRunEvents,
+} from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { ReviewDetailPageView } from "@/components/review-detail/ReviewDetailPageView";
+import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  getSkillRunEventStatusMeta,
+  getSkillRunStatusMeta,
+  isTerminalSkillRunStatus,
+} from "@/components/skill-run/skillRunStatus";
+
+type SkillRunDetailPageProps = {
+  runId: string;
+};
+
+const DEFAULT_BREADCRUMBS = [{ label: "我的技能", href: "/my-skills" }, { label: "运行详情" }];
+
+function formatDateTime(value?: string | null): string {
+  if (!value) {
+    return "-";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function formatDuration(ms?: number | null): string {
+  if (ms == null) {
+    return "-";
+  }
+  if (ms < 1000) {
+    return `${ms}ms`;
+  }
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) {
+    return `${seconds}秒`;
+  }
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}分${seconds % 60}秒`;
+}
+
+function formatJson(value: unknown): string {
+  try {
+    return JSON.stringify(value ?? null, null, 2);
+  } catch {
+    return String(value ?? "");
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function asRecordArray(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
+    : [];
+}
+
+function GeneralSkillRunDetailView({
+  detail,
+  events,
+  refreshing,
+  onRefresh,
+}: {
+  detail: SkillRunDetail;
+  events: SkillRunEvent[];
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const analysisResult = asRecord(detail.analysis_result);
+  const output = analysisResult.output;
+  const artifacts = asRecordArray(analysisResult.artifacts);
+  const warnings = Array.isArray(analysisResult.warnings)
+    ? analysisResult.warnings.map((item) => String(item))
+    : [];
+  const traceSummary = detail.trace && typeof detail.trace === "object" ? asRecord(detail.trace) : null;
+
+  return (
+    <>
+      <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+      <Main>
+        <div className="mx-auto flex max-w-[1180px] flex-col gap-6">
+          <Card>
+            <CardHeader className="pb-4">
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="info">General Run</Badge>
+                    <Badge variant={getSkillRunStatusMeta(detail.status).badge}>
+                      {getSkillRunStatusMeta(detail.status).label}
+                    </Badge>
+                    {detail.primary_skill_id ? <Badge variant="outline">{detail.primary_skill_id}</Badge> : null}
+                    {detail.skill_scope ? <Badge variant="outline">{detail.skill_scope}</Badge> : null}
+                    {detail.capability_type ? <Badge variant="outline">{detail.capability_type}</Badge> : null}
+                  </div>
+                  <div>
+                    <CardTitle className="text-2xl">技能运行详情</CardTitle>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      统一详情壳下的 general run 结果页，优先展示输出、产物、工作流轨迹与运行事件。
+                    </p>
+                  </div>
+                </div>
+
+                <Button variant="outline" onClick={onRefresh} disabled={refreshing}>
+                  <RefreshCcw className="mr-2 h-4 w-4" />
+                  {refreshing ? "刷新中…" : "刷新"}
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                  <div className="text-xs text-muted-foreground">Run ID</div>
+                  <code className="mt-2 block break-all text-foreground">{detail.run_id}</code>
+                </div>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                  <div className="text-xs text-muted-foreground">创建时间</div>
+                  <div className="mt-2 text-foreground">{formatDateTime(detail.created_at)}</div>
+                </div>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                  <div className="text-xs text-muted-foreground">结束时间</div>
+                  <div className="mt-2 text-foreground">{formatDateTime(detail.ended_at)}</div>
+                </div>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                  <div className="text-xs text-muted-foreground">耗时</div>
+                  <div className="mt-2 text-foreground">{formatDuration(detail.duration_ms)}</div>
+                </div>
+              </div>
+
+              {detail.error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>
+                    {detail.error_stage ? `错误阶段：${detail.error_stage}。` : null}
+                    {detail.error}
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {warnings.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">运行警告</div>
+                  <div className="space-y-2">
+                    {warnings.map((warning, index) => (
+                      <Alert key={`general-warning-${index}`}>
+                        <AlertDescription>{warning}</AlertDescription>
+                      </Alert>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {artifacts.length > 0 ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">产出文件</div>
+                  <div className="space-y-2">
+                    {artifacts.map((artifact, index) => (
+                      <div
+                        key={`artifact-${index}`}
+                        className="rounded-2xl border border-border-faint bg-secondary px-4 py-3 text-sm"
+                      >
+                        <div className="font-medium text-foreground">
+                          {String(artifact.name || artifact.filename || `产物 ${index + 1}`)}
+                        </div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {artifact.path ? String(artifact.path) : "无文件路径"}
+                          {typeof artifact.size_bytes === "number"
+                            ? ` · ${(Number(artifact.size_bytes) / 1024).toFixed(1)} KB`
+                            : ""}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {output !== undefined ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">输出结果</div>
+                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
+                    {typeof output === "string" ? output : formatJson(output)}
+                  </pre>
+                </div>
+              ) : detail.analysis_result ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">分析结果快照</div>
+                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
+                    {formatJson(detail.analysis_result)}
+                  </pre>
+                </div>
+              ) : null}
+
+              {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
+
+              {detail.workflow_trace && detail.workflow_trace.length > 0 ? (
+                <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen />
+              ) : null}
+
+              {traceSummary && traceSummary.total_llm_calls != null ? (
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
+                  <div className="font-medium text-foreground">执行轨迹摘要</div>
+                  <p className="mt-2 text-muted-foreground">
+                    {String(traceSummary.total_llm_calls)} 次 LLM 调用，
+                    {Array.isArray(traceSummary.steps) ? traceSummary.steps.length : 0} 步执行，
+                    trace version: {detail.trace_version || "unknown"}
+                  </p>
+                </div>
+              ) : null}
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="text-sm font-medium">运行事件</div>
+                  <span className="text-xs text-muted-foreground">{events.length} 条</span>
+                </div>
+                {events.length > 0 ? (
+                  <div className="space-y-3">
+                    {events.map((event) => {
+                      const eventStatusMeta = getSkillRunEventStatusMeta(event.status);
+                      return (
+                      <div
+                        key={event.event_id}
+                        className="rounded-2xl border border-border-faint bg-secondary px-4 py-3"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant={eventStatusMeta.badge}>
+                            {eventStatusMeta.label}
+                          </Badge>
+                          <span className="text-sm font-medium">{event.label || event.event_type}</span>
+                          <span className="text-xs text-muted-foreground">#{event.seq}</span>
+                        </div>
+                        {event.detail ? (
+                          <p className="mt-2 text-sm leading-6 text-muted-foreground">{event.detail}</p>
+                        ) : null}
+                        {event.created_at ? (
+                          <p className="mt-2 text-xs text-muted-foreground">{formatDateTime(event.created_at)}</p>
+                        ) : null}
+                      </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-border-faint px-4 py-6 text-sm text-muted-foreground">
+                    暂无运行事件。
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      </Main>
+    </>
+  );
+}
+
+export function SkillRunDetailPage({ runId }: SkillRunDetailPageProps): JSX.Element {
+  const [detail, setDetail] = useState<SkillRunDetail | null>(null);
+  const [events, setEvents] = useState<SkillRunEvent[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (silent = false) => {
+    if (silent) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+    try {
+      const [detailResult, eventResult] = await Promise.all([
+        getUnifiedSkillRunDetail(runId),
+        getUnifiedSkillRunEvents(runId),
+      ]);
+      setDetail(detailResult);
+      setEvents(eventResult.items || []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "加载运行详情失败");
+    } finally {
+      if (silent) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
+    }
+  }, [runId]);
+
+  useEffect(() => {
+    void load(false);
+  }, [load]);
+
+  useEffect(() => {
+    if (!detail || detail.runner_scope !== "general" || isTerminalSkillRunStatus(detail.status)) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void load(true);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [detail, load]);
+
+  const caseRetryHref = useCallback((nextRunId: string) => `/skill-runs/${nextRunId}`, []);
+  const caseBreadcrumbs = useMemo(() => DEFAULT_BREADCRUMBS, []);
+
+  if (loading) {
+    return (
+      <>
+        <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+        <Main>
+          <div className="space-y-4">
+            <Skeleton className="h-28 w-full rounded-[12px]" />
+            <Skeleton className="h-[720px] w-full rounded-[12px]" />
+          </div>
+        </Main>
+      </>
+    );
+  }
+
+  if (error || !detail) {
+    return (
+      <>
+        <Header fixed breadcrumbs={DEFAULT_BREADCRUMBS} />
+        <Main>
+          <Alert variant="destructive">
+            <AlertDescription>{error || "运行详情加载失败"}</AlertDescription>
+          </Alert>
+        </Main>
+      </>
+    );
+  }
+
+  if (detail.runner_scope === "case") {
+    return (
+      <ReviewDetailPageView
+        runId={runId}
+        breadcrumbs={caseBreadcrumbs}
+        buildRetryHref={caseRetryHref}
+      />
+    );
+  }
+
+  return (
+    <GeneralSkillRunDetailView
+      detail={detail}
+      events={events}
+      refreshing={refreshing}
+      onRefresh={() => {
+        void load(true);
+      }}
+    />
+  );
+}

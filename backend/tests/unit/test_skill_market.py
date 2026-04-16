@@ -552,6 +552,7 @@ class TestListingPackageSummary(unittest.TestCase):
                 "version_runtime_status": "ready",
                 "version_compatibility_status": "compatible",
                 "version_pack_format": "skill_md",
+                "version_entry_shell_policy": "chat",
                 "version_output_object_types_json": '["consult_answer"]',
                 "version_launch_contract_json": '{"mode":"chat","entry_label":"开始","result_surface":"chat_session","supports_inline_edit":false,"export_formats":[],"history_mode":"session"}',
                 "version_reasoning_schema_json": None,
@@ -573,6 +574,7 @@ class TestListingPackageSummary(unittest.TestCase):
         self.assertEqual(result[0]["package_source_repo"], "acme/repo")
         self.assertEqual(result[0]["package_source_path"], "skills/demo")
         self.assertEqual(result[0]["package_pack_format"], "skill_md")
+        self.assertEqual(result[0]["preferred_entry_shell"], "chat")
 
 
 class TestListInstallsUserId(_MarketTestBase):

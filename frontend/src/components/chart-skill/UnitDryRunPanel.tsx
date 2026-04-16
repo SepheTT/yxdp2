@@ -9,7 +9,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
-import { chartStudioDryRunUnit, listReviews, type DryRunUnitResult } from "@/lib/api";
+import { chartStudioDryRunUnit, listSkillRuns, type DryRunUnitResult } from "@/lib/api";
 import { CheckpointOutcomesPanel } from "@/components/observation/CheckpointOutcomesPanel";
 
 type ReasoningUnit = {
@@ -38,7 +38,7 @@ export function UnitDryRunPanel({ skillId, versionId, units }: Props) {
   // Load recent cases when sheet opens (deduplicated by case_id)
   const loadRecentCases = useCallback(async () => {
     try {
-      const data = await listReviews({ page_size: 20 });
+      const data = await listSkillRuns({ page_size: 20 });
       const seen = new Set<string>();
       const cases: CaseOption[] = [];
       for (const r of data.items ?? []) {

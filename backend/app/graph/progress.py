@@ -320,42 +320,44 @@ class RedisProgressBackend(ProgressBackend):
         return f"progress:state:{run_id}"
 
     def _push(self, run_id: str, event_dict: dict, is_terminal: bool = False) -> None:
-        try:
-            state_key = self._state_key(run_id)
-            pipe = self._sync_client.pipeline(transaction=False)
-
-            # Update state hash
-            state_update = {}
-            if is_terminal:
+        state_key = self._state_key(run_id)
+        events_key = f"progress:events:{run_id}"
+        state_update = {}
+        if is_terminal:
+            state_update["done"] = "1"
+            state_update["final_status"] = str(event_dict.get("status") or "")
+            if event_dict.get("type") == "error":
+                state_update["error"] = event_dict.get("detail", "")
+        else:
+            state_update["current_node"] = event_dict.get("node", "")
+            state_update["current_phase"] = str(event_dict.get("phase", 0))
+            if event_dict.get("status") == "error":
+                state_update["error"] = event_dict.get("detail", "")
+            if event_dict.get("node") == "finalize" and event_dict.get("status") == "done":
                 state_update["done"] = "1"
-                if event_dict.get("type") == "error":
-                    state_update["error"] = event_dict.get("detail", "")
-            else:
-                state_update["current_node"] = event_dict.get("node", "")
-                state_update["current_phase"] = str(event_dict.get("phase", 0))
-                if event_dict.get("status") == "error":
-                    state_update["error"] = event_dict.get("detail", "")
-                if event_dict.get("node") == "finalize" and event_dict.get("status") == "done":
-                    state_update["done"] = "1"
 
-            if state_update:
-                pipe.hset(state_key, mapping=state_update)
+        delays = (0.0, 0.1, 0.5, 2.0)
+        last_exc: Exception | None = None
+        for delay in delays:
+            if delay:
+                time.sleep(delay)
+            try:
+                pipe = self._sync_client.pipeline(transaction=False)
+                if state_update:
+                    pipe.hset(state_key, mapping=state_update)
+                pipe.rpush(events_key, json.dumps(event_dict))
+                pipe.publish(self._channel(run_id), json.dumps(event_dict))
+                pipe.expire(state_key, _REDIS_TTL)
+                pipe.expire(events_key, _REDIS_TTL)
+                pipe.execute()
+                return
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("RedisProgressBackend._push failed for run_id=%s: %s", run_id, exc)
 
-            # Append event to the list
-            events_key = f"progress:events:{run_id}"
-            pipe.rpush(events_key, json.dumps(event_dict))
-
-            # Publish for live subscribers
-            pipe.publish(self._channel(run_id), json.dumps(event_dict))
-
-            # Set TTL
-            pipe.expire(state_key, _REDIS_TTL)
-            pipe.expire(events_key, _REDIS_TTL)
-
-            pipe.execute()
-        except Exception as exc:
-            logger.warning("RedisProgressBackend._push failed: %s", exc)
-            raise
+        logger.error("sse.broadcast_retry_exhausted run_id=%s error=%s", run_id, last_exc)
+        if last_exc is not None:
+            raise last_exc
 
     def push_event(self, run_id: str, event_dict: dict) -> None:
         self._push(run_id, event_dict, is_terminal=False)

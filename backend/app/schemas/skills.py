@@ -9,6 +9,7 @@ ExecutionProfile = Literal["medical_strict", "general_flexible"]
 SkillScope = Literal["case", "general"]
 SkillKind = Literal["prompt", "package", "workflow"]
 DomainEngine = Literal["general", "clinical"]
+EntryShellPolicy = Literal["auto", "chat", "general_run", "case_workspace"]
 
 
 class CreateSkillRequest(BaseModel):
@@ -64,6 +65,7 @@ class CreateSkillVersionRequest(BaseModel):
     runtime_bundle: Optional[dict[str, Any]] = None
     authoring_bundle: Optional[dict[str, Any]] = None
     launch_contract: Optional[dict[str, Any]] = None
+    entry_shell_policy: Optional[EntryShellPolicy] = None
     output_object_types: Optional[list[str]] = None
 
 

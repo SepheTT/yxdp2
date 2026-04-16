@@ -25,10 +25,10 @@ const SUGGESTIONS = [
   },
   {
     title: "开始专项任务",
-    description: "上传文档，转到任务创建页发起完整的 AI 技能分析流程。",
+    description: "先选择 Skill，再进入对应正式入口壳发起完整的 AI 分析流程。",
     icon: ClipboardList,
-    actionLabel: "去创建任务",
-    href: "/reviews/new",
+    actionLabel: "去选择 Skill",
+    href: "/my-skills",
     kind: "link" as const,
   },
   {
@@ -36,7 +36,7 @@ const SUGGESTIONS = [
     description: "回到任务列表查看最近运行状态、报告详情和失败重试入口。",
     icon: Sparkles,
     actionLabel: "打开看板",
-    href: "/reviews",
+    href: "/skill-runs",
     kind: "link" as const,
   },
   {
@@ -96,7 +96,7 @@ export default function ChatIndexPage() {
                   新建对话
                 </Button>
                 <Button variant="outline" size="lg" asChild>
-                  <Link href="/reviews">
+                  <Link href="/skill-runs">
                     查看任务看板
                     <ArrowRight className="size-4" />
                   </Link>

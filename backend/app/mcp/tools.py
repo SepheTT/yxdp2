@@ -163,6 +163,8 @@ def mcp_tool_wrapper(tool_name: str):
                 conn = _get_conn()
                 identity = _mcp_tool_precheck(meta, conn)
                 result = tool_func(conn=conn, identity=identity, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
                 audit_params.update(result_status="ok", error_code=None)
                 return result
             except McpToolError as e:
@@ -326,7 +328,7 @@ def register_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(name="create_review", description="Create a medical review from uploaded case files")
     @mcp_tool_wrapper("create_review")
-    def create_review(
+    async def create_review(
         conn, identity: McpIdentity,
         case_name: str, file_ids: list[str],
         skill_ids: list[str] | None = None,
@@ -334,9 +336,12 @@ def register_tools(mcp: FastMCP) -> None:
         review_types: list[str] | None = None,
         runtime_options: dict | None = None,
     ) -> dict:
+        from app.core.config import get_settings
         from app.schemas.reviews import CreateReviewRequest
-        from app.services.review_service import create_review_with_progress
+        from app.services.review_service import create_review_queued
 
+        if not get_settings().skill_runs_create_accept:
+            raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
         if not skill_ids and not review_types:
             raise McpToolError("error", "MISSING_PARAMS", "Either skill_ids or review_types must be provided")
         payload = CreateReviewRequest(
@@ -348,7 +353,7 @@ def register_tools(mcp: FastMCP) -> None:
             runtime_options=runtime_options or {},
         )
         try:
-            run_id, status = create_review_with_progress(
+            run_id, status = await create_review_queued(
                 conn, payload,
                 user_id=identity.platform_user_id,
                 role=identity.role,
@@ -526,8 +531,12 @@ def register_tools(mcp: FastMCP) -> None:
         input_files: list[str] | None = None,
         options: dict | None = None,
     ) -> dict:
+        from app.core.config import get_settings
         from app.core.database import fetch_one
         from app.services.general_task_service import create_general_task
+
+        if not get_settings().skill_runs_create_accept:
+            raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
 
         # Also extract skill_name from options (nanobot may pass it there)
         if not skill_id and not skill_name and options:

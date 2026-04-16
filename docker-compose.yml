@@ -257,6 +257,9 @@ services:
       REDIS_URL: redis://redis:6379
       QDRANT_URL: http://qdrant:6333
       STORAGE_ROOT: /data/storage
+      WORKER_METRICS_PORT: "8001"
+    expose:
+      - "8001"
     volumes:
       - ./storage:/data/storage
     restart: unless-stopped

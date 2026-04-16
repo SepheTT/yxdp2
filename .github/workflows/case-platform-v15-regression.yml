@@ -89,6 +89,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci --prefix frontend
 
+      - name: Check entry shell guard
+        run: npm --prefix frontend run test:entry-shell-guard
+
       - name: Install Playwright browser
         run: npx --prefix frontend playwright install --with-deps chromium
 

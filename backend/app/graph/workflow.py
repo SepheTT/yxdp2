@@ -13,7 +13,8 @@ from typing import Literal
 
 from langgraph.graph import END, StateGraph
 
-from app.core.database import execute, utc_now_iso
+from app.core.database import execute, fetch_one, utc_now_iso
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.audit_persist import audit_persist
 from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
 from app.graph.nodes.bind_evidence import bind_evidence_node
@@ -130,6 +131,18 @@ class ReviewWorkflow:
     def _build_graph(self) -> StateGraph:
         conn = self.conn
 
+        def _raise_if_cancel_requested(state: GraphState) -> None:
+            run_id = str(state.get("run_id") or "").strip()
+            if not run_id:
+                return
+            row = fetch_one(
+                conn,
+                "SELECT cancel_requested_at FROM review_runs WHERE run_id = %s",
+                (run_id,),
+            )
+            if row and str(row.get("cancel_requested_at") or "").strip():
+                raise ReviewRunCancelled(run_id)
+
         # Create node functions with conn closure
         def node_load_skill_version(state: GraphState) -> GraphState:
             return load_skill_version(state, conn)
@@ -169,7 +182,13 @@ class ReviewWorkflow:
         timer: dict = {}
 
         def _wrap(name: str, fn):
-            return make_node_wrapper(fn, name, cb, timer)
+            wrapped = make_node_wrapper(fn, name, cb, timer)
+
+            def _wrapped_with_cancel(state: GraphState) -> GraphState:
+                _raise_if_cancel_requested(state)
+                return wrapped(state)
+
+            return _wrapped_with_cancel
 
         # Add nodes (wrapped with progress callback)
         graph.add_node("ingest_case", _wrap("ingest_case", ingest_case))

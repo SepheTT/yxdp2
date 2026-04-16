@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.api.deps import get_db, require_role
 from app.core.config import get_settings
@@ -18,6 +18,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/general-tasks", tags=["general-tasks"])
 
 
+def _general_tasks_compat_headers() -> dict[str, str]:
+    return {
+        "Deprecation": "true",
+        "Link": '</api/v1/skill-runs>; rel="successor-version"',
+    }
+
+
 def _require_general_engine() -> None:
     """Feature flag gate — same pattern as market.py _require_feature_flag."""
     if not get_settings().feature_general_engine:
@@ -27,9 +34,11 @@ def _require_general_engine() -> None:
 @router.post("", dependencies=[Depends(_require_general_engine)])
 def create_task_endpoint(
     payload: GeneralTaskRequest,
+    response: Response,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    response.headers.update(_general_tasks_compat_headers())
     try:
         result = create_general_task(
             conn, payload.model_dump(),
@@ -45,9 +54,11 @@ def create_task_endpoint(
 @router.get("/{run_id}", dependencies=[Depends(_require_general_engine)])
 def get_task_endpoint(
     run_id: str,
+    response: Response,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    response.headers.update(_general_tasks_compat_headers())
     # Phase 2: unified object access check
     from app.services.object_access_policy import check_object_read_access
     acl_error = check_object_read_access(
@@ -68,10 +79,12 @@ def get_task_endpoint(
 @router.get("/{run_id}/events", dependencies=[Depends(_require_general_engine)])
 def get_task_events_endpoint(
     run_id: str,
+    response: Response,
     after_seq: int = 0,
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    response.headers.update(_general_tasks_compat_headers())
     from app.services.object_access_policy import check_object_read_access
     acl_error = check_object_read_access(
         conn, table_name="general_runs", id_column="run_id", id_value=run_id,

@@ -60,6 +60,7 @@ export function getFileHref(file: LibraryFile): string {
 export function getSkillHref(skill: SkillItem): string {
   return getSkillPrimaryRunHref(
     skill.skill_id,
+    skill.preferred_entry_shell ?? null,
     skill.launch_contract ?? skill.default_launch_contract,
   );
 }

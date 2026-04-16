@@ -262,13 +262,15 @@ def _list_session_general_runs(
     candidate_runs = fetch_all(
         conn,
         """
-        SELECT run_id, status, runtime_mode, created_at, started_at, ended_at,
-               duration_ms, error_text, output, output_artifacts_json, warnings_json,
-               options_json
-        FROM general_runs
-        WHERE user_id = %s
-          AND created_at >= %s
-        ORDER BY created_at ASC
+        SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
+               srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
+               gr.options_json
+        FROM skill_runs_view srv
+        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+        WHERE srv.runner_scope = 'general'
+          AND srv.user_id = %s
+          AND srv.created_at >= %s
+        ORDER BY srv.created_at ASC
         """,
         (user_id, oldest_created_at),
     )
@@ -408,15 +410,17 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
     candidate_runs = fetch_all(
         conn,
         """
-        SELECT run_id, status, runtime_mode, created_at, started_at, ended_at,
-               duration_ms, error_text, output, output_artifacts_json, warnings_json,
-               options_json
-        FROM general_runs
-        WHERE user_id = %s
-          AND skill_id = %s
-          AND created_at >= %s
-          AND parent_run_id IS NULL
-        ORDER BY created_at ASC
+        SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
+               srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
+               gr.options_json
+        FROM skill_runs_view srv
+        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+        WHERE srv.runner_scope = 'general'
+          AND srv.user_id = %s
+          AND srv.skill_id = %s
+          AND srv.created_at >= %s
+          AND srv.parent_run_id IS NULL
+        ORDER BY srv.created_at ASC
         """,
         (user_id, skill_id, oldest_created_at),
     )
@@ -1565,11 +1569,14 @@ async def _handle_pinned_skill_turn(
                 with get_conn() as conn:
                     prev_run = fetch_one(
                         conn,
-                        """SELECT run_id, output_artifacts_json
-                           FROM general_runs
-                           WHERE skill_id = %s AND status = 'success'
-                             AND options_json::text LIKE %s
-                           ORDER BY created_at DESC LIMIT 1""",
+                        """SELECT srv.run_id, gr.output_artifacts_json
+                           FROM skill_runs_view srv
+                           LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+                           WHERE srv.runner_scope = 'general'
+                             AND srv.skill_id = %s
+                             AND srv.status = 'success'
+                             AND gr.options_json::text LIKE %s
+                           ORDER BY srv.created_at DESC LIMIT 1""",
                         (skill["skill_id"], f'%"chat_session_id": "{session_id}"%'),
                     )
                 if prev_run and prev_run.get("output_artifacts_json"):
@@ -1613,6 +1620,11 @@ async def _handle_pinned_skill_turn(
                         options_override=_opts,
                         run_id_override=run_id_override,
                     )
+            except ValueError as e:
+                if str(e).upper() == "SERVICE_UNAVAILABLE":
+                    _skill_error_holder.append(ValueError("技能运行入口正在维护中，请稍后重试。"))
+                else:
+                    _skill_error_holder.append(e)
             except Exception as e:
                 _skill_error_holder.append(e)
 
@@ -2350,13 +2362,15 @@ def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
     pattern = f'%"chat_session_id": "{session_id}"%'
     return fetch_all(
         conn,
-        """SELECT run_id, skill_id, status, duration_ms,
-                  output_artifacts_json, error_text, created_at,
-                  skill_snapshot_json, runtime_mode, workflow_trace_json
-           FROM general_runs
-           WHERE options_json LIKE %s
-             AND parent_run_id IS NULL
-           ORDER BY created_at DESC""",
+        """SELECT srv.run_id, srv.skill_id, srv.status, srv.duration_ms,
+                  gr.output_artifacts_json, gr.error_text, srv.created_at,
+                  gr.skill_snapshot_json, srv.runtime_mode, gr.workflow_trace_json
+           FROM skill_runs_view srv
+           LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+           WHERE srv.runner_scope = 'general'
+             AND gr.options_json LIKE %s
+             AND srv.parent_run_id IS NULL
+           ORDER BY srv.created_at DESC""",
         (pattern,),
     )
 

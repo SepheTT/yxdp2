@@ -573,6 +573,11 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
             )
         except ValueError as exc:
             error_code = str(exc)
+            if error_code == "SERVICE_UNAVAILABLE":
+                return json.dumps({
+                    "error": "service_unavailable",
+                    "message": "技能运行入口正在维护中，请稍后重试。",
+                }, ensure_ascii=False)
             if error_code == "DEEP_AGENT_DISABLED":
                 return json.dumps({
                     "error": "deep_agent_disabled",

@@ -24,7 +24,7 @@ import { Separator } from "@/components/ui/separator";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 
 // Unit-first components
-import { ReasoningUnitList, UnitNavigator, createEmptySchema } from "@/components/reasoning-unit";
+import { ReasoningUnitList, UnitNavigator, createEmptySchema, normalizeReasoningSchema } from "@/components/reasoning-unit";
 import type { ReasoningSchema, ValidationIssue } from "@/components/reasoning-unit";
 
 // Reused global panels
@@ -35,6 +35,7 @@ import { DraftGeneratorCard } from "./DraftGeneratorCard";
 import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
 import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
 import { UnitDryRunPanel } from "./UnitDryRunPanel";
+import { ChartRulePreviewButton } from "./ChartRulePreviewButton";
 import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPanel";
 
 type Props = {
@@ -125,7 +126,9 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       // TODO: load from reasoning_schema_json when backend supports it
       // Load reasoning_schema from API response
       if (data.reasoning_schema && typeof data.reasoning_schema === "object") {
-        setReasoningSchema(data.reasoning_schema as unknown as ReasoningSchema);
+        setReasoningSchema(normalizeReasoningSchema(data.reasoning_schema));
+      } else {
+        setReasoningSchema(createEmptySchema());
       }
 
       const hasContent = data.version.clinical_intent || data.enabled_extensions?.length;
@@ -241,7 +244,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
 
   // ── Reasoning schema change ──
   const handleSchemaChange = useCallback((schema: ReasoningSchema) => {
-    setReasoningSchema(schema);
+    setReasoningSchema(normalizeReasoningSchema(schema));
     setDirty(true);
   }, []);
 
@@ -305,6 +308,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           </p>
         </div>
         {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
+        <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
         <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Button size="sm" variant={dirty ? "default" : "outline"} disabled={!dirty || saving} onClick={handleSave}>
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿

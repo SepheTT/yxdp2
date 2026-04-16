@@ -1,0 +1,1590 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import {
+  type DoctorReportItem,
+  type FindingItem,
+  type ReviewDetail,
+  approveReview,
+  cancelSkillRun,
+  downloadReviewReport,
+  getReviewDetail,
+  retryReview,
+  setReviewVisibility,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toast } from "sonner";
+import {
+  AlertCircle,
+  AlertTriangle,
+  BookText,
+  CheckCircle2,
+  ChevronDown,
+  FileDown,
+  FileText,
+  Info,
+  Lock,
+  RotateCcw,
+  Share2,
+  Sparkles,
+  XCircle,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import {
+  getCancelSkillRunToastMessage,
+  getReviewDetailStatusMeta,
+  isCancellableSkillRunStatus,
+} from "@/components/skill-run/skillRunStatus";
+
+const DocumentSourcePreviewDialog = dynamic(
+  () =>
+    import("@/components/review-detail/DocumentSourcePreviewDialog").then(
+      (module) => module.DocumentSourcePreviewDialog,
+    ),
+  { ssr: false },
+);
+
+const KbEvidenceChunkPreviewDialog = dynamic(
+  () =>
+    import("@/components/review-detail/KbEvidenceChunkPreviewDialog").then(
+      (module) => module.KbEvidenceChunkPreviewDialog,
+    ),
+  { ssr: false },
+);
+
+const ISSUE_TYPES = new Set(["issue", "unreasonable"]);
+const isIssueFinding = (item: { finding_type: string }) => ISSUE_TYPES.has(item.finding_type);
+
+const FINAL_OUTCOME_LABEL: Record<string, string> = {
+  normal: "正常输出",
+  insufficient_info: "信息不足",
+  blocked: "阻断"
+};
+
+const CLINICAL_OUTCOME_LABEL: Record<string, string> = {
+  blocked: "阻断",
+  issue_present: "存在用药问题",
+  needs_plan: "部分待核验",
+  ok: "用药合理",
+  insufficient: "信息不足",
+};
+
+const CLINICAL_OUTCOME_COLOR: Record<string, string> = {
+  blocked: "warning",
+  issue_present: "error",
+  needs_plan: "gold",
+  ok: "success",
+  insufficient: "default",
+};
+
+const FINDING_TYPE_LABEL: Record<string, string> = {
+  issue: "问题",
+  needs_plan: "待核验",
+  ok: "合理",
+  insufficient: "信息不足",
+  reasonable: "合理",
+  unreasonable: "不合理",
+  to_verify: "待核验",
+  insufficient_info: "信息不足"
+};
+
+const INSUFFICIENT_CAUSE_LABEL: Record<string, string> = {
+  chart_missing: "病历未记录",
+  extractor_gap: "系统未提取",
+  evidence_missing: "证据链不足",
+  policy_blocked: "策略阻断",
+  llm_inconsistent: "判定不一致",
+  unclassified: "待分类",
+};
+
+const FINDING_RESULT_COLOR: Record<string, string> = {
+  issue: "error",
+  needs_plan: "warning",
+  ok: "success",
+  insufficient: "info",
+  reasonable: "success",
+  unreasonable: "error",
+  to_verify: "warning",
+  insufficient_info: "info"
+};
+
+function formatFindingTypeLabel(value: string): string {
+  return FINDING_TYPE_LABEL[value] ?? value ?? "-";
+}
+
+function compactFindingId(findingId: string): string {
+  const raw = findingId || "";
+  if (!raw) {
+    return "-";
+  }
+  const parts = raw.split("::");
+  return parts[parts.length - 1] || raw;
+}
+
+function normalizeQuote(value: string): string {
+  return (value || "").replace(/\s+/g, " ").trim();
+}
+
+function formatScore(value?: number | null): string {
+  if (value === undefined || value === null || Number.isNaN(value)) {
+    return "-";
+  }
+  return value.toFixed(2);
+}
+
+function formatDateTime(value?: string | null): string {
+  if (!value) return "-";
+  try {
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return value;
+    return d.toLocaleString("zh-CN", { hour12: false });
+  } catch {
+    return value;
+  }
+}
+
+function formatDuration(ms?: number | null): string {
+  if (ms === undefined || ms === null) return "-";
+  if (ms < 1000) return `${ms}ms`;
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds}秒`;
+  const minutes = Math.floor(seconds / 60);
+  const remainSeconds = seconds % 60;
+  return `${minutes}分${remainSeconds}秒`;
+}
+
+function sourceScopeLabel(value?: string | null): string {
+  const raw = String(value || "").toLowerCase();
+  if (raw === "kb") {
+    return "指南";
+  }
+  if (raw === "case") {
+    return "文档";
+  }
+  return "未标注";
+}
+
+function stableEvidenceSourceKind(
+  evidence: FindingItem["evidence"][number],
+): "kb" | "case" | null {
+  const raw = String(evidence.source_kind || evidence.source_scope || "").toLowerCase();
+  if (raw === "kb" || raw === "case") {
+    return raw;
+  }
+  return null;
+}
+
+function evidenceSourceBadgeVariant(
+  sourceKind: "kb" | "case" | null,
+): "info" | "success" | "secondary" {
+  if (sourceKind === "kb") {
+    return "info";
+  }
+  if (sourceKind === "case") {
+    return "success";
+  }
+  return "secondary";
+}
+
+function evidenceActionCopy(
+  evidence: FindingItem["evidence"][number],
+): { label: string; helper: string; disabled: boolean } {
+  const sourceKind = stableEvidenceSourceKind(evidence);
+  const canOpenKbChunk = sourceKind === "kb" && !!evidence.source_id && !!evidence.source_chunk_id;
+  const canOpenKbSource = sourceKind === "kb" && !!evidence.source_id;
+  const canOpenCaseSource = sourceKind === "case" && !!evidence.source_id;
+
+  if (canOpenKbChunk) {
+    return {
+      label: "查看证据片段",
+      helper: evidence.page_no ? `可继续查看原始 PDF，第 ${evidence.page_no} 页起。` : "可继续查看原始 PDF。",
+      disabled: false,
+    };
+  }
+
+  if (canOpenKbSource) {
+    return {
+      label: "打开原始 PDF",
+      helper: evidence.page_no
+        ? `历史记录未保留稳定片段定位，将直接打开原始 PDF，第 ${evidence.page_no} 页起。`
+        : "历史记录未保留稳定片段定位，将直接打开原始 PDF。",
+      disabled: false,
+    };
+  }
+
+  if (canOpenCaseSource) {
+    return {
+      label: evidence.page_no ? "打开原文" : "从第 1 页打开",
+      helper: evidence.page_no ? `默认跳到第 ${evidence.page_no} 页。` : "缺少稳定页码，将从第 1 页开始。",
+      disabled: false,
+    };
+  }
+
+  return {
+    label: "暂不可预览",
+    helper: "历史记录未保留可预览定位信息。",
+    disabled: true,
+  };
+}
+
+function findingVerdictText(
+  findingType: string,
+  medicationName?: string | null,
+  conclusionText?: string | null
+): string {
+  if (conclusionText && conclusionText.trim()) {
+    return conclusionText.trim();
+  }
+  const med = (medicationName || "该检查点").trim();
+  if (findingType === "ok" || findingType === "reasonable") {
+    return `${med}：判定为合理。`;
+  }
+  if (findingType === "issue" || findingType === "unreasonable") {
+    return `${med}：判定为不合理。`;
+  }
+  if (findingType === "needs_plan" || findingType === "to_verify") {
+    return `${med}：证据尚不足，暂列待核验。`;
+  }
+  return `${med}：信息不足，暂无法完成有效分析。`;
+}
+
+type TriggerConditionItem = {
+  label: string;
+  value: string;
+};
+
+const TRIGGER_KEY_LABELS: Record<string, string> = {
+  rule_id: "规则ID",
+  rule_type: "规则类型",
+  title: "检查点",
+  dedupe_key: "去重键",
+  target_medications: "目标药物",
+  target_medication_text: "药物文本",
+  facts_id: "事实ID",
+  evidence_spans: "证据段落",
+  skill_rule: "规则ID",
+  check: "检查器",
+  条件: "条件",
+  检查点: "检查点",
+  规则动作: "规则动作",
+  命中词: "命中词",
+  诊断摘要: "诊断摘要",
+  用药概览: "用药概览",
+  病程摘要: "病程摘要",
+  文档覆盖: "文档覆盖",
+  关联用药: "关联用药",
+  病历用药: "文档用药",
+  主诉: "主诉"
+};
+
+function formatTriggerConditions(rawConditions?: Record<string, unknown> | Array<string | Record<string, unknown>> | null): TriggerConditionItem[] {
+  if (!rawConditions) {
+    return [{ label: "条件", value: "-" }];
+  }
+
+  // New structured dict format
+  if (rawConditions && !Array.isArray(rawConditions) && typeof rawConditions === "object") {
+    const output: TriggerConditionItem[] = [];
+    for (const [key, val] of Object.entries(rawConditions)) {
+      if (val == null || val === "") continue;
+      const label = TRIGGER_KEY_LABELS[key] || key;
+      let value: string;
+      if (Array.isArray(val)) {
+        value = val.length ? val.join("、") : "-";
+      } else if (typeof val === "object") {
+        value = JSON.stringify(val);
+      } else {
+        value = String(val);
+      }
+      output.push({ label, value });
+    }
+    return output.length ? output : [{ label: "条件", value: "-" }];
+  }
+
+  // Array format — could be list[dict] (reasoning_units) or list[str] (legacy)
+  const items = Array.isArray(rawConditions) ? rawConditions : [];
+  if (!items.length) {
+    return [{ label: "条件", value: "-" }];
+  }
+
+  // list[dict] from reasoning_units: [{checkpoint_id, check, severity}]
+  if (typeof items[0] === "object" && items[0] !== null && !Array.isArray(items[0])) {
+    const output: TriggerConditionItem[] = [];
+    for (const item of items) {
+      const obj = item as Record<string, unknown>;
+      const cpId = String(obj.checkpoint_id || "");
+      const check = String(obj.check || "");
+      const severity = String(obj.severity || "");
+      if (!cpId) continue;
+      const value = check
+        ? `${cpId}: ${check}${severity ? ` [${severity}]` : ""}`
+        : cpId;
+      output.push({ label: "检查点", value });
+    }
+    return output.length ? output : [{ label: "条件", value: "-" }];
+  }
+
+  // Legacy string array format
+  const output: TriggerConditionItem[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    const text = String(raw || "").trim();
+    if (!text) continue;
+    const matched = text.match(/^([^=：:]{1,24})[=：:]\s*(.+)$/);
+    if (matched) {
+      const label = TRIGGER_KEY_LABELS[matched[1].trim()] || matched[1].trim();
+      const value = matched[2].trim() || "-";
+      const dedupe = `${label}::${value}`;
+      if (!seen.has(dedupe)) { seen.add(dedupe); output.push({ label, value }); }
+    } else {
+      const dedupe = `条件::${text}`;
+      if (!seen.has(dedupe)) { seen.add(dedupe); output.push({ label: "条件", value: text }); }
+    }
+  }
+  return output.length ? output : [{ label: "条件", value: "-" }];
+}
+
+function formatReasoningBlocks(raw: string | null | undefined): string[] {
+  const text = String(raw || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+  if (!text) {
+    return ["-"];
+  }
+
+  const byLines = text
+    .split(/\n+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (byLines.length > 1) {
+    return byLines;
+  }
+
+  const normalizedWithMarkers = text
+    .replace(/\s*(结论：)/g, "\n$1")
+    .replace(/\s*(人话解释：)/g, "\n$1")
+    .replace(/\s*(判定依据：)/g, "\n$1")
+    .replace(/\s*(病历具体情况：)/g, "\n$1")
+    .replace(/\s*(病历用药方案：)/g, "\n$1")
+    .replace(/\s*(指南具体条款：)/g, "\n$1")
+    .replace(/\s*(冲突点：)/g, "\n$1")
+    .replace(/\s*(一致点：)/g, "\n$1")
+    .replace(/\s*(核验点：)/g, "\n$1")
+    .replace(/\s*(病历证据：)/g, "\n$1")
+    .replace(/\s*(指南证据：)/g, "\n$1")
+    .trim();
+
+  const chunks = normalizedWithMarkers
+    .split(/\n+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  if (chunks.length > 1) {
+    return chunks;
+  }
+
+  const sentenceChunks = normalizedWithMarkers
+    .replace(/([。！？；;])(?=[^\s])/g, "$1\n")
+    .split(/\n+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return sentenceChunks.length ? sentenceChunks : [text];
+}
+
+/** Map antd-style color tokens to semantic Badge variant */
+function statusBadgeVariant(color: string): "default" | "secondary" | "destructive" | "success" | "warning" | "danger" | "info" {
+  switch (color) {
+    case "success":
+    case "green":
+      return "success";
+    case "error":
+      return "danger";
+    case "warning":
+    case "gold":
+      return "warning";
+    case "processing":
+    case "blue":
+      return "info";
+    case "purple":
+      return "secondary";
+    default:
+      return "secondary";
+  }
+}
+
+/** Map finding result color tokens to Alert styling */
+function findingAlertProps(colorToken: string): { variant?: "destructive"; className?: string; icon: React.ReactNode } {
+  switch (colorToken) {
+    case "error":
+      return { variant: "destructive", icon: <AlertCircle className="h-4 w-4" /> };
+    case "warning":
+      return { className: "border-warning-border bg-warning-bg text-warning-fg", icon: <AlertTriangle className="h-4 w-4" /> };
+    case "success":
+      return { className: "border-success-border bg-success-bg text-success-fg", icon: <CheckCircle2 className="h-4 w-4" /> };
+    case "info":
+    default:
+      return { className: "border-info-border bg-info-bg text-info-fg", icon: <Info className="h-4 w-4" /> };
+  }
+}
+
+function riskLevelBadgeVariant(value?: string | null): "secondary" | "warning" | "danger" | "success" {
+  if (value === "high") {
+    return "danger";
+  }
+  if (value === "medium") {
+    return "warning";
+  }
+  return "success";
+}
+
+function riskLevelLabel(value?: string | null): string {
+  if (value === "high") return "高风险";
+  if (value === "medium") return "中风险";
+  if (value === "low") return "低风险";
+  return value || "未标注";
+}
+
+function SummaryMetric({
+  label,
+  value,
+  helper,
+}: {
+  label: string;
+  value: string;
+  helper?: string;
+}) {
+  return (
+    <div className="rounded-lg border border-border-faint bg-card px-4 py-3">
+      <div className="text-badge text-muted-foreground">{label}</div>
+      <div className="mt-1 text-sm font-medium text-foreground">{value}</div>
+      {helper ? <div className="mt-1 text-badge text-muted-foreground">{helper}</div> : null}
+    </div>
+  );
+}
+
+function MetaGrid({ items }: { items: Array<{ label: string; value: string }> }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {items.map((item) => (
+        <div
+          key={item.label}
+          className="rounded-lg border border-border-faint bg-secondary px-4 py-3"
+        >
+          <div className="text-badge text-muted-foreground">{item.label}</div>
+          <div className="mt-1 text-sm leading-6 text-foreground">{item.value}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EvidenceTableBlock({
+  runId,
+  evidence,
+}: {
+  runId: string;
+  evidence: FindingItem["evidence"];
+}) {
+  const [selectedKbEvidence, setSelectedKbEvidence] = useState<{
+    evidenceId: string;
+    docTitle?: string | null;
+  } | null>(null);
+  const [selectedSourcePreview, setSelectedSourcePreview] = useState<{
+    sourceKind: "kb" | "case";
+    sourceId: string;
+    initialPage?: number | null;
+    docTitle?: string | null;
+  } | null>(null);
+
+  return (
+    <>
+      <div className="space-y-3 md:hidden">
+        {evidence.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary/30 px-4 py-6 text-center text-sm text-muted-foreground">
+            无证据
+          </div>
+        ) : (
+          evidence.map((ev) => {
+            const sourceKind = stableEvidenceSourceKind(ev);
+            const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
+            const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
+            const action = evidenceActionCopy(ev);
+
+            return (
+              <div key={ev.evidence_id} className="rounded-lg border border-border-faint bg-card px-4 py-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="space-y-2">
+                    <Badge variant={evidenceSourceBadgeVariant(sourceKind)}>
+                      {sourceScopeLabel(sourceKind ?? ev.source_scope)}
+                    </Badge>
+                    <div className="text-sm font-medium text-foreground">{ev.doc_title || "未命名文档"}</div>
+                  </div>
+                  <div className="text-right text-badge text-muted-foreground">
+                    <div>{ev.doc_version ? `版本 ${ev.doc_version}` : "未标版本"}</div>
+                    <div>{ev.page_no ? `第 ${ev.page_no} 页` : "页码缺失"}</div>
+                  </div>
+                </div>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Badge variant="outline">段落 {ev.paragraph_id || "-"}</Badge>
+                  <Badge variant="outline">分数 {formatScore(ev.retrieval_score)}</Badge>
+                </div>
+
+                <div className="mt-3 rounded-lg border border-border-faint bg-secondary/20 px-3 py-3 text-sm leading-6 text-muted-foreground">
+                  {normalizeQuote(ev.quote_text) || "-"}
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {canOpenKbChunk ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full justify-center"
+                      data-testid={`review-evidence-action-${ev.evidence_id}`}
+                      onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
+                    >
+                      <BookText className="mr-2 size-4" />
+                      {action.label}
+                    </Button>
+                  ) : null}
+
+                  {!canOpenKbChunk && canOpenSourcePreview ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="w-full justify-center"
+                      data-testid={`review-evidence-action-${ev.evidence_id}`}
+                      onClick={() => setSelectedSourcePreview({
+                        sourceKind: sourceKind || "case",
+                        sourceId: ev.source_id || "",
+                        initialPage: ev.page_no ?? null,
+                        docTitle: ev.doc_title,
+                      })}
+                    >
+                      <FileText className="mr-2 size-4" />
+                      {action.label}
+                    </Button>
+                  ) : null}
+
+                  {action.disabled ? (
+                    <div
+                      data-testid={`review-evidence-action-disabled-${ev.evidence_id}`}
+                      className="rounded-md border border-dashed border-border-faint bg-secondary/30 px-3 py-2 text-xs leading-5 text-muted-foreground"
+                    >
+                      {action.helper}
+                    </div>
+                  ) : (
+                    <div className="text-xs leading-5 text-muted-foreground">{action.helper}</div>
+                  )}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      <div className="hidden overflow-x-auto rounded-lg border border-border-faint md:block">
+        <Table className="text-xs">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[90px]">来源</TableHead>
+              <TableHead className="w-[200px]">文档</TableHead>
+              <TableHead className="w-[120px]">版本</TableHead>
+              <TableHead className="w-[80px]">页码</TableHead>
+              <TableHead className="w-[100px]">段落</TableHead>
+              <TableHead>引用</TableHead>
+              <TableHead className="w-[100px]">分数</TableHead>
+              <TableHead className="w-[220px]">操作</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {evidence.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="text-center text-muted-foreground">
+                  无证据
+                </TableCell>
+              </TableRow>
+            ) : (
+              evidence.map((ev) => {
+                const sourceKind = stableEvidenceSourceKind(ev);
+                const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
+                const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
+                const action = evidenceActionCopy(ev);
+
+                return (
+                  <TableRow key={ev.evidence_id}>
+                    <TableCell>
+                      <Badge variant={evidenceSourceBadgeVariant(sourceKind)}>
+                        {sourceScopeLabel(sourceKind ?? ev.source_scope)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1">
+                        <div className="font-medium text-foreground">{ev.doc_title || "-"}</div>
+                        {ev.source_id ? (
+                          <div className="text-badge text-muted-foreground">ID: {ev.source_id}</div>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell>{ev.doc_version || "-"}</TableCell>
+                    <TableCell>{ev.page_no ?? "-"}</TableCell>
+                    <TableCell>{ev.paragraph_id || "-"}</TableCell>
+                    <TableCell>
+                      <span className="block max-w-[460px] whitespace-pre-wrap break-words leading-5">
+                        {normalizeQuote(ev.quote_text) || "-"}
+                      </span>
+                    </TableCell>
+                    <TableCell>{formatScore(ev.retrieval_score)}</TableCell>
+                    <TableCell>
+                      <div className="space-y-2">
+                        {canOpenKbChunk ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-full justify-center"
+                            data-testid={`review-evidence-action-${ev.evidence_id}`}
+                            onClick={() => setSelectedKbEvidence({ evidenceId: ev.evidence_id, docTitle: ev.doc_title })}
+                          >
+                            <BookText className="mr-2 size-4" />
+                            {action.label}
+                          </Button>
+                        ) : null}
+                        {!canOpenKbChunk && canOpenSourcePreview ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="w-full justify-center"
+                            data-testid={`review-evidence-action-${ev.evidence_id}`}
+                            onClick={() => setSelectedSourcePreview({
+                              sourceKind: sourceKind || "case",
+                              sourceId: ev.source_id || "",
+                              initialPage: ev.page_no ?? null,
+                              docTitle: ev.doc_title,
+                            })}
+                          >
+                            <FileText className="mr-2 size-4" />
+                            {action.label}
+                          </Button>
+                        ) : null}
+                        <div className="text-badge leading-5 text-muted-foreground">
+                          {action.helper}
+                        </div>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </Table>
+      </div>
+
+      <KbEvidenceChunkPreviewDialog
+        open={selectedKbEvidence !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setSelectedKbEvidence(null);
+          }
+        }}
+        runId={runId}
+        evidenceId={selectedKbEvidence?.evidenceId ?? null}
+        docTitle={selectedKbEvidence?.docTitle}
+      />
+
+      <DocumentSourcePreviewDialog
+        open={selectedSourcePreview !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setSelectedSourcePreview(null);
+          }
+        }}
+        runId={runId}
+        sourceKind={selectedSourcePreview?.sourceKind ?? null}
+        sourceId={selectedSourcePreview?.sourceId ?? null}
+        initialPage={selectedSourcePreview?.initialPage ?? null}
+        docTitle={selectedSourcePreview?.docTitle}
+      />
+    </>
+  );
+}
+
+function DetailBulletList({
+  title,
+  items,
+}: {
+  title: string;
+  items: string[];
+}) {
+  return (
+    <div className="rounded-lg border border-border-faint bg-card px-4 py-3">
+      <div className="text-sm font-medium text-foreground">{title}</div>
+      <div className="mt-2 space-y-2 text-sm leading-6 text-muted-foreground">
+        {items.length > 0 ? (
+          items.map((item, index) => <div key={`${title}-${index}`}>{item}</div>)
+        ) : (
+          <div>-</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function DoctorReportIssueCard({
+  item,
+  index,
+}: {
+  item: DoctorReportItem;
+  index: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const summary = item.plain_reason || item.reason || "-";
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="overflow-hidden rounded-lg border border-border-faint bg-card">
+        <CollapsibleTrigger
+          className="w-full"
+          aria-label={`${open ? "收起" : "展开"}问题项 ${index + 1}${item.problem ? `：${item.problem}` : ""}`}
+        >
+          <div className="flex flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-secondary sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={statusBadgeVariant(FINDING_RESULT_COLOR[item.finding_type] ?? "warning")}>
+                  {formatFindingTypeLabel(item.finding_type)}
+                </Badge>
+                <Badge variant={riskLevelBadgeVariant(item.risk_level)}>
+                  {riskLevelLabel(item.risk_level)}
+                </Badge>
+              </div>
+              <div className="text-sm font-semibold text-foreground">
+                {index + 1}. {item.problem || "-"}
+              </div>
+              <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">
+                {summary}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>{open ? "收起详情" : "展开详情"}</span>
+              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+            </div>
+          </div>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <Separator />
+          <div className="space-y-4 px-4 py-4">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <DetailBulletList
+                title="结论与依据"
+                items={[
+                  `结论：${formatFindingTypeLabel(item.finding_type)}`,
+                  `人话解释：${item.plain_reason || item.reason || "-"}`,
+                  ...(item.plain_reason && item.reason && item.plain_reason !== item.reason ? [`详细依据：${item.reason}`] : []),
+                ]}
+              />
+              <DetailBulletList
+                title="处理建议"
+                items={[
+                  `建议：${item.recommendation || "-"}`,
+                  `风险等级：${riskLevelLabel(item.risk_level)}`,
+                ]}
+              />
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <DetailBulletList
+                title="病例信息"
+                items={[
+                  `文档具体情况：${item.case_condition || "-"}`,
+                  `文档用药方案：${item.regimen || "-"}`,
+                ]}
+              />
+              <DetailBulletList
+                title="指南对照"
+                items={[
+                  `指南具体条款：${item.guideline_clause || "-"}`,
+                  `冲突点：${item.conflict_point || "-"}`,
+                ]}
+              />
+            </div>
+
+            <div className="grid gap-4 lg:grid-cols-2">
+              <DetailBulletList title="文档证据" items={item.case_evidence || []} />
+              <DetailBulletList title="指南证据" items={item.kb_evidence || []} />
+            </div>
+          </div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
+  );
+}
+
+function StructuredFindingCard({
+  runId,
+  finding,
+  index,
+}: {
+  runId: string;
+  finding: FindingItem;
+  index: number;
+}) {
+  const [open, setOpen] = useState(false);
+  const alertColorToken = FINDING_RESULT_COLOR[finding.finding_type] ?? "info";
+  const alertProps = findingAlertProps(alertColorToken);
+  const triggerItems = formatTriggerConditions(finding.trigger_conditions);
+  const reasoningItems = formatReasoningBlocks(finding.reasoning_path);
+  const citationText = (Array.isArray(finding.citation_summary) ? finding.citation_summary : []).join("；") || "-";
+  const summary = findingVerdictText(finding.finding_type, finding.medication_name, finding.conclusion_text);
+  const allEvidence = Array.isArray(finding.evidence) ? finding.evidence : [];
+  const caseEvidence = allEvidence.filter((ev) => stableEvidenceSourceKind(ev) === "case");
+  const kbEvidence = allEvidence.filter((ev) => stableEvidenceSourceKind(ev) === "kb");
+  const otherEvidence = allEvidence.filter((ev) => stableEvidenceSourceKind(ev) === null);
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <div className="overflow-hidden rounded-lg border border-border-faint bg-card">
+        <CollapsibleTrigger
+          className="w-full"
+          aria-label={`${open ? "收起" : "展开"}结论 ${index + 1}${finding.medication_name ? `：${finding.medication_name}` : ""}`}
+        >
+          <div className="flex flex-col gap-3 px-4 py-4 text-left transition-colors hover:bg-secondary sm:flex-row sm:items-start sm:justify-between">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={statusBadgeVariant(alertColorToken)}>
+                  {formatFindingTypeLabel(finding.finding_type)}
+                </Badge>
+                <Badge variant={riskLevelBadgeVariant(finding.risk_level)}>
+                  {riskLevelLabel(finding.risk_level)}
+                </Badge>
+                <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
+                {finding.source === "imported" && (
+                  <Badge variant="secondary" className="text-[10px]">
+                    <Sparkles className="mr-0.5 size-2.5" />LLM 辅助判定
+                  </Badge>
+                )}
+                {finding.blocked ? <Badge variant="warning">blocked</Badge> : null}
+                {finding.insufficient_cause && ["insufficient", "insufficient_info"].includes(finding.finding_type) ? (
+                  <Badge variant="outline" className="text-[10px]" title={`原因：${INSUFFICIENT_CAUSE_LABEL[finding.insufficient_cause] || finding.insufficient_cause}`}>
+                    {INSUFFICIENT_CAUSE_LABEL[finding.insufficient_cause] || finding.insufficient_cause}
+                  </Badge>
+                ) : null}
+                {finding.degraded_from ? (
+                  <Badge variant="outline" className="text-[10px] text-amber-600">
+                    原判定：{formatFindingTypeLabel(finding.degraded_from)}
+                  </Badge>
+                ) : null}
+              </div>
+              <div className="text-sm font-semibold text-foreground">
+                结论 {index + 1}
+                {finding.medication_name ? ` · ${finding.medication_name}` : ""}
+              </div>
+              <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">
+                {summary}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <span>{open ? "收起详情" : "展开详情"}</span>
+              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+            </div>
+          </div>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <Separator />
+          <div className="space-y-4 px-4 py-4">
+            <Alert variant={alertProps.variant} className={alertProps.className}>
+              {alertProps.icon}
+              <AlertTitle>{summary}</AlertTitle>
+              <AlertDescription>
+                {finding.recommendation || "暂无额外建议。"}
+              </AlertDescription>
+            </Alert>
+
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+              <div className="space-y-4">
+                <DetailBulletList
+                  title="触发条件"
+                  items={triggerItems.map((item) => `${item.label}：${item.value}`)}
+                />
+                <DetailBulletList
+                  title="推理链路"
+                  items={reasoningItems}
+                />
+              </div>
+
+              <div className="space-y-4">
+                <DetailBulletList
+                  title="结论摘要"
+                  items={[
+                    `建议：${finding.recommendation || "-"}`,
+                    `置信度：${finding.confidence_score ?? "-"}`,
+                    `文献引用摘要：${citationText}`,
+                  ]}
+                />
+              </div>
+            </div>
+
+            {caseEvidence.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">病历证据明细</div>
+                <EvidenceTableBlock runId={runId} evidence={caseEvidence} />
+              </div>
+            )}
+
+            {kbEvidence.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-sm font-medium text-foreground">指南证据明细</div>
+                <EvidenceTableBlock runId={runId} evidence={kbEvidence} />
+              </div>
+            )}
+
+            {otherEvidence.length > 0 && (
+              <DetailBulletList
+                title="其他证据"
+                items={otherEvidence.map((ev) => `[${ev.doc_title || "未标注文档"}] ${normalizeQuote(ev.quote_text)}`)}
+              />
+            )}
+
+            {caseEvidence.length === 0 && kbEvidence.length === 0 && otherEvidence.length === 0 && (
+              <div className="text-xs text-muted-foreground px-1">无证据</div>
+            )}
+          </div>
+        </CollapsibleContent>
+      </div>
+    </Collapsible>
+  );
+}
+
+type ReviewDetailPageViewProps = {
+  runId: string;
+  breadcrumbs?: Array<{ label: string; href?: string }>;
+  buildRetryHref?: (runId: string) => string;
+};
+
+export function ReviewDetailPageView({
+  runId,
+  breadcrumbs = [{ label: "运行详情", href: "/skill-runs" }, { label: "分析详情" }],
+  buildRetryHref = (nextRunId: string) => `/skill-runs/${nextRunId}`,
+}: ReviewDetailPageViewProps): JSX.Element {
+  const router = useRouter();
+  const { user } = useAuth();
+  const [detail, setDetail] = useState<ReviewDetail | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [shared, setShared] = useState(false);
+
+  const isOwnerOrAdmin = user?.role === "admin" || detail?.owner_user_id === user?.user_id;
+
+  const load = useCallback(async (): Promise<void> => {
+    setLoading(true);
+    try {
+      const data = await getReviewDetail(runId);
+      setDetail(data);
+      setShared(data.visibility_scope === "shared");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载详情失败");
+    } finally {
+      setLoading(false);
+    }
+  }, [runId]);
+
+  useEffect(() => {
+    if (!runId) {
+      return;
+    }
+    void load();
+  }, [runId, load]);
+
+  async function onToggleShare(): Promise<void> {
+    if (!runId) return;
+    try {
+      const newScope = shared ? "user" : "shared";
+      await setReviewVisibility(runId, newScope);
+      setShared(!shared);
+      toast.success(shared ? "已取消分享" : "已分享此报告");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "操作失败");
+    }
+  }
+
+  async function onRetry(): Promise<void> {
+    if (!runId) {
+      return;
+    }
+    try {
+      const result = await retryReview(runId);
+      toast.success(`已创建重跑任务 ${result.run_id}`);
+      router.push(buildRetryHref(result.run_id));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重跑失败");
+    }
+  }
+
+  async function onCancel(): Promise<void> {
+    if (!runId || !detail) {
+      return;
+    }
+    try {
+      const result = await cancelSkillRun(runId);
+      toast.success(getCancelSkillRunToastMessage(result.status));
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "取消失败");
+    }
+  }
+
+  async function onDownload(format: "markdown" | "pdf" | "doctor_markdown"): Promise<void> {
+    if (!runId) {
+      return;
+    }
+
+    try {
+      const blob = await downloadReviewReport(runId, format);
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      if (format === "pdf") {
+        anchor.download = `${runId}.pdf`;
+      } else if (format === "doctor_markdown") {
+        anchor.download = `${runId}.doctor.md`;
+      } else {
+        anchor.download = `${runId}.md`;
+      }
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "导出失败");
+    }
+  }
+
+  const metaItems = detail
+    ? [
+        { label: "案例名称", value: detail.case_name || "-" },
+        { label: "案例标识", value: detail.patient_id_masked || "-" },
+        { label: "总体结论", value: detail.overall_summary || "-" },
+        { label: "模型", value: detail.model_info },
+        { label: "技能版本", value: (Array.isArray(detail.skill_versions_used) ? detail.skill_versions_used : []).join(", ") || "-" },
+        { label: "知识库快照", value: detail.kb_snapshot_id || "-" },
+        { label: "创建时间", value: formatDateTime(detail.created_at) },
+        { label: "结束时间", value: formatDateTime(detail.ended_at) },
+        { label: "耗时", value: formatDuration(detail.duration_ms) }
+      ]
+    : [];
+  const findings = useMemo(
+    () => (Array.isArray(detail?.findings) ? detail.findings : []),
+    [detail?.findings],
+  );
+  const doctorItems = useMemo(
+    () => detail?.doctor_report?.items || [],
+    [detail?.doctor_report?.items],
+  );
+  const issueItems = useMemo(
+    () => doctorItems.filter(isIssueFinding),
+    [doctorItems],
+  );
+  const otherDoctorItems = useMemo(
+    () => doctorItems.filter((item) => !isIssueFinding(item)),
+    [doctorItems],
+  );
+  const findingStats = useMemo(
+    () => ({
+      issue: findings.filter((item) => item.finding_type === "issue" || item.finding_type === "unreasonable").length,
+      verify: findings.filter((item) => item.finding_type === "needs_plan" || item.finding_type === "to_verify").length,
+      ok: findings.filter((item) => item.finding_type === "ok" || item.finding_type === "reasonable").length,
+      insufficient: findings.filter((item) => item.finding_type === "insufficient" || item.finding_type === "insufficient_info").length,
+    }),
+    [findings],
+  );
+  const detailStatusMeta = getReviewDetailStatusMeta(detail?.status);
+
+  return (
+    <>
+      <Header breadcrumbs={breadcrumbs} />
+      <Main>
+        <div className="mx-auto flex max-w-[1280px] flex-col gap-6">
+          {loading ? (
+            <Card>
+              <CardContent className="space-y-4 px-6 py-6">
+                <Skeleton className="h-8 w-40" />
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-72 w-full" />
+              </CardContent>
+            </Card>
+          ) : !detail ? (
+            <Card>
+              <CardContent className="py-10 text-center text-muted-foreground">
+                暂无数据
+              </CardContent>
+            </Card>
+          ) : (
+            <>
+              <section className="relative overflow-hidden rounded-lg border border-border bg-card">
+                <div className="relative flex flex-col gap-6 px-6 py-7 sm:px-8">
+                  <div className="flex flex-col gap-5 xl:flex-row xl:items-start xl:justify-between">
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant={statusBadgeVariant(detailStatusMeta.color)}>
+                          状态: {detailStatusMeta.label}
+                        </Badge>
+                        {detail.clinical_outcome ? (
+                          <Badge variant={statusBadgeVariant(CLINICAL_OUTCOME_COLOR[detail.clinical_outcome] ?? "default")}>
+                            临床结论: {CLINICAL_OUTCOME_LABEL[detail.clinical_outcome] ?? detail.clinical_outcome}
+                          </Badge>
+                        ) : null}
+                        <Badge variant={statusBadgeVariant(detail.final_outcome === "insufficient_info" ? "gold" : detail.final_outcome === "blocked" ? "warning" : "blue")}>
+                          流程结论: {FINAL_OUTCOME_LABEL[detail.final_outcome] ?? detail.final_outcome}
+                        </Badge>
+                        <Badge variant="secondary">风险: {riskLevelLabel(detail.overall_risk_level)}</Badge>
+                      </div>
+
+                      <div className="space-y-2">
+                        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                          {detail.case_name || `分析详情 ${runId}`}
+                        </h1>
+                        <p className="max-w-[70ch] text-sm leading-7 text-muted-foreground">
+                          {detail.overall_summary || "本次运行已生成结构化 findings 与完整分析报告，可展开查看证据、推理链路和处理建议。"}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                        <span>任务 ID: {runId}</span>
+                        <span>·</span>
+                        <span>案例标识: {detail.patient_id_masked || "-"}</span>
+                        <span>·</span>
+                        <span>创建时间: {formatDateTime(detail.created_at)}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 xl:max-w-[420px] xl:justify-end">
+                      {/* Approval status banner */}
+                      {detail.approval_status === "pending" ? (
+                        <Badge variant="default" className="mr-auto self-center">
+                          待审批 — 需部门主管确认后才能导出
+                        </Badge>
+                      ) : detail.approval_status === "approved" ? (
+                        <Badge variant="success" className="mr-auto self-center">
+                          已审批{detail.approved_by ? ` (${detail.approved_by})` : ""}
+                        </Badge>
+                      ) : null}
+
+                      {(detail.can_share ?? isOwnerOrAdmin) ? (
+                        <Button
+                          variant="outline"
+                          onClick={() => void onToggleShare()}
+                          title={shared ? "取消分享" : "分享给团队"}
+                        >
+                          {shared ? <Lock className="size-4" /> : <Share2 className="size-4" />}
+                          {shared ? "取消分享" : "分享"}
+                        </Button>
+                      ) : null}
+                      <Button
+                        variant="outline"
+                        onClick={() => void onDownload("markdown")}
+                        disabled={detail.can_export === false}
+                        title={detail.can_export === false ? "需审批通过后才能导出" : undefined}
+                      >
+                        <FileDown className="size-4" />
+                        导出 Markdown
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => void onDownload("doctor_markdown")}
+                        disabled={detail.can_export === false}
+                        title={detail.can_export === false ? "需审批通过后才能导出" : undefined}
+                      >
+                        <BookText className="size-4" />
+                        导出完整报告
+                      </Button>
+                      {detail.can_approve ? (
+                        <Button
+                          variant="default"
+                          onClick={async () => {
+                            try {
+                              await approveReview(runId);
+                              toast.success("已审批通过，报告可以导出了");
+                              void load();
+                            } catch (error) {
+                              toast.error(error instanceof Error ? error.message : "审批失败");
+                            }
+                          }}
+                        >
+                          <CheckCircle2 className="size-4" />
+                          确认放行
+                        </Button>
+                      ) : null}
+                      {(detail.can_retry ?? isOwnerOrAdmin) ? (
+                        <Button variant="outline" onClick={() => void onRetry()}>
+                          <RotateCcw className="size-4" />
+                          重跑
+                        </Button>
+                      ) : null}
+                      {(detail.can_retry ?? isOwnerOrAdmin) &&
+                      isCancellableSkillRunStatus(detail.status) ? (
+                        <Button
+                          variant="outline"
+                          onClick={() => void onCancel()}
+                          disabled={detail.status === "cancel_requested"}
+                        >
+                          <XCircle className="size-4" />
+                          {detail.status === "cancel_requested" ? "取消中" : "取消运行"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {detail.status === "failed" ? (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>本次分析执行异常</AlertTitle>
+                  <AlertDescription>
+                    {Array.isArray(detail.errors) && detail.errors.length > 0
+                      ? JSON.stringify(detail.errors[0], null, 2)
+                      : "流程执行失败，请重试。"}
+                  </AlertDescription>
+                </Alert>
+              ) : detail.status === "blocked" ? (
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>本次分析被阻断</AlertTitle>
+                  <AlertDescription>
+                    {(() => {
+                      const first = Array.isArray(detail.errors) && detail.errors.length > 0 ? detail.errors[0] : null;
+                      if (first && typeof first === "object") {
+                        const msg = (first as Record<string, unknown>).message;
+                        if (typeof msg === "string" && msg.trim()) return msg;
+                        return JSON.stringify(first, null, 2);
+                      }
+                      return detail.overall_summary || "知识库文献未绑定或未就绪，请先完成绑定后重试。";
+                    })()}
+                  </AlertDescription>
+                </Alert>
+              ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>本次分析包含告警</AlertTitle>
+                  <AlertDescription>{JSON.stringify(detail.errors[0], null, 2)}</AlertDescription>
+                </Alert>
+              ) : null}
+
+              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+                <div className="space-y-6">
+                  <Card className="gap-0">
+                    <CardHeader className="border-b border-border-faint">
+                      <CardTitle>任务概览</CardTitle>
+                      <CardDescription>汇总案例、模型、技能版本、知识库快照和运行时间等关键信息。</CardDescription>
+                    </CardHeader>
+                    <CardContent className="px-6 py-5">
+                      <MetaGrid items={metaItems} />
+                    </CardContent>
+                  </Card>
+
+                  {detail.platform_context && (
+                    <PlatformContextSection context={detail.platform_context} />
+                  )}
+
+                  {(() => {
+                    const traceObj = detail.trace as Record<string, unknown> | null | undefined;
+                    const unitOutcomesRaw = traceObj?.unit_outcomes;
+                    if (!Array.isArray(unitOutcomesRaw) || unitOutcomesRaw.length === 0) return null;
+                    return (
+                      <Card className="gap-0">
+                        <CardHeader className="border-b border-border-faint">
+                          <CardTitle className="text-base">执行明细</CardTitle>
+                          <CardDescription>每个检查点的判断结果，包括 pass/na 等非 finding 项</CardDescription>
+                        </CardHeader>
+                        <CardContent className="px-6 py-5">
+                          <CheckpointOutcomesPanel
+                            outcomes={unitOutcomesRaw as CheckpointOutcome[]}
+                            summary={traceObj?.outcome_summary as OutcomeSummary | undefined}
+                            llmEvents={traceObj?.llm_events as Array<Record<string, unknown>> | undefined}
+                          />
+                        </CardContent>
+                      </Card>
+                    );
+                  })()}
+
+                  {/* v7: Platform document outputs (summary/education) */}
+                  {detail.platform_document_outputs && detail.platform_document_outputs.length > 0 && (
+                    <Card className="gap-0">
+                      <CardHeader className="border-b border-border-faint">
+                        <CardTitle className="text-base">文档输出</CardTitle>
+                        <CardDescription>
+                          审查过程中生成的总结和宣教文档
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="space-y-4 px-6 py-5">
+                        {detail.platform_document_outputs.map((doc, idx) => (
+                          <div key={idx} className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <Badge variant={doc.error ? "destructive" : "default"}>
+                                {doc.unit_type === "education" ? "患者教育" : "专业总结"}
+                              </Badge>
+                              <span className="text-sm font-medium">{doc.unit_name}</span>
+                              {doc.error && (
+                                <Badge variant="outline" className="text-destructive">
+                                  <AlertTriangle className="mr-1 size-3" />
+                                  校验未通过
+                                </Badge>
+                              )}
+                            </div>
+                            {doc.error ? (
+                              <Alert variant="destructive">
+                                <AlertCircle className="size-4" />
+                                <AlertDescription>{doc.error}</AlertDescription>
+                              </Alert>
+                            ) : doc.output ? (
+                              <div className="rounded-md border p-4 space-y-3">
+                                {doc.output.title && (
+                                  <h4 className="text-sm font-semibold">{doc.output.title}</h4>
+                                )}
+                                {doc.output.summary && (
+                                  <p className="text-sm text-muted-foreground">{doc.output.summary}</p>
+                                )}
+                                {doc.output.body && (
+                                  <p className="text-sm">{doc.output.body}</p>
+                                )}
+                                {doc.output.sections?.map((sec, si) => (
+                                  <div key={si} className="space-y-1">
+                                    {sec.heading && <h5 className="text-sm font-medium">{sec.heading}</h5>}
+                                    {sec.content && <p className="text-sm text-muted-foreground">{sec.content}</p>}
+                                    {sec.evidence_quote && (
+                                      <blockquote className="border-l-2 border-muted pl-3 text-xs text-muted-foreground italic">
+                                        {sec.evidence_quote}
+                                      </blockquote>
+                                    )}
+                                  </div>
+                                ))}
+                                {doc.output.key_points && doc.output.key_points.length > 0 && (
+                                  <div>
+                                    <h5 className="text-sm font-medium mb-1">要点</h5>
+                                    <ul className="list-disc list-inside text-sm space-y-0.5">
+                                      {doc.output.key_points.map((kp, ki) => (
+                                        <li key={ki}>{kp}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                                {doc.output.safety_warnings && doc.output.safety_warnings.length > 0 && (
+                                  <Alert>
+                                    <AlertTriangle className="size-4" />
+                                    <AlertTitle>安全提示</AlertTitle>
+                                    <AlertDescription>
+                                      <ul className="list-disc list-inside text-sm">
+                                        {doc.output.safety_warnings.map((w, wi) => (
+                                          <li key={wi}>{w}</li>
+                                        ))}
+                                      </ul>
+                                    </AlertDescription>
+                                  </Alert>
+                                )}
+                              </div>
+                            ) : null}
+                          </div>
+                        ))}
+                      </CardContent>
+                    </Card>
+                  )}
+
+                  {detail.doctor_report ? (
+                    <Card className="gap-0">
+                      <CardHeader className="border-b border-border-faint">
+                        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                          <div className="space-y-2">
+                            <CardTitle className="text-base">完整分析报告</CardTitle>
+                            <CardDescription>
+                              问题项和其他项分开展示；整卡可折叠，展开后再看病例/指南证据。
+                            </CardDescription>
+                          </div>
+                          <Button variant="outline" size="sm" onClick={() => void onDownload("doctor_markdown")}>
+                            <FileDown className="size-4" />
+                            导出完整报告
+                          </Button>
+                        </div>
+                      </CardHeader>
+                      <CardContent className="space-y-5 px-6 py-5">
+                        <Alert className="border-info-border bg-info-bg text-info-fg">
+                          <Info className="h-4 w-4" />
+                          <AlertTitle>{detail.doctor_report.headline || "完整报告已生成。"}</AlertTitle>
+                        </Alert>
+
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <SummaryMetric label="不合理项" value={String(detail.doctor_report.counts?.issue ?? 0)} />
+                          <SummaryMetric label="待核验" value={String(detail.doctor_report.counts?.needs_plan ?? 0)} />
+                          <SummaryMetric label="合理项" value={String(detail.doctor_report.counts?.ok ?? 0)} />
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <Separator className="flex-1" />
+                          <span className="whitespace-nowrap text-sm text-muted-foreground">不合理项（优先处理）</span>
+                          <Separator className="flex-1" />
+                        </div>
+
+                        {issueItems.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
+                            未识别到明确不合理项
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {issueItems.map((item, idx) => (
+                              <DoctorReportIssueCard
+                                key={item.finding_id || `doctor-unreasonable-${idx}`}
+                                item={item}
+                                index={idx}
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-3">
+                          <Separator className="flex-1" />
+                          <span className="whitespace-nowrap text-sm text-muted-foreground">其他项（待核验/合理）</span>
+                          <Separator className="flex-1" />
+                        </div>
+
+                        {otherDoctorItems.length === 0 ? (
+                          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-8 text-center text-muted-foreground">
+                            无
+                          </div>
+                        ) : (
+                          <div className="space-y-3">
+                            {otherDoctorItems.filter(item => !["insufficient", "insufficient_info"].includes(item.finding_type)).map((item, idx) => (
+                              <DoctorReportIssueCard
+                                key={item.finding_id || `doctor-other-${idx}`}
+                                item={item}
+                                index={idx}
+                              />
+                            ))}
+                            {otherDoctorItems.some(item => ["insufficient", "insufficient_info"].includes(item.finding_type)) && (
+                              <>
+                                <div className="flex items-center gap-3 pt-2">
+                                  <Separator className="flex-1" />
+                                  <span className="whitespace-nowrap text-xs text-muted-foreground">以下检查点因病历信息不足，暂无法给出确定性结论</span>
+                                  <Separator className="flex-1" />
+                                </div>
+                                <div className="rounded-lg border border-border-faint divide-y">
+                                  {otherDoctorItems.filter(item => ["insufficient", "insufficient_info"].includes(item.finding_type)).map((item, idx) => (
+                                    <div key={item.finding_id || `doctor-insuf-${idx}`} className="px-4 py-2.5">
+                                      <div className="flex items-center gap-2">
+                                        <Badge variant="secondary" className="text-[10px]">信息不足</Badge>
+                                        <span className="text-sm text-muted-foreground">{item.problem || "-"}</span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </CardContent>
+                    </Card>
+                  ) : null}
+
+                  <Card className="gap-0">
+                    <CardHeader className="border-b border-border-faint">
+                      <CardTitle className="text-base">结构化 Findings</CardTitle>
+                      <CardDescription>
+                        默认折叠为摘要行，展开后查看触发条件、推理链路、建议与证据表。
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-5 px-6 py-5">
+                      {detail.status === "blocked" ? (
+                        <Alert className="border-info-border bg-info-bg text-info-fg">
+                          <Info className="h-4 w-4" />
+                          <AlertTitle>任务已阻断，结构化 findings 已隐藏</AlertTitle>
+                          <AlertDescription>请先完成知识库文献绑定并确保文献索引成功，再重新发起分析。</AlertDescription>
+                        </Alert>
+                      ) : findings.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center text-muted-foreground">
+                          无 findings
+                        </div>
+                      ) : (
+                        <div className="space-y-3">
+                          {findings.map((finding, index) => (
+                            <StructuredFindingCard
+                              key={finding.finding_id}
+                              runId={runId}
+                              finding={finding}
+                              index={index}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
+                </div>
+
+                <div className="space-y-4">
+                  <Card className="gap-0">
+                    <CardHeader className="border-b border-border-faint">
+                      <CardTitle>运行快照</CardTitle>
+                      <CardDescription>右侧汇总本次运行的核心数量与导出状态。</CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 px-6 py-4">
+                      <SummaryMetric label="结构化 findings" value={String(findings.length)} />
+                      <SummaryMetric label="问题项" value={String(findingStats.issue)} />
+                      <SummaryMetric label="待核验" value={String(findingStats.verify)} />
+                      <SummaryMetric label="合理项" value={String(findingStats.ok)} />
+                      <SummaryMetric label="信息不足" value={String(findingStats.insufficient)} />
+                    </CardContent>
+                  </Card>
+
+                  <Card className="gap-0">
+                    <CardHeader className="border-b border-border-faint">
+                      <CardTitle>证据与来源</CardTitle>
+                      <CardDescription>帮助快速判断本次输出是否具备足够证据支撑。</CardDescription>
+                    </CardHeader>
+                    <CardContent className="grid gap-3 px-6 py-4">
+                      <SummaryMetric
+                        label="知识库引用"
+                        value={String(detail.skill_kb_citation_count ?? 0)}
+                        helper="来自指南或知识文档的引用条数"
+                      />
+                      <SummaryMetric
+                        label="病例引用"
+                        value={String(detail.case_record_citation_count ?? 0)}
+                        helper="来自病例文档的引用条数"
+                      />
+                      <SummaryMetric
+                        label="引用比例"
+                        value={detail.citation_mix_ratio != null ? String(detail.citation_mix_ratio) : "-"}
+                        helper="当前运行返回的 citation mix ratio"
+                      />
+                    </CardContent>
+                  </Card>
+
+                  <Alert>
+                    <Sparkles className="h-4 w-4" />
+                    <AlertTitle>阅读建议</AlertTitle>
+                    <AlertDescription>
+                      先看顶部总体结论，再优先展开高风险 findings；若要给医生或团队同步，可直接导出完整报告 Markdown。
+                    </AlertDescription>
+                  </Alert>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </Main>
+    </>
+  );
+}

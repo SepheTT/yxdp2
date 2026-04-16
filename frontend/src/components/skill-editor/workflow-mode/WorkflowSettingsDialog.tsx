@@ -1,10 +1,12 @@
 "use client";
 
+import type { EntryShellPolicy } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { EntryShellPolicyPanel } from "../EntryShellPolicyPanel";
 import type { WorkflowCatalogScope, WorkflowConditionDraft, WorkflowStepDraft } from "./workflow-definition";
 import { WorkflowStructurePreview } from "./WorkflowStructurePreview";
 
@@ -25,6 +27,8 @@ type WorkflowSettingsDialogProps = {
   skillCode?: string | null;
   visibilityLabel: string;
   studioReturnHref: string;
+  entryShellPolicy: EntryShellPolicy;
+  onEntryShellPolicyChange: (value: EntryShellPolicy) => void;
 };
 
 export function WorkflowSettingsDialog({
@@ -44,6 +48,8 @@ export function WorkflowSettingsDialog({
   skillCode,
   visibilityLabel,
   studioReturnHref,
+  entryShellPolicy,
+  onEntryShellPolicyChange,
 }: WorkflowSettingsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -85,6 +91,15 @@ export function WorkflowSettingsDialog({
                   value={workflowIntent}
                   onChange={(event) => onWorkflowIntentChange(event.target.value)}
                   placeholder="说明这个流程负责串起哪些子技能、适合什么输入场景。"
+                />
+              </div>
+
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4">
+                <EntryShellPolicyPanel
+                  value={entryShellPolicy}
+                  skillScope="general"
+                  runtimeMode="workflow"
+                  onChange={onEntryShellPolicyChange}
                 />
               </div>
             </div>

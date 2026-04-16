@@ -65,6 +65,7 @@ import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
+import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
 import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
@@ -322,6 +323,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 : "medical_strict",
             runtimeMode: draftForPersistence.runtime_mode,
             runContract: draftForPersistence.run_contract,
+            entryShellPolicy: draftForPersistence.entry_shell_policy,
             launchContract: draftForPersistence.launch_contract,
           }),
         };
@@ -1127,6 +1129,26 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       skillScope={skillScope}
                       runtimeMode={draft.runtime_mode}
                       onChange={(updated) => dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })}
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">入口壳策略</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <EntryShellPolicyPanel
+                      value={draft.entry_shell_policy}
+                      skillScope={skillScope}
+                      runtimeMode={draft.runtime_mode}
+                      launchContract={draft.launch_contract}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_ENTRY_SHELL_POLICY", payload: updated })
+                      }
                       saving={saving}
                     />
                   </CardContent>

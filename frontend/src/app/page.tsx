@@ -11,7 +11,7 @@ import {
   Rocket,
   Settings,
 } from "lucide-react";
-import { type ReviewListItem, listReviews } from "@/lib/api";
+import { type ReviewListItem, listSkillRuns } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
@@ -20,6 +20,7 @@ import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth-context";
+import { getSkillRunStatusMeta } from "@/components/skill-run/skillRunStatus";
 
 type AppRole = "viewer" | "member" | "admin";
 
@@ -43,26 +44,18 @@ const ROLE_LABEL: Record<AppRole, string> = {
   admin: "管理员",
 };
 
-const STATUS_META: Record<string, { badge: "secondary" | "info" | "success" | "danger" | "warning"; label: string }> = {
-  queued: { badge: "secondary", label: "排队中" },
-  running: { badge: "info", label: "运行中" },
-  success: { badge: "success", label: "成功" },
-  failed: { badge: "danger", label: "失败" },
-  blocked: { badge: "warning", label: "阻断" },
-};
-
 const QUICK_LINKS: DashboardLink[] = [
   {
     title: "开始任务",
-    desc: "上传文档，运行 AI 技能分析",
-    href: "/reviews/new",
+    desc: "先选择 Skill，再进入对应正式入口壳运行分析",
+    href: "/my-skills",
     icon: ClipboardList,
     minRole: "member",
   },
   {
     title: "任务看板",
     desc: "查看历史任务结果与报告",
-    href: "/reviews",
+    href: "/skill-runs",
     icon: FileText,
     minRole: "viewer",
   },
@@ -117,7 +110,7 @@ export default function HomePage() {
       setLoadingRecent(true);
       setRecentError("");
       try {
-        const result = await listReviews({ page: 1, page_size: 5 });
+        const result = await listSkillRuns({ page: 1, page_size: 5 });
         if (!active) {
           return;
         }
@@ -157,14 +150,14 @@ export default function HomePage() {
           <div className="flex flex-wrap gap-[8px]">
             {ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
               <Button size="sm" asChild>
-                <Link href="/reviews/new">
+                <Link href="/my-skills">
                   <ClipboardList className="size-4" />
-                  开始新任务
+                  选择 Skill
                 </Link>
               </Button>
             ) : null}
             <Button variant="outline" size="sm" asChild>
-              <Link href="/reviews">查看任务看板</Link>
+              <Link href="/skill-runs">查看任务看板</Link>
             </Button>
             <Button variant="outline" size="sm" asChild>
               <Link href="/chat">打开 AI 对话</Link>
@@ -195,7 +188,7 @@ export default function HomePage() {
           description="最近 5 条任务记录，方便快速回到工作流。"
           action={
             <Button variant="ghost" size="sm" asChild>
-              <Link href="/reviews">查看全部</Link>
+              <Link href="/skill-runs">查看全部</Link>
             </Button>
           }
         >
@@ -208,7 +201,7 @@ export default function HomePage() {
                 description={recentError}
                 action={
                   <Button variant="outline" size="sm" asChild>
-                    <Link href="/reviews">去任务看板</Link>
+                    <Link href="/skill-runs">去任务看板</Link>
                   </Button>
                 }
               />
@@ -220,8 +213,8 @@ export default function HomePage() {
                 description="创建首个任务后，这里会展示最近的运行记录。"
                 action={
                   ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
-                    <Button variant="accent" size="sm" asChild>
-                      <Link href="/reviews/new">开始新任务</Link>
+                      <Button variant="accent" size="sm" asChild>
+                      <Link href="/my-skills">选择 Skill</Link>
                     </Button>
                   ) : null
                 }
@@ -229,25 +222,28 @@ export default function HomePage() {
             </div>
           ) : (
             <div className="divide-y divide-border-faint">
-              {recentItems.map((item) => (
+              {recentItems.map((item) => {
+                const statusMeta = getSkillRunStatusMeta(item.status);
+                return (
                 <Link
                   key={item.run_id}
-                  href={`/reviews/${item.run_id}`}
+                  href={`/skill-runs/${item.run_id}`}
                   className="flex items-center gap-[12px] px-[20px] py-[12px] hover:bg-secondary transition-colors"
                 >
                   <div className="flex-1 min-w-0">
                     <div className="text-caption font-medium text-foreground truncate">
                       {item.case_name}
                     </div>
-                    <div className="text-badge text-muted-foreground mt-[2px]">
+                  <div className="text-badge text-muted-foreground mt-[2px]">
                       {item.patient_id_masked} · {formatDateTime(item.created_at)}
                     </div>
                   </div>
-                  <Badge variant={STATUS_META[item.status]?.badge ?? "secondary"}>
-                    {STATUS_META[item.status]?.label ?? item.status}
+                  <Badge variant={statusMeta.badge}>
+                    {statusMeta.label}
                   </Badge>
                 </Link>
-              ))}
+                );
+              })}
             </div>
           )}
         </PageSectionCard>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, FileText, Loader2, Plus } from "lucide-react";
+import { FileText, Loader2, Plus } from "lucide-react";
 import {
   chartStudioCreateSkill,
   chartStudioListPresets,
@@ -16,7 +16,7 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -28,6 +28,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { ChartRulePreviewButton } from "@/components/chart-skill/ChartRulePreviewButton";
 
 export default function ChartSkillListPage() {
   const router = useRouter();
@@ -206,57 +207,60 @@ export default function ChartSkillListPage() {
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {skills.map((skill) => (
-              <Link
-                key={skill.skill_id}
-                href={`/skill-studio/chart/${skill.skill_id}?returnTo=/skill-studio/chart`}
-              >
-                <Card className="cursor-pointer transition-shadow hover:shadow-md">
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <CardTitle
-                          className="truncate text-sm"
-                          title={skill.skill_name}
-                        >
-                          {skill.skill_name}
-                        </CardTitle>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Badge variant={skill.runtime_adapter === "clinical_event" ? "secondary" : "outline"}>
-                          {skill.runtime_adapter === "clinical_event" ? "事件" : "病例"}
-                        </Badge>
-                        <Badge
-                          variant={
-                            skill.status === "published"
-                              ? "default"
-                              : skill.status === "draft"
-                                ? "secondary"
-                                : "outline"
-                          }
-                        >
-                          {skill.status === "published"
-                            ? "已发布"
+              <Card key={skill.skill_id} className="transition-shadow hover:shadow-md">
+                <CardHeader className="pb-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <CardTitle
+                        className="truncate text-sm"
+                        title={skill.skill_name}
+                      >
+                        {skill.skill_name}
+                      </CardTitle>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Badge variant={skill.runtime_adapter === "clinical_event" ? "secondary" : "outline"}>
+                        {skill.runtime_adapter === "clinical_event" ? "事件" : "病例"}
+                      </Badge>
+                      <Badge
+                        variant={
+                          skill.status === "published"
+                            ? "default"
                             : skill.status === "draft"
-                              ? "草稿"
-                              : skill.status}
-                        </Badge>
-                      </div>
+                              ? "secondary"
+                              : "outline"
+                        }
+                      >
+                        {skill.status === "published"
+                          ? "已发布"
+                          : skill.status === "draft"
+                            ? "草稿"
+                            : skill.status}
+                      </Badge>
                     </div>
-                  </CardHeader>
-                  <CardContent className="min-w-0 space-y-1 text-badge text-muted-foreground">
-                    <div className="truncate" title={skill.skill_code}>
-                      {skill.skill_code}
-                    </div>
-                    <div className="truncate" title={skill.published_version
+                  </div>
+                </CardHeader>
+                <CardContent className="min-w-0 space-y-1 pb-3 text-badge text-muted-foreground">
+                  <div className="truncate" title={skill.skill_code}>
+                    {skill.skill_code}
+                  </div>
+                  <div className="truncate" title={skill.published_version
+                    ? `已发布: ${skill.published_version}`
+                    : `最新: ${skill.current_version || "-"}`}>
+                    {skill.published_version
                       ? `已发布: ${skill.published_version}`
-                      : `最新: ${skill.current_version || "-"}`}>
-                      {skill.published_version
-                        ? `已发布: ${skill.published_version}`
-                        : `最新: ${skill.current_version || "-"}`}
-                    </div>
-                  </CardContent>
-                </Card>
-              </Link>
+                      : `最新: ${skill.current_version || "-"}`}
+                  </div>
+                </CardContent>
+                <CardFooter className="gap-2 pt-0">
+                  <ChartRulePreviewButton skillId={skill.skill_id} skillName={skill.skill_name} />
+                  <Button size="sm" asChild className="ml-auto">
+                    <Link href={`/skill-studio/chart/${skill.skill_id}?returnTo=/skill-studio/chart`}>
+                      进入工作台
+                    </Link>
+                  </Button>
+                </CardFooter>
+              </Card>
             ))}
           </div>
         )}

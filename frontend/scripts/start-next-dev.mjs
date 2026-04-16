@@ -6,8 +6,23 @@ import { spawn } from "node:child_process";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, "..");
-const distDir = process.env.NEXT_DIST_DIR || ".next-dev";
 const nextBin = path.join(projectRoot, "node_modules", "next", "dist", "bin", "next");
+
+function readArgValue(flagName) {
+  const index = process.argv.indexOf(flagName);
+  if (index >= 0 && index + 1 < process.argv.length) {
+    const value = process.argv[index + 1];
+    if (value && !value.startsWith("--")) {
+      return value;
+    }
+  }
+  return null;
+}
+
+const host = readArgValue("--hostname") || process.env.HOST || "127.0.0.1";
+const port = readArgValue("--port") || process.env.PORT || "3000";
+const distDir =
+  process.env.NEXT_DIST_DIR || (port === "3000" ? ".next-dev" : `.next-dev-${port}`);
 
 async function prepareDevDist() {
   await rm(path.join(projectRoot, ".next"), { force: true, recursive: true });
@@ -36,7 +51,7 @@ async function main() {
 
   const child = spawn(
     process.execPath,
-    [nextBin, "dev", "--hostname", "127.0.0.1", "--port", "3000"],
+    [nextBin, "dev", "--hostname", host, "--port", port],
     {
       cwd: projectRoot,
       env: {

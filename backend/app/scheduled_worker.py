@@ -106,6 +106,28 @@ def _execute_sync(task_id: str, run_id: str, attempt: int) -> None:
         _notify_if_needed(task, result)
 
     except Exception as exc:
+        if isinstance(exc, ValueError) and str(exc).upper() == "SERVICE_UNAVAILABLE":
+            logger.info(
+                "Scheduled task %s skipped because skill runs are under maintenance",
+                task_id,
+            )
+            with get_conn() as conn:
+                skipped_at = utc_now_iso()
+                execute(
+                    conn,
+                    """
+                    UPDATE scheduled_tasks
+                    SET current_run_id = NULL,
+                        lease_acquired_at = NULL,
+                        last_skip_at = %s,
+                        last_skip_reason = %s,
+                        updated_at = %s
+                    WHERE task_id = %s
+                    """,
+                    (skipped_at, "maintenance_window", skipped_at, task_id),
+                )
+                conn.commit()
+            return
         logger.exception("Scheduled task %s execution failed (attempt %d)", task_id, attempt)
         # Recover actual_run_id from task dict (set by _run_skill on success path)
         actual_run_id = task.get("_actual_run_id", actual_run_id)

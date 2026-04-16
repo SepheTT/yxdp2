@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import sys
 import unittest
-from unittest.mock import MagicMock, patch
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 _TEST_USER_ID = "member-1"
@@ -157,12 +161,12 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(body["run_id"], "run-event-1")
         mock_create_general_task.assert_called_once()
 
-    @patch("app.services.skill_run_router_service.create_review_with_progress")
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.fetch_one")
     def test_post_skill_runs_case_scope_routes_to_review_workflow(
         self,
         mock_fetch_one,
-        mock_create_review_with_progress,
+        mock_create_review_queued,
     ):
         mock_fetch_one.side_effect = [
             {
@@ -181,7 +185,7 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
                 "owner_user_id": _TEST_USER_ID,
             },
         ]
-        mock_create_review_with_progress.return_value = ("run-case-1", "queued")
+        mock_create_review_queued.return_value = ("run-case-1", "queued")
 
         resp = self.client.post(
             "/api/v1/skill-runs",
@@ -194,8 +198,8 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(body["runner_scope"], "case")
         self.assertEqual(body["primary_skill_id"], "sk-case")
 
-        payload = mock_create_review_with_progress.call_args.args[1]
-        kwargs = mock_create_review_with_progress.call_args.kwargs
+        payload = mock_create_review_queued.call_args.args[1]
+        kwargs = mock_create_review_queued.call_args.kwargs
         self.assertEqual(payload.skill_ids, ["sk-case"])
         self.assertEqual(kwargs["case_id_override"], "case-1")
         self.assertEqual(payload.runtime_options.skill_run_context["source"], "skill_runs")
@@ -204,12 +208,12 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
             [],
         )
 
-    @patch("app.services.skill_run_router_service.create_review_with_progress")
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.fetch_one")
     def test_post_skill_runs_case_upload_builds_new_review_payload(
         self,
         mock_fetch_one,
-        mock_create_review_with_progress,
+        mock_create_review_queued,
     ):
         mock_fetch_one.return_value = {
             "skill_id": "sk-case",
@@ -217,7 +221,7 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
             "capability_type": "chart_qc",
             "execution_profile": "medical_strict",
         }
-        mock_create_review_with_progress.return_value = ("run-case-upload", "queued")
+        mock_create_review_queued.return_value = ("run-case-upload", "queued")
 
         resp = self.client.post(
             "/api/v1/skill-runs",
@@ -238,8 +242,8 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         )
 
         self.assertEqual(resp.status_code, 200)
-        payload = mock_create_review_with_progress.call_args.args[1]
-        kwargs = mock_create_review_with_progress.call_args.kwargs
+        payload = mock_create_review_queued.call_args.args[1]
+        kwargs = mock_create_review_queued.call_args.kwargs
         self.assertEqual(payload.case_name, "上传病例")
         self.assertEqual(payload.file_ids, ["file-1"])
         self.assertEqual(payload.patient_context.manual_notes, "需重点检查病历缺项")
@@ -379,12 +383,12 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertEqual(payload["options"]["skill_run_context"]["data_source_scope"]["table_ids"], ["table-1"])
 
     @patch("app.services.skill_run_router_service.subscribe")
-    @patch("app.services.skill_run_router_service.create_review_with_progress")
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.fetch_one")
     def test_post_skill_runs_stream_case_streams_progress(
         self,
         mock_fetch_one,
-        mock_create_review_with_progress,
+        mock_create_review_queued,
         mock_subscribe,
     ):
         mock_fetch_one.side_effect = [
@@ -404,7 +408,7 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
                 "owner_user_id": _TEST_USER_ID,
             },
         ]
-        mock_create_review_with_progress.return_value = ("run-case-stream-1", "queued")
+        mock_create_review_queued.return_value = ("run-case-stream-1", "queued")
 
         async def _fake_subscribe(_run_id: str):
             yield {"node": "__queued__", "status": "queued", "label": "排队中"}
@@ -430,8 +434,70 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         self.assertIn('"type": "run_progress"', resp.text)
         self.assertIn('"finishReason": "stop"', resp.text)
 
+    @patch("app.api.v1.skill_runs.get_settings")
+    def test_post_skill_runs_returns_503_when_create_is_disabled(self, mock_settings):
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={"skill_id": "sk-case", "case_id": "case-1"},
+        )
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.headers["retry-after"], "1800")
+        self.assertEqual(resp.headers["link"], "/status/skill-runs-maintenance")
+        self.assertEqual(resp.json()["detail"]["error"], "skill_runs_create_disabled")
+
+    @patch("app.api.v1.skill_runs.get_settings")
+    def test_get_skill_runs_maintenance_status_returns_payload(self, mock_settings):
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        resp = self.client.get("/api/v1/skill-runs/maintenance-status")
+
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()["data"]
+        self.assertFalse(payload["create_accept"])
+        self.assertEqual(payload["retry_after_seconds"], 1800)
+        self.assertEqual(payload["status_page_path"], "/status/skill-runs-maintenance")
+        self.assertEqual(payload["message"], "技能运行入口正在维护中，请稍后重试。")
+
 
 class TestGetSkillRuns(_SkillRunsApiBase):
+    @patch("app.api.v1.skill_runs.list_skill_runs")
+    def test_list_skill_runs_endpoint(self, mock_list_skill_runs):
+        mock_list_skill_runs.return_value = {
+            "items": [
+                {
+                    "run_id": "run-1",
+                    "runner_scope": "case",
+                    "primary_skill_id": "sk-case",
+                    "case_id": "case-1",
+                    "case_name": "病例A",
+                    "patient_id_masked": "P-1",
+                    "review_types": ["chart_qc_case_review"],
+                    "status": "success",
+                    "final_outcome": "normal",
+                    "created_at": "2026-04-01T00:00:00Z",
+                    "duration_ms": 1234,
+                    "operator": "member-1",
+                }
+            ],
+            "total": 1,
+            "page": 1,
+            "page_size": 20,
+        }
+
+        resp = self.client.get("/api/v1/skill-runs", params={"status": "success", "keyword": "病例A"})
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["total"], 1)
+        self.assertEqual(body["items"][0]["run_id"], "run-1")
+        kwargs = mock_list_skill_runs.call_args.kwargs
+        self.assertEqual(kwargs["status"], "success")
+        self.assertEqual(kwargs["keyword"], "病例A")
+        self.assertEqual(kwargs["user_id"], _TEST_USER_ID)
+
     @patch("app.services.skill_run_router_service.get_general_task")
     @patch("app.services.skill_run_router_service.check_object_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -445,7 +511,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
     ):
         mock_settings.return_value.feature_general_engine = True
         mock_fetch_one.side_effect = [
-            {"run_id": "run-general-1", "skill_id": "sk-general"},
+            {"run_id": "run-general-1", "runner_scope": "general", "skill_id": "sk-general", "status": "success"},
             {"skill_scope": "general", "capability_type": "directory_query", "execution_profile": "general_flexible"},
         ]
         mock_get_general_task.return_value = {
@@ -473,12 +539,13 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertIsNone(data["trace"])
         self.assertIsNone(data["workflow_trace"])
 
+    @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
     @patch("app.services.skill_run_router_service.get_progress", return_value=None)
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
-    def test_get_skill_runs_falls_back_to_case_review_row(self, mock_fetch_one, mock_acl, mock_get_progress):
+    def test_get_skill_runs_falls_back_to_case_review_row(self, mock_fetch_one, mock_acl, mock_get_progress, _mock_list_events):
         mock_fetch_one.side_effect = [
-            None,
+            {"run_id": "run-case-1", "runner_scope": "case", "status": "success", "skill_id": "sk-case"},
             {
                 "run_id": "run-case-1",
                 "runner_scope": "case",
@@ -521,6 +588,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["trace"]["run_type"], "review")
         self.assertEqual(len(data["trace"]["retrieval_trace"]), 1)
 
+    @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
     @patch("app.services.skill_run_router_service.get_progress")
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -529,9 +597,10 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_fetch_one,
         mock_acl,
         mock_get_progress,
+        _mock_list_events,
     ):
         mock_fetch_one.side_effect = [
-            None,
+            {"run_id": "run-case-running", "runner_scope": "case", "status": "queued", "skill_id": "sk-case"},
             {
                 "run_id": "run-case-running",
                 "runner_scope": "case",
@@ -573,6 +642,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["events"][1]["event_type"], "done")
         self.assertIsNone(data["trace"])
 
+    @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
     @patch("app.services.skill_run_router_service.get_progress")
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -581,9 +651,10 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_fetch_one,
         mock_acl,
         mock_get_progress,
+        _mock_list_events,
     ):
         mock_fetch_one.side_effect = [
-            None,
+            {"run_id": "run-case-complete", "runner_scope": "case", "status": "queued", "skill_id": "sk-case"},
             {
                 "run_id": "run-case-complete",
                 "runner_scope": "case",
@@ -623,6 +694,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["analysis_result"]["summary"], "done")
 
+    @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
     @patch("app.services.skill_run_router_service.get_progress", return_value=None)
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
     @patch("app.services.skill_run_router_service.fetch_one")
@@ -631,9 +703,10 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_fetch_one,
         mock_acl,
         mock_get_progress,
+        _mock_list_events,
     ):
         mock_fetch_one.side_effect = [
-            None,
+            {"run_id": "run-case-trace", "runner_scope": "case", "status": "success", "skill_id": "sk-case"},
             {
                 "run_id": "run-case-trace",
                 "runner_scope": "case",
@@ -687,7 +760,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_list_general_run_events,
     ):
         mock_settings.return_value.feature_general_engine = True
-        mock_fetch_one.return_value = {"run_id": "run-general-1"}
+        mock_fetch_one.return_value = {"run_id": "run-general-1", "runner_scope": "general"}
         mock_list_general_run_events.return_value = [
             {
                 "event_id": "evt-1",
@@ -720,8 +793,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         mock_get_progress,
     ):
         mock_fetch_one.side_effect = [
-            None,
-            {"run_id": "run-case-1"},
+            {"run_id": "run-case-1", "runner_scope": "case"},
         ]
         mock_get_progress.return_value = {
             "events": [
@@ -747,6 +819,229 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(len(data["items"]), 1)
         self.assertEqual(data["items"][0]["seq"], 2)
         self.assertEqual(data["items"][0]["event_type"], "complete")
+
+    @patch("app.services.skill_run_router_service._abort_review_workflow_job", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.record_review_cancelled_broadcast")
+    @patch("app.services.skill_run_router_service.push_complete")
+    @patch("app.services.skill_run_router_service.append_review_run_event")
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.execute")
+    def test_post_skill_runs_cancel_case_queued_marks_cancelled(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        _mock_acl,
+        mock_append_event,
+        mock_push_complete,
+        mock_record_broadcast,
+        mock_abort_job,
+    ):
+        mock_fetch_one.side_effect = [
+            {
+                "run_id": "run-case-cancel",
+                "runner_scope": "case",
+                "status": "queued",
+                "owner_user_id": _TEST_USER_ID,
+                "cancel_requested_at": None,
+            },
+            {
+                "run_id": "run-case-cancel",
+                "status": "queued",
+                "owner_user_id": _TEST_USER_ID,
+                "cancel_requested_at": None,
+            },
+            {
+                "run_id": "run-case-cancel",
+            },
+            {
+                "run_id": "run-case-cancel",
+                "status": "queued",
+                "cancel_requested_at": "2026-04-16T01:00:00Z",
+            },
+        ]
+
+        resp = self.client.post("/api/v1/skill-runs/run-case-cancel/cancel")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["runner_scope"], "case")
+        self.assertEqual(data["status"], "cancelled")
+        self.assertTrue(data["cancel_requested"])
+        mock_execute.assert_called_once()
+        self.mock_conn.commit.assert_called_once()
+        mock_append_event.assert_called_once()
+        mock_push_complete.assert_called_once_with("run-case-cancel", "cancelled")
+        mock_abort_job.assert_awaited_once()
+        mock_record_broadcast.assert_called_once()
+
+    @patch("app.services.skill_run_router_service._abort_review_workflow_job", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.record_review_cancelled_broadcast")
+    @patch("app.services.skill_run_router_service.push_complete")
+    @patch("app.services.skill_run_router_service.append_review_run_event")
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_cancel_case_is_idempotent_when_another_request_won(
+        self,
+        mock_fetch_one,
+        _mock_acl,
+        mock_append_event,
+        mock_push_complete,
+        mock_record_broadcast,
+        mock_abort_job,
+    ):
+        mock_fetch_one.side_effect = [
+            {
+                "run_id": "run-case-cancel",
+                "runner_scope": "case",
+                "status": "running",
+                "owner_user_id": _TEST_USER_ID,
+                "cancel_requested_at": None,
+            },
+            {
+                "run_id": "run-case-cancel",
+                "status": "running",
+                "owner_user_id": _TEST_USER_ID,
+                "cancel_requested_at": None,
+            },
+            None,
+            {
+                "run_id": "run-case-cancel",
+                "status": "running",
+                "cancel_requested_at": "2026-04-16T01:00:00Z",
+            },
+        ]
+
+        resp = self.client.post("/api/v1/skill-runs/run-case-cancel/cancel")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["status"], "cancel_requested")
+        self.assertTrue(data["cancel_requested"])
+        mock_abort_job.assert_not_awaited()
+        self.mock_conn.commit.assert_not_called()
+        mock_append_event.assert_not_called()
+        mock_push_complete.assert_not_called()
+        mock_record_broadcast.assert_not_called()
+
+    @patch("app.services.skill_run_router_service._abort_review_workflow_job", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.push_event")
+    @patch("app.services.skill_run_router_service.append_review_run_event")
+    @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    @patch("app.services.skill_run_router_service.execute")
+    def test_post_skill_runs_cancel_case_running_sets_cancel_requested(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        _mock_acl,
+        mock_append_event,
+        mock_push_event,
+        mock_abort_job,
+    ):
+        mock_fetch_one.side_effect = [
+            {
+                "run_id": "run-case-running",
+                "runner_scope": "case",
+                "status": "running",
+                "owner_user_id": _TEST_USER_ID,
+                "cancel_requested_at": None,
+            },
+            {
+                "run_id": "run-case-running",
+                "status": "running",
+                "owner_user_id": _TEST_USER_ID,
+                "cancel_requested_at": None,
+            },
+            {
+                "run_id": "run-case-running",
+            },
+            {
+                "run_id": "run-case-running",
+                "status": "running",
+                "cancel_requested_at": "2026-04-16T01:00:00Z",
+            },
+        ]
+
+        resp = self.client.post("/api/v1/skill-runs/run-case-running/cancel")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["status"], "running")
+        self.assertTrue(data["cancel_requested"])
+        mock_execute.assert_not_called()
+        self.mock_conn.commit.assert_called_once()
+        mock_append_event.assert_called_once()
+        mock_abort_job.assert_awaited_once()
+        mock_push_event.assert_called_once()
+
+    @patch("app.api.v1.skill_runs.get_case_skill_run_review_detail")
+    def test_get_skill_runs_case_detail_endpoint(self, mock_get_case_detail):
+        mock_get_case_detail.return_value = {
+            "run_id": "run-case-1",
+            "status": "success",
+            "case_name": "病例A",
+            "findings": [],
+        }
+
+        resp = self.client.get("/api/v1/skill-runs/run-case-1/case-detail")
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["run_id"], "run-case-1")
+        self.assertEqual(data["case_name"], "病例A")
+        mock_get_case_detail.assert_called_once()
+
+    @patch("app.api.v1.skill_runs.retry_case_skill_run", new_callable=AsyncMock)
+    def test_post_skill_runs_retry_case_endpoint(self, mock_retry_case_skill_run):
+        mock_retry_case_skill_run.return_value = {
+            "run_id": "run-case-retry-1",
+            "status": "queued",
+            "runner_scope": "case",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs/run-case-1/retry",
+            json={"reason": "manual_retry"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["run_id"], "run-case-retry-1")
+        self.assertEqual(data["runner_scope"], "case")
+        mock_retry_case_skill_run.assert_called_once()
+
+    @patch("app.api.v1.skill_runs.get_settings")
+    def test_post_skill_runs_retry_returns_503_when_create_is_disabled(self, mock_settings):
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        resp = self.client.post(
+            "/api/v1/skill-runs/run-case-1/retry",
+            json={"reason": "manual_retry"},
+        )
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.headers["retry-after"], "1800")
+        self.assertEqual(resp.json()["detail"]["error"], "skill_runs_create_disabled")
+
+    @patch("app.api.v1.skill_runs.set_case_skill_run_visibility")
+    def test_patch_skill_runs_visibility_case_endpoint(self, mock_set_visibility):
+        mock_set_visibility.return_value = {
+            "run_id": "run-case-1",
+            "visibility_scope": "shared",
+            "runner_scope": "case",
+        }
+
+        resp = self.client.patch(
+            "/api/v1/skill-runs/run-case-1/visibility",
+            json={"visibility_scope": "shared"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["visibility_scope"], "shared")
+        self.assertEqual(data["runner_scope"], "case")
+        mock_set_visibility.assert_called_once()
 
 
 if __name__ == "__main__":
