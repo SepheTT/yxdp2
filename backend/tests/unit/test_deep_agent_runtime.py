@@ -2878,9 +2878,9 @@ class TestCreateVersionRuntimeMode(unittest.TestCase):
         )
 
         params = mock_exec.call_args[0][2]
-        self.assertEqual(json.loads(params[15]), {"rules": [{"rule_id": "seed_chart_qc_overview"}]})
-        self.assertEqual(params[16], "pass")
-        self.assertEqual(json.loads(params[17]), [])
+        self.assertEqual(json.loads(params[16]), {"rules": [{"rule_id": "seed_chart_qc_overview"}]})
+        self.assertEqual(params[17], "pass")
+        self.assertEqual(json.loads(params[18]), [])
 
     @patch(f"{_SKILL_SVC}.fetch_one")
     @patch(f"{_SKILL_SVC}.execute")
@@ -3002,9 +3002,9 @@ class TestCreateVersionRuntimeMode(unittest.TestCase):
         )
 
         params = mock_exec.call_args[0][2]
-        self.assertEqual(json.loads(params[15]), {"rules": [{"rule_id": "seed_chart_qc_overview"}]})
-        self.assertEqual(params[16], "pass")
-        self.assertEqual(json.loads(params[17]), [])
+        self.assertEqual(json.loads(params[16]), {"rules": [{"rule_id": "seed_chart_qc_overview"}]})
+        self.assertEqual(params[17], "pass")
+        self.assertEqual(json.loads(params[18]), [])
 
     @patch(f"{_SKILL_SVC}.fetch_one")
     @patch(f"{_SKILL_SVC}.execute")
