@@ -890,6 +890,22 @@ export function userHeaders(): Record<string, string> {
   return headers;
 }
 
+function handleUnauthorized(): void {
+  if (typeof window === "undefined") return;
+  // Stale JWT: drop everything and bounce to login. Avoids loops by
+  // skipping when we're already on /login.
+  try {
+    localStorage.removeItem("auth_token");
+    localStorage.removeItem("user_id");
+  } catch {
+    /* ignore storage errors */
+  }
+  if (window.location.pathname !== "/login") {
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.replace(`/login?next=${next}`);
+  }
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -908,6 +924,9 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401) {
+      handleUnauthorized();
+    }
     const fallback = response.statusText || "request failed";
     const raw = getApiErrorInfo(payload);
     const message = isApiEnvelope<T>(payload)

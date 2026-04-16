@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   BookOpen,
@@ -42,6 +42,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const auth = useAuth();
 
   async function handleSubmit(event: FormEvent) {
@@ -66,7 +67,9 @@ export default function LoginPage() {
         display_name: data.display_name,
         role: data.role,
       });
-      router.replace("/");
+      const next = searchParams.get("next");
+      const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      router.replace(safeNext);
     } catch {
       setError("网络错误，请稍后重试");
     } finally {
