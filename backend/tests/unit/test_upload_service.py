@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import hashlib
+import os
 import sys
 import tempfile
 import types
@@ -47,28 +48,46 @@ def _mock_batch_result(records: list[dict]):
     return UploadBatchResult(uploaded=records, skipped=[], failed=[])
 
 
+def _mock_skipped_duplicate(existing_file_id: str, original_name: str = "dup.pdf"):
+    from app.services.upload_service import UploadBatchResult
+    return UploadBatchResult(
+        uploaded=[],
+        skipped=[{
+            "original_name": original_name,
+            "relative_path": None,
+            "reason": "skipped_duplicate",
+            "existing_file_id": existing_file_id,
+        }],
+        failed=[],
+    )
+
+
 class TestSaveUploadedFiles(unittest.TestCase):
     """Test upload_service.save_uploaded_files."""
 
     def setUp(self):
         self.execute_calls = []
         self.conn = MagicMock()
+        self.tmpdir = tempfile.TemporaryDirectory()
+        from app.core.storage import LocalStorageBackend
+        self.storage = LocalStorageBackend(Path(self.tmpdir.name))
 
         self.patcher_execute = patch(
             "app.services.upload_service.execute",
             side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
         )
-        self.patcher_settings = patch(
-            "app.services.upload_service.get_settings",
-            return_value=MagicMock(uploads_dir=Path("/tmp/uploads")),
+        self.patcher_storage = patch(
+            "app.services.upload_service.get_storage",
+            return_value=self.storage,
         )
 
         self.patcher_execute.start()
-        self.patcher_settings.start()
+        self.patcher_storage.start()
 
     def tearDown(self):
         self.patcher_execute.stop()
-        self.patcher_settings.stop()
+        self.patcher_storage.stop()
+        self.tmpdir.cleanup()
 
     def test_single_file_returns_metadata(self):
         from app.services.upload_service import save_uploaded_files
@@ -85,6 +104,10 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertEqual(rec["owner_user_id"], "alice")
         self.assertEqual(rec["source_channel"], "library_upload")
         self.assertEqual(rec["lifecycle_status"], "active")
+        self.assertEqual(rec["storage_backend"], "local")
+        self.assertEqual(rec["storage_status"], "available")
+        self.assertIsNotNone(rec["storage_last_checked_at"])
+        self.assertTrue(rec["storage_key"].startswith("uploads/"))
         self.assertIsNotNone(rec["file_id"])
         self.assertIsNotNone(rec["file_sha256"])
         self.assertEqual(rec["file_size_bytes"], 5)
@@ -177,6 +200,35 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertEqual(len(result.skipped), 1)
         self.assertEqual(result.skipped[0]["reason"], "skipped_duplicate")
 
+    @patch("app.services.upload_service.require_local_path")
+    @patch("app.services.upload_service.fetch_all")
+    def test_find_existing_file_ignores_malformed_storage_key_and_falls_back_to_metadata(
+        self,
+        mock_fetch_all,
+        mock_require_local_path,
+    ):
+        from app.core.storage import StorageKeyError
+        from app.services.upload_service import _find_existing_file
+
+        mock_fetch_all.return_value = [
+            {
+                "file_id": "f-existing",
+                "storage_backend": "local",
+                "storage_key": "../escape.pdf",
+                "stored_path": None,
+            }
+        ]
+        mock_require_local_path.side_effect = StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL")
+
+        result = _find_existing_file(
+            self.conn,
+            sha256="a" * 64,
+            visibility_scope="user",
+            owner_user_id="alice",
+        )
+
+        self.assertEqual(result["file_id"], "f-existing")
+
     def test_no_dedup_mints_new_ids_for_same_content(self):
         """Without skip_dedup, same content gets separate file_ids."""
         from app.services.upload_service import save_uploaded_files
@@ -217,6 +269,39 @@ class TestSaveUploadedFiles(unittest.TestCase):
             )
 
 
+class TestCleanupStaleUploads(unittest.TestCase):
+    def test_cleanup_stale_uploads_keeps_storage_key_and_legacy_path_rows(self):
+        from app.services.upload_service import cleanup_stale_uploads
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            uploads_dir = Path(tmp_dir)
+            keep_key = uploads_dir / "11111111-1111-1111-1111-111111111111.pdf"
+            keep_legacy = uploads_dir / "22222222-2222-2222-2222-222222222222.pdf"
+            orphan = uploads_dir / "33333333-3333-3333-3333-333333333333.pdf"
+            for path in (keep_key, keep_legacy, orphan):
+                path.write_bytes(b"pdf")
+                old_time = 0
+                os.utime(path, (old_time, old_time))
+
+            mock_settings = MagicMock(uploads_dir=uploads_dir)
+            mock_conn = MagicMock()
+            mock_get_conn = MagicMock()
+            mock_get_conn.return_value.__enter__ = MagicMock(return_value=mock_conn)
+            mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+
+            with patch("app.services.upload_service.get_settings", return_value=mock_settings), \
+                 patch("app.core.database.get_conn", mock_get_conn), \
+                 patch("app.core.database.fetch_all", return_value=[
+                     {"storage_key": f"uploads/{keep_key.name}", "stored_path": None},
+                     {"storage_key": None, "stored_path": str(keep_legacy)},
+                 ]):
+                cleanup_stale_uploads()
+
+            self.assertTrue(keep_key.exists())
+            self.assertTrue(keep_legacy.exists())
+            self.assertFalse(orphan.exists())
+
+
 class TestRegisterCopiedFile(unittest.TestCase):
     def test_copies_file_and_records_metadata(self):
         from app.services.upload_service import register_copied_file
@@ -226,16 +311,17 @@ class TestRegisterCopiedFile(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmpdir:
             temp_root = Path(tmpdir)
-            uploads_dir = temp_root / "uploads"
             source_path = temp_root / "report.html"
             source_path.write_bytes(source_bytes)
+            from app.core.storage import LocalStorageBackend
+            storage = LocalStorageBackend(temp_root)
 
             with patch(
                 "app.services.upload_service.execute",
                 side_effect=lambda conn, sql, params: execute_calls.append((sql, params)),
             ), patch(
-                "app.services.upload_service.get_settings",
-                return_value=MagicMock(uploads_dir=uploads_dir),
+                "app.services.upload_service.get_storage",
+                return_value=storage,
             ):
                 result = register_copied_file(
                     MagicMock(),
@@ -254,6 +340,7 @@ class TestRegisterCopiedFile(unittest.TestCase):
             self.assertEqual(result["file_size_bytes"], len(source_bytes))
             self.assertEqual(result["file_sha256"], hashlib.sha256(source_bytes).hexdigest())
             self.assertEqual(result["source_channel"], "chat_artifact")
+            self.assertIsNotNone(result["storage_last_checked_at"])
             self.assertEqual(len(execute_calls), 1)
 
 
@@ -584,6 +671,70 @@ class TestLegacyFilesEndpoint(unittest.TestCase):
 
         call_kwargs = self.mock_save.call_args
         self.assertEqual(call_kwargs.kwargs.get("source_channel") or call_kwargs[1].get("source_channel"), "legacy")
+        self.assertTrue(call_kwargs.kwargs.get("skip_dedup") or call_kwargs[1].get("skip_dedup"))
+
+    def test_duplicate_upload_reuses_existing_file_id(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.files import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.side_effect = [_mock_skipped_duplicate("f-existing-1", "test.pdf")]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/files",
+            files=[("files", ("test.pdf", b"content", "application/pdf"))],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["data"]["file_ids"], ["f-existing-1"])
+
+    def test_mixed_uploads_preserve_input_order(self):
+        from fastapi.testclient import TestClient
+        from app.api.v1.files import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.side_effect = [
+            _mock_batch_result([
+                {"file_id": "f-new-1", "original_name": "a.pdf",
+                 "stored_path": "/tmp/uploads/f-new-1.pdf",
+                 "visibility_scope": "user", "source_channel": "legacy"},
+            ]),
+            _mock_skipped_duplicate("f-existing-2", "b.pdf"),
+        ]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="test-user", role="member", display_name="Test", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        resp = client.post(
+            "/files",
+            files=[
+                ("files", ("a.pdf", b"a-content", "application/pdf")),
+                ("files", ("b.pdf", b"b-content", "application/pdf")),
+            ],
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["data"]["file_ids"], ["f-new-1", "f-existing-2"])
+        self.assertEqual(self.mock_save.call_count, 2)
 
 
 class TestKbDocumentsEndpoint(unittest.TestCase):
@@ -949,20 +1100,24 @@ class TestOwnerUserIdOverride(unittest.TestCase):
 
     def setUp(self):
         self.execute_calls = []
+        self.tmpdir = tempfile.TemporaryDirectory()
+        from app.core.storage import LocalStorageBackend
+        self.storage = LocalStorageBackend(Path(self.tmpdir.name))
         self.patcher_execute = patch(
             "app.services.upload_service.execute",
             side_effect=lambda conn, sql, params: self.execute_calls.append((sql, params)),
         )
-        self.patcher_settings = patch(
-            "app.services.upload_service.get_settings",
-            return_value=MagicMock(uploads_dir=Path("/tmp/uploads")),
+        self.patcher_storage = patch(
+            "app.services.upload_service.get_storage",
+            return_value=self.storage,
         )
         self.patcher_execute.start()
-        self.patcher_settings.start()
+        self.patcher_storage.start()
 
     def tearDown(self):
         self.patcher_execute.stop()
-        self.patcher_settings.stop()
+        self.patcher_storage.stop()
+        self.tmpdir.cleanup()
 
     def test_default_owner_is_user_id(self):
         from app.services.upload_service import save_uploaded_files

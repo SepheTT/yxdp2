@@ -4,6 +4,7 @@ import html
 import re
 import shutil
 import subprocess
+import sys
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,16 +32,55 @@ def _clean_text(value: str) -> str:
 
 
 def _extract_docx_text(path: Path) -> str:
+    script = (
+        "import re,sys,zipfile,xml.etree.ElementTree as ET\n"
+        "NS = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}\n"
+        "path = sys.argv[1]\n"
+        "try:\n"
+        "    with zipfile.ZipFile(path) as zf:\n"
+        "        xml = zf.read('word/document.xml')\n"
+        "except Exception:\n"
+        "    sys.exit(0)\n"
+        "try:\n"
+        "    root = ET.fromstring(xml)\n"
+        "except Exception:\n"
+        "    sys.exit(0)\n"
+        "body = root.find('w:body', NS)\n"
+        "if body is None:\n"
+        "    sys.exit(0)\n"
+        "lines = []\n"
+        "for paragraph in body.findall('.//w:p', NS):\n"
+        "    parts = []\n"
+        "    for node in paragraph.iter():\n"
+        "        if node.tag == '{%s}t' % NS['w']:\n"
+        "            parts.append(node.text or '')\n"
+        "        elif node.tag == '{%s}tab' % NS['w']:\n"
+        "            parts.append('\\t')\n"
+        "        elif node.tag == '{%s}br' % NS['w']:\n"
+        "            parts.append('\\n')\n"
+        "    line = ''.join(parts).strip()\n"
+        "    if line:\n"
+        "        lines.append(line)\n"
+        "text = '\\n'.join(lines)\n"
+        "text = re.sub(r'\\n{3,}', '\\n\\n', text)\n"
+        "sys.stdout.write(text)\n"
+    )
     try:
-        with zipfile.ZipFile(path) as zf:
-            xml = zf.read("word/document.xml").decode("utf-8", errors="ignore")
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
     except Exception:
         return ""
-
-    words = re.findall(r"<w:t[^>]*>(.*?)</w:t>", xml)
+    if completed.returncode != 0:
+        return ""
+    words = completed.stdout
     if not words:
         return ""
-    return _clean_text(html.unescape(" ".join(words)))
+    return _clean_text(words)
 
 
 def _extract_xlsx_text(path: Path) -> str:
@@ -111,7 +151,7 @@ def _extract_text_with_textutil(path: Path) -> str:
             check=False,
             capture_output=True,
             text=True,
-            timeout=45,
+            timeout=15,
         )
     except Exception:
         return ""
@@ -365,7 +405,36 @@ def parse_document(path: Path) -> ParseResult:
 
     suffix = path.suffix.lower()
     docling_result: ParseResult | None = None
-    if suffix in {".pdf", ".doc", ".docx", ".rtf", ".txt", ".md"}:
+    if suffix == ".docx":
+        text = _extract_docx_text(path)
+        if text:
+            return ParseResult(
+                text=text[:400000],
+                pages=[{"page_no": 1, "text": text, "source": "docx_native"}],
+                total_pages=1,
+                ocr_pages=0,
+                parse_status="success_docx_native",
+            )
+        text = _extract_text_with_textutil(path)
+        if text:
+            return ParseResult(
+                text=text[:400000],
+                pages=[{"page_no": 1, "text": text, "source": "textutil"}],
+                total_pages=1,
+                ocr_pages=0,
+                parse_status="success_textutil",
+            )
+    elif suffix in {".doc", ".rtf"}:
+        text = _extract_text_with_textutil(path)
+        if text:
+            return ParseResult(
+                text=text[:400000],
+                pages=[{"page_no": 1, "text": text, "source": "textutil"}],
+                total_pages=1,
+                ocr_pages=0,
+                parse_status="success_textutil",
+            )
+    elif suffix in {".pdf", ".txt", ".md"}:
         docling_result = _parse_with_docling(path)
 
     if suffix == ".pdf":
@@ -457,9 +526,7 @@ def parse_document(path: Path) -> ParseResult:
     elif suffix in {".docx", ".doc", ".rtf"}:
         if docling_result and docling_result.text:
             return docling_result
-        text = _extract_docx_text(path) if suffix == ".docx" else ""
-        if not text:
-            text = _extract_text_with_textutil(path)
+        text = ""
     else:
         if docling_result and docling_result.text:
             return docling_result

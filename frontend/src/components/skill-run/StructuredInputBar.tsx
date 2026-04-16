@@ -23,10 +23,10 @@ export function StructuredInputBar({ fields, values, onChange }: StructuredInput
   if (fields.length === 0) return null;
 
   return (
-    <div className="border-b border-border/70 bg-muted/30">
+    <div className="border-b border-border-faint bg-secondary">
       <button
         type="button"
-        className="flex w-full items-center gap-2 px-4 py-2 text-xs text-muted-foreground hover:bg-muted/50 transition-colors"
+        className="flex w-full items-center gap-2 px-4 py-2 text-badge text-muted-foreground hover:bg-secondary transition-colors"
         onClick={() => setCollapsed(!collapsed)}
       >
         {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}

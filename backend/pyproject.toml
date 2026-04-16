@@ -37,6 +37,7 @@ dependencies = [
   "bcrypt>=4.0.0",
   "APScheduler>=3.10.0,<4",
   "jieba>=0.42.1",
+  "prometheus-client>=0.20.0",
 ]
 
 [project.optional-dependencies]
@@ -57,4 +58,12 @@ where = ["."]
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["llm/prompts/system/*.md", "llm/prompts/tasks/*.md", "llm/prompts/templates/*.md", "retrieval/linearrag/resources/*.txt"]
+app = [
+  "llm/prompts/system/*.md",
+  "llm/prompts/tasks/*.md",
+  "llm/prompts/templates/*.md",
+  "retrieval/linearrag/resources/*.txt",
+  "chart_platform/presets/sections/*.json",
+  "chart_platform/presets/facts_contracts/*/*.json",
+  "chart_platform/presets/report_templates/*.json",
+]

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Download, Eye, Loader2 } from "lucide-react";
 import { statusBadgeVariant } from "@/lib/badge-styles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,13 +26,18 @@ import {
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
+import { KbPreviewDrawer } from "@/components/kb/KbPreviewDrawer";
+import { LibraryFilePreviewDialog } from "@/components/library/LibraryFilePreviewDialog";
+import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
 import type {
   FileReferences,
   LibraryFile,
   LibraryFolder,
 } from "@/lib/api";
 import {
+  ApiRequestError,
   deleteLibraryFile,
+  downloadLibraryFile,
   getFileReferences,
   getUserId,
   listLibraryFolders,
@@ -52,6 +57,17 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function getLibraryFileUnavailableMessage(error: unknown, fallback: string): string {
+  if (
+    error instanceof ApiRequestError &&
+    error.status === 404 &&
+    (error.detail === "FILE_MISSING" || error.message === "FILE_MISSING")
+  ) {
+    return "该文件的原始内容已不在本地磁盘，当前无法查看或下载。";
+  }
+  return error instanceof Error ? error.message : fallback;
+}
+
 export default function FileDetailPanel({
   file,
   onClose,
@@ -66,6 +82,8 @@ export default function FileDetailPanel({
   const [newName, setNewName] = useState("");
   const [moving, setMoving] = useState(false);
   const [targetFolder, setTargetFolder] = useState<string | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [chunkPreviewOpen, setChunkPreviewOpen] = useState(false);
 
   const loadRefs = useCallback(async () => {
     setLoadingRefs(true);
@@ -83,6 +101,11 @@ export default function FileDetailPanel({
     void loadRefs();
     void loadFolders();
   }, [loadRefs]);
+
+  useEffect(() => {
+    setPreviewOpen(false);
+    setChunkPreviewOpen(false);
+  }, [file.file_id]);
 
   async function loadFolders() {
     try {
@@ -163,6 +186,17 @@ export default function FileDetailPanel({
     }
   }
 
+  async function handleDownload() {
+    setActionLoading("download");
+    try {
+      await downloadLibraryFile(file.file_id, file.original_name);
+    } catch (e) {
+      toast.error(getLibraryFileUnavailableMessage(e, "下载失败"));
+    } finally {
+      setActionLoading(null);
+    }
+  }
+
   const folderName = file.folder_id
     ? folders.find((f) => f.folder_id === file.folder_id)?.folder_name || file.folder_id.slice(0, 8)
     : "根目录";
@@ -187,6 +221,10 @@ export default function FileDetailPanel({
   const canWriteFile = canManage && (file.visibility_scope === "system" || file.owner_user_id === getUserId());
   const supportsArchive = file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
   const supportsReprocess = file.source_channel !== "chat_artifact";
+  const sourceFileKnownUnavailable = file.stored_file_exists === false || !!file.stored_file_error;
+  const sourceFileAvailable = !sourceFileKnownUnavailable;
+  const chunkPreviewAvailable = !!file.doc_id;
+  const storageMeta = getStorageStatusMeta(file);
 
   return (
     <div className="file-detail-panel">
@@ -199,73 +237,96 @@ export default function FileDetailPanel({
         </Button>
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        <dt className="text-muted-foreground text-xs">文件大小</dt>
-        <dd className="text-[13px]">{formatBytes(file.file_size_bytes)}</dd>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-caption-light">
+        <dt className="text-muted-foreground text-badge">文件大小</dt>
+        <dd className="text-caption-light">{formatBytes(file.file_size_bytes)}</dd>
 
-        <dt className="text-muted-foreground text-xs">可见范围</dt>
+        <dt className="text-muted-foreground text-badge">可见范围</dt>
         <dd>
-          <Badge variant={file.visibility_scope === "system" ? "info" : "secondary"} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={file.visibility_scope === "system" ? "info" : "secondary"} className="text-badge px-1.5 py-0 h-5">
             {file.visibility_scope === "system" ? "系统" : "个人"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">所有者</dt>
-        <dd className="text-[13px]">{file.owner_user_id}</dd>
+        <dt className="text-muted-foreground text-badge">所有者</dt>
+        <dd className="text-caption-light">{file.owner_user_id}</dd>
 
-        <dt className="text-muted-foreground text-xs">文件夹</dt>
-        <dd className="text-[13px]">{folderName}</dd>
+        <dt className="text-muted-foreground text-badge">文件夹</dt>
+        <dd className="text-caption-light">{folderName}</dd>
 
-        <dt className="text-muted-foreground text-xs">文档类型</dt>
+        <dt className="text-muted-foreground text-badge">文档类型</dt>
         <dd>
           {file.doc_type === "paper" ? (
-            <Badge variant="accent" className="text-xs px-1.5 py-0 h-5">医疗文献</Badge>
+            <Badge variant="accent" className="text-badge px-1.5 py-0 h-5">医疗文献</Badge>
           ) : file.doc_type ? (
-            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">{file.doc_type}</Badge>
+            <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">{file.doc_type}</Badge>
           ) : (
-            <span className="text-[13px]">-</span>
+            <span className="text-caption-light">-</span>
           )}
         </dd>
 
-        <dt className="text-muted-foreground text-xs">生命周期</dt>
+        <dt className="text-muted-foreground text-badge">生命周期</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.lifecycle_status)} className="text-badge px-1.5 py-0 h-5">
             {file.lifecycle_status}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">解析状态</dt>
+        <dt className="text-muted-foreground text-badge">解析状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.parse_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.parse_status)} className="text-badge px-1.5 py-0 h-5">
             {file.parse_status || "-"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">索引状态</dt>
+        <dt className="text-muted-foreground text-badge">索引状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.index_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.index_status)} className="text-badge px-1.5 py-0 h-5">
             {file.index_status || "-"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">可检索</dt>
+        <dt className="text-muted-foreground text-badge">存储后端</dt>
+        <dd>
+          <Badge variant={statusBadgeVariant(file.storage_backend)} className="text-badge px-1.5 py-0 h-5">
+            {getStorageBackendLabel(file.storage_backend)}
+          </Badge>
+        </dd>
+
+        <dt className="text-muted-foreground text-badge">存储状态</dt>
+        <dd className="space-y-1">
+          <Badge variant={statusBadgeVariant(storageMeta.tone)} className="text-badge px-1.5 py-0 h-5">
+            {storageMeta.label}
+          </Badge>
+          <div className="text-[11px] leading-5 text-muted-foreground">
+            {storageMeta.detail}
+          </div>
+        </dd>
+
+        <dt className="text-muted-foreground text-badge">可检索</dt>
         <dd>
           {file.is_searchable ? (
-            <Badge variant="success" className="text-xs px-1.5 py-0 h-5">是</Badge>
+            <Badge variant="success" className="text-badge px-1.5 py-0 h-5">是</Badge>
           ) : (
-            <Badge variant="secondary" className="text-xs px-1.5 py-0 h-5">否</Badge>
+            <Badge variant="secondary" className="text-badge px-1.5 py-0 h-5">否</Badge>
           )}
         </dd>
 
-        <dt className="text-muted-foreground text-xs">图谱状态</dt>
+        <dt className="text-muted-foreground text-badge">图谱状态</dt>
         <dd>
-          <Badge variant={statusBadgeVariant(file.graph_status)} className="text-xs px-1.5 py-0 h-5">
+          <Badge variant={statusBadgeVariant(file.graph_status)} className="text-badge px-1.5 py-0 h-5">
             {file.graph_status || "-"}
           </Badge>
         </dd>
 
-        <dt className="text-muted-foreground text-xs">创建时间</dt>
-        <dd className="text-[13px]">{file.created_at}</dd>
+        <dt className="text-muted-foreground text-badge">最近扫描</dt>
+        <dd className="text-caption-light">{file.storage_last_checked_at || "-"}</dd>
+
+        <dt className="text-muted-foreground text-badge">缺失记录</dt>
+        <dd className="text-caption-light">{file.storage_missing_detected_at || "-"}</dd>
+
+        <dt className="text-muted-foreground text-badge">创建时间</dt>
+        <dd className="text-caption-light">{file.created_at}</dd>
       </dl>
 
       {/* References */}
@@ -274,14 +335,68 @@ export default function FileDetailPanel({
         {loadingRefs ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : refs ? (
-          <div className="flex gap-3 text-sm">
+          <div className="flex gap-3 text-caption-light">
             <span>技能: <strong>{refs.skill_count}</strong></span>
             <span>对话: <strong>{refs.chat_count}</strong></span>
             <span>分析: <strong>{refs.review_count}</strong></span>
           </div>
         ) : (
-          <span className="text-muted-foreground text-sm">加载失败</span>
+          <span className="text-muted-foreground text-caption-light">加载失败</span>
         )}
+      </div>
+
+      <div className="file-detail-section">
+        <div className="file-detail-section-title">查看</div>
+        <div className="flex flex-col gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            disabled={!sourceFileAvailable}
+            onClick={() => setPreviewOpen(true)}
+          >
+            <Eye className="mr-2 h-4 w-4" />
+            预览
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            disabled={!chunkPreviewAvailable}
+            onClick={() => setChunkPreviewOpen(true)}
+          >
+            <Eye className="mr-2 h-4 w-4" />
+            预览切片内容
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full"
+            disabled={!sourceFileAvailable || actionLoading === "download"}
+            onClick={() => void handleDownload()}
+          >
+            {actionLoading === "download" ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-2 h-4 w-4" />
+            )}
+            下载原文件
+          </Button>
+          {sourceFileKnownUnavailable ? (
+            <div className="text-xs leading-5 text-muted-foreground">
+              {file.stored_file_error === "FILE_PROBE_FAILED"
+                ? "当前环境暂时无法确认原始文件状态，可能是权限、挂载或文件系统异常；请先处理存储环境问题后再预览或下载。"
+                : file.stored_file_error
+                  ? "这条记录仍依赖旧路径引用或缺少 storage_key，strict 模式下暂时不能直接预览或下载原文件。"
+                  : "这条记录的原始文件已不在本地磁盘，当前只能保留元信息，无法预览或下载。"}
+            </div>
+          ) : null}
+          {!chunkPreviewAvailable ? (
+            <div className="text-xs leading-5 text-muted-foreground">
+              该文件还没有可用的切片结果，暂时不能预览切片内容。
+            </div>
+          ) : null}
+        </div>
       </div>
 
       {/* Actions — only shown for writable files (system=admin, user=owner) */}
@@ -465,6 +580,17 @@ export default function FileDetailPanel({
           </div>
         </div>
       )}
+
+      <LibraryFilePreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        file={file}
+      />
+      <KbPreviewDrawer
+        open={chunkPreviewOpen}
+        onOpenChange={setChunkPreviewOpen}
+        docId={file.doc_id}
+      />
     </div>
   );
 }

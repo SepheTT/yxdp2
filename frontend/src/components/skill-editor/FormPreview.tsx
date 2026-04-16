@@ -132,9 +132,9 @@ export default function FormPreview({
 
   if (fields.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-zinc-300 p-6 text-center">
-        <p className="text-sm text-zinc-400">暂无输入字段</p>
-        <p className="text-xs text-zinc-400 mt-1">
+      <div className="rounded-lg border border-dashed border-border p-6 text-center">
+        <p className="text-sm text-muted-foreground">暂无输入字段</p>
+        <p className="text-xs text-muted-foreground mt-1">
           在左侧"输入字段"面板添加字段后，这里会显示表单预览
         </p>
       </div>
@@ -146,7 +146,7 @@ export default function FormPreview({
       {Array.from(groups.entries()).map(([groupName, groupFields]) => (
         <div key={groupName || "__default"}>
           {groupName && (
-            <h4 className="text-sm font-medium text-zinc-600 mb-2 border-b border-zinc-100 pb-1">
+            <h4 className="text-sm font-medium text-foreground mb-2 border-b border-border-faint pb-1">
               {groupName}
             </h4>
           )}
@@ -156,11 +156,11 @@ export default function FormPreview({
                 <Label className="text-sm">
                   {field.label || field.key}
                   {field.required && (
-                    <span className="text-red-500 ml-0.5">*</span>
+                    <span className="text-danger-fg ml-0.5">*</span>
                   )}
                 </Label>
                 {field.description && (
-                  <p className="text-xs text-zinc-400">{field.description}</p>
+                  <p className="text-xs text-muted-foreground">{field.description}</p>
                 )}
                 <FieldRenderer
                   field={field}

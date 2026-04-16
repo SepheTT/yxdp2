@@ -16,9 +16,16 @@ def chunk_and_index(state: GraphState) -> GraphState:
         chunks.append(
             {
                 "chunk_id": f"case_manual_{len(chunks)}",
-                "page_no": 0,
+                "file_id": None,
+                "file_name": None,
+                "file_order": None,
+                "page_no": None,
+                "global_page_no": None,
                 "paragraph_id": "manual_notes",
                 "text": manual_notes.strip(),
+                "doc_title": None,
+                "doc_version": None,
+                "source_scope": "case",
             }
         )
 

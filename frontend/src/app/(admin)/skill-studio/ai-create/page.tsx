@@ -3,7 +3,6 @@
 import { Suspense, useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { useChat, type Message } from "@ai-sdk/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +15,16 @@ import {
   Dialog,
   DialogContent,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { ArrowLeft, Send, Paperclip, X } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
@@ -34,6 +43,11 @@ import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/co
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import {
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+  withStudioReturnTo,
+} from "@/lib/skill-studio-navigation";
 
 // ─── Constants ────────────────────────────────────────────────────
 
@@ -88,6 +102,15 @@ function loadCreateSession(): StoredCreateSession | null {
   }
   clearCreateSession();
   return null;
+}
+
+function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue: string, editorUrl?: string | null): string {
+  const baseHref = normalizeStudioEditorHref(
+    skillIdValue,
+    editorUrl,
+    `/skill-studio/prompt/${skillIdValue}`,
+  );
+  return withStudioReturnTo(baseHref, studioReturnHref);
 }
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -155,11 +178,10 @@ function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
 export default function AICreatePage() {
   return (
     <>
-      <Header breadcrumbs={[{ label: 'Skill Studio', href: '/skill-studio' }, { label: 'AI 创建' }]} />
       <Main fixed className="gap-6">
         <Suspense
           fallback={
-            <div className="flex min-h-[40vh] items-center justify-center text-sm text-zinc-400">
+            <div className="flex min-h-[40vh] items-center justify-center text-caption-light text-muted-foreground">
               加载中...
             </div>
           }
@@ -174,9 +196,15 @@ export default function AICreatePage() {
 function AICreatePageInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const leaveIntentRef = useRef<"studio" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [inlineEditorDirty, setInlineEditorDirty] = useState(false);
 
   // Inline editor state
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -225,13 +253,15 @@ function AICreatePageInner() {
   const updateSkillSession = useCallback(
     (newSkillId: string, newToken?: string) => {
       setSkillId(newSkillId);
-      router.replace(`?skill=${newSkillId}`, { scroll: false });
+      const nextParams = new URLSearchParams(searchParams.toString());
+      nextParams.set("skill", newSkillId);
+      router.replace(`?${nextParams.toString()}`, { scroll: false });
       if (newToken) {
         setCreationToken(newToken);
         saveCreateSession(newSkillId, newToken);
       }
     },
-    [router]
+    [router, searchParams]
   );
 
   // ─── useChat ───────────────────────────────────────────────────
@@ -420,6 +450,81 @@ function AICreatePageInner() {
   }, [messages]);
 
   const isLocked = status === "submitted" || status === "streaming";
+  const hasPreCreateDraft = !skillId && Boolean(
+    messages.length > 0 || attachedFiles.length > 0 || pendingNote || input.trim() || isLocked,
+  );
+  const hasPostCreateConversationDraft = Boolean(
+    skillId && (attachedFiles.length > 0 || pendingNote || input.trim() || isLocked),
+  );
+  const hasUnsavedDraftChanges =
+    hasPreCreateDraft || hasPostCreateConversationDraft || inlineEditorDirty;
+  const inlineEditorHref = useMemo(
+    () => (skillId ? withStudioReturnTo(`/skill-studio/prompt/${skillId}`, studioReturnHref) : null),
+    [skillId, studioReturnHref],
+  );
+
+  function requestLeavePage() {
+    if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "studio";
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  function confirmLeavePage() {
+    setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   // Track whether the current pendingNote has already been sent,
   // so we don't prepend it to every subsequent message.
@@ -499,28 +604,40 @@ function AICreatePageInner() {
 
   return (
     <>
-      <section className="min-h-0 flex-1 overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+      <Header
+        breadcrumbs={[
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
+          { label: "AI 对话创建" },
+        ]}
+      />
+      <section className="min-h-0 flex-1 overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
         <div className="flex h-full min-h-0 overflow-hidden">
           <div className="flex h-full min-w-[360px] w-[45%] flex-col">
-            <div className="flex items-center gap-3 border-b border-zinc-200 bg-card px-4 py-3">
-              <Link href="/skill-studio">
-                <Button variant="ghost" size="icon" className="h-8 w-8">
-                  <ArrowLeft className="h-4 w-4" />
-                </Button>
-              </Link>
-              <h1 className="text-sm font-semibold text-zinc-900">
-                AI 对话创建技能
+            <div className="flex items-center gap-3 border-b border-border-faint bg-card px-4 py-3">
+              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={requestLeavePage}>
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+              <h1 className="text-caption font-semibold text-foreground">
+                AI 对话创建
               </h1>
-              <Badge variant="secondary" className="text-xs">
+              <Badge variant="secondary" className="text-badge">
                 无状态对话
               </Badge>
+              {hasUnsavedDraftChanges ? (
+                <Badge
+                  variant="outline"
+                  className="border-warning-border bg-warning-bg text-warning-fg text-badge"
+                >
+                  有未保存修改
+                </Badge>
+              ) : null}
             </div>
 
             <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
               {messages.length === 0 && (
-                <div className="mt-20 text-center text-sm text-zinc-400">
+                <div className="mt-20 text-center text-caption-light text-muted-foreground">
                   <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
-                  <p className="mt-1 text-xs">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
+                  <p className="mt-1 text-badge">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
                 </div>
               )}
 
@@ -530,6 +647,7 @@ function AICreatePageInner() {
                   message={message}
                   onOpenArtifact={openArtifact}
                   hasEditor={hasEditor}
+                  studioReturnHref={studioReturnHref}
                 />
               ))}
 
@@ -537,7 +655,7 @@ function AICreatePageInner() {
               messages.length > 0 &&
               !messages[messages.length - 1]?.content ? (
                 <div className="flex justify-start">
-                  <div className="flex items-center gap-2 rounded-xl bg-[#f5f5f0] px-4 py-3 text-sm text-zinc-400">
+                  <div className="flex items-center gap-2 rounded-[12px] bg-secondary px-4 py-3 text-caption-light text-muted-foreground">
                     <span className="animate-pulse">●</span>
                     {status === "submitted" ? "思考中..." : "生成中..."}
                   </div>
@@ -546,12 +664,12 @@ function AICreatePageInner() {
             </div>
 
             {(streamError || error) ? (
-              <div className="flex items-center justify-between border-t border-red-100 bg-red-50 px-4 py-2 text-xs text-red-600">
+              <div className="flex items-center justify-between border-t border-danger-border bg-danger-bg px-4 py-2 text-badge text-danger-fg">
                 <span>{streamError || error?.message}</span>
                 <Button
                   variant="link"
                   size="sm"
-                  className="ml-2 h-auto shrink-0 p-0 text-xs text-red-700 hover:text-red-900"
+                  className="ml-2 h-auto shrink-0 p-0 text-badge text-danger-fg hover:text-foreground"
                   onClick={() => {
                     setStreamError(null);
                     reload();
@@ -563,28 +681,28 @@ function AICreatePageInner() {
             ) : null}
 
             {pendingNote ? (
-              <div className="border-t border-warning-border bg-warning-bg px-4 py-1.5 text-xs text-warning-fg">
+              <div className="border-t border-warning-border bg-warning-bg px-4 py-1.5 text-badge text-warning-fg">
                 附件已变更，下次发送时将通知 AI {lastConfirmedFileIds ? "重新" : ""}确认文件角色
               </div>
             ) : null}
 
-            <div className="space-y-2 border-t border-zinc-200 bg-card p-4">
+            <div className="space-y-2 border-t border-border-faint bg-card p-4">
               {attachedFiles.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {attachedFiles.map((sel) => (
                     <Badge
                       key={sel.file.file_id}
                       variant="secondary"
-                      className="flex items-center gap-1 pr-1 text-xs"
+                      className="flex items-center gap-1 pr-1 text-badge"
                     >
                       <span className="max-w-[140px] truncate">{sel.file.original_name}</span>
-                      <span className="text-[10px] text-blue-600">{ROLE_LABELS[sel.role]}</span>
+                      <span className="text-[10px] text-primary">{ROLE_LABELS[sel.role]}</span>
                       {!skillId && !isLocked ? (
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          className="ml-0.5 h-4 w-4 rounded-full p-0 hover:bg-zinc-300/50"
+                          className="ml-0.5 h-4 w-4 rounded-full p-0 hover:bg-secondary"
                           onClick={() =>
                             setAttachedFiles((prev) =>
                               prev.filter((x) => x.file.file_id !== sel.file.file_id),
@@ -607,7 +725,7 @@ function AICreatePageInner() {
                     size="icon"
                     onClick={() => setFilePickerOpen(true)}
                     disabled={isLocked || attachedFiles.length >= maxFiles}
-                    className="h-[44px] w-[44px] shrink-0 text-zinc-400 hover:text-zinc-600"
+                    className="h-[44px] w-[44px] shrink-0 text-muted-foreground hover:text-foreground"
                     title="附加数据文件"
                   >
                     <Paperclip className="h-4 w-4" />
@@ -654,11 +772,13 @@ function AICreatePageInner() {
             />
           </div>
 
-          <div className="flex-1 overflow-hidden border-l border-zinc-200">
+          <div className="flex-1 overflow-hidden border-l border-border-faint">
             {hasEditor ? (
               <InlineSkillEditor
                 skillId={skillId}
                 refreshTrigger={editorRefreshTrigger}
+                fullEditorHref={inlineEditorHref ?? undefined}
+                onDirtyChange={setInlineEditorDirty}
               />
             ) : (
               <div className="flex h-full items-center justify-center px-8">
@@ -679,6 +799,31 @@ function AICreatePageInner() {
           </DialogContent>
         </Dialog>
       ) : null}
+
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开 AI 对话创建页？</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前页面里还有未保存的对话草稿、附件变更或内联编辑修改。现在离开会丢失这些本地状态。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在当前页</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeavePage}>
+              放弃修改并离开
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
@@ -689,10 +834,12 @@ function MessageBubble({
   message,
   onOpenArtifact,
   hasEditor,
+  studioReturnHref,
 }: {
   message: Message;
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   hasEditor?: boolean;
+  studioReturnHref: string;
 }) {
   const isUser = message.role === "user";
 
@@ -726,6 +873,7 @@ function MessageBubble({
                     inv={part.toolInvocation}
                     onOpenArtifact={onOpenArtifact}
                     hasEditor={hasEditor}
+                    studioReturnHref={studioReturnHref}
                   />
                 );
               }
@@ -747,6 +895,7 @@ function ToolResultCard({
   inv,
   onOpenArtifact,
   hasEditor,
+  studioReturnHref,
 }: {
   inv: {
     toolCallId: string;
@@ -757,6 +906,7 @@ function ToolResultCard({
   };
   onOpenArtifact?: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   hasEditor?: boolean;
+  studioReturnHref: string;
 }) {
   const [open, setOpen] = useState(false);
   const isComplete = inv.state === "result";
@@ -777,7 +927,7 @@ function ToolResultCard({
     switch (inv.toolName) {
       case "create_skill_from_chat": return "创建技能";
       case "preview_skill": return "预览技能";
-      case "test_skill_prompt": return "测试 Prompt";
+      case "test_skill_prompt": return "测试提示词";
       case "update_skill_prompt": return "更新技能";
       default: return inv.toolName;
     }
@@ -790,19 +940,19 @@ function ToolResultCard({
   return (
     <div className="mt-2 space-y-2">
       <Collapsible open={open} onOpenChange={setOpen}>
-        <div className="rounded-lg border border-zinc-200 bg-white/60 overflow-hidden">
-          <CollapsibleTrigger className="w-full flex items-center gap-2 px-3 py-2 text-xs text-zinc-600 hover:bg-zinc-50 transition-colors">
+        <div className="rounded-md border border-border-faint bg-card overflow-hidden">
+          <CollapsibleTrigger className="w-full flex items-center gap-2 px-3 py-2 text-badge text-muted-foreground hover:bg-secondary transition-colors">
             {isComplete ? (
-              <span className={isSuccess ? "text-green-600" : "text-red-500"}>
+              <span className={isSuccess ? "text-success-fg" : "text-danger-fg"}>
                 {isSuccess ? "\u2713" : "\u2717"}
               </span>
             ) : (
-              <span className="text-zinc-400 animate-pulse">{"\u2022"}</span>
+              <span className="text-muted-foreground animate-pulse">{"\u2022"}</span>
             )}
             <span className="font-medium">{toolLabel}</span>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="px-3 pb-2 text-xs">
+            <div className="px-3 pb-2 text-badge">
               <CodeArtifact code={JSON.stringify(inv.args, null, 2)} language="json" showOpenInPanel={!!onOpenArtifact} onOpenInPanel={onOpenArtifact} />
               {inv.result != null && (
                 <div className="mt-1">
@@ -823,28 +973,28 @@ function ToolResultCard({
 
       {/* preview_skill result card */}
       {isComplete && isSuccess && inv.toolName === "preview_skill" && parsedResult?.preview && (
-        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 space-y-1.5">
+        <div className="rounded-md border border-info-border bg-info-bg p-3 space-y-1.5">
           <div className="flex items-center gap-2">
-            <span className="text-blue-600 text-sm font-medium">技能预览</span>
-            <Badge variant="secondary" className="text-xs">
+            <span className="text-primary text-caption font-medium">技能预览</span>
+            <Badge variant="secondary" className="text-badge">
               {parsedResult.preview.skill_name}
             </Badge>
           </div>
           {parsedResult.preview.clinical_intent && (
-            <p className="text-xs text-zinc-600">
+            <p className="text-badge text-muted-foreground">
               用途：{parsedResult.preview.clinical_intent}
             </p>
           )}
           {parsedResult.preview.fields_summary && (
-            <div className="text-xs text-zinc-500">
-              <p className="font-medium text-zinc-600 mb-0.5">输入字段：</p>
+            <div className="text-badge text-muted-foreground">
+              <p className="font-medium text-foreground mb-0.5">输入字段：</p>
               <pre className="whitespace-pre-wrap">{parsedResult.preview.fields_summary}</pre>
             </div>
           )}
           {parsedResult.preview.prompt_preview && (
-            <div className="text-xs text-zinc-500">
-              <p className="font-medium text-zinc-600 mb-0.5">Prompt 预览：</p>
-              <p className="bg-white/60 rounded px-2 py-1 font-mono">
+            <div className="text-badge text-muted-foreground">
+              <p className="font-medium text-foreground mb-0.5">提示词预览：</p>
+              <p className="bg-card rounded-md px-2 py-1 font-mono">
                 {parsedResult.preview.prompt_preview}
               </p>
             </div>
@@ -854,45 +1004,45 @@ function ToolResultCard({
 
       {/* test_skill_prompt result card */}
       {isComplete && inv.toolName === "test_skill_prompt" && parsedResult && (
-        <div className={`rounded-lg border p-3 space-y-1.5 ${
-          isSuccess ? "border-green-200 bg-green-50" : "border-yellow-200 bg-yellow-50"
+        <div className={`rounded-md border p-3 space-y-1.5 ${
+          isSuccess ? "border-success-border bg-success-bg" : "border-warning-border bg-warning-bg"
         }`}>
           <div className="flex items-center gap-2">
-            <span className={`text-sm font-medium ${isSuccess ? "text-green-600" : "text-yellow-600"}`}>
+            <span className={`text-caption font-medium ${isSuccess ? "text-success-fg" : "text-warning-fg"}`}>
               {isSuccess ? "测试结果" : "测试失败"}
             </span>
             {isSuccess && parsedResult.usage?.total_tokens && (
-              <Badge variant="secondary" className="text-xs">
+              <Badge variant="secondary" className="text-badge">
                 {parsedResult.usage.total_tokens} tokens
               </Badge>
             )}
           </div>
           {isSuccess && parsedResult.output ? (
-            <div className="text-xs bg-white/60 rounded p-2 max-h-[300px] overflow-y-auto">
+            <div className="text-badge bg-card rounded-md p-2 max-h-[300px] overflow-y-auto">
               <MarkdownRenderer content={parsedResult.output} />
             </div>
           ) : parsedResult.error ? (
-            <p className="text-xs text-yellow-700">{parsedResult.error}</p>
+            <p className="text-badge text-warning-fg">{parsedResult.error}</p>
           ) : null}
         </div>
       )}
 
       {/* update_skill_prompt result card */}
       {isComplete && isSuccess && inv.toolName === "update_skill_prompt" && parsedResult && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-1">
+        <div className="rounded-md border border-success-border bg-success-bg p-3 space-y-1">
           <div className="flex items-center gap-2">
-            <span className="text-green-600 text-sm font-medium">版本已更新</span>
+            <span className="text-success-fg text-caption font-medium">版本已更新</span>
             {parsedResult.version_label && (
-              <Badge variant="secondary" className="text-xs">
+              <Badge variant="secondary" className="text-badge">
                 {parsedResult.version_label}
               </Badge>
             )}
           </div>
           {hasEditor && (
-            <p className="text-xs text-zinc-500">右侧编辑器已同步最新版本</p>
+            <p className="text-badge text-muted-foreground">右侧编辑器已同步最新版本</p>
           )}
           {warnings.length > 0 && (
-            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1.5 text-xs text-warning-fg space-y-1">
+            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1.5 text-badge text-warning-fg space-y-1">
               {warnings.map((warning: string, index: number) => (
                 <div key={index}>⚠ {warning}</div>
               ))}
@@ -903,36 +1053,36 @@ function ToolResultCard({
 
       {/* create_skill_from_chat success card */}
       {isComplete && isSuccess && inv.toolName === "create_skill_from_chat" && parsedResult && (
-        <div className="rounded-lg border border-green-200 bg-green-50 p-3 space-y-2">
+        <div className="rounded-md border border-success-border bg-success-bg p-3 space-y-2">
           <div className="flex items-center gap-2">
-            <span className="text-green-600 text-sm font-medium">
+            <span className="text-success-fg text-caption font-medium">
               技能创建成功
             </span>
-            <Badge variant="secondary" className="text-xs">
+            <Badge variant="secondary" className="text-badge">
               {parsedResult.skill_name}
             </Badge>
           </div>
           {parsedResult.activation_hint && (
-            <p className="text-xs text-zinc-500">
+            <p className="text-badge text-muted-foreground">
               {parsedResult.activation_hint}
             </p>
           )}
           {warnings.length > 0 && (
-            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1.5 text-xs text-warning-fg space-y-1">
+            <div className="rounded-md border border-warning-border bg-warning-bg px-2 py-1.5 text-badge text-warning-fg space-y-1">
               {warnings.map((warning: string, index: number) => (
                 <div key={index}>⚠ {warning}</div>
               ))}
             </div>
           )}
           {hasEditor ? (
-            <div className="flex items-center gap-2 text-xs text-zinc-500">
+            <div className="flex items-center gap-2 text-badge text-muted-foreground">
               <span>右侧编辑器已就绪</span>
               <span>·</span>
               <a
-                href={parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`}
+                href={buildPromptEditorHrefWithReturn(studioReturnHref, parsedResult.skill_id, parsedResult.editor_url)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-zinc-600 hover:text-zinc-800 underline"
+                className="text-foreground hover:text-primary underline"
               >
                 新标签页打开完整编辑器
               </a>
@@ -940,11 +1090,8 @@ function ToolResultCard({
           ) : (
             <Button
               size="sm"
-              className="h-7 text-xs mt-1"
-              onClick={() => window.open(
-                parsedResult.editor_url || `/skill-studio/prompt/${parsedResult.skill_id}`,
-                "_blank"
-              )}
+              className="h-7 text-badge mt-1"
+              onClick={() => window.open(buildPromptEditorHrefWithReturn(studioReturnHref, parsedResult.skill_id, parsedResult.editor_url), "_blank")}
             >
               进入编辑器
             </Button>

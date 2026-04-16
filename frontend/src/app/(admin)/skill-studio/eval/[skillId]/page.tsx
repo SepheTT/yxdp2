@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
@@ -49,6 +49,12 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+  withStudioEvalContext,
+} from "@/lib/skill-studio-navigation";
 
 type AssertionDraft = { text: string; weight: number };
 
@@ -66,21 +72,21 @@ function EvalStatCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "info"
             ? "border-info/30 bg-info/5"
-            : "border-border/70 bg-background/80",
+            : "border-border-faint bg-background",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">
+      <div className="text-badge font-medium tracking-wide text-muted-foreground">
         {label}
       </div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
         {value}
       </div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">
         {hint}
       </div>
     </div>
@@ -90,7 +96,14 @@ function EvalStatCard({
 export default function EvalConfigPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const skillId = params.skillId as string;
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const editorHref = normalizeStudioEditorHref(skillId, searchParams.get("editorHref"));
+
+  function buildEvalHref(path: string): string {
+    return withStudioEvalContext(path, skillId, studioReturnHref, editorHref);
+  }
 
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
@@ -239,7 +252,7 @@ export default function EvalConfigPage() {
       setIterations(its);
       // Navigate to the iteration detail
       router.push(
-        `/skill-studio/eval/${skillId}/iterations/${result.iteration_id}`
+        buildEvalHref(`/skill-studio/eval/${skillId}/iterations/${result.iteration_id}`)
       );
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : "启动评测失败");
@@ -253,7 +266,7 @@ export default function EvalConfigPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
+            { label: "创作中心", href: studioReturnHref },
             { label: "评测工作台" },
           ]}
         />
@@ -276,33 +289,33 @@ export default function EvalConfigPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "创作中心", href: studioReturnHref },
           { label: "评测工作台" },
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(14,165,233,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
-                  onClick={() => router.push(`/skill-studio/prompt/${skillId}`)}
+                  className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                  onClick={() => router.push(editorHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>
-                <Badge variant="outline" className="bg-background/70">
+                <Badge variant="outline">
                   Eval Studio
                 </Badge>
                 {publishedVersion ? (
-                  <Badge variant="secondary" className="bg-background/80">
+                  <Badge variant="secondary">
                     已发布 {publishedVersion.version_label}
                   </Badge>
                 ) : null}
                 {latestIteration ? (
-                  <Badge variant="secondary" className="bg-background/80">
+                  <Badge variant="secondary">
                     最近迭代 #{latestIteration.iteration_number}
                   </Badge>
                 ) : null}
@@ -318,9 +331,9 @@ export default function EvalConfigPage() {
               </div>
             </div>
 
-            <div className="rounded-3xl border border-border/70 bg-background/85 p-4 shadow-sm">
+            <div className="rounded-lg border border-border-faint bg-background p-4 shadow-sm">
               <div className="space-y-3">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   当前评测版本
                 </div>
                 <Select value={selectedVersionId} onValueChange={setSelectedVersionId}>
@@ -340,7 +353,7 @@ export default function EvalConfigPage() {
                   <Button
                     variant="outline"
                     onClick={() =>
-                      router.push(`/skill-studio/eval/${skillId}/benchmark`)
+                      router.push(buildEvalHref(`/skill-studio/eval/${skillId}/benchmark`))
                     }
                   >
                     <BarChart3 className="mr-1.5 h-4 w-4" />
@@ -425,14 +438,14 @@ export default function EvalConfigPage() {
                 {cases.map((c, idx) => (
                   <div
                     key={c.case_id}
-                    className="rounded-2xl border border-border/70 bg-background/90 p-4 shadow-sm"
+                    className="rounded-lg border border-border-faint bg-background p-4 shadow-sm"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1">
-                        <div className="text-sm font-semibold text-foreground">
+                        <div className="text-caption font-semibold text-foreground">
                           #{idx + 1} {c.case_name}
                         </div>
-                        <p className="line-clamp-3 text-xs leading-5 text-muted-foreground">
+                        <p className="line-clamp-3 text-badge leading-5 text-muted-foreground">
                           输入: {c.input_text}
                         </p>
                       </div>
@@ -460,7 +473,7 @@ export default function EvalConfigPage() {
                     {c.assertions?.length > 0 ? (
                       <div className="mt-3 flex flex-wrap gap-1.5">
                         {c.assertions.map((a, i) => (
-                          <Badge key={i} variant="outline" className="text-xs">
+                          <Badge key={i} variant="outline" className="text-badge">
                             {a.text}
                           </Badge>
                         ))}
@@ -486,7 +499,7 @@ export default function EvalConfigPage() {
               />
             ) : (
               <div className="space-y-3">
-                <div className="hidden grid-cols-[72px_1fr_110px_110px_88px] gap-3 px-3 text-xs font-medium text-muted-foreground md:grid">
+                <div className="hidden grid-cols-[72px_1fr_110px_110px_88px] gap-3 px-3 text-badge font-medium text-muted-foreground md:grid">
                   <span>轮次</span>
                   <span>版本</span>
                   <span>通过率</span>
@@ -502,7 +515,7 @@ export default function EvalConfigPage() {
                   return (
                     <div
                       key={it.iteration_id}
-                      className="grid gap-3 rounded-2xl border border-border/70 bg-background/90 px-4 py-3 shadow-sm md:grid-cols-[72px_1fr_110px_110px_88px] md:items-center"
+                      className="grid gap-3 rounded-lg border border-border-faint bg-background px-4 py-3 shadow-sm md:grid-cols-[72px_1fr_110px_110px_88px] md:items-center"
                     >
                       <div className="text-sm font-mono text-foreground">
                         #{it.iteration_number}
@@ -511,7 +524,7 @@ export default function EvalConfigPage() {
                         <div className="truncate text-sm font-medium text-foreground">
                           {versionLabel}
                         </div>
-                        <div className="text-xs text-muted-foreground md:hidden">
+                        <div className="text-badge text-muted-foreground md:hidden">
                           {passRate != null
                             ? `通过率 ${(passRate * 100).toFixed(0)}%`
                             : "尚未生成通过率"}
@@ -532,7 +545,7 @@ export default function EvalConfigPage() {
                           className="h-8"
                           onClick={() =>
                             router.push(
-                              `/skill-studio/eval/${skillId}/iterations/${it.iteration_id}`,
+                              buildEvalHref(`/skill-studio/eval/${skillId}/iterations/${it.iteration_id}`),
                             )
                           }
                         >

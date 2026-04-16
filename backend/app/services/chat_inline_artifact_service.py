@@ -58,7 +58,12 @@ def _format_size_label(size_bytes: int) -> str:
 
 def build_skill_output_summary(*, artifact_type: str, size_bytes: int) -> str:
     type_label = "HTML" if artifact_type == "html" else artifact_type.upper()
-    return f"[技能已生成 {type_label} 输出，约 {_format_size_label(size_bytes)}]"
+    size_label = _format_size_label(size_bytes)
+    return (
+        f"[技能已成功生成 {type_label} 产物（约 {size_label}），产物已直接展示给用户。"
+        "请在下一条消息中简要说明已完成，不要重复调用同一技能，也不要尝试输出产物内容——"
+        "UI 已经显示，重复调用只会浪费资源。]"
+    )
 
 
 def _filter_response_artifacts(
@@ -127,6 +132,170 @@ def persist_stdout_html_artifact(run_id: str, html_text: str, *, title: str) -> 
         "size_bytes": len(html_bytes),
         "source": "stdout_html",
     }
+
+
+def _guess_run_file_content_type(rel_path: str) -> str:
+    lower = rel_path.lower()
+    if lower.endswith(".html") or lower.endswith(".htm"):
+        return "html"
+    if lower.endswith(".md") or lower.endswith(".markdown"):
+        return "markdown"
+    if lower.endswith(".txt"):
+        return "text"
+    return "code"
+
+
+def bridge_run_artifacts_to_session(
+    conn,
+    *,
+    session_id: str,
+    user_id: str,
+    run_id: str,
+    skill_name: str,
+    tool_result_payload: dict[str, Any],
+    tool_call_message_id: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Write run_skill outputs into session_artifacts + artifact_versions.
+
+    No feature flag here — JOB path indexing is "always on" from Phase 1.
+    Returns a list of ArtifactMeta dicts (shape aligned with ArtifactMeta Pydantic model).
+    """
+    from app.services.session_artifact_service import (
+        append_artifact_id_to_message,
+        create_artifact,
+        derive_artifact_capabilities,
+        is_artifact_editable,
+        OUTPUT_PSEUDO_PATH,
+    )
+    from app.services.chat_artifact_metrics import emit_artifact_metric
+
+    metas: list[dict[str, Any]] = []
+    if not run_id:
+        return metas
+
+    persisted_ids: list[str] = []
+
+    def _persist(
+        *,
+        content_type: str,
+        title: str,
+        path: Optional[str],
+        size_bytes: Optional[int],
+        language: Optional[str] = None,
+    ) -> None:
+        previewable, editable = derive_artifact_capabilities(content_type, path)
+        try:
+            row = create_artifact(
+                conn,
+                session_id=session_id,
+                user_id=user_id,
+                source_type="job_run",
+                source_run_id=run_id,
+                source_artifact_path=path,
+                title=title,
+                content_type=content_type,
+                language=language,
+                size_bytes=size_bytes,
+                editable=editable,
+                previewable=previewable,
+            )
+        except Exception:
+            logger.exception(
+                "bridge_run_artifacts: create_artifact failed (run=%s path=%s)",
+                run_id, path,
+            )
+            emit_artifact_metric(
+                "job_run_indexing_error_total",
+                tags={"source": "from_run_output" if path in (None, OUTPUT_PSEUDO_PATH) else "from_run_file"},
+                user_id=user_id,
+                session_id=session_id,
+            )
+            return
+        if not row or not row.get("artifact_id"):
+            return
+        persisted_ids.append(row["artifact_id"])
+        emit_artifact_metric(
+            "job_run_indexing_total",
+            tags={"source": "from_run_output" if path in (None, OUTPUT_PSEUDO_PATH) else "from_run_file"},
+            user_id=user_id,
+            session_id=session_id,
+        )
+        metas.append({
+            "artifact_id": row["artifact_id"],
+            "title": row.get("title") or title,
+            "content_type": row.get("content_type") or content_type,
+            "current_version": int(row.get("current_version") or 1),
+            "editable": is_artifact_editable(row),
+            "source_type": "job_run",
+        })
+
+    # 1) file-type artifacts (artifact_file / stdout_html / artifacts[])
+    inline = tool_result_payload.get("inline_artifact")
+    if isinstance(inline, dict) and inline.get("kind") == "stored_html":
+        _persist(
+            content_type="html",
+            title=str(inline.get("title") or f"{skill_name} 输出"),
+            path=str(inline.get("filename") or "_chat_output.html"),
+            size_bytes=(int(inline["size_bytes"]) if isinstance(inline.get("size_bytes"), (int, float)) else None),
+        )
+
+    for art in (tool_result_payload.get("artifacts") or []):
+        rel_path = str(art.get("path") or art.get("name") or "").strip()
+        if not rel_path:
+            continue
+        ctype = _guess_run_file_content_type(rel_path)
+        title_val = str(art.get("name") or art.get("path") or skill_name)
+        size_val = art.get("size_bytes")
+        _persist(
+            content_type=ctype,
+            title=title_val,
+            path=rel_path,
+            size_bytes=(int(size_val) if isinstance(size_val, (int, float)) else None),
+        )
+
+    # 2) primary text output (when no file artifact OR when output is a substantial document)
+    output_text = str(tool_result_payload.get("output") or "")
+    output_format = str(tool_result_payload.get("output_format") or "").lower()
+    original_format = str(tool_result_payload.get("original_output_format") or "").lower()
+    # When an HTML/Markdown stored_html/file artifact is already persisted above,
+    # avoid double-indexing the same content as __output__.
+    has_file_artifact = bool(
+        (isinstance(inline, dict) and inline.get("kind") == "stored_html")
+        or (tool_result_payload.get("artifacts") or [])
+    )
+    if (
+        output_text
+        and not has_file_artifact
+        and (
+            output_format in {"html", "markdown"}
+            or original_format in {"html", "markdown"}
+            or len(output_text) > 200
+        )
+    ):
+        content_type = (
+            "html" if output_format == "html" or original_format == "html"
+            else "markdown" if output_format == "markdown" or original_format == "markdown"
+            else "text"
+        )
+        _persist(
+            content_type=content_type,
+            title=f"{skill_name} 输出",
+            path=None,  # → OUTPUT_PSEUDO_PATH
+            size_bytes=len(output_text.encode("utf-8")),
+        )
+
+    # 3) optional association with the tool_call message
+    if tool_call_message_id and persisted_ids:
+        for aid in persisted_ids:
+            try:
+                append_artifact_id_to_message(conn, tool_call_message_id, aid)
+            except Exception:
+                logger.exception(
+                    "bridge_run_artifacts: append_artifact_id_to_message failed "
+                    "(msg=%s art=%s)", tool_call_message_id, aid,
+                )
+
+    return metas
 
 
 def build_skill_tool_result(

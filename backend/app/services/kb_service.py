@@ -5,11 +5,16 @@ import logging
 import re
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
-from arq.constants import default_queue_name, health_check_key_suffix
+try:
+    from arq.constants import default_queue_name, health_check_key_suffix
+except Exception:  # pragma: no cover - optional worker dependency in local/unit test envs
+    default_queue_name = "arq:queue"
+    health_check_key_suffix = ":health-check"
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.storage import require_local_path, resolve_file_reference_path
 
 logger = logging.getLogger(__name__)
 from app.parsing.chunker import chunk_pages, chunk_text
@@ -290,15 +295,15 @@ def _index_document_chunks(
     conn,
     *,
     doc_id: str,
-    stored_path: str,
+    stored_path: str | None = None,
+    file_row: Optional[dict[str, Any]] = None,
     parsed: Optional[ParseResult] = None,
 ) -> int:
-    from app.core.config import normalize_stored_path
-    stored_path = normalize_stored_path(stored_path)
     doc_row = fetch_one(
         conn,
         """SELECT doc_title, COALESCE(version_label, 'uploaded') AS doc_version,
-                  visibility_scope, owner_user_id, source_file_id, doc_type, parse_strategy
+                  visibility_scope, owner_user_id, source_file_id, source_channel,
+                  doc_type, parse_strategy
            FROM kb_documents WHERE doc_id = %s""",
         (doc_id,),
     )
@@ -309,13 +314,25 @@ def _index_document_chunks(
     vis_scope = str((doc_row or {}).get("visibility_scope") or "user")
     owner_uid = (doc_row or {}).get("owner_user_id")
     source_fid = (doc_row or {}).get("source_file_id")
-    # Resolve folder_id from files table if available
-    folder_id = None
-    if source_fid:
-        file_row = fetch_one(conn, "SELECT folder_id FROM files WHERE file_id = %s", (source_fid,))
-        folder_id = (file_row or {}).get("folder_id")
+    # Resolve file storage metadata if available
+    resolved_file_row = dict(file_row or {})
+    if source_fid and not resolved_file_row:
+        fetched_file_row = fetch_one(
+            conn,
+            "SELECT folder_id, storage_backend, storage_key, stored_path FROM files WHERE file_id = %s",
+            (source_fid,),
+        )
+        resolved_file_row = dict(fetched_file_row or {})
+    folder_id = resolved_file_row.get("folder_id")
 
-    result = parsed or parse_document(Path(stored_path))
+    if resolved_file_row and (resolved_file_row.get("storage_key") or resolved_file_row.get("stored_path")):
+        resolved_path = require_local_path(resolved_file_row)
+    elif stored_path:
+        resolved_path = resolve_file_reference_path(stored_path)
+    else:
+        raise ValueError(f"doc_id {doc_id} has no resolvable source file")
+
+    result = parsed or parse_document(resolved_path)
     chunks = _build_document_chunks(doc_id, result)
     if not chunks:
         # Keep the retrieval chain stable even when parsing is unavailable.
@@ -355,6 +372,7 @@ def _index_document_chunks(
         doc_type=doc_type,
         chunk_count=len(chunks),
         is_skill_bound=bool(bound_row),
+        source_channel=(doc_row or {}).get("source_channel"),
     )
 
     index_status = "success"
@@ -408,13 +426,15 @@ def create_kb_document(
 ) -> str:
     file_row = fetch_one(
         conn,
-        "SELECT file_id, stored_path, visibility_scope, owner_user_id, source_channel FROM files WHERE file_id = %s",
+        """SELECT file_id, original_name, storage_backend, storage_key, stored_path,
+                  visibility_scope, owner_user_id, source_channel
+           FROM files WHERE file_id = %s""",
         (file_id,),
     )
     if not file_row:
         raise ValueError("file_id not found")
 
-    parsed = parse_document(Path(file_row["stored_path"]))
+    parsed = parse_document(require_local_path(file_row))
 
     doc_id = str(uuid.uuid4())
     execute(
@@ -448,7 +468,7 @@ def create_kb_document(
             False,
         ),
     )
-    _index_document_chunks(conn, doc_id=doc_id, stored_path=file_row["stored_path"], parsed=parsed)
+    _index_document_chunks(conn, doc_id=doc_id, file_row=file_row, parsed=parsed)
     return doc_id
 
 
@@ -470,7 +490,9 @@ def create_kb_document_async(
     """
     file_row = fetch_one(
         conn,
-        "SELECT file_id, stored_path, visibility_scope, owner_user_id, source_channel FROM files WHERE file_id = %s",
+        """SELECT file_id, original_name, storage_backend, storage_key, stored_path,
+                  visibility_scope, owner_user_id, source_channel
+           FROM files WHERE file_id = %s""",
         (file_id,),
     )
     if not file_row:
@@ -478,8 +500,13 @@ def create_kb_document_async(
 
     # Determine parse_strategy for PDF files
     parse_strategy = None
-    stored_path = file_row.get("stored_path") or ""
-    if stored_path.lower().endswith(".pdf"):
+    storage_ref = str(
+        file_row.get("storage_key")
+        or file_row.get("stored_path")
+        or file_row.get("original_name")
+        or ""
+    )
+    if storage_ref.lower().endswith(".pdf"):
         from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
         parse_strategy = get_kb_default_pdf_parse_strategy(conn)
 
@@ -1385,9 +1412,12 @@ def list_skill_bindings(conn, skill_id: str) -> list[dict]:
         SELECT skb.binding_id, skb.skill_id, skb.doc_id,
                skb.binding_scope, skb.enabled, skb.priority, skb.created_at,
                skb.binding_role,
-               d.doc_title, d.doc_type, d.version_label, d.index_status
+               d.doc_title, d.doc_type, d.version_label, d.index_status,
+               f.folder_id, lf.folder_name
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
+        LEFT JOIN files f ON f.file_id = d.source_file_id
+        LEFT JOIN library_folders lf ON lf.folder_id = f.folder_id
         WHERE skb.skill_id = %s
         ORDER BY skb.priority DESC, skb.created_at DESC
         """,

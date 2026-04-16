@@ -2,6 +2,7 @@ type BaseNavItem = {
   title: string
   badge?: string
   icon?: React.ElementType
+  collapseSidebarOnClick?: boolean
 }
 
 type NavLink = BaseNavItem & {

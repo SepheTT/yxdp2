@@ -10,11 +10,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, get_conn, init_db, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, init_db, utc_now_iso
 from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.schemas.reviews import CreateReviewRequest
 from app.services.bootstrap import ensure_seed_data
 from app.services.review_service import create_review
+
+_TEST_FIXTURE_OWNER = "test-phase1-fixture"
 
 
 class Phase1WorkflowTests(unittest.TestCase):
@@ -27,18 +29,59 @@ class Phase1WorkflowTests(unittest.TestCase):
         os.environ["STORAGE_ROOT"] = str(root / "storage")
         get_settings.cache_clear()
 
+        self._created_file_ids: list[str] = []
+
         init_db()
         with get_conn() as conn:
             ensure_seed_data(conn)
             conn.commit()
 
     def tearDown(self) -> None:
-        if self._orig_mock is None:
-            os.environ.pop("LLM_MOCK_MODE", None)
-        else:
-            os.environ["LLM_MOCK_MODE"] = self._orig_mock
-        get_settings.cache_clear()
-        self.tmp_dir.cleanup()
+        try:
+            self._cleanup_fixture_rows()
+        finally:
+            if self._orig_mock is None:
+                os.environ.pop("LLM_MOCK_MODE", None)
+            else:
+                os.environ["LLM_MOCK_MODE"] = self._orig_mock
+            get_settings.cache_clear()
+            self.tmp_dir.cleanup()
+
+    def _cleanup_fixture_rows(self) -> None:
+        # Cascade-delete review_cases / runs / findings / audit_runs that
+        # reference the test fixture files, then the files themselves.
+        # Tests use a shared PostgreSQL DB, so without this they accumulate
+        # orphan rows across runs.
+        if not self._created_file_ids:
+            return
+        with get_conn() as conn:
+            case_ids = [
+                r["case_id"] for r in fetch_all(
+                    conn,
+                    "SELECT DISTINCT case_id FROM review_case_files WHERE file_id = ANY(%s)",
+                    (self._created_file_ids,),
+                )
+            ]
+            run_ids = [
+                r["run_id"] for r in fetch_all(
+                    conn,
+                    "SELECT run_id FROM review_runs WHERE case_id = ANY(%s)",
+                    (case_ids,),
+                )
+            ] if case_ids else []
+            for table, where, params in (
+                ("findings", "run_id = ANY(%s)", (run_ids,)),
+                ("audit_runs", "run_id = ANY(%s)", (run_ids,)),
+                ("case_structured_facts", "case_id = ANY(%s)", (case_ids,)),
+                ("review_runs", "case_id = ANY(%s)", (case_ids,)),
+                ("review_case_files", "case_id = ANY(%s)", (case_ids,)),
+                ("review_cases", "case_id = ANY(%s)", (case_ids,)),
+                ("files", "file_id = ANY(%s)", (self._created_file_ids,)),
+            ):
+                if not params[0]:
+                    continue
+                execute(conn, f"DELETE FROM {table} WHERE {where}", params)
+            conn.commit()
 
     def _insert_file(self, name: str, content: str) -> str:
         file_id = str(uuid.uuid4())
@@ -50,11 +93,29 @@ class Phase1WorkflowTests(unittest.TestCase):
         with get_conn() as conn:
             execute(
                 conn,
-                "INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
-                (file_id, name, str(path), "sha", path.stat().st_size, utc_now_iso()),
+                """
+                INSERT INTO files(
+                  file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+                  file_sha256, file_size_bytes, owner_user_id, source_channel, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    file_id,
+                    name,
+                    str(path),
+                    "local",
+                    f"uploads/{file_id}.pdf",
+                    "available",
+                    "sha",
+                    path.stat().st_size,
+                    _TEST_FIXTURE_OWNER,
+                    "test_fixture",
+                    utc_now_iso(),
+                ),
             )
             conn.commit()
 
+        self._created_file_ids.append(file_id)
         return file_id
 
     def test_success_normal_outcome(self) -> None:

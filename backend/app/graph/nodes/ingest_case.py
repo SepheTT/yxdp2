@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import logging
+import sys
+
 from app.graph.state import GraphState
+
+_logger = logging.getLogger(__name__)
 
 
 REVIEW_TYPE_SET = {
@@ -8,12 +13,26 @@ REVIEW_TYPE_SET = {
     "pneumonia_medication_review",
     "ppi_medication_review",
     "antibiotic_medication_review",
+    "medication_analysis_case_review",
+    "chart_qc_case_review",
 }
 
 
 def ingest_case(state: GraphState) -> GraphState:
     flags = state.setdefault("flags", {})
     errors = state.setdefault("errors", [])
+
+    rt = state.get("review_types")
+    msg = (
+        f"[INGEST_DEBUG] run_id={state.get('run_id')} "
+        f"review_types={rt!r} "
+        f"set={sorted(REVIEW_TYPE_SET)} "
+        f"set_len={len(REVIEW_TYPE_SET)} "
+        f"chart_qc_in_set={'chart_qc_case_review' in REVIEW_TYPE_SET} "
+        f"module_file={__file__}"
+    )
+    _logger.warning(msg)
+    print(msg, flush=True, file=sys.stderr)
 
     if not state.get("files"):
         flags["blocked"] = True

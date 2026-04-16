@@ -48,7 +48,7 @@ def _cosine_similarity(a: list[float], b: list[float]) -> float:
 def semantic_chunk(
     text: str,
     *,
-    max_chunk_tokens: int = 256,
+    max_chunk_tokens: int = 1024,
     similarity_threshold: float = 0.5,
     min_chunk_chars: int = 60,
     embed_fn: Any | None = None,
@@ -224,7 +224,7 @@ def semantic_chunk_pages(
     pages: list[dict[str, Any]],
     *,
     chunk_prefix: str = "chunk",
-    max_chunk_tokens: int = 256,
+    max_chunk_tokens: int = 1024,
     similarity_threshold: float = 0.5,
     min_chunk_chars: int = 60,
 ) -> list[dict[str, Any]]:

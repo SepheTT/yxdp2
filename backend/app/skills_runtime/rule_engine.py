@@ -9,6 +9,8 @@ REVIEW_TYPE_LABELS: dict[str, str] = {
     "pneumonia_medication_review": "肺炎用药分析",
     "ppi_medication_review": "PPI 用药分析",
     "antibiotic_medication_review": "抗菌药用药分析",
+    "medication_analysis_case_review": "全量用药分析",
+    "chart_qc_case_review": "病历质控",
 }
 
 
@@ -17,6 +19,8 @@ REVIEW_TYPE_FOCUS: dict[str, list[str]] = {
     "pneumonia_medication_review": ["肺炎", "感染", "抗菌药", "培养", "药敏", "PCT", "CRP", "影像"],
     "ppi_medication_review": ["PPI", "质子泵", "奥美拉唑", "泮托拉唑", "上消化道", "应激", "出血风险"],
     "antibiotic_medication_review": ["抗菌药", "培养", "药敏", "降阶", "疗程", "肾功能", "肝功能", "感染指标"],
+    "medication_analysis_case_review": ["用药", "适应证", "禁忌证", "剂量", "疗程", "检验", "风险"],
+    "chart_qc_case_review": ["病历", "文书", "主诉", "现病史", "过敏史", "完整性", "规范"],
 }
 
 SEVERITY_TO_RISK = {
@@ -467,19 +471,58 @@ def _rule_flag_hit(rule_text: str, clinical_flags: dict[str, Any]) -> bool:
 
 def _build_rule_corpus(patient_facts: dict[str, Any]) -> str:
     profile = patient_facts.get("document_profile") or {}
+    diagnoses = _patient_diagnoses(patient_facts)
+    medication_names = _patient_medication_names(patient_facts)
+    course_events = _patient_course_events(patient_facts)
     sections = (
-        list(profile.get("diagnoses") or [])
-        + list(profile.get("medication_names") or [])
+        diagnoses
+        + medication_names
         + list(profile.get("medication_lines") or [])
         + list(profile.get("lab_lines") or [])
         + list(profile.get("vital_lines") or [])
         + list(profile.get("imaging_lines") or [])
-        + list(profile.get("course_events") or [])
+        + course_events
         + [str(patient_facts.get("chief_complaint") or "")]
         + [str(patient_facts.get("known_allergies") or "")]
         + [str(item) for item in (patient_facts.get("comorbidities") or [])]
     )
     return " ".join(str(item or "") for item in sections).lower()
+
+
+def _patient_diagnoses(patient_facts: dict[str, Any]) -> list[str]:
+    profile = patient_facts.get("document_profile") or {}
+    values = patient_facts.get("diagnoses") or profile.get("diagnoses") or []
+    return [str(item).strip() for item in values if str(item).strip()]
+
+
+def _patient_medication_names(patient_facts: dict[str, Any]) -> list[str]:
+    profile = patient_facts.get("document_profile") or {}
+    values: list[str] = []
+    for item in patient_facts.get("medications") or []:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+        else:
+            name = str(item or "").strip()
+        if name:
+            values.append(name)
+    values.extend(str(item).strip() for item in (profile.get("medication_names") or []) if str(item).strip())
+    return _canonicalize_medications(values)
+
+
+def _patient_course_events(patient_facts: dict[str, Any]) -> list[str]:
+    profile = patient_facts.get("document_profile") or {}
+    values: list[str] = []
+    for item in patient_facts.get("course_events") or []:
+        if isinstance(item, dict):
+            time = str(item.get("time") or "").strip()
+            event = str(item.get("event") or "").strip()
+            merged = " ".join(part for part in [time, event] if part).strip()
+        else:
+            merged = str(item or "").strip()
+        if merged:
+            values.append(merged)
+    values.extend(str(item).strip() for item in (profile.get("course_events") or []) if str(item).strip())
+    return _dedupe(values)
 
 
 def _run_compiled_skill_rules(
@@ -495,13 +538,12 @@ def _run_compiled_skill_rules(
 
     findings: list[dict[str, Any]] = []
     corpus = _build_rule_corpus(patient_facts)
-    profile = patient_facts.get("document_profile") or {}
     clinical_flags = patient_facts.get("clinical_flags") or {}
     coverage = _profile_coverage(patient_facts)
     coverage_summary = _coverage_summary(coverage)
-    diagnosis_summary = _summarize_list([str(item) for item in (profile.get("diagnoses") or [])], limit=3) or "未识别到明确诊断条目"
-    course_summary = _summarize_list([str(item) for item in (profile.get("course_events") or [])], limit=3) or "病程时间线信息有限"
-    medication_names = _canonicalize_medications([str(item) for item in (profile.get("medication_names") or [])])
+    diagnosis_summary = _summarize_list(_patient_diagnoses(patient_facts), limit=3) or "未识别到明确诊断条目"
+    course_summary = _summarize_list(_patient_course_events(patient_facts), limit=3) or "病程时间线信息有限"
+    medication_names = _patient_medication_names(patient_facts)
     medication_summary = _summarize_list(medication_names, limit=5) or "未识别到明确药名"
     rule_index = start_index
     seen_rule_ids: set[str] = set()
@@ -607,11 +649,11 @@ def run_rules(
     coverage_summary = _coverage_summary(coverage)
     document_profile = patient_facts.get("document_profile") or {}
     clinical_flags = patient_facts.get("clinical_flags") or {}
-    diagnosis_summary = _summarize_list(list(document_profile.get("diagnoses") or []), limit=3) or "未识别到明确诊断条目"
-    medication_names = _canonicalize_medications([str(item) for item in (document_profile.get("medication_names") or [])])[:12]
+    diagnosis_summary = _summarize_list(_patient_diagnoses(patient_facts), limit=3) or "未识别到明确诊断条目"
+    medication_names = _patient_medication_names(patient_facts)[:12]
     medication_summary = _summarize_list(medication_names, limit=5) or "未识别到明确药名"
     medication_lines = [str(item) for item in (document_profile.get("medication_lines") or [])]
-    course_summary = _summarize_list(list(document_profile.get("course_events") or []), limit=2) or "病程时间线信息有限"
+    course_summary = _summarize_list(_patient_course_events(patient_facts), limit=2) or "病程时间线信息有限"
     allergy_raw = str(patient_facts.get("known_allergies") or "").strip()
     allergy_summary = allergy_raw or "未见明确过敏记录"
     comorbidity_summary = _summarize_list([str(item) for item in (patient_facts.get("comorbidities") or [])], limit=4) or "未识别"

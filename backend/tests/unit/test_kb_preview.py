@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import mimetypes
 import sys
+import tempfile
 import types
 import unittest
 import urllib.parse
@@ -272,26 +273,22 @@ class TestGetKbDocumentChunks(unittest.TestCase):
 class TestDownloadKbDocument(unittest.TestCase):
     """Test GET /kb/documents/{doc_id}/download."""
 
-    @patch("app.api.v1.kb.Path")
-    @patch("app.api.v1.kb.normalize_stored_path", return_value="/storage/uploads/test.pdf")
     @patch("app.api.v1.kb.fetch_one")
-    def test_download_success(self, mock_fetch_one, mock_norm, mock_path_cls):
+    def test_download_success(self, mock_fetch_one):
         """File exists → FileResponse with Content-Disposition."""
         mock_fetch_one.side_effect = [
             {"doc_id": "d1", "source_file_id": "f1"},
-            {"stored_path": "/old/uploads/test.pdf", "original_name": "测试文档.pdf"},
+            {"storage_backend": "local", "storage_key": "uploads/test.pdf", "stored_path": "/old/uploads/test.pdf", "original_name": "测试文档.pdf"},
         ]
-        # Path is called twice: Path(stored_path) for exists check, Path(original_name) for suffix
-        stored_mock = MagicMock()
-        stored_mock.exists.return_value = True
-        name_mock = MagicMock()
-        name_mock.suffix = ".pdf"
-        mock_path_cls.side_effect = [stored_mock, name_mock]
 
         from app.api.v1.kb import download_kb_document
-        response = download_kb_document(
-            doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
-        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "test.pdf"
+            file_path.write_bytes(b"%PDF-1.4")
+            with patch("app.api.v1.kb.require_local_path", return_value=file_path):
+                response = download_kb_document(
+                    doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
+                )
         from fastapi.responses import FileResponse
         self.assertIsInstance(response, FileResponse)
         cd = response.headers.get("Content-Disposition", "")
@@ -312,18 +309,14 @@ class TestDownloadKbDocument(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         self.assertIn("原始文件未关联", ctx.exception.detail)
 
-    @patch("app.api.v1.kb.Path")
-    @patch("app.api.v1.kb.normalize_stored_path", return_value="/storage/uploads/gone.pdf")
+    @patch("app.api.v1.kb.require_local_path", side_effect=FileNotFoundError)
     @patch("app.api.v1.kb.fetch_one")
-    def test_download_file_missing_on_disk(self, mock_fetch_one, mock_norm, mock_path_cls):
+    def test_download_file_missing_on_disk(self, mock_fetch_one, mock_require_local_path):
         """Disk file does not exist → 404 '原始文件已丢失'."""
         mock_fetch_one.side_effect = [
             {"doc_id": "d1", "source_file_id": "f1"},
-            {"stored_path": "/old/gone.pdf", "original_name": "gone.pdf"},
+            {"storage_backend": "local", "storage_key": "uploads/gone.pdf", "stored_path": "/old/gone.pdf", "original_name": "gone.pdf"},
         ]
-        stored_mock = MagicMock()
-        stored_mock.exists.return_value = False
-        mock_path_cls.return_value = stored_mock
 
         from fastapi import HTTPException
         from app.api.v1.kb import download_kb_document
@@ -334,28 +327,90 @@ class TestDownloadKbDocument(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         self.assertIn("原始文件已丢失", ctx.exception.detail)
 
-    @patch("app.api.v1.kb.Path")
-    @patch("app.api.v1.kb.normalize_stored_path", return_value="/storage/uploads/中文.pdf")
     @patch("app.api.v1.kb.fetch_one")
-    def test_download_chinese_filename(self, mock_fetch_one, mock_norm, mock_path_cls):
+    def test_download_invalid_storage_key_returns_404(self, mock_fetch_one):
+        mock_fetch_one.side_effect = [
+            {"doc_id": "d1", "source_file_id": "f1"},
+            {"storage_backend": "local", "storage_key": "../bad.pdf", "stored_path": None, "original_name": "bad.pdf"},
+        ]
+
+        from app.core.storage import StorageKeyError
+        from fastapi import HTTPException
+        from app.api.v1.kb import download_kb_document
+
+        with patch("app.api.v1.kb.require_local_path", side_effect=StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL")), patch("app.api.v1.kb.logger") as mock_logger:
+            with self.assertRaises(HTTPException) as ctx:
+                download_kb_document(
+                    doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
+                )
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertIn("原始文件已丢失", ctx.exception.detail)
+        mock_logger.warning.assert_called_once()
+
+    @patch("app.api.v1.kb.require_local_path", return_value=Path("/tmp/definitely-missing-kb.pdf"))
+    @patch("app.api.v1.kb.fetch_one")
+    def test_download_file_missing_after_resolution_returns_404(self, mock_fetch_one, mock_require_local_path):
+        """Resolver can return a path object for a missing file; handler should still return 404."""
+        mock_fetch_one.side_effect = [
+            {"doc_id": "d1", "source_file_id": "f1"},
+            {"storage_backend": "local", "storage_key": "uploads/gone.pdf", "stored_path": None, "original_name": "gone.pdf"},
+        ]
+
+        from fastapi import HTTPException
+        from app.api.v1.kb import download_kb_document
+        with self.assertRaises(HTTPException) as ctx:
+            download_kb_document(
+                doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
+            )
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertIn("原始文件已丢失", ctx.exception.detail)
+
+    @patch("app.api.v1.kb.fetch_one")
+    def test_download_chinese_filename(self, mock_fetch_one):
         """Chinese filename → filename* correctly URL-encoded."""
         mock_fetch_one.side_effect = [
             {"doc_id": "d1", "source_file_id": "f1"},
-            {"stored_path": "/old/中文.pdf", "original_name": "病历质控规则.pdf"},
+            {"storage_backend": "local", "storage_key": "uploads/中文.pdf", "stored_path": "/old/中文.pdf", "original_name": "病历质控规则.pdf"},
         ]
-        stored_mock = MagicMock()
-        stored_mock.exists.return_value = True
-        name_mock = MagicMock()
-        name_mock.suffix = ".pdf"
-        mock_path_cls.side_effect = [stored_mock, name_mock]
 
         from app.api.v1.kb import download_kb_document
-        response = download_kb_document(
-            doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
-        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "中文.pdf"
+            file_path.write_bytes(b"%PDF-1.4")
+            with patch("app.api.v1.kb.require_local_path", return_value=file_path):
+                response = download_kb_document(
+                    doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
+                )
         cd = response.headers.get("Content-Disposition", "")
         encoded = urllib.parse.quote("病历质控规则.pdf")
         self.assertIn(f"filename*=UTF-8''{encoded}", cd)
+
+    @patch("app.api.v1.kb.fetch_one")
+    def test_download_uses_storage_key_suffix_when_name_missing(self, mock_fetch_one):
+        """Missing original_name should still infer MIME type and filename from storage_key."""
+        mock_fetch_one.side_effect = [
+            {"doc_id": "d1", "source_file_id": "f1"},
+            {
+                "storage_backend": "local",
+                "storage_key": "uploads/fallback.pdf",
+                "stored_path": None,
+                "original_name": None,
+            },
+        ]
+
+        from app.api.v1.kb import download_kb_document
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "fallback.pdf"
+            file_path.write_bytes(b"%PDF-1.4")
+            with patch("app.api.v1.kb.require_local_path", return_value=file_path):
+                response = download_kb_document(
+                    doc_id="d1", conn=MagicMock(), _current_user=_mock_admin_user(),
+                )
+        self.assertEqual(response.media_type, "application/pdf")
+        cd = response.headers.get("Content-Disposition", "")
+        self.assertIn('filename="fallback.pdf"', cd)
+        self.assertIn("filename*=UTF-8''fallback.pdf", cd)
 
     @patch("app.api.v1.kb.fetch_one")
     def test_download_doc_not_found(self, mock_fetch_one):

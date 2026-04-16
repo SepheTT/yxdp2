@@ -8,6 +8,7 @@ import re
 import subprocess
 import time
 import uuid
+from pathlib import Path
 from typing import AsyncGenerator, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -26,6 +27,19 @@ from app.llm.data_stream_format import (
 )
 from app.services.general_agent_runtime_service import resolve_bound_files, run_deep_agent
 from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+from app.services.document_rule_citation_service import (
+    load_rule_citation_registry_from_db,
+    merge_rule_citation_registries,
+)
+from app.services.skill_config_service import infer_skill_scope, normalize_capability_type
+from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+from app.services.skill_service import (
+    _normalize_capability_family,
+    _normalize_domain_engine,
+    _normalize_domain_profile,
+    _normalize_launch_contract_payload,
+    _normalize_skill_kind,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/skill-editor", tags=["skill-editor"])
@@ -62,6 +76,12 @@ class TestPromptRequest(BaseModel):
     runtime_mode: Literal["default", "deep_agent"] = "default"
     execution_protocol: Literal["code_block_v1", "tool_runtime_v1"] = "code_block_v1"
     agent_policy: Optional[dict] = None
+    capability_type: Optional[str] = None
+    rule_scope: Optional[dict] = None
+    section_schema: Optional[dict] = None
+    facts_contract: Optional[dict] = None
+    report_template: Optional[dict] = None
+    authoring_meta: Optional[dict] = None
 
     model_config = {"populate_by_name": True}
 
@@ -69,6 +89,13 @@ class TestPromptRequest(BaseModel):
 class UpdateSkillRequest(BaseModel):
     skill_name: Optional[str] = None
     skill_category: Optional[str] = None
+    skill_scope: Optional[Literal["case", "general"]] = None
+    capability_type: Optional[str] = None
+    skill_kind: Optional[Literal["prompt", "package", "workflow"]] = None
+    domain_engine: Optional[Literal["general", "clinical"]] = None
+    capability_family: Optional[str] = None
+    domain_profile: Optional[dict[str, object]] = None
+    default_launch_contract: Optional[dict[str, object]] = None
 
 
 def _resolve_prompt_template(
@@ -81,7 +108,7 @@ def _resolve_prompt_template(
     merged_inputs = dict(inputs)
     if runtime_mode == "deep_agent" and bound_files:
         sandbox_paths = [
-            f"/input/{(item.get('original_name') or item.get('stored_path', '').rsplit('/', 1)[-1])}"
+            f"/input/{(item.get('original_name') or Path(str(item.get('storage_key') or '')).name or item.get('stored_path', '').rsplit('/', 1)[-1])}"
             for item in bound_files
         ]
         if sandbox_paths:
@@ -161,6 +188,23 @@ def _format_deep_agent_result(result: dict) -> str:
     return "\n\n".join(part for part in sections if part).strip()
 
 
+def _read_version_meta_object(version_meta: dict, field_name: str) -> dict | None:
+    value = version_meta.get(field_name)
+    if isinstance(value, dict):
+        return value
+    raw = version_meta.get(f"{field_name}_json")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
 # ─── POST /skill-editor/test-prompt ──────────────────────────────────
 
 @router.post("/test-prompt")
@@ -197,6 +241,11 @@ async def api_test_prompt(
         bound_files: list[dict] = []
         version_meta: dict = {}
         execution_protocol = req.execution_protocol
+        explicit_authoring_fields = {
+            field_name
+            for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
+            if field_name in req.model_fields_set
+        }
         if req.runtime_mode == "deep_agent":
             if not req.skill_id:
                 _release_test_slot(user_id)
@@ -206,10 +255,14 @@ async def api_test_prompt(
                 if req.skill_version_id:
                     version_row = fetch_one(
                         conn,
-                        """SELECT skill_version_id, skill_id, bundle_root_path,
-                                  agent_policy_json, compatibility_report_json, execution_protocol
-                           FROM skill_versions
-                           WHERE skill_id = %s AND skill_version_id = %s""",
+                        """SELECT sv.skill_version_id, sv.skill_id, sv.bundle_root_path,
+                                  sv.agent_policy_json, sv.compatibility_report_json, sv.execution_protocol,
+                                  sv.section_schema_json, sv.facts_contract_json,
+                                  sv.report_template_json, sv.authoring_meta_json,
+                                  s.capability_type, s.applicable_review_type
+                           FROM skill_versions sv
+                           JOIN skills s ON s.skill_id = sv.skill_id
+                           WHERE sv.skill_id = %s AND sv.skill_version_id = %s""",
                         (req.skill_id, req.skill_version_id),
                     )
                     if not version_row:
@@ -225,9 +278,90 @@ async def api_test_prompt(
                         except (ValueError, TypeError):
                             pass
                     version_protocol = version_meta.get("execution_protocol")
-                    if version_protocol in {"code_block_v1", "tool_runtime_v1"}:
+                    if (
+                        "execution_protocol" not in req.model_fields_set
+                        and version_protocol in {"code_block_v1", "tool_runtime_v1"}
+                    ):
                         execution_protocol = version_protocol
                 bound_files = resolve_bound_files(conn, req.skill_id, user_id=user_id, is_admin=False)
+
+            if "capability_type" in req.model_fields_set:
+                version_meta["capability_type"] = normalize_capability_type(req.capability_type)
+
+            for field_name in explicit_authoring_fields:
+                field_value = getattr(req, field_name)
+                version_meta[field_name] = field_value
+                version_meta[f"{field_name}_json"] = field_value
+
+            if "execution_protocol" in req.model_fields_set:
+                execution_protocol = req.execution_protocol
+
+            if "capability_type" in req.model_fields_set or explicit_authoring_fields:
+                version_meta["authoring_bundle"] = resolve_skill_authoring_bundle(
+                    review_type=str(
+                        version_meta.get("applicable_review_type")
+                        or version_meta.get("review_type")
+                        or ""
+                    ),
+                    capability_type=str(version_meta.get("capability_type") or ""),
+                    section_schema=(
+                        req.section_schema
+                        if "section_schema" in explicit_authoring_fields
+                        else _read_version_meta_object(version_meta, "section_schema")
+                    ),
+                    facts_contract=(
+                        req.facts_contract
+                        if "facts_contract" in explicit_authoring_fields
+                        else _read_version_meta_object(version_meta, "facts_contract")
+                    ),
+                    report_template=(
+                        req.report_template
+                        if "report_template" in explicit_authoring_fields
+                        else _read_version_meta_object(version_meta, "report_template")
+                    ),
+                    authoring_meta=(
+                        req.authoring_meta
+                        if "authoring_meta" in explicit_authoring_fields
+                        else _read_version_meta_object(version_meta, "authoring_meta")
+                    ),
+                    fill_missing=True,
+                    explicit_fields=explicit_authoring_fields,
+                )
+
+            capability_for_citations = normalize_capability_type(version_meta.get("capability_type"))
+            explicit_rule_scope = req.rule_scope if isinstance(req.rule_scope, dict) else {}
+            explicit_rule_collection_ids = [
+                str(item or "").strip()
+                for item in (explicit_rule_scope.get("collection_ids") or [])
+                if str(item or "").strip()
+            ]
+            explicit_rule_ids = [
+                str(item or "").strip()
+                for item in (explicit_rule_scope.get("rule_ids") or [])
+                if str(item or "").strip()
+            ]
+            if explicit_rule_collection_ids or explicit_rule_ids:
+                version_meta["resolved_rule_scope"] = {
+                    "requested_collection_ids": explicit_rule_collection_ids,
+                    "resolved_collection_ids": explicit_rule_collection_ids,
+                    "resolved_rule_ids": explicit_rule_ids,
+                    "source": "editor_test_request",
+                    "capability_type": capability_for_citations,
+                }
+            if capability_for_citations:
+                db_citation_registry = load_rule_citation_registry_from_db(
+                    conn,
+                    collection_ids=explicit_rule_collection_ids or None,
+                    rule_ids=explicit_rule_ids or None,
+                    capability_type=capability_for_citations,
+                )
+                if db_citation_registry:
+                    version_meta["rule_citation_registry"] = merge_rule_citation_registries(
+                        db_citation_registry,
+                        version_meta.get("rule_citation_registry")
+                        if isinstance(version_meta.get("rule_citation_registry"), dict)
+                        else None,
+                    )
 
             has_bundle = bool(version_meta.get("bundle_root_path"))
             if not bound_files and not has_bundle:
@@ -365,7 +499,15 @@ def api_update_skill(
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
     with get_conn() as conn:
-        existing = fetch_one(conn, "SELECT skill_id, owner_user_id, updated_by FROM skills WHERE skill_id = %s", (skill_id,))
+        existing = fetch_one(
+            conn,
+            """
+            SELECT skill_id, owner_user_id, updated_by, execution_profile, capability_type
+            FROM skills
+            WHERE skill_id = %s
+            """,
+            (skill_id,),
+        )
         if not existing:
             raise HTTPException(404, "Skill not found")
         # Enforce ownership: only owner or admin can edit
@@ -381,6 +523,43 @@ def api_update_skill(
         if req.skill_category is not None:
             updates.append("skill_category = %s")
             params.append(req.skill_category.strip())
+        if req.skill_scope is not None:
+            updates.append("skill_scope = %s")
+            params.append(infer_skill_scope(req.skill_scope, strict=True))
+        if req.capability_type is not None:
+            updates.append("capability_type = %s")
+            params.append(normalize_capability_type(req.capability_type))
+        if req.skill_kind is not None:
+            updates.append("skill_kind = %s")
+            params.append(_normalize_skill_kind(req.skill_kind))
+        if req.domain_engine is not None:
+            updates.append("domain_engine = %s")
+            params.append(
+                _normalize_domain_engine(
+                    req.domain_engine,
+                    execution_profile=str(existing.get("execution_profile") or ""),
+                )
+            )
+        if req.capability_family is not None:
+            updates.append("capability_family = %s")
+            params.append(
+                _normalize_capability_family(
+                    req.capability_family,
+                    capability_type=req.capability_type if req.capability_type is not None else existing.get("capability_type"),
+                    execution_profile=str(existing.get("execution_profile") or ""),
+                )
+            )
+        if req.domain_profile is not None:
+            updates.append("domain_profile_json = %s")
+            normalized = _normalize_domain_profile(req.domain_profile)
+            params.append(json.dumps(normalized) if normalized is not None else None)
+        if req.default_launch_contract is not None:
+            updates.append("default_launch_contract_json = %s")
+            normalized = _normalize_launch_contract_payload(
+                req.default_launch_contract,
+                field_name="default_launch_contract",
+            )
+            params.append(json.dumps(normalized) if normalized is not None else None)
 
         if not updates:
             raise HTTPException(422, "没有可更新的字段")

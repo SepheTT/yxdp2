@@ -1,0 +1,21 @@
+{
+  "section_type": "输血护理记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 输血护理记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0075",
+      "group": "完整性",
+      "field": "输血护理记录",
+      "check": "须包含科别、姓名、病案号、血型、有无输血史及输血不良反应史、输血成分开始及结束时间、输注过程中生命体征监测、执行者及核对者签名、有无输血不良反应；触发条件：缺输血护理记录单或上述要素存在缺项",
+      "rule_ref": "规则0075",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "输血患者须完整填写输血护理记录单",
+      "single_reject": false,
+      "source_heading": "七、护理病历"
+    }
+  ]
+}

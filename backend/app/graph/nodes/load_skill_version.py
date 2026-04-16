@@ -6,6 +6,9 @@ from typing import Any
 
 from app.core.database import fetch_one, loads_json
 from app.graph.state import GraphState
+from app.services.case_runner_resource_service import resolve_case_skill_resources
+from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
+from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
 
 logger = logging.getLogger(__name__)
 
@@ -227,10 +230,10 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
         description = str(rule.get("description") or "")
         search_text = " ".join(item for item in (checkpoint, condition, action, description) if item)
 
-        # 1. Apply per-rule override if exists
+        # 1. Apply per-rule override if exists (override takes highest priority)
         if rule_id in RULE_OVERRIDES:
             for key, val in RULE_OVERRIDES[rule_id].items():
-                rule.setdefault(key, val)
+                rule[key] = val
             stats[rule_id] = stats.get(rule_id, 0) + 1
             continue
 
@@ -313,8 +316,13 @@ def _find_selected_published_skill(
         conn,
         f"""
         SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.skill_version_id, sv.version_label,
-               sv.compiled_dsl_json, sv.validation_result,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
+               sv.section_schema_json, sv.facts_contract_json,
+               sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -338,8 +346,13 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
         conn,
         """
         SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.skill_version_id, sv.version_label,
-               sv.compiled_dsl_json, sv.validation_result,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
+               sv.section_schema_json, sv.facts_contract_json,
+               sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -362,8 +375,13 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
         conn,
         """
         SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type,
                sv.skill_version_id, sv.version_label,
-               sv.compiled_dsl_json, sv.validation_result,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
+               sv.section_schema_json, sv.facts_contract_json,
+               sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -386,7 +404,22 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
     skill_ids: list[str] = []
     skill_dsl_bundle: dict[str, dict] = {}
     skill_meta_bundle: dict[str, dict] = {}
+    skill_config_bundle: dict[str, dict] = {}
+    skill_authoring_bundle: dict[str, dict[str, Any]] = {}
+    document_sections_bundle: dict[str, dict[str, Any]] = {}
+    rule_citation_registry_bundle: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    resolved_rule_assets: list[dict[str, Any]] = []
+    resolved_rule_assets_bundle: dict[str, list[dict[str, Any]]] = {}
+    reference_doc_ids: list[str] = []
+    reference_collection_ids: list[str] = []
+    reference_scope_bundle: dict[str, dict[str, Any]] = {}
+    resolved_data_sources: list[dict[str, Any]] = []
+    resolved_data_sources_bundle: dict[str, list[dict[str, Any]]] = {}
     selected_skill_ids = _normalize_selected_skill_ids(state)
+    case_basic = {
+        "case_id": str(state.get("case_id") or ""),
+        "case_version": int(state.get("case_version") or 1),
+    }
 
     for review_type in state.get("review_types", []):
         row_source = "auto"
@@ -414,6 +447,32 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         if isinstance(dsl.get("rules"), list):
             dsl["rules"] = normalize_rules(dsl["rules"])
         actionable_rule_count = sum(1 for rule in (dsl.get("rules") or []) if rule.get("emits_finding") is not False)
+        runtime_context = resolve_clinical_runtime_context(
+            review_type=review_type,
+            capability_type=str(row.get("capability_type") or ""),
+            runtime_bundle=loads_json(row.get("runtime_bundle_json"), None),
+            authoring_bundle=loads_json(row.get("authoring_bundle_json"), None),
+            section_schema=loads_json(row.get("section_schema_json"), None),
+            facts_contract=loads_json(row.get("facts_contract_json"), None),
+            report_template=loads_json(row.get("report_template_json"), None),
+            authoring_meta=loads_json(row.get("authoring_meta_json"), None),
+            reasoning_schema=loads_json(row.get("reasoning_schema_json"), None),
+            clinical_intent=str(row.get("clinical_intent") or ""),
+            logic_notes=str(row.get("logic_notes") or ""),
+            explicit_fields={
+                field_name
+                for field_name, column_name in (
+                    ("section_schema", "section_schema_json"),
+                    ("facts_contract", "facts_contract_json"),
+                    ("report_template", "report_template_json"),
+                    ("authoring_meta", "authoring_meta_json"),
+                )
+                if row.get(column_name) is not None
+            },
+        )
+        skill_authoring_bundle[review_type] = runtime_context.get("authoring_bundle") or {}
+        # document_sections_bundle is now built by the dedicated
+        # build_document_sections node (PR-A2b), not inline here.
         skill_dsl_bundle[review_type] = dsl
         skill_meta_bundle[review_type] = {
             "skill_id": str(row.get("skill_id")),
@@ -424,12 +483,76 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
             "row_source": row_source,
             "actionable_rule_count": actionable_rule_count,
+            "skill_scope": str(row.get("skill_scope") or ""),
+            "capability_type": str(row.get("capability_type") or "") or None,
         }
-        if actionable_rule_count <= 0:
+
+        resource_bundle = resolve_case_skill_resources(
+            conn,
+            skill_row=row,
+            version_row=row,
+            patient_facts=state.get("patient_facts") or {},
+            clinical_facts=state.get("clinical_decision_facts") or {},
+            runtime_options=state.get("runtime_options") or {},
+            case_id=case_basic["case_id"],
+            case_version=case_basic["case_version"],
+        )
+        skill_config_bundle[review_type] = resource_bundle.get("skill_config") or {}
+        skill_meta_bundle[review_type]["required_case_views"] = (
+            resource_bundle.get("skill_config") or {}
+        ).get("required_case_views", [])
+        skill_meta_bundle[review_type]["required_assets"] = (
+            resource_bundle.get("skill_config") or {}
+        ).get("required_assets", [])
+
+        if resource_bundle.get("errors"):
+            state.setdefault("flags", {})["blocked"] = True
+            state.setdefault("errors", []).extend(resource_bundle.get("errors") or [])
+        if resource_bundle.get("warnings"):
+            state.setdefault("warnings", []).extend(resource_bundle.get("warnings") or [])
+
+        resolved_rule_assets_bundle[review_type] = resource_bundle.get("resolved_rule_assets") or []
+        resolved_rule_assets.extend(resolved_rule_assets_bundle[review_type])
+        reference_scope = resource_bundle.get("reference_scope") or {}
+        reference_scope_bundle[review_type] = reference_scope
+        reference_doc_ids.extend(reference_scope.get("doc_ids") or [])
+        reference_collection_ids.extend(reference_scope.get("collection_ids") or [])
+        resolved_data_sources_bundle[review_type] = resource_bundle.get("resolved_data_sources") or []
+        resolved_data_sources.extend(resolved_data_sources_bundle[review_type])
+        resolved_rule_scope = resource_bundle.get("resolved_rule_scope") or {}
+        if resolved_rule_scope:
+            skill_meta_bundle[review_type]["resolved_rule_scope"] = resolved_rule_scope
+        citation_registry = load_rule_citation_registry_from_db(
+            conn,
+            rule_ids=(resolved_rule_scope.get("resolved_rule_ids") or []) or None,
+            collection_ids=(resolved_rule_scope.get("resolved_collection_ids") or []) or None,
+            capability_type=str(row.get("capability_type") or "").strip() or None,
+        )
+        if citation_registry:
+            rule_citation_registry_bundle[review_type] = citation_registry
+            skill_meta_bundle[review_type]["rule_citation_count"] = len(citation_registry)
+        # Check if skill has reasoning_schema (platform workbench path)
+        reasoning_schema = runtime_context.get("reasoning_schema")
+        has_reasoning_schema = (
+            isinstance(reasoning_schema, dict)
+            and len(reasoning_schema.get("reasoning_units") or []) > 0
+        )
+        if has_reasoning_schema:
+            skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
+            skill_meta_bundle[review_type]["reasoning_schema"] = reasoning_schema
+            # Store clinical_intent and logic_notes for platform reasoning
+            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["runtime_bundle_source"] = str(runtime_context.get("source") or "")
+        elif actionable_rule_count > 0:
+            skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
+        else:
+            # No rules AND no reasoning_schema — check for fallback options
             runtime_opts = state.get("runtime_options", {}) or {}
             override_reason = str(runtime_opts.get("debug_override_reason") or "").strip()
             override_authorized = bool(runtime_opts.get("debug_override_authorized"))
             if override_reason and override_authorized:
+                skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
                 state.setdefault("warnings", []).append(
                     {
                         "node": "load_skill_version",
@@ -477,7 +600,53 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
     state["skill_versions_used"] = versions
     state["skill_ids_used"] = skill_ids
+    state["case_basic"] = case_basic
     state["skill_dsl_bundle"] = skill_dsl_bundle
     state["skill_meta_bundle"] = skill_meta_bundle
+    state["skill_config_bundle"] = skill_config_bundle
+    state["skill_authoring_bundle"] = skill_authoring_bundle
+    state["document_sections_bundle"] = document_sections_bundle
+    state["rule_citation_registry_bundle"] = rule_citation_registry_bundle
     state["domain_profile_bundle"] = domain_profile_bundle
+    state["resolved_rule_assets"] = _merge_items_by_key(
+        resolved_rule_assets,
+        key_name="rule_id",
+    )
+    state["resolved_rule_assets_bundle"] = resolved_rule_assets_bundle
+    state["reference_scope"] = {
+        "collection_ids": _dedupe_items(reference_collection_ids),
+        "doc_ids": _dedupe_items(reference_doc_ids),
+        "source": "skill_binding",
+    }
+    state["reference_scope_bundle"] = reference_scope_bundle
+    state["resolved_data_sources"] = _merge_items_by_key(
+        resolved_data_sources,
+        key_name="table_id",
+    )
+    state["resolved_data_sources_bundle"] = resolved_data_sources_bundle
+    state.setdefault("derived_views", {})
     return state
+
+
+def _dedupe_items(values: list[str]) -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in values:
+        value = str(item or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        merged.append(value)
+    return merged
+
+
+def _merge_items_by_key(items: list[dict[str, Any]], *, key_name: str) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in items:
+        key = str((item or {}).get(key_name) or "").strip()
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        merged.append(item)
+    return merged

@@ -9,28 +9,30 @@ import {
   listMyInstalls,
   uninstallMarketSkill,
 } from "@/lib/api";
+import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ListToolbar } from "@/components/shared/ListToolbar";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Clock3, Download, Loader2, Search, Store, Tag, WandSparkles } from "lucide-react";
+import { Clock3, Download, Loader2, Search, Store, WandSparkles } from "lucide-react";
 import { toast } from "sonner";
 
-const DESC_TRUNCATE_LEN = 60;
+const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
+  official: "success",
+  community: "info",
+  untrusted: "secondary",
+};
 
-function formatTime(value?: string | null): string {
+function formatCardTime(value?: string | null): string {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("zh-CN", {
-    year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -39,33 +41,182 @@ function formatTime(value?: string | null): string {
   });
 }
 
-function DescriptionText({ text }: { text?: string | null }) {
-  if (!text) return <p className="text-sm italic text-muted-foreground/60">暂无描述</p>;
-  if (text.length <= DESC_TRUNCATE_LEN) {
-    return <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>;
-  }
+function skillCategoryLabel(value?: string | null): string | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const labels: Record<string, string> = {
+    drug: "用药审查",
+    disease: "专病管理",
+    general: "通用任务",
+  };
+  return labels[raw] ?? raw;
+}
+
+function trustLevelLabel(value?: string | null): string {
+  const raw = String(value ?? "").trim();
+  const labels: Record<string, string> = {
+    official: "官方",
+    community: "社区",
+    untrusted: "未认证",
+  };
+  return labels[raw] ?? (raw || "未认证");
+}
+
+function HeroMetricCard({
+  label,
+  value,
+  tone = "default",
+}: {
+  label: string;
+  value: string | number;
+  tone?: "default" | "success";
+}) {
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <p className="text-sm leading-relaxed text-muted-foreground cursor-default">
-          {text.slice(0, DESC_TRUNCATE_LEN)}…
-        </p>
-      </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        className="max-w-sm whitespace-pre-wrap bg-popover text-popover-foreground border border-border shadow-lg text-sm leading-relaxed px-4 py-3"
-      >
-        {text}
-      </TooltipContent>
-    </Tooltip>
+    <div
+      className={[
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : "border-border-faint bg-background/80",
+      ].join(" ")}
+    >
+      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
+    </div>
   );
 }
 
-const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
-  official: "success",
-  community: "info",
-  untrusted: "secondary",
-};
+function ListingCard({
+  item,
+  installed,
+  onInstall,
+}: {
+  item: MarketListing;
+  installed: boolean;
+  onInstall: (listingId: string) => void;
+}) {
+  const categoryLabel = skillCategoryLabel(item.skill_category);
+  const modeLabel = getSkillEntryShellLabel(item.preferred_entry_shell ?? null, item.launch_contract);
+  const trustLabel = trustLevelLabel(item.trust_level);
+  const secondaryLine = String(item.display_description || item.skill_code || item.skill_name || "暂无说明").trim();
+
+  return (
+    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-2.5">
+            <CardTitle className="line-clamp-2 text-[14px] font-semibold leading-5 text-foreground">
+              {item.display_name || item.skill_name}
+            </CardTitle>
+            <Badge variant={TRUST_BADGE_VARIANT[item.trust_level] ?? "secondary"} className="h-5 shrink-0 px-2 text-[10px]">
+              {trustLabel}
+            </Badge>
+          </div>
+          <p className="mt-1 truncate text-[10px] text-muted-foreground">{secondaryLine}</p>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
+        <div className="flex flex-wrap gap-1">
+          {categoryLabel ? (
+            <Badge variant="secondary" className="h-5 px-2 text-[10px]">
+              {categoryLabel}
+            </Badge>
+          ) : null}
+          {modeLabel ? (
+            <Badge variant="outline" className="h-5 px-2 text-[10px]">
+              {modeLabel}
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+          <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+            <Download className="size-3 shrink-0" />
+            <span className="truncate">{item.install_count ?? 0} 安装</span>
+            {item.published_at ? (
+              <>
+                <Clock3 className="ml-1 size-3 shrink-0" />
+                <span className="truncate">{formatCardTime(item.published_at)}</span>
+              </>
+            ) : null}
+          </div>
+          <Button
+            size="sm"
+            className="h-7 px-2.5 text-[11px]"
+            variant={installed ? "outline" : "default"}
+            disabled={installed}
+            onClick={() => onInstall(item.listing_id)}
+          >
+            {installed ? "已安装" : "安装"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function InstalledCard({
+  item,
+  onUninstall,
+}: {
+  item: SkillInstall;
+  onUninstall: (installId: string) => void;
+}) {
+  const categoryLabel = skillCategoryLabel(item.skill_category);
+  const modeLabel = getSkillEntryShellLabel(item.preferred_entry_shell ?? null, item.launch_contract);
+  const trustLabel = trustLevelLabel(item.trust_level);
+  const secondaryLine = String(item.display_description || item.skill_code || item.skill_name || "暂无说明").trim();
+
+  return (
+    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-2.5">
+            <CardTitle className="line-clamp-2 text-[14px] font-semibold leading-5 text-foreground">
+              {item.display_name || item.skill_name}
+            </CardTitle>
+            <Badge
+              variant={TRUST_BADGE_VARIANT[item.trust_level ?? "untrusted"] ?? "secondary"}
+              className="h-5 shrink-0 px-2 text-[10px]"
+            >
+              {trustLabel}
+            </Badge>
+          </div>
+          <p className="mt-1 truncate text-[10px] text-muted-foreground">{secondaryLine}</p>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
+        <div className="flex flex-wrap gap-1">
+          {categoryLabel ? (
+            <Badge variant="secondary" className="h-5 px-2 text-[10px]">
+              {categoryLabel}
+            </Badge>
+          ) : null}
+          {modeLabel ? (
+            <Badge variant="outline" className="h-5 px-2 text-[10px]">
+              {modeLabel}
+            </Badge>
+          ) : null}
+        </div>
+
+        <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+          <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+            <Clock3 className="size-3 shrink-0" />
+            <span className="truncate">安装于 {formatCardTime(item.installed_at)}</span>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-7 px-2.5 text-[11px]"
+            onClick={() => onUninstall(item.install_id)}
+          >
+            卸载
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function MarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
@@ -74,7 +225,6 @@ export default function MarketPage(): JSX.Element {
   const [keyword, setKeyword] = useState("");
   const [tag, setTag] = useState("");
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
-  const [installMap, setInstallMap] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
     void loadListings();
@@ -101,9 +251,7 @@ export default function MarketPage(): JSX.Element {
       const result = await listMyInstalls();
       setInstalls(result);
       const idSet = new Set(result.map((i) => i.listing_id));
-      const idMap = new Map(result.map((i) => [i.listing_id, i.install_id]));
       setInstalledIds(idSet);
-      setInstallMap(idMap);
     } catch {
       // Silently ignore — installs tab may just be empty
     }
@@ -129,184 +277,36 @@ export default function MarketPage(): JSX.Element {
     }
   }
 
-  function renderListingCard(item: MarketListing) {
-    const installed = installedIds.has(item.listing_id);
-    const installId = installMap.get(item.listing_id);
-    return (
-      <Card key={item.listing_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
-        <CardHeader className="pb-2">
-          <div className="flex items-start justify-between gap-2">
-            <CardTitle className="text-base font-semibold leading-snug truncate">
-              {item.display_name || item.skill_name}
-            </CardTitle>
-            <Badge
-              variant={TRUST_BADGE_VARIANT[item.trust_level] ?? "secondary"}
-              className="shrink-0"
-            >
-              {item.trust_level}
-            </Badge>
-          </div>
-          {item.skill_code && (
-            <p className="text-xs text-muted-foreground truncate">{item.skill_code}</p>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-3 pt-0">
-          <DescriptionText text={item.display_description} />
-
-          {(item.tags ?? []).length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {item.tags.map((t) => (
-                <Badge key={t} variant="secondary">
-                  <Tag className="mr-1 size-2.5" />
-                  {t}
-                </Badge>
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-center gap-3 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1">
-              <Download className="size-3" />
-              {item.install_count ?? 0} 次安装
-            </span>
-            {item.published_at && (
-              <span className="inline-flex items-center gap-1">
-                <Clock3 className="size-3" />
-                {formatTime(item.published_at)}
-              </span>
-            )}
-          </div>
-
-          <div className="flex justify-end border-t border-border/50 pt-3">
-            {installed ? (
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => installId && handleUninstall(installId)}
-              >
-                卸载
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                onClick={() => handleInstall(item.listing_id)}
-              >
-                安装
-              </Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
-  function renderInstallCard(item: SkillInstall) {
-    return (
-      <Card key={item.install_id} className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
-        <CardHeader className="pb-2">
-          <div className="flex items-start justify-between gap-2">
-            <CardTitle className="text-base font-semibold leading-snug truncate">
-              {item.display_name || item.skill_name}
-            </CardTitle>
-            <Badge
-              variant={TRUST_BADGE_VARIANT[item.trust_level ?? "untrusted"] ?? "secondary"}
-              className="shrink-0"
-            >
-              {item.trust_level}
-            </Badge>
-          </div>
-          {item.skill_code && (
-            <p className="text-xs text-muted-foreground truncate">{item.skill_code}</p>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-3 pt-0">
-          <DescriptionText text={item.display_description} />
-
-          {(item.tags ?? []).length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {item.tags!.map((t) => (
-                <Badge key={t} variant="secondary">
-                  <Tag className="mr-1 size-2.5" />
-                  {t}
-                </Badge>
-              ))}
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Clock3 className="size-3 shrink-0" />
-            <span>安装于 {formatTime(item.installed_at)}</span>
-          </div>
-
-          <div className="flex justify-end border-t border-border/50 pt-3">
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => handleUninstall(item.install_id)}
-            >
-              卸载
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    );
-  }
-
   return (
     <>
       <Header breadcrumbs={[{ label: "技能市场" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(34,197,94,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Marketplace</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">技能市场</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  继续使用现有安装、卸载和列表接口，集中改善浏览体验、筛选布局和已安装视图的层级。
-                </p>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">技能市场</h1>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">市场技能 {listings.length} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">我的安装 {installs.length} 个</Badge>
-                {tag ? <Badge variant="warning" className="bg-background/80">标签筛选: {tag}</Badge> : null}
-              </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">市场浏览</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{listings.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">当前筛选结果数量。</div>
-              </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">已安装</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{installs.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">可在“我的已安装”页管理。</div>
-              </div>
-              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">操作方式</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">一键安装</div>
-                <div className="mt-1 text-xs text-muted-foreground">支持安装、卸载和查看当前技能来源。</div>
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4 xl:min-w-[608px]">
+                <HeroMetricCard label="市场技能" value={listings.length} />
+                <HeroMetricCard label="我的安装" value={installs.length} />
+                <HeroMetricCard label="标签筛选" value={tag || "全部"} />
+                <HeroMetricCard label="操作方式" value="安装" tone="success" />
               </div>
             </div>
           </div>
-        </section>
 
-        <PageSectionCard
-          title="技能市场"
-          description="浏览可安装技能，或者查看自己已经安装的市场技能。"
-        >
-          <div className="px-6 py-5">
-            <Tabs defaultValue="browse" className="space-y-5">
-              <TabsList>
+          <div className="border-t border-border-faint bg-background px-4 py-2.5">
+            <Tabs defaultValue="browse" className="space-y-3.5">
+              <TabsList className="gap-3">
                 <TabsTrigger value="browse">市场浏览</TabsTrigger>
                 <TabsTrigger value="installed">我的已安装</TabsTrigger>
               </TabsList>
 
               <TabsContent value="browse" className="space-y-5">
                 <ListToolbar
-                  className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4"
+                  className="rounded-2xl border border-border-faint bg-secondary px-4 py-4"
                   actions={(
                     <Button variant="outline" disabled={loading} onClick={() => void loadListings()}>
                       {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
@@ -315,7 +315,7 @@ export default function MarketPage(): JSX.Element {
                   )}
                 >
                   <div className="min-w-[220px] flex-1 space-y-1.5">
-                    <div className="text-xs font-medium text-muted-foreground">关键词</div>
+                    <div className="text-badge font-medium text-muted-foreground">关键词</div>
                     <Input
                       placeholder="搜索技能..."
                       value={keyword}
@@ -324,7 +324,7 @@ export default function MarketPage(): JSX.Element {
                     />
                   </div>
                   <div className="min-w-[180px] space-y-1.5">
-                    <div className="text-xs font-medium text-muted-foreground">标签</div>
+                    <div className="text-badge font-medium text-muted-foreground">标签</div>
                     <Input
                       placeholder="标签过滤"
                       value={tag}
@@ -335,14 +335,21 @@ export default function MarketPage(): JSX.Element {
                 </ListToolbar>
 
                 {loading ? (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {Array.from({ length: 6 }).map((_, index) => (
-                      <div key={index} className="h-52 rounded-2xl border border-border/70 bg-muted/20" />
+                      <div key={index} className="h-36 rounded-[14px] border border-border-faint bg-secondary" />
                     ))}
                   </div>
                 ) : listings.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {listings.map(renderListingCard)}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    {listings.map((item) => (
+                      <ListingCard
+                        key={item.listing_id}
+                        item={item}
+                        installed={installedIds.has(item.listing_id)}
+                        onInstall={handleInstall}
+                      />
+                    ))}
                   </div>
                 ) : (
                   <EmptyState
@@ -355,8 +362,10 @@ export default function MarketPage(): JSX.Element {
 
               <TabsContent value="installed">
                 {installs.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {installs.map(renderInstallCard)}
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                    {installs.map((item) => (
+                      <InstalledCard key={item.install_id} item={item} onUninstall={handleUninstall} />
+                    ))}
                   </div>
                 ) : (
                   <EmptyState
@@ -368,7 +377,7 @@ export default function MarketPage(): JSX.Element {
               </TabsContent>
             </Tabs>
           </div>
-        </PageSectionCard>
+        </section>
       </Main>
     </>
   );

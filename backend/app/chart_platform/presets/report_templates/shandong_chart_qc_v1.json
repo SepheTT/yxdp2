@@ -1,0 +1,102 @@
+{
+  "template_id": "shandong_chart_qc_v1",
+  "template_name": "山东省住院病历形式质控审核报告模板 V1",
+  "format": "markdown",
+  "output_path": "/output/report.md",
+  "header": {
+    "title": "山东省住院病历形式质控审核报告",
+    "patient_name_cli_arg": "--patient-name"
+  },
+  "metrics": [
+    {
+      "key": "total_items",
+      "label": "检查项目总数"
+    },
+    {
+      "key": "pass_count",
+      "label": "合格项"
+    },
+    {
+      "key": "fail_count",
+      "label": "不合格项"
+    },
+    {
+      "key": "na_count",
+      "label": "不适用"
+    },
+    {
+      "key": "missing_required_count",
+      "label": "未识别到的必需文书"
+    },
+    {
+      "key": "issue_total",
+      "label": "问题总数",
+      "highlight": true
+    }
+  ],
+  "sections": [
+    {
+      "key": "overview",
+      "title": "一、审核概览",
+      "kind": "metrics_table"
+    },
+    {
+      "key": "missing_required_documents",
+      "title": "二、当前文件中未识别到的必需文书",
+      "kind": "missing_required_table"
+    },
+    {
+      "key": "finding_details",
+      "title": "三、质控问题明细",
+      "kind": "grouped_issue_tables"
+    },
+    {
+      "key": "completeness_warnings",
+      "title": "四、审核完整性警告",
+      "kind": "warnings_list"
+    },
+    {
+      "key": "detected_documents",
+      "title": "五、已识别文书清单",
+      "kind": "sections_table"
+    }
+  ],
+  "severity_order": [
+    "严重缺陷",
+    "一般缺陷",
+    "提示"
+  ],
+  "severity_rules": [
+    {
+      "field_contains": [
+        "【单项否决】"
+      ],
+      "severity": "严重缺陷"
+    },
+    {
+      "field_contains": [
+        "签名"
+      ],
+      "detail_any": [
+        "缺失",
+        "为空",
+        "空白",
+        "未签"
+      ],
+      "severity": "严重缺陷"
+    },
+    {
+      "field_contains": [
+        "主要诊断"
+      ],
+      "severity": "严重缺陷"
+    },
+    {
+      "detail_any": [
+        "不一致"
+      ],
+      "severity": "严重缺陷"
+    }
+  ],
+  "footer_note": "本报告基于《山东省病历书写与管理基本规范（2020年版）》生成。平台先进行文书结构识别，再按山东省规则库逐项审核；最终结论仍建议结合临床实际复核。"
+}

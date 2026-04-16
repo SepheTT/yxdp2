@@ -1,6 +1,6 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
@@ -11,6 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EvalBenchmark, fetchBenchmark } from "@/lib/api";
 import { ArrowLeft, BarChart3, Loader2, TrendingUp } from "lucide-react";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioEditorHref,
+  normalizeStudioReturnHref,
+} from "@/lib/skill-studio-navigation";
 
 function BenchmarkStatCard({
   label,
@@ -26,21 +31,21 @@ function BenchmarkStatCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-lg border px-4 py-4 shadow-sm",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "info"
             ? "border-info/30 bg-info/5"
-            : "border-border/70 bg-background/80",
+            : "border-border-faint bg-background",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">
+      <div className="text-badge font-medium tracking-wide text-muted-foreground">
         {label}
       </div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
         {value}
       </div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">
         {hint}
       </div>
     </div>
@@ -50,7 +55,11 @@ function BenchmarkStatCard({
 export default function BenchmarkPage() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const skillId = params.skillId as string;
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const editorHref = normalizeStudioEditorHref(skillId, searchParams.get("editorHref"));
+  const evalWorkbenchHref = buildEvalWorkbenchHref(skillId, studioReturnHref, editorHref);
 
   const [benchmark, setBenchmark] = useState<EvalBenchmark | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,8 +84,8 @@ export default function BenchmarkPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
-            { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+            { label: "创作中心", href: studioReturnHref },
+            { label: "评测工作台", href: evalWorkbenchHref },
             { label: "Benchmark" },
           ]}
         />
@@ -92,23 +101,23 @@ export default function BenchmarkPage() {
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
-            { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+            { label: "创作中心", href: studioReturnHref },
+            { label: "评测工作台", href: evalWorkbenchHref },
             { label: "Benchmark" },
           ]}
         />
         <Main className="space-y-6">
-          <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+          <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
-                onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                onClick={() => router.push(evalWorkbenchHref)}
               >
                 <ArrowLeft className="h-4 w-4" />
               </Button>
-              <Badge variant="outline" className="bg-background/70">
+              <Badge variant="outline" className="">
                 Benchmark
               </Badge>
             </div>
@@ -135,7 +144,7 @@ export default function BenchmarkPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                    onClick={() => router.push(evalWorkbenchHref)}
                   >
                     返回评测工作台
                   </Button>
@@ -169,28 +178,28 @@ export default function BenchmarkPage() {
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
-          { label: "评测工作台", href: `/skill-studio/eval/${skillId}` },
+          { label: "创作中心", href: studioReturnHref },
+          { label: "评测工作台", href: evalWorkbenchHref },
           { label: "Benchmark" },
         ]}
       />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(56,189,248,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 rounded-full border border-border/70 bg-background/80"
-                  onClick={() => router.push(`/skill-studio/eval/${skillId}`)}
+                  className="h-9 w-9 rounded-full border border-border-faint bg-background"
+                  onClick={() => router.push(evalWorkbenchHref)}
                 >
                   <ArrowLeft className="h-4 w-4" />
                 </Button>
-                <Badge variant="outline" className="bg-background/70">
+                <Badge variant="outline" className="">
                   Benchmark
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
+                <Badge variant="secondary" className="">
                   已汇总 {trend.length} 轮
                 </Badge>
               </div>
@@ -204,15 +213,15 @@ export default function BenchmarkPage() {
               </div>
             </div>
 
-            <div className="rounded-3xl border border-border/70 bg-background/85 p-4 shadow-sm">
+            <div className="rounded-lg border border-border-faint bg-background p-4 shadow-sm">
               <div className="space-y-2">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   最新一轮
                 </div>
                 <div className="text-2xl font-semibold tracking-tight text-foreground">
                   #{latest.iteration_number}
                 </div>
-                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                   <Badge variant="secondary" className="bg-background">
                     with_skill {latest.with_pass_rate != null ? `${(latest.with_pass_rate * 100).toFixed(0)}%` : "—"}
                   </Badge>
@@ -262,9 +271,9 @@ export default function BenchmarkPage() {
             {trend.map((t) => (
               <div
                 key={t.iteration_number}
-                className="rounded-2xl border border-border/70 bg-background/90 px-4 py-4 text-center shadow-sm"
+                className="rounded-lg border border-border-faint bg-background px-4 py-4 text-center shadow-sm"
               >
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   迭代 #{t.iteration_number}
                 </div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
@@ -289,10 +298,10 @@ export default function BenchmarkPage() {
                 description="当前 benchmark 还没返回按用例拆分的数据。完成更多轮次后再来查看。"
               />
             ) : (
-              <div className="overflow-x-auto rounded-2xl border border-border/70">
+              <div className="overflow-x-auto rounded-lg border border-border-faint">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="bg-muted/20 text-left text-muted-foreground">
+                    <tr className="bg-secondary text-left text-muted-foreground">
                       <th className="py-3 pl-4 pr-4 font-medium">测试用例</th>
                       {trend.map((t) => (
                         <th
@@ -306,7 +315,7 @@ export default function BenchmarkPage() {
                   </thead>
                   <tbody>
                     {benchmark.case_breakdown.map((cb) => (
-                      <tr key={cb.case_id} className="border-t border-border/70">
+                      <tr key={cb.case_id} className="border-t border-border-faint">
                         <td className="max-w-[240px] truncate py-3 pl-4 pr-4 font-medium text-foreground">
                           {cb.case_name}
                         </td>

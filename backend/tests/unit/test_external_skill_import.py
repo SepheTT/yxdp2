@@ -1207,6 +1207,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
             result = refresh_from_source(MagicMock(), "l1")
 
         self.assertEqual(result["runtime_mode"], "default")
+        self.assertTrue(result["package_id"])
         mock_download.assert_called_once_with("org", "repo", "sha-main", "skills/foo/SKILL.md")
         mock_tree.assert_called_once_with("org", "repo", "sha-main", "skills", "foo")
 
@@ -1299,6 +1300,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
         ]
         mock_refresh.return_value = {
             "version_id": "v2",
+            "package_id": "pkg-refresh",
             "source_ref": "sha2",
             "compatibility_status": "compatible",
             "suggested_runtime_mode": "deep_agent",
@@ -1313,6 +1315,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
         result = import_skill_from_github(MagicMock(), source_id="official", skill_path="stroke", auto_publish=False)
 
         self.assertEqual(result["post_commit_error"], "preflight_failed: missing bindings")
+        self.assertEqual(result["package_id"], "pkg-refresh")
 
     @patch("app.services.skill_service._run_deep_agent_preflight",
            return_value=("ready", None))
@@ -1368,6 +1371,7 @@ class TestGitHubRefreshFlows(unittest.TestCase):
 
         self.assertNotIn("post_commit_error", result,
                          "refresh should complete without post_commit_error on happy path")
+        self.assertTrue(result["package_id"])
 
         mock_scan_bundle.assert_called_once()
         call_kwargs = mock_scan_bundle.call_args

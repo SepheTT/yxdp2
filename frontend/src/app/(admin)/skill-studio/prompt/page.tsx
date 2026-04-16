@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -17,36 +18,89 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { ArrowLeft, Save, Loader2 } from "lucide-react";
-import Link from "next/link";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { createSkill, createSkillVersion } from "@/lib/api";
+import type { SkillScope } from "@/lib/api";
 import {
+  createEmptyEditorDraft,
   useSkillEditorState,
   editorDraftToPayload,
 } from "@/components/skill-editor/useSkillEditorState";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "@/components/skill-editor/canonicalFields";
+import { CAPABILITY_TYPE_SUGGESTIONS } from "@/components/skill-editor/types";
 import PromptEditor from "@/components/skill-editor/PromptEditor";
 import SchemaEditor from "@/components/skill-editor/SchemaEditor";
 import ModelConfigPanel from "@/components/skill-editor/ModelConfigPanel";
 import FormPreview from "@/components/skill-editor/FormPreview";
 import TestRunner from "@/components/skill-editor/TestRunner";
+import { PlatformAuthoringPanel } from "@/components/skill-editor/PlatformAuthoringPanel";
+import { RunContractPanel } from "@/components/skill-editor/RunContractPanel";
+import { LaunchContractPanel } from "@/components/skill-editor/LaunchContractPanel";
+import { EntryShellPolicyPanel } from "@/components/skill-editor/EntryShellPolicyPanel";
+import { normalizeStudioReturnHref } from "@/lib/skill-studio-navigation";
 
 export default function PromptNewPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { draft, dispatch } = useSkillEditorState();
+  const studioReturnHref = normalizeStudioReturnHref(searchParams.get("returnTo"));
+  const leaveIntentRef = useRef<"studio" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
 
   const [skillName, setSkillName] = useState("");
+  const [skillScope, setSkillScope] = useState<SkillScope>("general");
+  const [capabilityType, setCapabilityType] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
+  );
+  const emptyDraft = useMemo(() => createEmptyEditorDraft(skillScope), [skillScope]);
+  const hasUnsavedDraftChanges = Boolean(
+    skillName.trim()
+    || skillScope !== "general"
+    || capabilityType.trim()
+    || JSON.stringify(draft) !== JSON.stringify(emptyDraft),
   );
 
   const variables = draft.input_schema.map((f) => ({
     key: f.key,
     label: f.label,
   }));
+  const normalizedCapabilityType = capabilityType.trim().toLowerCase();
+  const applicableReviewType =
+    skillScope === "general"
+      ? "general_task"
+      : normalizedCapabilityType === "medication_analysis"
+        ? "medication_analysis_case_review"
+        : "chart_qc_case_review";
+  const skillCategory =
+    skillScope === "general"
+      ? "general"
+      : normalizedCapabilityType === "medication_analysis"
+        ? "drug"
+        : "record";
+
+  useEffect(() => {
+    dispatch({ type: "APPLY_SKILL_SCOPE_RULES", payload: skillScope });
+  }, [dispatch, skillScope]);
 
   const handleCreate = useCallback(async () => {
     const name = skillName.trim();
@@ -55,7 +109,7 @@ export default function PromptNewPage() {
       return;
     }
     if (!draft.prompt_template.trim()) {
-      setError("请输入 Prompt 模板");
+      setError("请输入提示词模板");
       return;
     }
 
@@ -74,103 +128,221 @@ export default function PromptNewPage() {
       const { skill_id } = await createSkill({
         skill_name: name,
         skill_code: code,
-        skill_category: "general",
-        applicable_review_type: "general_task",
+        skill_category: skillCategory,
+        applicable_review_type: applicableReviewType,
         execution_profile: "general_flexible",
+        skill_scope: skillScope,
+        capability_type: capabilityType.trim() || null,
+        ...buildCanonicalSkillFields({
+          executionProfile: "general_flexible",
+          skillKind: "prompt",
+          capabilityType,
+        }),
       });
 
       // Create initial version
-      const payload = editorDraftToPayload(draft);
+      const payload = {
+        ...editorDraftToPayload(draft),
+        ...buildCanonicalVersionFields({
+          executionProfile: "general_flexible",
+          runtimeMode: draft.runtime_mode,
+          runContract: draft.run_contract,
+          entryShellPolicy: draft.entry_shell_policy,
+          launchContract: draft.launch_contract,
+        }),
+      };
       await createSkillVersion(skill_id, payload);
 
       // Navigate to edit page
-      router.replace(`/skill-studio/prompt/${skill_id}`);
+      const nextParams = new URLSearchParams();
+      nextParams.set("returnTo", studioReturnHref);
+      const nextQuery = nextParams.toString();
+      router.replace(nextQuery ? `/skill-studio/prompt/${skill_id}?${nextQuery}` : `/skill-studio/prompt/${skill_id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "创建失败");
     } finally {
       setSaving(false);
     }
-  }, [skillName, draft, router]);
+  }, [
+    applicableReviewType,
+    capabilityType,
+    draft,
+    router,
+    skillCategory,
+    skillName,
+    skillScope,
+    studioReturnHref,
+  ]);
+
+  function requestLeavePage() {
+    if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "studio";
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  function confirmLeavePage() {
+    setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
+    router.push(studioReturnHref);
+  }
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   return (
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : studioReturnHref },
           { label: "新建技能" },
         ]}
       />
       <Main fixed className="gap-6">
-        <section className="shrink-0 rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="shrink-0 rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="bg-background/70">
-                  Prompt Studio
+                <Badge variant="outline">
+                  提示词编辑器
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
-                  通用技能
+                <Badge variant="secondary">
+                  {skillScope === "general" ? "通用技能" : "病例技能"}
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
+                <Badge variant="secondary">
                   新建草稿
                 </Badge>
               </div>
 
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-                  新建 Prompt 技能
+                  新建提示词技能
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  从零定义 Prompt 模板、输入字段与运行时配置。创建完成后会自动进入完整编辑器继续迭代。
+                  从零定义提示词模板、输入字段与运行时配置。创建完成后会自动进入完整编辑器继续迭代。
                 </p>
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   技能名称
                 </div>
                 <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
                   {skillName.trim() || "未命名"}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 text-badge text-muted-foreground">
                   顶部工具栏可直接改名。
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <div className="text-badge font-medium tracking-wide text-muted-foreground">
                   输入字段
                 </div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">
                   {draft.input_schema.length}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
+                <div className="mt-1 text-badge text-muted-foreground">
                   表单预览会同步读取当前 schema。
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">
-                  运行模式
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <Label htmlFor="new-skill-scope" className="text-badge font-medium tracking-wide text-muted-foreground">
+                  技能范围
+                </Label>
+                <div className="mt-2">
+                  <Select value={skillScope} onValueChange={(value) => setSkillScope(value as SkillScope)}>
+                    <SelectTrigger id="new-skill-scope" className="h-9 text-sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="general">通用</SelectItem>
+                      <SelectItem value="case">病例</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">
-                  {draft.runtime_mode ?? "default"}
+                <div className="mt-1 text-badge text-muted-foreground">
+                  控制运行入口是通用任务还是病例分析。
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  支持纯 LLM 与 deep_agent。
+              </div>
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
+                <Label htmlFor="new-capability-type" className="text-badge font-medium tracking-wide text-muted-foreground">
+                  能力类型
+                </Label>
+                <Input
+                  id="new-capability-type"
+                  className="mt-2 h-9"
+                  value={capabilityType}
+                  onChange={(e) => setCapabilityType(e.target.value)}
+                  list="new-capability-type-options"
+                  placeholder="例如 chart_qc"
+                />
+                <datalist id="new-capability-type-options">
+                  {CAPABILITY_TYPE_SUGGESTIONS.map((item) => (
+                    <option key={item} value={item} />
+                  ))}
+                </datalist>
+                <div className="mt-1 text-badge text-muted-foreground">
+                  用于标记能力类型。可自由输入，建议优先复用 `chart_qc`、`medication_analysis`、`directory_query`。
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
           <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-card px-4 py-3">
-            <Link href="/skill-studio" className="shrink-0">
-              <Button variant="ghost" size="icon" className="h-8 w-8">
-                <ArrowLeft className="h-4 w-4" />
-              </Button>
-            </Link>
+            <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" onClick={requestLeavePage}>
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
 
             <Input
               className="h-8 w-56 border-transparent text-sm font-semibold transition-colors hover:border-border focus:border-border"
@@ -179,16 +351,20 @@ export default function PromptNewPage() {
               placeholder="输入技能名称..."
             />
 
-            <Badge variant="secondary" className="shrink-0 text-xs">
-              通用
+            <Badge variant="secondary" className="shrink-0 text-badge">
+              {skillScope === "general" ? "通用" : "病例"}
             </Badge>
 
-            <Badge variant="outline" className="shrink-0 text-xs">
+            <Badge variant="outline" className="shrink-0 text-badge">
               新建
             </Badge>
 
+            <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"} className="shrink-0 text-badge">
+              {hasUnsavedDraftChanges ? "有未保存修改" : "草稿未开始"}
+            </Badge>
+
             <div className="ml-auto flex items-center gap-2">
-              {error ? <span className="text-xs text-red-500">{error}</span> : null}
+              {error ? <span className="text-badge text-red-500">{error}</span> : null}
               <Button
                 size="sm"
                 onClick={handleCreate}
@@ -210,7 +386,8 @@ export default function PromptNewPage() {
               <div className="p-4">
                 <Tabs defaultValue="prompt" className="w-full">
                   <TabsList className="w-full justify-start">
-                    <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="prompt">提示词</TabsTrigger>
+                    <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
                     <TabsTrigger value="runtime">运行时</TabsTrigger>
@@ -219,7 +396,7 @@ export default function PromptNewPage() {
                   <TabsContent value="prompt" className="mt-4">
                     <div className="space-y-3">
                       <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-muted-foreground">
+                        <label className="text-badge font-medium text-muted-foreground">
                           用途说明
                         </label>
                         <Textarea
@@ -255,6 +432,28 @@ export default function PromptNewPage() {
                     />
                   </TabsContent>
 
+                  <TabsContent value="authoring" className="mt-4">
+                    <PlatformAuthoringPanel
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
+                      inheritedValues={undefined}
+                      onSectionSchemaChange={(value) =>
+                        dispatch({ type: "SET_SECTION_SCHEMA", payload: value })
+                      }
+                      onFactsContractChange={(value) =>
+                        dispatch({ type: "SET_FACTS_CONTRACT", payload: value })
+                      }
+                      onReportTemplateChange={(value) =>
+                        dispatch({ type: "SET_REPORT_TEMPLATE", payload: value })
+                      }
+                      onAuthoringMetaChange={(value) =>
+                        dispatch({ type: "SET_AUTHORING_META", payload: value })
+                      }
+                    />
+                  </TabsContent>
+
                   <TabsContent value="model" className="mt-4">
                     <ModelConfigPanel
                       config={draft.model_config}
@@ -265,62 +464,105 @@ export default function PromptNewPage() {
                   </TabsContent>
 
                   <TabsContent value="runtime" className="mt-4">
-                    <Card>
-                      <CardHeader className="py-3">
-                        <CardTitle className="text-sm">运行模式</CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <div className="space-y-1.5">
-                          <label className="text-xs font-medium text-muted-foreground">
-                            Runtime Mode
-                          </label>
-                          <Select
-                            value={draft.runtime_mode ?? "default"}
-                            onValueChange={(val) =>
-                              dispatch({
-                                type: "SET_RUNTIME_MODE",
-                                payload: val as "default" | "deep_agent",
-                              })
-                            }
-                          >
-                            <SelectTrigger className="text-sm">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="default">Default（纯 LLM）</SelectItem>
-                              <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        {draft.runtime_mode === "deep_agent" && (
+                    <div className="space-y-4">
+                      <Card>
+                        <CardHeader className="py-3">
+                          <CardTitle className="text-sm">运行模式</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
                           <div className="space-y-1.5">
-                            <label className="text-xs font-medium text-muted-foreground">
-                              Agent Policy (JSON)
+                            <label className="text-badge font-medium text-muted-foreground">
+                              Runtime Mode
                             </label>
-                            <Textarea
-                              className="resize-none font-mono text-sm"
-                              rows={6}
-                              placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
-                              value={draft.agent_policy_text ?? ""}
-                              onChange={(e) =>
+                            <Select
+                              value={draft.runtime_mode ?? "default"}
+                              onValueChange={(val) =>
                                 dispatch({
-                                  type: "SET_AGENT_POLICY_TEXT",
-                                  payload: e.target.value,
+                                  type: "SET_RUNTIME_MODE",
+                                  payload: val as "default" | "deep_agent" | "workflow",
                                 })
                               }
-                              onBlur={(e) => {
-                                try {
-                                  const parsed = JSON.parse(e.target.value);
-                                  dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
-                                } catch {
-                                  // invalid JSON — user can fix and re-blur
-                                }
-                              }}
-                            />
+                            >
+                              <SelectTrigger className="text-sm">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="default">Default（纯 LLM）</SelectItem>
+                                <SelectItem value="deep_agent">Deep Agent（沙箱执行）</SelectItem>
+                              </SelectContent>
+                            </Select>
                           </div>
-                        )}
-                      </CardContent>
-                    </Card>
+                          {draft.runtime_mode === "deep_agent" && (
+                            <div className="space-y-1.5">
+                              <label className="text-badge font-medium text-muted-foreground">
+                                Agent Policy (JSON)
+                              </label>
+                              <Textarea
+                                className="resize-none font-mono text-sm"
+                                rows={6}
+                                placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
+                                value={draft.agent_policy_text ?? ""}
+                                onChange={(e) =>
+                                  dispatch({
+                                    type: "SET_AGENT_POLICY_TEXT",
+                                    payload: e.target.value,
+                                  })
+                                }
+                                onBlur={(e) => {
+                                  try {
+                                    const parsed = JSON.parse(e.target.value);
+                                    dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
+                                  } catch {
+                                    // invalid JSON — user can fix and re-blur
+                                  }
+                                }}
+                              />
+                            </div>
+                          )}
+                        </CardContent>
+                      </Card>
+
+                      <Card>
+                        <CardHeader className="py-3">
+                          <CardTitle className="text-sm">运行入口</CardTitle>
+                        </CardHeader>
+                        <CardContent className="space-y-4">
+                          <RunContractPanel
+                            value={draft.run_contract}
+                            skillScope={skillScope}
+                            onChange={(updated) =>
+                              dispatch({ type: "SET_RUN_CONTRACT", payload: updated })
+                            }
+                            saving={saving}
+                          />
+
+                          <Separator />
+
+                          <LaunchContractPanel
+                            value={draft.launch_contract}
+                            skillScope={skillScope}
+                            runtimeMode={draft.runtime_mode}
+                            onChange={(updated) =>
+                              dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                            }
+                            saving={saving}
+                          />
+
+                          <Separator />
+
+                          <EntryShellPolicyPanel
+                            value={draft.entry_shell_policy}
+                            skillScope={skillScope}
+                            runtimeMode={draft.runtime_mode}
+                            launchContract={draft.launch_contract}
+                            onChange={(updated) =>
+                              dispatch({ type: "SET_ENTRY_SHELL_POLICY", payload: updated })
+                            }
+                            saving={saving}
+                          />
+                        </CardContent>
+                      </Card>
+                    </div>
                   </TabsContent>
                 </Tabs>
               </div>
@@ -353,7 +595,17 @@ export default function PromptNewPage() {
                       inputs={previewValues}
                       modelConfig={draft.model_config}
                       runtimeMode={draft.runtime_mode ?? "default"}
+                      executionProtocol={
+                        (draft.execution_protocol === "tool_runtime_v1"
+                          ? "tool_runtime_v1"
+                          : "code_block_v1")
+                      }
                       agentPolicyText={draft.agent_policy_text}
+                      capabilityType={capabilityType}
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
                     />
                   </CardContent>
                 </Card>
@@ -362,6 +614,28 @@ export default function PromptNewPage() {
           </div>
         </section>
       </Main>
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开创建页会丢失当前未保存的提示词草稿</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前草稿里还有未保存的名称、提示词或字段配置。如果现在离开，这些内容不会自动保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在这里</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeavePage}>放弃修改并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

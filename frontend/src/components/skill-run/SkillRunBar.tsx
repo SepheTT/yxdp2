@@ -41,7 +41,7 @@ export function SkillRunBar({
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b border-border/70 bg-card/95 px-4 py-2.5">
+      <div className="flex items-center gap-3 border-b border-border-faint bg-white px-4 py-2.5">
         {/* Back button */}
         <Button
           variant="ghost"
@@ -55,23 +55,26 @@ export function SkillRunBar({
         {/* Skill info */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <h1 className="text-sm font-semibold truncate">{skillName}</h1>
+            <h1 className="text-caption font-semibold truncate">{skillName}</h1>
+            {runtimeMode === "workflow" && (
+              <Badge variant="info" className="text-[10px] shrink-0">Workflow</Badge>
+            )}
             {runtimeMode === "deep_agent" && (
               <Badge variant="secondary" className="text-[10px] shrink-0">Deep Agent</Badge>
             )}
           </div>
           {clinicalIntent && (
-            <p className="text-xs text-muted-foreground truncate mt-0.5">{clinicalIntent}</p>
+            <p className="text-badge text-muted-foreground truncate mt-0.5">{clinicalIntent}</p>
           )}
         </div>
 
         {/* Actions */}
         <div className="flex items-center gap-1 shrink-0">
-          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={onOpenRunHistory}>
+          <Button variant="ghost" size="sm" className="h-8 text-badge" onClick={onOpenRunHistory}>
             <FileText className="h-3.5 w-3.5 mr-1" />
             执行记录
           </Button>
-          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setConfirmOpen(true)}>
+          <Button variant="ghost" size="sm" className="h-8 text-badge" onClick={() => setConfirmOpen(true)}>
             <RotateCcw className="h-3.5 w-3.5 mr-1" />
             重新开始
           </Button>

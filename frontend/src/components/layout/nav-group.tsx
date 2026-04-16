@@ -66,7 +66,22 @@ function NavBadge({ children }: { children: ReactNode }) {
 }
 
 function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }) {
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, state, setOpen, setOpenMobile } = useSidebar()
+
+  function handleLinkClick() {
+    if (isMobile) {
+      setOpenMobile(false)
+      return
+    }
+    if (item.collapseSidebarOnClick) {
+      setOpen(false)
+      return
+    }
+    if (state === 'collapsed') {
+      setOpen(true)
+    }
+  }
+
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -74,7 +89,7 @@ function SidebarMenuLink({ item, pathname }: { item: NavLink; pathname: string }
         isActive={checkIsActive(pathname, item)}
         tooltip={item.title}
       >
-        <Link href={item.url} onClick={() => setOpenMobile(false)}>
+        <Link href={item.url} onClick={handleLinkClick}>
           {item.icon && <item.icon />}
           <span>{item.title}</span>
           {item.badge && <NavBadge>{item.badge}</NavBadge>}
@@ -91,7 +106,18 @@ function SidebarMenuCollapsible({
   item: NavCollapsible
   pathname: string
 }) {
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, setOpen, setOpenMobile } = useSidebar()
+
+  function handleSubItemClick(subItem: { url: string; collapseSidebarOnClick?: boolean }) {
+    if (isMobile) {
+      setOpenMobile(false)
+      return
+    }
+    if (subItem.collapseSidebarOnClick) {
+      setOpen(false)
+    }
+  }
+
   return (
     <Collapsible
       asChild
@@ -115,7 +141,7 @@ function SidebarMenuCollapsible({
                   asChild
                   isActive={checkIsActive(pathname, subItem)}
                 >
-                  <Link href={subItem.url} onClick={() => setOpenMobile(false)}>
+                  <Link href={subItem.url} onClick={() => handleSubItemClick(subItem)}>
                     {subItem.icon && <subItem.icon />}
                     <span>{subItem.title}</span>
                     {subItem.badge && <NavBadge>{subItem.badge}</NavBadge>}
@@ -137,6 +163,7 @@ function SidebarMenuCollapsedDropdown({
   item: NavCollapsible
   pathname: string
 }) {
+  const { setOpen } = useSidebar()
   return (
     <SidebarMenuItem>
       <DropdownMenu>
@@ -160,6 +187,7 @@ function SidebarMenuCollapsedDropdown({
             <DropdownMenuItem key={`${sub.title}-${sub.url}`} asChild>
               <Link
                 href={sub.url}
+                onClick={() => setOpen(true)}
                 className={`${checkIsActive(pathname, sub) ? 'bg-secondary' : ''}`}
               >
                 {sub.icon && <sub.icon />}
@@ -184,11 +212,10 @@ function checkIsActive(pathname: string, item: NavItem, mainNav = false) {
 
   // For leaf items (no sub-items): use startsWith for nested route matching
   // e.g. /skills highlights on /skills/[skillId]/edit
-  // Exception: /reviews should NOT match /reviews/new or /reviews/batch
   if (!item.items && item.url) {
     const url = item.url
     // Routes where we want exact-only matching (siblings share a prefix)
-    const exactOnly = ['/reviews']
+    const exactOnly: string[] = []
     if (!exactOnly.includes(url) && cleanPath.startsWith(url + '/')) {
       return true
     }

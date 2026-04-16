@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Optional
 
 from app.graph.state import GraphState
 from app.llm.integration import llm_extract_patient_facts, llm_extract_segment_facts
+from app.llm.model_router import resolve_task_model
 from app.tools.get_chunk import get_chunk
 from app.tools.search_chunks import search_chunks
 
@@ -20,6 +22,11 @@ from app.constants.medication_constants import (
 
 DATE_PATTERN = re.compile(r"(?:19|20)\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?")
 DOSE_PATTERN = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:mg|g|ml|μg|ug|iu|单位|片|粒|支|次|qd|bid|tid|q\d+h))", re.IGNORECASE)
+EXCLUSION_TEXT_PATTERN = re.compile(r"(?:可排除|已排除|排除|除外|不考虑|未见|阴性)")
+DIAGNOSIS_TOKEN_PATTERN = re.compile(
+    r"(?:脑梗|梗死|卒中|高血压|糖尿病|房颤|冠心病|狭窄|感染|肺炎|出血|肾病|缺血|栓塞|硬化|闭塞|损伤|异常|综合征|功能不全|衰竭|肿瘤|癌|炎|病)$",
+    re.IGNORECASE,
+)
 
 
 def _compact_text(value: Optional[str]) -> str:
@@ -101,9 +108,9 @@ def _extract_diagnoses(parsed_text: str, lines: list[str]) -> list[str]:
                 if len(value) >= 2:
                     if len(value) > 80:
                         continue
-                    if re.search(r"(病案信息|基本信息|项目|内容)", value):
-                        continue
                     if re.search(r"\bw:", value, flags=re.IGNORECASE):
+                        continue
+                    if not _is_likely_diagnosis_text(value):
                         continue
                     items.append(value[:80])
 
@@ -113,11 +120,24 @@ def _extract_diagnoses(parsed_text: str, lines: list[str]) -> list[str]:
                 compact = _compact_text(line)
                 if re.search(r"\bw:", compact, flags=re.IGNORECASE):
                     continue
-                if 2 <= len(compact) <= 80:
+                if 2 <= len(compact) <= 80 and _is_likely_diagnosis_text(compact):
                     items.append(compact[:80])
                 if len(items) >= 8:
                     break
     return _dedupe_items(items)[:12]
+
+
+def _is_likely_diagnosis_text(value: str) -> bool:
+    compact = _compact_text(value)
+    if not compact or len(compact) > 40:
+        return False
+    if EXCLUSION_TEXT_PATTERN.search(compact):
+        return False
+    if re.search(r"[:：]", compact):
+        return False
+    if re.search(r"(病案信息|基本信息|项目|内容|主诉|现病史|入院|出院|病程|查体)", compact):
+        return False
+    return bool(DIAGNOSIS_TOKEN_PATTERN.search(compact))
 
 
 def _extract_medication_lines(lines: list[str]) -> list[str]:
@@ -462,6 +482,8 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
     merged: dict = {
         "diagnoses": [],
         "medications": [],
+        "medication_changes": [],
+        "adverse_events": [],
         "lab_results": [],
         "vitals": [],
         "procedures": [],
@@ -469,6 +491,8 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
         "allergies": None,
         "comorbidities": [],
         "chief_complaint": None,
+        "discharge_medications": [],
+        "followup_plan": None,
     }
 
     seen_diagnoses: set[str] = set()
@@ -515,6 +539,20 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
                 seen_comorbidities.add(key)
                 merged["comorbidities"].append(str(c).strip())
 
+        # Medication changes (keep all — different events)
+        merged["medication_changes"].extend(facts.get("medication_changes") or [])
+
+        # Adverse events (keep all)
+        merged["adverse_events"].extend(facts.get("adverse_events") or [])
+
+        # Discharge medications
+        for dm in (facts.get("discharge_medications") or []):
+            merged["discharge_medications"].append(dm)
+
+        # Followup plan — take first non-empty
+        if not merged["followup_plan"] and facts.get("followup_plan"):
+            merged["followup_plan"] = facts["followup_plan"]
+
         # Allergies — take first non-empty
         if not merged["allergies"] and facts.get("allergies"):
             merged["allergies"] = facts["allergies"]
@@ -524,6 +562,135 @@ def _merge_segment_facts(all_facts: list[dict]) -> dict:
             merged["chief_complaint"] = facts["chief_complaint"]
 
     return merged
+
+
+def _normalize_string_list(values: list[str]) -> list[str]:
+    return _dedupe_items([str(item or "") for item in values])
+
+
+def _normalize_medication_items(values: list, *, default_source: str = "segment_llm") -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str, str, str, str, str]] = set()
+
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"name": item}
+        name = _compact_text(raw.get("name"))
+        if not name:
+            continue
+        dose = _compact_text(raw.get("dose"))
+        frequency = _compact_text(raw.get("frequency"))
+        route = _compact_text(raw.get("route"))
+        start = _compact_text(raw.get("start"))
+        stop = _compact_text(raw.get("stop"))
+        source = _compact_text(raw.get("source")) or default_source
+        key = (
+            name.lower(),
+            dose.lower(),
+            frequency.lower(),
+            route.lower(),
+            start.lower(),
+            stop.lower(),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(
+            {
+                "name": name,
+                "dose": dose,
+                "frequency": frequency,
+                "route": route,
+                "start": start,
+                "stop": stop,
+                "source": source,
+            }
+        )
+    return normalized
+
+
+def _normalize_lab_results(values: list) -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"item": item}
+        name = _compact_text(raw.get("item"))
+        if not name:
+            continue
+        value = _compact_text(raw.get("value"))
+        unit = _compact_text(raw.get("unit"))
+        time = _compact_text(raw.get("time"))
+        key = (name.lower(), value.lower(), unit.lower(), time.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"item": name, "value": value, "unit": unit, "time": time})
+    return normalized
+
+
+def _normalize_vitals(values: list) -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"item": item}
+        name = _compact_text(raw.get("item"))
+        if not name:
+            continue
+        value = _compact_text(raw.get("value"))
+        time = _compact_text(raw.get("time"))
+        key = (name.lower(), value.lower(), time.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"item": name, "value": value, "time": time})
+    return normalized
+
+
+def _normalize_course_events(values: list) -> list[dict]:
+    normalized: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for item in values or []:
+        raw = item if isinstance(item, dict) else {"event": item}
+        event = _compact_text(raw.get("event"))
+        if not event:
+            continue
+        time = _compact_text(raw.get("time"))
+        key = (time.lower(), event.lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append({"time": time, "event": event})
+    return normalized
+
+
+def _fallback_medication_items(medication_names: list[str]) -> list[dict]:
+    return _normalize_medication_items(
+        [{"name": item, "source": "merged"} for item in medication_names],
+        default_source="merged",
+    )
+
+
+def _fallback_course_event_items(course_events: list[str]) -> list[dict]:
+    return _normalize_course_events([{"time": "", "event": item} for item in course_events])
+
+
+def _build_source_refs(tool_hits: list[dict], chunks: list[dict]) -> list[dict]:
+    refs: list[dict] = []
+    seen: set[str] = set()
+    for hit in tool_hits[:5]:
+        chunk_id = str(hit.get("chunk_id") or "").strip()
+        if not chunk_id or chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        chunk = get_chunk(chunk_id, chunks) or {}
+        label = _compact_text(chunk.get("text") or hit.get("text") or "")[:80]
+        refs.append(
+            {
+                "source_type": "chunk",
+                "chunk_id": chunk_id,
+                "label": label or "相关文本片段",
+            }
+        )
+    return refs
 
 
 def extract_patient_facts(state: GraphState) -> GraphState:
@@ -541,19 +708,61 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     if segments:
 
         def _extract_one_segment(i: int, segment: str) -> tuple[int, Optional[dict], Optional[dict]]:
-            seg_context = {
-                "segment_index": i + 1,
-                "total_segments": len(segments),
-                "segment_text": segment,
-                "patient_context": {
-                    "chief_complaint": ctx.get("chief_complaint", ""),
-                    "manual_notes": ctx.get("manual_notes", ""),
-                },
-            }
+            from app.core.config import get_settings
+            from app.llm.prompt_loader import load_prompt
+            import httpx
+
+            settings = get_settings()
+            segment_model = resolve_task_model("extract_segment_facts", settings=settings)
+            if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+                seg_context = {
+                    "segment_index": i + 1,
+                    "total_segments": len(segments),
+                    "segment_text": segment,
+                    "patient_context": {"chief_complaint": ctx.get("chief_complaint", ""), "manual_notes": ctx.get("manual_notes", "")},
+                }
+                try:
+                    seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
+                    return i, seg_facts, seg_meta
+                except Exception:
+                    return i, None, None
+
+            # Direct LLM call (bypass call_structured to avoid system prompt interference)
+            task_prompt = load_prompt("tasks", "extract_segment_facts")
+            task_prompt = task_prompt.replace("{{segment_index}}", str(i + 1)).replace("{{total_segments}}", str(len(segments)))
+
+            user_message = (
+                f"{task_prompt}\n\n"
+                f"## 患者背景\n主诉：{ctx.get('chief_complaint', '未知')}\n\n"
+                f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{segment}"
+            )
             try:
-                seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
+                resp = httpx.post(
+                    f"{settings.llm_api_base}/chat/completions",
+                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                    json={
+                        "model": segment_model,
+                        "messages": [{"role": "user", "content": user_message}],
+                        "temperature": 0.0,
+                        "max_tokens": 4000,
+                        "response_format": {"type": "json_object"},
+                    },
+                    timeout=120.0,
+                )
+                resp.raise_for_status()
+                content = resp.json()["choices"][0]["message"]["content"].strip()
+                import re
+                if "```" in content:
+                    content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
+                first_brace = content.find("{")
+                if first_brace > 0:
+                    content = content[first_brace:]
+                seg_facts = json.loads(content)
+                seg_meta = {"task": "extract_segment_facts", "model_name": segment_model, "segment_index": i}
                 return i, seg_facts, seg_meta
-            except Exception:
+            except Exception as exc:
+                import logging
+                logging.getLogger(__name__).warning("Segment %d extraction failed: %s", i, exc)
                 return i, None, None
 
         with ThreadPoolExecutor(max_workers=min(4, len(segments))) as executor:
@@ -604,6 +813,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     known_allergies = _compact_text(
         llm_merged.get("allergies") or doc_facts.get("known_allergies") or ctx.get("known_allergies")
     )
+    allergies = _compact_text(llm_merged.get("allergies") or known_allergies)
     comorbidities = _dedupe_items(
         list(llm_merged.get("comorbidities") or [])
         + list(doc_facts.get("comorbidities") or [])
@@ -630,6 +840,18 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     document_profile["diagnoses"] = _dedupe_items(
         list(llm_merged.get("diagnoses") or []) + existing_diag
     )
+    diagnoses = _normalize_string_list(document_profile.get("diagnoses") or [])
+    medications = _normalize_medication_items(llm_merged.get("medications") or [])
+    if not medications:
+        medications = _fallback_medication_items(document_profile.get("medication_names") or [])
+    lab_results = _normalize_lab_results(llm_merged.get("lab_results") or [])
+    vitals = _normalize_vitals(llm_merged.get("vitals") or [])
+    procedures = _normalize_string_list(
+        list(llm_merged.get("procedures") or []) + list(document_profile.get("procedure_lines") or [])
+    )
+    course_events = _normalize_course_events(llm_merged.get("course_events") or [])
+    if not course_events:
+        course_events = _fallback_course_event_items(document_profile.get("course_events") or [])
 
     missing_fields: list[str] = []
     if not chief_complaint:
@@ -638,6 +860,8 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         missing_fields.append("document_text")
     if domain_hit_count < 2:
         missing_fields.append("domain_coverage")
+    missing_fields = _normalize_string_list(list(llm_merged.get("missing_fields") or []) + missing_fields)
+    source_refs = _build_source_refs(tool_hits, chunks)
 
     document_profile["focus_terms"] = _dedupe_items(
         list(document_profile.get("focus_terms") or [])
@@ -645,12 +869,59 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         + ([chief_complaint] if chief_complaint else [])
     )[:24]
 
+    # New timeline/event fields from segment extraction
+    medication_changes = [
+        item if isinstance(item, dict) else {"drug_name": str(item), "change_type": "started"}
+        for item in (llm_merged.get("medication_changes") or [])
+    ]
+    adverse_events = [
+        item if isinstance(item, dict) else {"event": str(item)}
+        for item in (llm_merged.get("adverse_events") or [])
+    ]
+    discharge_medications = _normalize_medication_items(llm_merged.get("discharge_medications") or [], default_source="discharge")
+    followup_plan = llm_merged.get("followup_plan") or None
+
+    # Build medication_timeline from medications + medication_changes
+    medication_timeline: list[dict] = []
+    for med in medications:
+        entry = {"drug_name": med.get("name", ""), "action": "active"}
+        if med.get("start"):
+            entry["time"] = med["start"]
+            entry["action"] = "started"
+        if med.get("dose"):
+            entry["dose"] = med["dose"]
+        if med.get("frequency"):
+            entry["frequency"] = med["frequency"]
+        medication_timeline.append(entry)
+    for mc in medication_changes:
+        if isinstance(mc, dict):
+            medication_timeline.append({
+                "drug_name": mc.get("drug_name", ""),
+                "action": mc.get("change_type", "changed"),
+                "time": mc.get("time"),
+                "reason": mc.get("reason"),
+                "source_quote": mc.get("source_quote"),
+            })
+
     patient_facts = {
+        "schema_version": "patient_facts_v2",
         "manual_notes": manual_notes,
         "manual_notes_user": manual_notes_user,
         "chief_complaint": chief_complaint,
         "known_allergies": known_allergies,
+        "allergies": allergies,
         "comorbidities": comorbidities,
+        "diagnoses": diagnoses,
+        "medications": medications,
+        "medication_timeline": medication_timeline,
+        "medication_changes": medication_changes,
+        "adverse_events": adverse_events,
+        "discharge_medications": discharge_medications,
+        "followup_plan": followup_plan,
+        "lab_results": lab_results,
+        "vitals": vitals,
+        "procedures": procedures,
+        "course_events": course_events,
         "text_length": text_length,
         "document_profile": document_profile,
         "clinical_flags": clinical_flags,
@@ -664,15 +935,15 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             "llm_medication_count": len(llm_med_names),
             "llm_diagnosis_count": len(llm_merged.get("diagnoses") or []),
         },
+        "missing_fields": missing_fields,
+        "source_refs": source_refs,
     }
 
     has_structured_context = bool(manual_notes_user or chief_complaint or known_allergies or comorbidities)
     has_document_coverage = domain_hit_count >= 2
 
-    patient_facts["missing_fields"] = missing_fields
     if (not has_structured_context) and (not has_document_coverage) and meaningful_char_count < 120:
         state.setdefault("flags", {})["insufficient_info"] = True
 
     state["patient_facts"] = patient_facts
     return state
-

@@ -25,10 +25,10 @@ const SUGGESTIONS = [
   },
   {
     title: "开始专项任务",
-    description: "上传文档，转到任务创建页发起完整的 AI 技能分析流程。",
+    description: "先选择 Skill，再进入对应正式入口壳发起完整的 AI 分析流程。",
     icon: ClipboardList,
-    actionLabel: "去创建任务",
-    href: "/reviews/new",
+    actionLabel: "去选择 Skill",
+    href: "/my-skills",
     kind: "link" as const,
   },
   {
@@ -36,7 +36,7 @@ const SUGGESTIONS = [
     description: "回到任务列表查看最近运行状态、报告详情和失败重试入口。",
     icon: Sparkles,
     actionLabel: "打开看板",
-    href: "/reviews",
+    href: "/skill-runs",
     kind: "link" as const,
   },
   {
@@ -64,11 +64,11 @@ export default function ChatIndexPage() {
   }
 
   return (
-    <div className="h-full overflow-auto bg-[radial-gradient(circle_at_top,rgba(15,118,110,0.12),transparent_38%),linear-gradient(180deg,rgba(15,23,42,0.02),transparent_28%)]">
+    <div className="h-full overflow-auto bg-white">
       <div className="mx-auto flex min-h-full max-w-6xl flex-col justify-center px-6 py-10 md:px-8">
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,0.9fr)]">
-          <section className="relative overflow-hidden rounded-[14px] border border-border bg-card/95 p-8 shadow-sm backdrop-blur">
-            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(15,118,110,0.14),transparent_34%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))]" />
+          <section className="relative overflow-hidden rounded-[12px] border border-border bg-secondary p-8">
+            <div className="absolute inset-0 bg-secondary" />
             <div className="relative space-y-6">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info">AI 对话工作台</Badge>
@@ -96,7 +96,7 @@ export default function ChatIndexPage() {
                   新建对话
                 </Button>
                 <Button variant="outline" size="lg" asChild>
-                  <Link href="/reviews">
+                  <Link href="/skill-runs">
                     查看任务看板
                     <ArrowRight className="size-4" />
                   </Link>
@@ -116,7 +116,7 @@ export default function ChatIndexPage() {
                     type="button"
                     onClick={() => void handleCreateSession()}
                     disabled={creating}
-                    className="group flex min-h-[188px] flex-col justify-between rounded-[14px] border border-border bg-card/90 p-5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md disabled:cursor-wait disabled:opacity-70"
+                    className="group flex min-h-[188px] flex-col justify-between rounded-[12px] border border-border bg-white p-5 text-left transition-all hover:bg-secondary disabled:cursor-wait disabled:opacity-70"
                   >
                     <div className="space-y-4">
                       <div className="flex size-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -139,10 +139,10 @@ export default function ChatIndexPage() {
                 <Link
                   key={item.title}
                   href={item.href}
-                  className="group flex min-h-[188px] flex-col justify-between rounded-[14px] border border-border bg-card/90 p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md"
+                  className="group flex min-h-[188px] flex-col justify-between rounded-[12px] border border-border bg-white p-5 transition-all hover:bg-secondary"
                 >
                   <div className="space-y-4">
-                    <div className="flex size-11 items-center justify-center rounded-2xl bg-muted text-foreground">
+                    <div className="flex size-11 items-center justify-center rounded-[12px] bg-secondary text-foreground">
                       <Icon className="size-5" />
                     </div>
                     <div className="space-y-2">

@@ -18,6 +18,7 @@ from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.services.skill_run_service import (
     build_run_config,
+    get_run_config_v2,
     resolve_public_run_target,
     stream_skill_run,
     validate_inputs,
@@ -51,6 +52,23 @@ def api_run_config(
         raise HTTPException(status_code=404, detail="skill not found")
 
     return build_run_config(target)
+
+
+@router.get("/{skill_id}/run-config-v2")
+def api_run_config_v2(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    config = get_run_config_v2(
+        conn,
+        skill_id,
+        user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+    )
+    if config is None:
+        raise HTTPException(status_code=404, detail="skill not found")
+    return config
 
 
 # ─── POST /skills/{skill_id}/run-stream ──────────────────────────────

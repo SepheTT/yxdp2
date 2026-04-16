@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
+import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-events";
 
 export default function ChatSessionPage() {
   const params = useParams();
@@ -30,6 +31,10 @@ export default function ChatSessionPage() {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [runHistoryOpen, setRunHistoryOpen] = useState(false);
   const chatViewRef = useRef<ChatViewHandle>(null);
+
+  const handleSessionUpdate = useCallback((next: ChatSession) => {
+    setSession((prev) => (prev ? { ...prev, ...next } : next));
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,6 +89,21 @@ export default function ChatSessionPage() {
     chatViewRef.current?.scrollToToolCall(toolCallId);
   }, []);
 
+  useEffect(() => {
+    function handleExternalSessionUpdate(event: Event) {
+      const detail = (event as CustomEvent<ChatSession>).detail;
+      if (!detail || detail.session_id !== sessionId) {
+        return;
+      }
+      handleSessionUpdate(detail);
+    }
+
+    window.addEventListener(CHAT_SESSION_UPDATED_EVENT, handleExternalSessionUpdate as EventListener);
+    return () => {
+      window.removeEventListener(CHAT_SESSION_UPDATED_EVENT, handleExternalSessionUpdate as EventListener);
+    };
+  }, [handleSessionUpdate, sessionId]);
+
   if (loadingSession) {
     return (
       <div className="p-8 flex flex-col gap-4">
@@ -96,7 +116,7 @@ export default function ChatSessionPage() {
 
   if (loadError) {
     return (
-      <div className="flex items-center justify-center h-full text-red-600">
+      <div className="flex items-center justify-center h-full text-danger-fg">
         {loadError}
       </div>
     );
@@ -113,7 +133,7 @@ export default function ChatSessionPage() {
         initialRunProgressByToolCall={initialRunProgressByToolCall}
         models={models}
         skills={skills}
-        onSessionUpdate={setSession}
+        onSessionUpdate={handleSessionUpdate}
         onRunHistoryOpen={handleOpenRunHistory}
         onArtifactOpen={() => setRunHistoryOpen(false)}
       />

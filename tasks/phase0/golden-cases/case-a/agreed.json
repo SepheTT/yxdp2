@@ -1,0 +1,51 @@
+{
+  "case_id": "case_a_0488476",
+  "merge_status": "provisional_seed_pending_clinician_signoff",
+  "merged_at": "2026-04-12",
+  "agreed_annotations": [
+    {
+      "check_id": "STROKE-TYPE-01",
+      "expected_result": "pass",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-DAPT-01",
+      "expected_result": "pass",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-LVO-01",
+      "expected_result": "pass",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-GP-01",
+      "expected_result": "na",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-GP-02",
+      "expected_result": "na",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-BLEED-01",
+      "expected_result": "na",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-BLEED-02",
+      "expected_result": "na",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-LIPID-01",
+      "expected_result": "pass",
+      "confidence": "high"
+    }
+  ],
+  "disagreements": [],
+  "notes": [
+    "当前 agreed.json 仍是 Phase 0 种子草案，不代表临床专家最终一致意见。"
+  ]
+}

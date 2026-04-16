@@ -22,10 +22,12 @@ export function statusBadgeVariant(status: string | null | undefined): BadgeVari
     case "completed":
     case "ready":
     case "pass":
+    case "available":
       return "success";
     case "pending":
     case "queued":
     case "draft":
+    case "warning":
       return "warning";
     case "running":
     case "grading":
@@ -34,9 +36,16 @@ export function statusBadgeVariant(status: string | null | undefined): BadgeVari
     case "failed":
     case "error":
     case "blocked":
+    case "missing":
       return "danger";
     case "review":
+    case "virtual":
       return "accent";
+    case "local":
+    case "s3":
+    case "oss":
+    case "minio":
+      return "info";
     default:
       return "secondary";
   }

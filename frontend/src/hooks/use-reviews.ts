@@ -1,45 +1,21 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import {
-  listReviews,
+  listSkillRuns,
   getReviewDetail,
-  createReview,
-  createBatchReviews,
   type ReviewQuery,
-  type CreateReviewPayload,
-  type BatchReviewPayload,
 } from "@/lib/api";
 
 export function useReviewList(params?: ReviewQuery) {
   return useQuery({
-    queryKey: ["reviews", params],
-    queryFn: () => listReviews(params ?? {}),
+    queryKey: ["skill-runs", params],
+    queryFn: () => listSkillRuns(params ?? {}),
   });
 }
 
 export function useReviewDetail(runId: string) {
   return useQuery({
-    queryKey: ["reviews", runId],
+    queryKey: ["skill-runs", runId, "case-detail"],
     queryFn: () => getReviewDetail(runId),
     enabled: !!runId,
-  });
-}
-
-export function useCreateReview() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: CreateReviewPayload) => createReview(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["reviews"] });
-    },
-  });
-}
-
-export function useBatchReview() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (payload: BatchReviewPayload) => createBatchReviews(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["reviews"] });
-    },
   });
 }

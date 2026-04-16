@@ -1,0 +1,105 @@
+{
+  "case_id": "case_a_0488476",
+  "expert_id": "pending_expert_b",
+  "annotation_status": "draft_seed_pending_clinician_confirmation",
+  "prepared_by": "codex",
+  "annotation_date": "2026-04-12",
+  "annotations": [
+    {
+      "check_id": "STROKE-TYPE-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "病例从入院到出院均围绕 TIA 路径叙述，分型明确。",
+      "key_evidence": [
+        {
+          "section": "入院诊断",
+          "date": "2026-01-25",
+          "quote": "入院诊断：1.短暂性脑缺血发作。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-DAPT-01",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "按当前 Phase 0 event graph 的 episode 规则，DAPT 窗口延续到出院后 16 天停氯吡格雷，结果倾向 pass。",
+      "key_evidence": [
+        {
+          "section": "出院医嘱",
+          "date": "2026-01-30",
+          "quote": "氯吡格雷片每日晨口服1片；(出院后在服用16天，停用该药)。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-LVO-01",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "对重度狭窄给出了 DSA 明确诊断与低灌注/血容量管理建议，符合当前 bundle 的 pass 边界。",
+      "key_evidence": [
+        {
+          "section": "术后首次病程记录",
+          "date": "2026-01-28",
+          "quote": "建议控制危险因素，继续药物治疗，动态随访。平时注意多饮水，保持血容量充足，避免血压过低。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-GP-01",
+      "expected_result": "na",
+      "confidence": "high",
+      "rationale": "未使用 GPIIb/IIIa。",
+      "key_evidence": [],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-GP-02",
+      "expected_result": "na",
+      "confidence": "high",
+      "rationale": "未进入强化抗栓窗口。",
+      "key_evidence": [],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-BLEED-01",
+      "expected_result": "na",
+      "confidence": "high",
+      "rationale": "无 GI bleed 事件。",
+      "key_evidence": [],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-BLEED-02",
+      "expected_result": "na",
+      "confidence": "high",
+      "rationale": "无 GI bleed 事件。",
+      "key_evidence": [],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-LIPID-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "瑞舒伐他汀 10 mg + 依折麦布 10 mg 已形成联合强化降脂方案。",
+      "key_evidence": [
+        {
+          "section": "冯建利副主任医师查房记录",
+          "date": "2026-01-26",
+          "quote": "治疗上给予阿司匹林+波立维双重抗血小板聚集、他汀+依折麦布强化降脂。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    }
+  ]
+}

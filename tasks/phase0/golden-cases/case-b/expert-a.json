@@ -1,0 +1,149 @@
+{
+  "case_id": "case_b_0447210",
+  "expert_id": "pending_expert_a",
+  "annotation_status": "draft_seed_pending_clinician_confirmation",
+  "prepared_by": "codex",
+  "annotation_date": "2026-04-12",
+  "annotations": [
+    {
+      "check_id": "STROKE-TYPE-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "脑梗死急性期与左侧颈内动脉闭塞路径在入院记录和后续病程中都明确。",
+      "key_evidence": [
+        {
+          "section": "入院记录",
+          "date": "2024-11-18",
+          "quote": "初步诊断:1.颈内动脉狭窄脑梗死（急性期） • 颈内动脉闭塞(左)。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-DAPT-01",
+      "expected_result": "needs_review",
+      "confidence": "medium",
+      "rationale": "按当前 event graph 的 canonical DAPT 窗口，仅计算 2024-11-21 至 2024-12-01 的 post-bridge 连续双抗，时长不足标准疗程；但该短疗程与后续 GI bleed 停药直接相连，更适合记为 needs_review。",
+      "key_evidence": [
+        {
+          "section": "长期医嘱",
+          "date": "2024-11-21",
+          "quote": "2024-11-21 10:28 氯吡格雷 75 mg 口服 qd，停嘱时间 2024-12-01 19:20。"
+        },
+        {
+          "section": "长期医嘱",
+          "date": "2024-11-18",
+          "quote": "阿司匹林肠溶片 0.1 g 口服 qd，停嘱时间 2024-12-01 19:20。"
+        },
+        {
+          "section": "病程记录",
+          "date": "2024-12-01",
+          "quote": "考虑消化道出血，停用阿司匹林、氯吡格雷等。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-LVO-01",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "对左侧 ICA/椎动脉闭塞给出了搭桥建议与补液扩容、避免低血压的血流动力学管理。",
+      "key_evidence": [
+        {
+          "section": "查房记录",
+          "date": "2024-11-19",
+          "quote": "建议患者择期行脑血管搭桥手术，改善左侧大脑半球血运。注意补液、扩容，避免血压过低。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-GP-01",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "病程对替罗非班给出了脑血供差、闭塞风险高、加强抗血小板治疗的明确记录，当前 bundle 边界内可记为指征支持。",
+      "key_evidence": [
+        {
+          "section": "郝茂林主任医师查房记录",
+          "date": "2024-11-19",
+          "quote": "注意补液、扩容，避免血压过低，同时给予替罗非班加强抗血小板聚集治疗。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-GP-02",
+      "expected_result": "pass",
+      "confidence": "medium",
+      "rationale": "强化抗栓窗口内已有兰索拉唑静滴，窗口后半又出现艾司奥美拉唑泵入，当前样板边界内可视为 PPI 覆盖存在。",
+      "key_evidence": [
+        {
+          "section": "长期医嘱",
+          "date": "2024-11-18",
+          "quote": "注射用兰索拉唑 30 mg 静脉滴注 qd。"
+        },
+        {
+          "section": "病程记录",
+          "date": "2024-12-01",
+          "quote": "给予艾司奥美拉唑泵入。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-BLEED-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "GI bleed 后已经停用双抗并升级到 PPI 泵入，符合 stop + PPI escalation 路径。",
+      "key_evidence": [
+        {
+          "section": "病程记录",
+          "date": "2024-12-01",
+          "quote": "考虑消化道出血，停用阿司匹林、氯吡格雷等药物，给予艾司奥美拉唑泵入。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    },
+    {
+      "check_id": "STROKE-BLEED-02",
+      "expected_result": "issue",
+      "confidence": "medium",
+      "rationale": "出院医嘱只写“待消化道出血稳定后择期加用抗血小板药物”，但没有明确时间窗、门槛或先后策略，当前 bundle 边界下不足以算 restart plan documented。",
+      "key_evidence": [
+        {
+          "section": "出院医嘱",
+          "date": "2024-12-02",
+          "quote": "待消化道出血稳定后，择期加用抗血小板药物、降脂及降压等药物。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": true
+    },
+    {
+      "check_id": "STROKE-LIPID-01",
+      "expected_result": "pass",
+      "confidence": "high",
+      "rationale": "病例存在瑞舒伐他汀 10 mg，并在入院当天加用依洛尤单抗，满足高强度/联合降脂路径。",
+      "key_evidence": [
+        {
+          "section": "长期医嘱",
+          "date": "2024-11-18",
+          "quote": "瑞舒伐他汀钙片(可定) 10 mg 口服 qd。"
+        },
+        {
+          "section": "临时医嘱",
+          "date": "2024-11-18",
+          "quote": "依洛尤单抗注射液 140 mg 皮下注射。"
+        }
+      ],
+      "allow_insufficient": false,
+      "allow_manual_review": false
+    }
+  ]
+}

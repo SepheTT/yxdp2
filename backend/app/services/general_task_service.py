@@ -14,7 +14,7 @@ import re
 import re as _re
 import time
 import uuid
-from collections import Counter
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,11 +23,23 @@ from typing import Any, Optional
 import httpx
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
+from app.services.trace_view_service import (
+    PHASE1_TRACE_VERSION,
+    build_general_run_trace_payload,
+    parse_general_run_trace_view,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _ensure_skill_runs_create_accept() -> None:
+    if not get_settings().skill_runs_create_accept:
+        raise ValueError("SERVICE_UNAVAILABLE")
 
 
 def _clean_ocr_html(text: str) -> str:
@@ -73,6 +85,23 @@ _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 200
 
 
+class _RecordedRunError(RuntimeError):
+    """Raised when a run failure has already been persisted."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        run_id: str | None = None,
+        partial_trace: Any | None = None,
+        workflow_trace: Any | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.run_id = run_id
+        self.partial_trace = partial_trace
+        self.workflow_trace = workflow_trace
+
+
 def _normalize_execution_protocol(raw: Any) -> str:
     value = str(raw or _DEFAULT_EXECUTION_PROTOCOL).strip()
     if value not in _SUPPORTED_EXECUTION_PROTOCOLS:
@@ -102,6 +131,66 @@ def _resolve_execution_protocol(version: dict) -> str:
     return protocol
 
 
+def _enrich_version_with_skill_metadata(
+    conn: Any,
+    version: dict,
+    *,
+    skill_id: str = "",
+) -> dict:
+    enriched = dict(version or {})
+    resolved_skill_id = str(skill_id or enriched.get("skill_id") or "").strip()
+    if not resolved_skill_id:
+        return enriched
+    if enriched.get("capability_type") and enriched.get("applicable_review_type"):
+        return enriched
+
+    skill_row = fetch_one(
+        conn,
+        "SELECT capability_type, applicable_review_type FROM skills WHERE skill_id = %s",
+        (resolved_skill_id,),
+    )
+    if not skill_row:
+        return enriched
+
+    if enriched.get("capability_type") is None:
+        enriched["capability_type"] = skill_row.get("capability_type")
+    if enriched.get("applicable_review_type") is None:
+        enriched["applicable_review_type"] = skill_row.get("applicable_review_type")
+    return enriched
+
+
+def _resolve_version_authoring_bundle(version: dict) -> dict[str, Any] | None:
+    from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+
+    explicit_fields: set[str] = set()
+
+    def _read_object(field_name: str, column_name: str) -> dict[str, Any] | None:
+        value = version.get(field_name)
+        if value is not None:
+            explicit_fields.add(field_name)
+            if isinstance(value, dict):
+                return value
+        raw = version.get(column_name)
+        if raw is not None:
+            explicit_fields.add(field_name)
+            return loads_json(raw, None)
+        return None
+
+    bundle = resolve_skill_authoring_bundle(
+        review_type=str(version.get("applicable_review_type") or ""),
+        capability_type=str(version.get("capability_type") or ""),
+        section_schema=_read_object("section_schema", "section_schema_json"),
+        facts_contract=_read_object("facts_contract", "facts_contract_json"),
+        report_template=_read_object("report_template", "report_template_json"),
+        authoring_meta=_read_object("authoring_meta", "authoring_meta_json"),
+        fill_missing=True,
+        explicit_fields=explicit_fields,
+    )
+    if any(isinstance(bundle.get(key), dict) for key in ("section_schema", "facts_contract", "report_template", "authoring_meta")):
+        return bundle
+    return None
+
+
 def _sanitize_text(text: str, max_len: int) -> str:
     """Truncate and normalize whitespace/control chars.
 
@@ -114,6 +203,18 @@ def _sanitize_text(text: str, max_len: int) -> str:
     if len(cleaned) > max_len:
         cleaned = cleaned[:max_len] + "…"
     return cleaned
+
+
+def _resolve_skill_owner_id(skill: dict[str, Any]) -> str:
+    return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
+
+
+def _system_skill_no_install(skill: dict[str, Any], *, user_id: str, is_admin: bool) -> bool:
+    if is_admin:
+        return True
+    if _resolve_skill_owner_id(skill) == user_id:
+        return True
+    return str(skill.get("visibility_scope") or "user") == "system"
 
 
 def janitor_cleanup_stale_general_runs(conn: Any | None = None, *, max_age_hours: int = 2) -> int:
@@ -202,7 +303,7 @@ def _is_version_runnable(version: dict) -> bool:
 
 
 def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIMIT, offset: int = 0, user_id: str = "system") -> dict:
-    """Return general_flexible + published + installed skills with sanitized metadata.
+    """Return runnable or discoverable general_flexible published skills.
 
     Filters out skills whose published version has runtime_status=failed (deep_agent only).
     """
@@ -215,7 +316,10 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
                sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
                l.display_name, l.display_description, l.tags
         FROM skills s
-        JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+        LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND si.user_id IN ('system', 'default', %s)
+           AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
                 CASE WHEN si.pin_version THEN si.installed_version_id END,
@@ -227,10 +331,21 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
+          AND (
+                COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.install_id IS NOT NULL
+          )
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
-        ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
-    """, (user_id, user_id))
+        ORDER BY s.skill_id,
+                 CASE
+                   WHEN si.user_id = %s THEN 3
+                   WHEN si.user_id = 'system' THEN 2
+                   WHEN si.user_id = 'default' THEN 1
+                   ELSE 0
+                 END DESC,
+                 si.installed_at DESC NULLS LAST
+    """, (user_id, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -271,7 +386,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     Validation chain (5 gates + runtime checks):
     1. skill exists
-    2. execution_profile == "general_flexible"
+    2. execution_profile == "general_flexible" or runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER
     3. skill is published
     4. skill is installed (user_id='system', status='active')
     5. has a published skill_version
@@ -279,12 +394,18 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     7. safe_mode check (deep_agent + safe_mode → reject)
     8. bound files check (deep_agent must have bound files)
     """
+    _ensure_skill_runs_create_accept()
     skill_id = payload.get("skill_id")
     skill_match_method = "explicit"
     safe_mode = payload.get("safe_mode", False)
 
     if not skill_id:
-        skill_id, skill_match_method = _resolve_general_skill(conn, input_text=payload.get("input_text", ""), user_id=user_id)
+        skill_id, skill_match_method = _resolve_general_skill(
+            conn,
+            input_text=payload.get("input_text", ""),
+            user_id=user_id,
+            is_admin=is_admin,
+        )
         if not skill_id:
             raise ValueError("NO_MATCHING_SKILL")
 
@@ -293,15 +414,11 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     if not skill:
         raise ValueError(f"skill not found: {skill_id}")
 
-    # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible":
-        raise ValueError("skill is not a general_flexible skill")
-
     # Gate 3: published
     if skill.get("status") != "published":
         raise ValueError("skill is not published")
 
-    # Gate 4: installed (check both system-wide and caller's own installs, caller priority)
+    # Gate 4: installed unless owner/admin/system-visible
     install = fetch_one(
         conn,
         """SELECT install_id, installed_version_id, pin_version FROM skill_installs
@@ -309,13 +426,15 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
            ORDER BY (user_id = %s) DESC LIMIT 1""",
         (skill_id, user_id, user_id),
     )
-    if not install:
+    if not install and not _system_skill_no_install(skill, user_id=user_id, is_admin=is_admin):
         raise ValueError("skill not installed")
 
     # Gate 5: resolve version
     # pin_version=true → use installed_version_id (pinned to specific version)
     # pin_version=false or no installed_version_id → latest published (follows releases)
-    pinned_vid = install.get("installed_version_id") if install.get("pin_version") else None
+    pinned_vid = None
+    if install and install.get("pin_version"):
+        pinned_vid = install.get("installed_version_id")
     if pinned_vid:
         version = fetch_one(
             conn,
@@ -331,8 +450,15 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     if not version:
         raise ValueError("skill has no published version")
 
+    # Gate 2: execution_profile / adapter compatibility
+    runtime_adapter = str(version.get("runtime_adapter") or "").strip()
+    if skill.get("execution_profile") != "general_flexible" and runtime_adapter != CLINICAL_EVENT_RUNTIME_ADAPTER:
+        raise ValueError("skill is not a general_flexible skill")
+
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    explicit_kb_scope = _extract_explicit_kb_scope(payload.get("options"))
+    explicit_data_source_scope = _extract_explicit_data_source_scope(payload.get("options"))
 
     # Gate 6: runtime_status check
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -352,7 +478,14 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             freeze_bound_files_snapshot,
             resolve_bound_files,
         )
-        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        bound_files = resolve_bound_files(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            selected_doc_ids=explicit_kb_scope["doc_ids"],
+            selected_collection_ids=explicit_kb_scope["collection_ids"],
+        )
         runtime_files = _resolve_runtime_files(
             conn,
             payload.get("input_files", []),
@@ -366,14 +499,23 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     frc = _build_file_role_context(
         conn, skill_id, user_id=user_id, is_admin=is_admin,
         include_data_tables=(runtime_mode != "deep_agent"),
+        selected_doc_ids=explicit_kb_scope["doc_ids"],
+        selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
+        selected_table_ids=explicit_data_source_scope["table_ids"],
     )
     file_role_context_snapshot = dumps_json(frc) if (frc.get("system") or frc.get("data")) else None
 
     if runtime_mode == "deep_agent":
         has_data_tables = bool(fetch_one(
             conn,
-            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
-            (skill_id,),
+            (
+                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                + (" AND table_id = ANY(%s)" if explicit_data_source_scope["table_ids"] else "")
+                + " LIMIT 1"
+            ),
+            (skill_id, explicit_data_source_scope["table_ids"])
+            if explicit_data_source_scope["table_ids"]
+            else (skill_id,),
         ))
         if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
@@ -478,28 +620,72 @@ def _resolve_runtime_files(
     is_admin: bool = False,
 ) -> list[dict]:
     """Resolve runtime file IDs to file metadata with access check."""
-    if not file_ids:
-        return []
+    rows, _warnings = _resolve_runtime_files_with_warnings(
+        conn,
+        file_ids,
+        user_id,
+        is_admin=is_admin,
+    )
+    return rows
 
-    from app.core.config import normalize_stored_path
+
+def _resolve_runtime_files_with_warnings(
+    conn: Any,
+    file_ids: list[str],
+    user_id: str,
+    *,
+    is_admin: bool = False,
+) -> tuple[list[dict], list[str]]:
+    """Resolve runtime file IDs and return non-fatal diagnostics for skipped rows."""
+    if not file_ids:
+        return [], []
+
     from app.services.visibility_policy import visibility_where_for_files
     placeholders = ", ".join(["%s"] * len(file_ids))
     vis_sql, vis_params = visibility_where_for_files(user_id=user_id, is_admin=is_admin, table_alias="")
     rows = fetch_all(conn, f"""
-        SELECT file_id, stored_path, original_name
+        SELECT file_id, stored_path, storage_backend, storage_key, original_name
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
           AND {vis_sql}
     """, tuple(file_ids) + tuple(vis_params))
-    normalized_rows = {
-        row["file_id"]: {**dict(row), "stored_path": normalize_stored_path(row["stored_path"])}
-        for row in rows
-    }
-    missing_file_ids = [file_id for file_id in dict.fromkeys(file_ids) if file_id not in normalized_rows]
-    if missing_file_ids:
+    normalized_rows: dict[str, dict[str, Any]] = {}
+    resolution_errors: dict[str, str] = {}
+    warning_messages: list[str] = []
+    for row in rows:
+        file_id = str(row.get("file_id") or "")
+        file_row = dict(row)
+        try:
+            file_row["stored_path"] = str(require_local_path(file_row))
+        except FileResolverError as exc:
+            resolution_errors[file_id] = str(exc)
+            continue
+        normalized_rows[file_id] = file_row
+
+    missing_file_ids = [file_id for file_id in dict.fromkeys(file_ids) if file_id not in normalized_rows and file_id not in resolution_errors]
+    if resolution_errors and normalized_rows:
+        warning_messages.extend(
+            f"runtime_file_skipped:{file_id}({error})"
+            for file_id, error in resolution_errors.items()
+        )
+        logger.warning(
+            "Skipping unavailable runtime files during resolution: %s",
+            ", ".join(f"{file_id}({error})" for file_id, error in resolution_errors.items()),
+        )
+    if missing_file_ids and normalized_rows:
+        warning_messages.extend(f"runtime_file_missing:{file_id}" for file_id in missing_file_ids)
+        logger.warning(
+            "Skipping runtime file_ids that were not found or not visible: %s",
+            ", ".join(missing_file_ids),
+        )
+
+    if not normalized_rows and resolution_errors:
+        first_file_id, first_error = next(iter(resolution_errors.items()))
+        raise ValueError(f"file_id unavailable: {first_file_id} ({first_error})")
+    if not normalized_rows and missing_file_ids:
         raise ValueError(f"file_id not found: {missing_file_ids[0]}")
-    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows]
+    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows], warning_messages
 
 
 def run_skill_sync(
@@ -517,6 +703,7 @@ def run_skill_sync(
     run_id_override: str | None = None,
     scheduled_task_id: str | None = None,
     options_override: Optional[dict[str, Any]] = None,
+    parent_run_id: str | None = None,
 ) -> dict:
     """Synchronous skill execution with mandatory audit record.
 
@@ -525,8 +712,12 @@ def run_skill_sync(
     reset to running so callers can reuse a stable run_id across retries.
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
+    _ensure_skill_runs_create_accept()
+    version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
+    explicit_kb_scope = _extract_explicit_kb_scope(options_override)
+    explicit_data_source_scope = _extract_explicit_data_source_scope(options_override)
 
     # Runtime checks
     if runtime_mode == "deep_agent" and version.get("runtime_status") != "ready":
@@ -545,15 +736,34 @@ def run_skill_sync(
             freeze_bound_files_snapshot,
             resolve_bound_files,
         )
-        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        bound_files = resolve_bound_files(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            selected_doc_ids=explicit_kb_scope["doc_ids"],
+            selected_collection_ids=explicit_kb_scope["collection_ids"],
+        )
         runtime_files: list[dict] = []
+        runtime_file_warnings: list[str] = []
         if runtime_file_ids:
-            runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
+            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                conn,
+                runtime_file_ids,
+                user_id,
+                is_admin=is_admin,
+            )
 
     # For non-deep_agent mode, resolve runtime_files for read_uploaded_file tool
     if runtime_mode != "deep_agent":
+        runtime_file_warnings = []
         if runtime_file_ids:
-            runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
+            runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                conn,
+                runtime_file_ids,
+                user_id,
+                is_admin=is_admin,
+            )
         else:
             runtime_files = []
 
@@ -563,6 +773,9 @@ def run_skill_sync(
     frc = _build_file_role_context(
         conn, skill_id, user_id=user_id, is_admin=is_admin,
         include_data_tables=(runtime_mode != "deep_agent"),
+        selected_doc_ids=explicit_kb_scope["doc_ids"],
+        selected_doc_collection_ids=explicit_kb_scope["collection_ids"],
+        selected_table_ids=explicit_data_source_scope["table_ids"],
     )
     file_role_context = frc.get("system", "") if isinstance(frc, dict) else frc
     sample_data_context = frc.get("data", "") if isinstance(frc, dict) else ""
@@ -570,8 +783,14 @@ def run_skill_sync(
     if runtime_mode == "deep_agent":
         has_data_tables = bool(fetch_one(
             conn,
-            "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE LIMIT 1",
-            (skill_id,),
+            (
+                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                + (" AND table_id = ANY(%s)" if explicit_data_source_scope["table_ids"] else "")
+                + " LIMIT 1"
+            ),
+            (skill_id, explicit_data_source_scope["table_ids"])
+            if explicit_data_source_scope["table_ids"]
+            else (skill_id,),
         ))
         if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
             raise ValueError("NO_BOUND_FILES")
@@ -625,9 +844,13 @@ def run_skill_sync(
                    agent_trace_json = NULL,
                    output_artifacts_json = NULL,
                    warnings_json = NULL,
+                   workflow_trace_json = NULL,
+                   trace_json = NULL,
+                   trace_version = NULL,
                    error_stage = NULL,
                    department_id = %s,
                    visibility_scope = 'user',
+                   parent_run_id = %s,
                    started_at = %s,
                    ended_at = NULL,
                    duration_ms = NULL
@@ -645,6 +868,7 @@ def run_skill_sync(
                 bound_files_snapshot,
                 1 if is_admin else 0,
                 _run_dept_id,
+                parent_run_id,
                 now,
                 run_id,
             ),
@@ -663,10 +887,10 @@ def run_skill_sync(
                 input_text, input_files_json, options_json,
                 skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                scheduled_task_id, department_id, visibility_scope, started_at, created_at)
+                scheduled_task_id, department_id, visibility_scope, parent_run_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -683,6 +907,7 @@ def run_skill_sync(
                 scheduled_task_id,
                 _run_dept_id,
                 "user",
+                parent_run_id,
                 now,
                 now,
             ),
@@ -695,10 +920,10 @@ def run_skill_sync(
                 input_text, input_files_json, options_json,
                 skill_snapshot_json, status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                department_id, visibility_scope, started_at, created_at)
+                department_id, visibility_scope, parent_run_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
                        %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -714,6 +939,7 @@ def run_skill_sync(
                 1 if is_admin else 0,
                 _run_dept_id,
                 "user",
+                parent_run_id,
                 now,
                 now,
             ),
@@ -744,12 +970,32 @@ def run_skill_sync(
 
     start_ts = time.monotonic()
     try:
-        if runtime_mode == "deep_agent":
+        if runtime_mode == "workflow":
+            workflow_definition = (
+                version.get("compiled_dsl")
+                if isinstance(version.get("compiled_dsl"), dict)
+                else loads_json(version.get("compiled_dsl_json"), {})
+            )
+            result = _execute_workflow(
+                conn,
+                workflow_def=workflow_definition,
+                input_text=input_text,
+                user_id=user_id,
+                is_admin=is_admin,
+                parent_run_id=run_id,
+                safe_mode=safe_mode,
+                runtime_file_ids=runtime_file_ids,
+                model_override=model_override,
+                temperature_override=temperature_override,
+                progress_callback=_progress_callback,
+            )
+        elif runtime_mode == "deep_agent":
             result = _execute_deep_agent(
                 run_id,
                 version,
                 input_text,
                 bound_files_snapshot,
+                conn=conn,
                 runtime_files=runtime_files,
                 model_override=model_override,
                 temperature_override=temperature_override,
@@ -757,14 +1003,21 @@ def run_skill_sync(
                 sample_data_context=sample_data_context,
                 progress_callback=_progress_callback,
                 prev_artifact_dir=prev_artifact_dir,
+                runtime_options=options_override,
             )
         else:
             runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
-                conn, skill_id, runtime_files=runtime_files,
+                conn,
+                skill_id,
+                runtime_files=runtime_files,
+                user_id=user_id,
+                is_admin=is_admin,
+                runtime_options=options_override,
             )
             result = _execute_default(
                 version,
                 input_text,
+                conn=conn,
                 tools=runtime_tools,
                 tool_executors=runtime_executors,
                 linearrag_trace=lr_trace,
@@ -778,14 +1031,67 @@ def run_skill_sync(
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         ended_at = utc_now_iso()
 
-        warnings = result.get("warnings", [])
+        warnings = list(result.get("warnings", []) or [])
+        warnings.extend(runtime_file_warnings)
+        workflow_trace_json = None
+        if runtime_mode == "workflow":
+            workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
+        unified_trace = build_general_run_trace_payload(
+            runtime_mode=runtime_mode,
+            agent_trace=result.get("trace"),
+            workflow_trace=result.get("workflow_trace"),
+            warnings=warnings if warnings else None,
+            error_stage="execution" if runtime_mode == "workflow" and result.get("status") != "success" else None,
+        )
+
+        if runtime_mode == "workflow" and result.get("status") != "success":
+            error_text = str(result.get("error") or "workflow execution failed")[:500]
+            execute(
+                conn,
+                """UPDATE general_runs
+                   SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
+                       duration_ms = %s, output_artifacts_json = %s,
+                       warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
+                       trace_version = %s, error_stage = %s
+                   WHERE run_id = %s""",
+                (
+                    result.get("output", "")[:32000],
+                    error_text,
+                    ended_at,
+                    duration_ms,
+                    dumps_json(result.get("artifacts")),
+                    dumps_json(warnings) if warnings else None,
+                    workflow_trace_json,
+                    dumps_json(unified_trace) if unified_trace is not None else None,
+                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
+                    "execution",
+                    run_id,
+                ),
+            )
+            conn.commit()
+            append_general_run_event(
+                conn,
+                run_id,
+                event_type="failed",
+                status="error",
+                label="执行失败",
+                detail=error_text,
+                payload={"error_stage": "execution"},
+            )
+            conn.commit()
+            raise _RecordedRunError(
+                error_text,
+                run_id=run_id,
+                workflow_trace=result.get("workflow_trace"),
+            )
 
         execute(
             conn,
             """UPDATE general_runs
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
-                   sandbox_session_id = %s, warnings_json = %s
+                   sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
+                   trace_json = %s, trace_version = %s
                WHERE run_id = %s""",
             (
                 result.get("output", "")[:32000],
@@ -795,6 +1101,9 @@ def run_skill_sync(
                 dumps_json(result.get("artifacts")),
                 result.get("sandbox_session_id"),
                 dumps_json(warnings) if warnings else None,
+                workflow_trace_json,
+                dumps_json(unified_trace) if unified_trace is not None else None,
+                PHASE1_TRACE_VERSION if unified_trace is not None else None,
                 run_id,
             ),
         )
@@ -819,19 +1128,30 @@ def run_skill_sync(
             "run_id": run_id,
         }
 
+    except _RecordedRunError:
+        raise
     except Exception as exc:
         duration_ms = int((time.monotonic() - start_ts) * 1000)
         error_text = str(exc)[:500]
         partial_trace = getattr(exc, "partial_trace", None)
         try:
+            unified_trace = build_general_run_trace_payload(
+                runtime_mode=runtime_mode,
+                agent_trace=partial_trace,
+                workflow_trace=getattr(exc, "workflow_trace", None),
+                error_stage="execution",
+            )
             execute(
                 conn,
                 """UPDATE general_runs
                    SET status = 'failed', error_text = %s, ended_at = %s, duration_ms = %s,
-                       error_stage = %s, agent_trace_json = %s
+                       error_stage = %s, agent_trace_json = %s,
+                       trace_json = %s, trace_version = %s
                    WHERE run_id = %s""",
                 (error_text, utc_now_iso(), duration_ms, "execution",
                  dumps_json(partial_trace) if partial_trace else None,
+                 dumps_json(unified_trace) if unified_trace is not None else None,
+                 PHASE1_TRACE_VERSION if unified_trace is not None else None,
                  run_id),
             )
             conn.commit()
@@ -847,6 +1167,7 @@ def run_skill_sync(
             conn.commit()
         except Exception:
             logger.exception("Failed to record sync run failure for %s", run_id)
+        setattr(exc, "run_id", run_id)
         raise
 
 
@@ -860,7 +1181,34 @@ def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
 
 def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     """Retrieve a general task run by run_id."""
-    row = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id = %s", (run_id,))
+    row = fetch_one(
+        conn,
+        """
+        SELECT srv.*,
+               gr.output,
+               gr.error_stage,
+               gr.output_artifacts_json,
+               gr.warnings_json,
+               gr.agent_trace_json,
+               gr.workflow_trace_json,
+               gr.skill_version_snapshot_json,
+               gr.inputs_json,
+               gr.options_json,
+               gr.output_object_json,
+               gr.output_file_id,
+               gr.output_file_name,
+               gr.output_file_size_bytes,
+               gr.output_file_sha256,
+               gr.output_file_storage_key,
+               gr.output_file_content_type,
+               gr.output_file_storage_backend
+        FROM skill_runs_view srv
+        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+        WHERE srv.run_id = %s
+          AND srv.runner_scope = 'general'
+        """,
+        (run_id,),
+    )
     if not row:
         return None
 
@@ -878,12 +1226,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         except (ValueError, TypeError):
             pass
 
-    trace = None
-    if row.get("agent_trace_json"):
-        try:
-            trace = _json.loads(row["agent_trace_json"])
-        except (ValueError, TypeError):
-            pass
+    trace, workflow_trace, trace_version = parse_general_run_trace_view(row)
 
     return {
         "run_id": row["run_id"],
@@ -899,6 +1242,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "artifacts": _sanitize_artifacts(artifacts),
         "warnings": warnings,
         "trace": trace,
+        "workflow_trace": workflow_trace,
+        "trace_version": trace_version,
         "started_at": row.get("started_at"),
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
@@ -907,8 +1252,418 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     }
 
 
-def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "system") -> tuple[Optional[str], str]:
-    """Auto-match: find the best general_flexible + published + installed skill.
+def _resolve_workflow_step_input(
+    node: dict[str, Any],
+    *,
+    incoming: dict[str, list[dict[str, Any]]],
+    step_results: dict[str, dict[str, Any]],
+    output_key_to_node_id: dict[str, str],
+) -> str:
+    data = node.get("data") if isinstance(node.get("data"), dict) else {}
+    input_mode = str(data.get("input_mode") or "prev_output")
+    in_edges = incoming.get(str(node.get("id") or ""), [])
+    if not in_edges:
+        return ""
+    prev_node_id = str(in_edges[0].get("source") or "")
+    prev_result = step_results.get(prev_node_id) or {}
+    prev_output = str(prev_result.get("output") or "")
+    if input_mode == "template":
+        template = str(data.get("input_template") or "")
+        return _render_workflow_template(
+            template,
+            prev_output=prev_output,
+            step_results=step_results,
+            output_key_to_node_id=output_key_to_node_id,
+        )
+    return prev_output
+
+
+def _extract_workflow_json_path_value(value: Any, path: list[str]) -> Any:
+    current = value
+    for part in path:
+        if isinstance(current, dict):
+            if part not in current:
+                return None
+            current = current[part]
+            continue
+        if isinstance(current, list):
+            try:
+                index = int(part)
+            except ValueError:
+                return None
+            if index < 0 or index >= len(current):
+                return None
+            current = current[index]
+            continue
+        return None
+    return current
+
+
+def _load_workflow_json_candidate(value: Any) -> Any:
+    if isinstance(value, (dict, list)):
+        return value
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        return _json.loads(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _stringify_workflow_template_value(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (dict, list)):
+        return _json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _resolve_workflow_template_expression(
+    expression: str,
+    *,
+    prev_output: str,
+    step_results: dict[str, dict[str, Any]],
+    output_key_to_node_id: dict[str, str],
+) -> str:
+    def warn_invalid_expression(reason: str) -> str:
+        logger.warning("workflow template expression fell back to empty string: %s (%s)", expression, reason)
+        return ""
+
+    trimmed = expression.strip()
+    if trimmed == "prev_output":
+        return prev_output
+
+    parts = [part for part in trimmed.split(".") if part]
+    if len(parts) >= 3 and parts[0] == "steps":
+        node_id = parts[1]
+        field = parts[2]
+        result = step_results.get(node_id) or {}
+        if field in {"output", "status", "error"} and len(parts) == 3:
+            return _stringify_workflow_template_value(result.get(field))
+        if field == "json" and len(parts) >= 4:
+            json_value = _load_workflow_json_candidate(result.get("output"))
+            return _stringify_workflow_template_value(_extract_workflow_json_path_value(json_value, parts[3:]))
+        return warn_invalid_expression("unsupported steps reference")
+
+    if len(parts) >= 2 and parts[0] == "vars":
+        output_key = parts[1]
+        node_id = output_key_to_node_id.get(output_key)
+        result = step_results.get(node_id or "") or {}
+        if len(parts) == 2:
+            return _stringify_workflow_template_value(result.get("output"))
+        if len(parts) >= 4 and parts[2] == "json":
+            json_value = _load_workflow_json_candidate(result.get("output"))
+            return _stringify_workflow_template_value(_extract_workflow_json_path_value(json_value, parts[3:]))
+        return warn_invalid_expression("unsupported vars reference")
+
+    return warn_invalid_expression("unknown reference")
+
+
+def _render_workflow_template(
+    template: str,
+    *,
+    prev_output: str,
+    step_results: dict[str, dict[str, Any]],
+    output_key_to_node_id: dict[str, str],
+) -> str:
+    def replace(match: re.Match[str]) -> str:
+        expression = match.group(1) or ""
+        return _resolve_workflow_template_expression(
+            expression,
+            prev_output=prev_output,
+            step_results=step_results,
+            output_key_to_node_id=output_key_to_node_id,
+        )
+
+    return re.sub(r"\{\{\s*([^{}]+?)\s*\}\}", replace, template or "")
+
+
+def _evaluate_workflow_condition(condition_data: dict[str, Any], prev_step: dict[str, Any]) -> str:
+    condition_type = str(condition_data.get("condition_type") or "").strip()
+    condition_value = str(condition_data.get("condition_value") or "")
+    prev_status = str(prev_step.get("status") or "")
+    prev_output = str(prev_step.get("output") or "")
+
+    if condition_type == "is_success":
+        return "yes" if prev_status == "success" else "no"
+    if condition_type == "contains":
+        return "yes" if condition_value in prev_output else "no"
+    if condition_type == "not_contains":
+        return "yes" if condition_value not in prev_output else "no"
+    return "no"
+
+
+def _execute_workflow(
+    conn: Any,
+    *,
+    workflow_def: dict[str, Any],
+    input_text: str,
+    user_id: str,
+    is_admin: bool,
+    parent_run_id: str,
+    safe_mode: bool = False,
+    runtime_file_ids: list[str] | None = None,
+    model_override: str | None = None,
+    temperature_override: float | None = None,
+    progress_callback: Any | None = None,
+) -> dict[str, Any]:
+    from app.services.workflow_service import assert_child_skill_access, normalize_workflow_definition
+
+    workflow = normalize_workflow_definition(workflow_def)
+    node_map = {
+        str(node.get("id") or ""): node
+        for node in workflow.get("nodes", [])
+        if isinstance(node, dict) and node.get("id")
+    }
+    output_key_to_node_id = {
+        str(node.get("data", {}).get("output_key") or "").strip(): str(node.get("id") or "").strip()
+        for node in workflow.get("nodes", [])
+        if (
+            isinstance(node, dict)
+            and node.get("type") == "skill"
+            and isinstance(node.get("data"), dict)
+            and str(node.get("data", {}).get("output_key") or "").strip()
+        )
+    }
+    node_output_keys = {node_id: output_key for output_key, node_id in output_key_to_node_id.items()}
+    if not node_map:
+        raise ValueError("workflow definition is empty")
+
+    outgoing: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    incoming: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for edge in workflow.get("edges", []):
+        if not isinstance(edge, dict):
+            continue
+        source = str(edge.get("source") or "")
+        target = str(edge.get("target") or "")
+        if source in node_map and target in node_map:
+            outgoing[source].append(edge)
+            incoming[target].append(edge)
+
+    start_nodes = [node for node in node_map.values() if node.get("type") == "start"]
+    if len(start_nodes) != 1:
+        raise ValueError("workflow must contain exactly one start node")
+
+    frozen_versions = workflow.get("frozen_versions")
+    if not isinstance(frozen_versions, dict):
+        raise ValueError("workflow is not frozen; publish the workflow before running")
+
+    for version_info in frozen_versions.values():
+        if isinstance(version_info, dict):
+            assert_child_skill_access(
+                conn,
+                frozen_version=version_info,
+                user_id=user_id,
+                is_admin=is_admin,
+            )
+
+    step_results: dict[str, dict[str, Any]] = {}
+    trace: list[dict[str, Any]] = []
+    start_node_id = str(start_nodes[0]["id"])
+    step_results[start_node_id] = {
+        "node_id": start_node_id,
+        "skill_id": None,
+        "skill_name": None,
+        "output_key": None,
+        "status": "success",
+        "output": input_text,
+        "error": None,
+        "child_run_id": None,
+        "artifacts": [],
+        "duration_ms": 0,
+    }
+    trace.append(dict(step_results[start_node_id]))
+
+    current = start_node_id
+    total_skill_nodes = sum(1 for node in node_map.values() if node.get("type") == "skill")
+    completed_skill_nodes = 0
+    last_result = step_results[start_node_id]
+
+    while current:
+        node = node_map[current]
+        node_type = str(node.get("type") or "")
+
+        if node_type == "start":
+            next_edges = outgoing.get(current, [])
+            current = str(next_edges[0].get("target") or "") if next_edges else ""
+            continue
+
+        if node_type == "end":
+            end_result = {
+                "node_id": current,
+                "skill_id": None,
+                "skill_name": None,
+                "output_key": None,
+                "status": "success",
+                "output": str(last_result.get("output") or ""),
+                "error": None,
+                "child_run_id": None,
+                "artifacts": [],
+                "duration_ms": 0,
+            }
+            step_results[current] = end_result
+            trace.append(end_result)
+            break
+
+        if node_type == "condition":
+            prev_edges = incoming.get(current, [])
+            prev_node_id = str(prev_edges[0].get("source") or "") if prev_edges else ""
+            prev_result = step_results.get(prev_node_id) or last_result
+            branch = _evaluate_workflow_condition(
+                node.get("data") if isinstance(node.get("data"), dict) else {},
+                prev_result,
+            )
+            condition_result = {
+                "node_id": current,
+                "skill_id": None,
+                "skill_name": None,
+                "output_key": None,
+                "status": "success",
+                "output": branch,
+                "error": None,
+                "child_run_id": None,
+                "artifacts": [],
+                "duration_ms": 0,
+            }
+            step_results[current] = condition_result
+            trace.append(condition_result)
+            next_edge = next(
+                (edge for edge in outgoing.get(current, []) if str(edge.get("sourceHandle") or "") == branch),
+                None,
+            )
+            if next_edge is None:
+                raise ValueError(f"workflow condition branch has no matching edge: {branch}")
+            last_result = condition_result
+            current = str(next_edge.get("target") or "") if next_edge else ""
+            continue
+
+        if node_type != "skill":
+            raise ValueError(f"unsupported workflow node type: {node_type}")
+
+        completed_skill_nodes += 1
+        node_data = node.get("data") if isinstance(node.get("data"), dict) else {}
+        skill_name = str(node_data.get("skill_name") or node_data.get("skill_id") or current)
+        if progress_callback:
+            progress_callback({
+                "event_type": "progress",
+                "status": "running",
+                "label": f"步骤 {completed_skill_nodes}/{max(total_skill_nodes, 1)}: {skill_name}",
+                "detail": skill_name,
+                "payload": {"node_id": current, "skill_name": skill_name},
+            })
+
+        version_info = frozen_versions.get(current)
+        if not isinstance(version_info, dict):
+            raise ValueError(f"workflow node is missing frozen version: {current}")
+        child_version = fetch_one(
+            conn,
+            "SELECT * FROM skill_versions WHERE skill_version_id = %s",
+            (version_info["skill_version_id"],),
+        )
+        if not child_version:
+            raise ValueError(f"workflow child version not found: {version_info['skill_version_id']}")
+
+        child_input = _resolve_workflow_step_input(
+            node,
+            incoming=incoming,
+            step_results=step_results,
+            output_key_to_node_id=output_key_to_node_id,
+        )
+        started_at = time.monotonic()
+        try:
+            child_result = run_skill_sync(
+                conn,
+                skill_id=version_info["skill_id"],
+                version=child_version,
+                input_text=child_input,
+                user_id=user_id,
+                is_admin=is_admin,
+                safe_mode=safe_mode,
+                runtime_file_ids=runtime_file_ids,
+                model_override=model_override,
+                temperature_override=temperature_override,
+                parent_run_id=parent_run_id,
+                options_override={
+                    "_source": "workflow",
+                    "workflow_parent_run_id": parent_run_id,
+                    "workflow_node_id": current,
+                },
+            )
+            step_result = {
+                "node_id": current,
+                "skill_id": version_info["skill_id"],
+                "skill_name": skill_name,
+                "output_key": node_output_keys.get(current),
+                "status": "success",
+                "output": str(child_result.get("output") or ""),
+                "error": None,
+                "child_run_id": child_result.get("run_id"),
+                "artifacts": child_result.get("artifacts", []),
+                "duration_ms": int((time.monotonic() - started_at) * 1000),
+            }
+            step_results[current] = step_result
+            trace.append(step_result)
+            last_result = step_result
+            next_edges = outgoing.get(current, [])
+            current = str(next_edges[0].get("target") or "") if next_edges else ""
+            continue
+        except Exception as exc:
+            step_result = {
+                "node_id": current,
+                "skill_id": version_info["skill_id"],
+                "skill_name": skill_name,
+                "output_key": node_output_keys.get(current),
+                "status": "failed",
+                "output": "",
+                "error": str(exc)[:500],
+                "child_run_id": getattr(exc, "run_id", None),
+                "artifacts": [],
+                "duration_ms": int((time.monotonic() - started_at) * 1000),
+            }
+            step_results[current] = step_result
+            trace.append(step_result)
+            last_result = step_result
+            next_edges = outgoing.get(current, [])
+            if next_edges:
+                next_node_id = str(next_edges[0].get("target") or "")
+                next_node = node_map.get(next_node_id)
+                if next_node and next_node.get("type") == "condition":
+                    current = next_node_id
+                    continue
+            return {
+                "status": "failed",
+                "output": "",
+                "error": step_result["error"],
+                "artifacts": [],
+                "warnings": [],
+                "workflow_trace": trace,
+            }
+
+    final_output = str(last_result.get("output") or "")
+    final_artifacts: list[dict[str, Any]] = []
+    for item in trace:
+        if isinstance(item.get("artifacts"), list):
+            final_artifacts.extend(item["artifacts"])
+    return {
+        "status": "success",
+        "output": final_output,
+        "error": None,
+        "artifacts": final_artifacts,
+        "warnings": [],
+        "workflow_trace": trace,
+    }
+
+
+def _resolve_general_skill(
+    conn: Any,
+    input_text: str = "",
+    user_id: str = "system",
+    is_admin: bool = False,
+) -> tuple[Optional[str], str]:
+    """Auto-match: find the best visible general_flexible published skill.
 
     Filters out deep_agent versions with runtime_status != ready.
 
@@ -925,7 +1680,10 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
                sv.clinical_intent, sv.runtime_mode, sv.runtime_status,
                l.display_name, l.display_description, l.tags
         FROM skills s
-        JOIN skill_installs si ON si.installed_skill_id = s.skill_id
+        LEFT JOIN skill_installs si
+            ON si.installed_skill_id = s.skill_id
+           AND si.user_id IN ('system', 'default', %s)
+           AND si.status = 'active'
         JOIN skill_versions sv
             ON sv.skill_version_id = COALESCE(
                 CASE WHEN si.pin_version THEN si.installed_version_id END,
@@ -937,10 +1695,23 @@ def _resolve_general_skill(conn: Any, input_text: str = "", user_id: str = "syst
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
-          AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
+          AND (
+                %s
+                OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
+                OR s.visibility_scope = 'system'
+                OR si.install_id IS NOT NULL
+          )
           AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
-        ORDER BY s.skill_id, (si.user_id = %s) DESC, si.installed_at DESC
-    """, (user_id, user_id))
+        ORDER BY s.skill_id,
+                 CASE
+                   WHEN si.user_id = %s THEN 3
+                   WHEN si.user_id = 'system' THEN 2
+                   WHEN si.user_id = 'default' THEN 1
+                   ELSE 0
+                 END DESC,
+                 s.updated_at DESC,
+                 si.installed_at DESC NULLS LAST
+    """, (user_id, is_admin, user_id, user_id))
 
     # Filter out deep_agent versions with runtime_status != ready
     candidates = [
@@ -1193,6 +1964,9 @@ def _build_skill_runtime_tools(
     skill_id: str,
     *,
     runtime_files: list[dict] | None = None,
+    user_id: str = "system",
+    is_admin: bool = False,
+    runtime_options: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict]]:
     """Build runtime tools for default-mode general skills.
 
@@ -1214,8 +1988,20 @@ def _build_skill_runtime_tools(
     tools: list[dict[str, Any]] = []
     executors: dict[str, Any] = {}
     _linearrag_trace: list[dict] = []  # side-channel for shadow data
+    explicit_kb_scope = _extract_explicit_kb_scope(runtime_options)
+    explicit_data_source_scope = _extract_explicit_data_source_scope(runtime_options)
+    selected_table_id_set = {
+        str(item or "").strip()
+        for item in explicit_data_source_scope["table_ids"]
+        if str(item or "").strip()
+    }
 
     data_tables = list_skill_data_tables(conn, skill_id)
+    if selected_table_id_set:
+        data_tables = [
+            table for table in data_tables
+            if str(table.get("table_id") or "").strip() in selected_table_id_set
+        ]
     if data_tables:
         table_summary = "\n".join(
             f'- "{table["pg_table_name"]}"（{table["original_name"]}）: '
@@ -1250,11 +2036,48 @@ def _build_skill_runtime_tools(
 
     bound_doc_ids = []
     if list_bound_doc_ids_for_skills is not None:
-        bound_doc_ids = list_bound_doc_ids_for_skills(
+        from app.services.library_access_service import resolve_readable_doc_ids_for_skill
+
+        readable_doc_ids = resolve_readable_doc_ids_for_skill(
             conn,
-            [skill_id],
-            require_searchable=True,
+            user_id=user_id,
+            is_admin=is_admin,
+            skill_id=skill_id,
         )
+        selected_doc_id_set = {
+            str(item or "").strip()
+            for item in explicit_kb_scope["doc_ids"]
+            if str(item or "").strip()
+        }
+        selected_doc_collection_id_set = {
+            str(item or "").strip()
+            for item in explicit_kb_scope["collection_ids"]
+            if str(item or "").strip()
+        }
+        if selected_doc_collection_id_set and not selected_doc_id_set:
+            scoped_rows = fetch_all(
+                conn,
+                """
+                SELECT d.doc_id, f.folder_id
+                FROM skill_kb_bindings skb
+                JOIN kb_documents d ON d.doc_id = skb.doc_id
+                LEFT JOIN files f ON f.file_id = d.source_file_id
+                WHERE skb.skill_id = %s
+                  AND skb.enabled IS TRUE
+                  AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+                  AND d.is_searchable IS TRUE
+                """,
+                (skill_id,),
+            )
+            allowed_doc_ids = {
+                str(row.get("doc_id") or "")
+                for row in scoped_rows
+                if str(row.get("folder_id") or "") in selected_doc_collection_id_set
+            }
+            readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in allowed_doc_ids]
+        if selected_doc_id_set:
+            readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in selected_doc_id_set]
+        bound_doc_ids = readable_doc_ids
     if bound_doc_ids:
         tools.append(
             {
@@ -1324,7 +2147,8 @@ def _build_skill_runtime_tools(
     ref_files = fetch_all(
         conn,
         """
-        SELECT f.file_id, f.original_name, f.stored_path, f.file_size_bytes
+        SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend, f.storage_key,
+               f.file_size_bytes, d.doc_id, f.folder_id
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         JOIN files f ON f.file_id = d.source_file_id
@@ -1335,6 +2159,12 @@ def _build_skill_runtime_tools(
         """,
         (skill_id,),
     )
+    if bound_doc_ids:
+        allowed_doc_id_set = set(bound_doc_ids)
+        ref_files = [
+            item for item in ref_files
+            if str(item.get("doc_id") or "").strip() in allowed_doc_id_set
+        ]
     if ref_files:
         file_list = "\n".join(
             f'- "{rf["original_name"]}" (file_id={rf["file_id"]}, '
@@ -1376,9 +2206,8 @@ def _build_skill_runtime_tools(
                     ensure_ascii=False,
                 )
             from app.services.ingest_service import extract_inline_context
-            from app.core.config import normalize_stored_path
 
-            stored = normalize_stored_path(match["stored_path"])
+            stored = require_local_path(match)
             content = extract_inline_context(stored, max_chars=16000)
             if not content:
                 return _json.dumps(
@@ -1581,7 +2410,13 @@ def _build_skill_runtime_tools(
             # for non-PDF use extract_inline_context as before.
             for rf in runtime_files:
                 if rf["file_id"] == fid:
-                    _suffix = Path(rf["stored_path"]).suffix.lower()
+                    file_name = str(
+                        rf.get("original_name")
+                        or rf.get("storage_key")
+                        or rf.get("stored_path")
+                        or ""
+                    )
+                    _suffix = Path(file_name).suffix.lower()
                     if _suffix == ".pdf":
                         # PDF: only read stored inline_context, never re-trigger OCR
                         _ic_row = fetch_one(conn,
@@ -1593,8 +2428,20 @@ def _build_skill_runtime_tools(
                             "content": _ic,
                         }, ensure_ascii=False)
                     else:
+                        try:
+                            resolved_path = (
+                                str(require_local_path(rf))
+                                if (rf.get("storage_key") or rf.get("storage_backend"))
+                                else str(rf.get("stored_path") or "")
+                            )
+                        except FileResolverError as exc:
+                            return _json.dumps({
+                                "error": "文件不可读",
+                                "code": resolver_error_code(exc) or "FILE_RESOLUTION_FAILED",
+                                "file_id": fid,
+                            }, ensure_ascii=False)
                         from app.services.ingest_service import extract_inline_context
-                        text = extract_inline_context(rf["stored_path"], max_chars=_CONTENT_LIMIT)
+                        text = extract_inline_context(Path(resolved_path), max_chars=_CONTENT_LIMIT)
                         return _json.dumps({
                             "file_id": fid,
                             "source": "inline_extract",
@@ -1707,8 +2554,9 @@ def _call_llm_with_tools(
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
+    if getattr(settings, "llm_enable_thinking", False):
+        payload["enable_thinking"] = True
     if settings.llm_reasoning_split:
         payload["extra_body"] = {"reasoning_split": True}
     if tools:
@@ -1829,6 +2677,7 @@ def _execute_default(
     version: dict,
     input_text: str,
     *,
+    conn: Any | None = None,
     tools: list[dict[str, Any]] | None = None,
     tool_executors: dict[str, Any] | None = None,
     linearrag_trace: list[dict] | None = None,
@@ -1840,7 +2689,7 @@ def _execute_default(
 ) -> dict:
     """Execute default prompt-based LLM call with an optional runtime tool loop."""
     tool_names = frozenset(t["function"]["name"] for t in (tools or []))
-    system_prompt = _build_system_prompt(version, available_tools=tool_names)
+    system_prompt = _build_system_prompt(version, conn=conn, available_tools=tool_names)
     if file_role_context:
         system_prompt += "\n" + file_role_context
     # Sample data goes into user message to prevent elevation to system instructions
@@ -1996,12 +2845,83 @@ def _execute_default(
     )
 
 
+def _extract_explicit_rule_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = runtime_options if isinstance(runtime_options, dict) else {}
+    raw_scope = payload.get("rule_scope")
+    if not isinstance(raw_scope, dict):
+        skill_run_context = payload.get("skill_run_context")
+        if isinstance(skill_run_context, dict):
+            nested_scope = skill_run_context.get("rule_scope")
+            if isinstance(nested_scope, dict):
+                raw_scope = nested_scope
+    if not isinstance(raw_scope, dict):
+        return {"collection_ids": [], "rule_ids": []}
+    return {
+        "collection_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("collection_ids") or [])
+            if str(item or "").strip()
+        ],
+        "rule_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("rule_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
+def _extract_explicit_kb_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = runtime_options if isinstance(runtime_options, dict) else {}
+    raw_scope = payload.get("kb_scope")
+    if not isinstance(raw_scope, dict):
+        skill_run_context = payload.get("skill_run_context")
+        if isinstance(skill_run_context, dict):
+            nested_scope = skill_run_context.get("kb_scope")
+            if isinstance(nested_scope, dict):
+                raw_scope = nested_scope
+    if not isinstance(raw_scope, dict):
+        return {"collection_ids": [], "doc_ids": []}
+    return {
+        "collection_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("collection_ids") or [])
+            if str(item or "").strip()
+        ],
+        "doc_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("doc_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
+def _extract_explicit_data_source_scope(runtime_options: dict[str, Any] | None) -> dict[str, list[str]]:
+    payload = runtime_options if isinstance(runtime_options, dict) else {}
+    raw_scope = payload.get("data_source_scope")
+    if not isinstance(raw_scope, dict):
+        skill_run_context = payload.get("skill_run_context")
+        if isinstance(skill_run_context, dict):
+            nested_scope = skill_run_context.get("data_source_scope")
+            if isinstance(nested_scope, dict):
+                raw_scope = nested_scope
+    if not isinstance(raw_scope, dict):
+        return {"table_ids": []}
+    return {
+        "table_ids": [
+            str(item or "").strip()
+            for item in (raw_scope.get("table_ids") or [])
+            if str(item or "").strip()
+        ],
+    }
+
+
 def _execute_deep_agent(
     run_id: str,
     version: dict,
     input_text: str,
     bound_files_snapshot_json: Optional[str],
     *,
+    conn: Any | None = None,
     runtime_files: list[dict] | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
@@ -2009,6 +2929,7 @@ def _execute_deep_agent(
     sample_data_context: str = "",
     progress_callback: Any | None = None,
     prev_artifact_dir: str | None = None,
+    runtime_options: dict[str, Any] | None = None,
 ) -> dict:
     """Execute deep agent run using bound files snapshot."""
     import json as json_mod
@@ -2057,7 +2978,7 @@ def _execute_deep_agent(
         except (ValueError, TypeError):
             pass
 
-    system_prompt = _build_system_prompt(version, available_tools=frozenset())
+    system_prompt = _build_system_prompt(version, conn=conn, available_tools=frozenset())
     if file_role_context:
         system_prompt += "\n" + file_role_context
     llm_config = _extract_model_config(version)
@@ -2080,13 +3001,57 @@ def _execute_deep_agent(
             entrypoint_hints = compat.get("entrypoint_hints", [])
         except (ValueError, TypeError):
             pass
+    authoring_bundle = _resolve_version_authoring_bundle(version)
     version_meta = {
         "skill_version_id": version.get("skill_version_id"),
         "skill_id": version.get("skill_id"),
         "bundle_root_path": version.get("bundle_root_path"),
+        "capability_type": version.get("capability_type"),
+        "applicable_review_type": version.get("applicable_review_type"),
+        "section_schema": version.get("section_schema"),
+        "facts_contract": version.get("facts_contract"),
+        "report_template": version.get("report_template"),
+        "authoring_meta": version.get("authoring_meta"),
+        "section_schema_json": version.get("section_schema_json"),
+        "facts_contract_json": version.get("facts_contract_json"),
+        "report_template_json": version.get("report_template_json"),
+        "authoring_meta_json": version.get("authoring_meta_json"),
         "required_capabilities": required_capabilities,
         "entrypoint_hints": entrypoint_hints,
     }
+    if authoring_bundle:
+        version_meta["authoring_bundle"] = authoring_bundle
+    if conn is not None:
+        from app.services.document_rule_citation_service import (
+            load_rule_citation_registry_from_db,
+            merge_rule_citation_registries,
+        )
+        from app.services.skill_config_service import normalize_capability_type
+
+        capability_for_citations = normalize_capability_type(version_meta.get("capability_type"))
+        explicit_rule_scope = _extract_explicit_rule_scope(runtime_options)
+        if explicit_rule_scope["collection_ids"] or explicit_rule_scope["rule_ids"]:
+            version_meta["resolved_rule_scope"] = {
+                "requested_collection_ids": explicit_rule_scope["collection_ids"],
+                "resolved_collection_ids": explicit_rule_scope["collection_ids"],
+                "resolved_rule_ids": explicit_rule_scope["rule_ids"],
+                "source": "general_runtime_options",
+                "capability_type": capability_for_citations,
+            }
+        if capability_for_citations:
+            db_citation_registry = load_rule_citation_registry_from_db(
+                conn,
+                collection_ids=explicit_rule_scope["collection_ids"] or None,
+                rule_ids=explicit_rule_scope["rule_ids"] or None,
+                capability_type=capability_for_citations,
+            )
+            if db_citation_registry:
+                version_meta["rule_citation_registry"] = merge_rule_citation_registries(
+                    db_citation_registry,
+                    version_meta.get("rule_citation_registry")
+                    if isinstance(version_meta.get("rule_citation_registry"), dict)
+                    else None,
+                )
     execution_protocol = _resolve_execution_protocol(version)
 
     if execution_protocol == "tool_runtime_v1":
@@ -2135,6 +3100,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             runtime_mode = version.get("runtime_mode") or "default"
             user_message = payload.get("input_text", "")
             task_skill_id = version.get("skill_id") or payload.get("skill_id", "")
+            version = _enrich_version_with_skill_metadata(conn, version, skill_id=task_skill_id)
 
             # Load caller identity + frozen file-role context
             run_row = fetch_one(
@@ -2182,39 +3148,74 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 )
                 conn.commit()
 
-            if runtime_mode == "deep_agent":
+            runtime_file_ids: list[str] = []
+            input_files_raw = run_row.get("input_files_json") if run_row else None
+            if input_files_raw:
+                try:
+                    parsed_file_ids = _json.loads(input_files_raw) if isinstance(input_files_raw, str) else input_files_raw
+                    if isinstance(parsed_file_ids, list):
+                        runtime_file_ids = [str(file_id) for file_id in parsed_file_ids if str(file_id)]
+                except (ValueError, TypeError):
+                    runtime_file_ids = []
+
+            runtime_files: list[dict[str, Any]] = []
+            runtime_file_warnings: list[str] = []
+            resolved_runtime_file_ids = list(runtime_file_ids)
+            if runtime_file_ids:
+                try:
+                    runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                        conn,
+                        runtime_file_ids,
+                        task_user,
+                        is_admin=task_is_admin,
+                    )
+                    resolved_runtime_file_ids = [str(row.get("file_id") or "") for row in runtime_files if str(row.get("file_id") or "")]
+                except (ValueError, TypeError) as exc:
+                    logger.warning("Failed to resolve runtime files for background run_id=%s: %s", run_id, exc)
+                    runtime_file_warnings = [f"runtime_file_resolution_failed:{exc}"]
+                    runtime_files = []
+                    resolved_runtime_file_ids = []
+
+            if runtime_mode == "workflow":
+                workflow_definition = loads_json(version.get("compiled_dsl_json"), {})
+                result = _execute_workflow(
+                    conn,
+                    workflow_def=workflow_definition,
+                    input_text=user_message,
+                    user_id=task_user,
+                    is_admin=task_is_admin,
+                    parent_run_id=run_id,
+                    safe_mode=bool(payload.get("safe_mode", False)),
+                    runtime_file_ids=resolved_runtime_file_ids,
+                    progress_callback=_progress_callback,
+                )
+            elif runtime_mode == "deep_agent":
                 snapshot = run_row.get("bound_files_snapshot_json") if run_row else None
-                # Resolve runtime files from input_files_json (file IDs stored at queue time)
-                runtime_files = []
-                input_files_raw = run_row.get("input_files_json") if run_row else None
-                if input_files_raw:
-                    try:
-                        import json as _jmod
-                        file_ids = _jmod.loads(input_files_raw) if isinstance(input_files_raw, str) else input_files_raw
-                        if file_ids:
-                            runtime_files = _resolve_runtime_files(
-                                conn, file_ids, task_user, is_admin=task_is_admin,
-                            )
-                    except (ValueError, TypeError):
-                        pass
                 result = _execute_deep_agent(
                     run_id,
                     version,
                     user_message,
                     snapshot,
+                    conn=conn,
                     runtime_files=runtime_files,
                     file_role_context=file_role_context,
                     sample_data_context=sample_data_context,
                     progress_callback=_progress_callback,
+                    runtime_options=payload.get("options") if isinstance(payload, dict) else None,
                 )
             else:
                 runtime_tools, runtime_executors, lr_trace = _build_skill_runtime_tools(
                     conn,
                     task_skill_id,
+                    runtime_files=runtime_files,
+                    user_id=task_user,
+                    is_admin=task_is_admin,
+                    runtime_options=payload.get("options") if isinstance(payload, dict) else None,
                 )
                 result = _execute_default(
                     version,
                     user_message,
+                    conn=conn,
                     tools=runtime_tools,
                     tool_executors=runtime_executors,
                     linearrag_trace=lr_trace,
@@ -2226,49 +3227,89 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             ended_at = utc_now_iso()
 
-            warnings = result.get("warnings", [])
+            warnings = list(result.get("warnings", []) or [])
+            warnings.extend(runtime_file_warnings)
+            workflow_trace_json = dumps_json(result.get("workflow_trace")) if result.get("workflow_trace") is not None else None
+            final_status = "success" if result.get("status") != "failed" else "failed"
+            unified_trace = build_general_run_trace_payload(
+                runtime_mode=runtime_mode,
+                agent_trace=result.get("trace"),
+                workflow_trace=result.get("workflow_trace"),
+                warnings=warnings if warnings else None,
+                error_stage="execution" if final_status == "failed" else None,
+            )
 
             execute(
                 conn,
                 """UPDATE general_runs
-                   SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
+                   SET status = %s, output = %s, ended_at = %s, duration_ms = %s,
+                       error_text = %s, error_stage = %s,
                        agent_trace_json = %s, output_artifacts_json = %s,
-                       sandbox_session_id = %s, warnings_json = %s
+                       sandbox_session_id = %s, warnings_json = %s,
+                       workflow_trace_json = %s, trace_json = %s, trace_version = %s
                    WHERE run_id = %s""",
                 (
+                    final_status,
                     result.get("output", "")[:32000],
                     ended_at,
                     duration_ms,
+                    str(result.get("error") or "")[:500] or None,
+                    "execution" if final_status == "failed" else None,
                     dumps_json(result.get("trace")),
-                   dumps_json(result.get("artifacts")),
-                   result.get("sandbox_session_id"),
-                   dumps_json(warnings) if warnings else None,
+                    dumps_json(result.get("artifacts")),
+                    result.get("sandbox_session_id"),
+                    dumps_json(warnings) if warnings else None,
+                    workflow_trace_json,
+                    dumps_json(unified_trace) if unified_trace is not None else None,
+                    PHASE1_TRACE_VERSION if unified_trace is not None else None,
                     run_id,
                 ),
             )
             conn.commit()
-            append_general_run_event(
-                conn,
-                run_id,
-                event_type="completed",
-                status="done",
-                label="执行完成",
-                payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
-            )
+            if final_status == "success":
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="completed",
+                    status="done",
+                    label="执行完成",
+                    payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
+                )
+            else:
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="failed",
+                    status="error",
+                    label="执行失败",
+                    detail=str(result.get("error") or "")[:500],
+                    payload={"error_stage": "execution"},
+                )
             conn.commit()
+            return
     except Exception as exc:
         logger.exception("General task %s failed", run_id)
         partial_trace = getattr(exc, "partial_trace", None)
         try:
+            unified_trace = build_general_run_trace_payload(
+                runtime_mode=str((payload or {}).get("runtime_mode") or "default"),
+                agent_trace=partial_trace,
+                workflow_trace=getattr(exc, "workflow_trace", None),
+                error_stage="execution",
+            )
             with get_conn() as err_conn:
                 execute(
                     err_conn,
                     """UPDATE general_runs
                        SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s,
-                           agent_trace_json = %s
+                           agent_trace_json = %s, workflow_trace_json = %s,
+                           trace_json = %s, trace_version = %s
                        WHERE run_id = %s""",
                     (str(exc)[:500], utc_now_iso(), "execution",
                      dumps_json(partial_trace) if partial_trace else None,
+                     dumps_json(getattr(exc, "workflow_trace", None)) if getattr(exc, "workflow_trace", None) is not None else None,
+                     dumps_json(unified_trace) if unified_trace is not None else None,
+                     PHASE1_TRACE_VERSION if unified_trace is not None else None,
                      run_id),
                 )
                 err_conn.commit()
@@ -2292,11 +3333,12 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
 def _build_system_prompt(
     version: dict,
     *,
+    conn: Any | None = None,
     available_tools: frozenset[str] = frozenset(),
 ) -> str:
     """Build system prompt from skill version metadata.
 
-    Priority: logic_notes → skill_md_path file → clinical_intent → fallback.
+    Priority: logic_notes → skill_md_file_id file → skill_md_path file → clinical_intent → fallback.
     Then append pattern-based soft hints if declared_patterns is non-empty (opt-in).
     """
     # Prompt editor stores template in logic_notes
@@ -2304,14 +3346,17 @@ def _build_system_prompt(
     if logic_notes and logic_notes.strip():
         base = logic_notes.strip()
     else:
-        # Try reading SKILL.md file
-        md_path_str = version.get("skill_md_path")
-        if md_path_str:
-            content = _read_skill_md_safe(md_path_str)
-            if content:
-                base = content
-            else:
-                base = None
+        content = None
+        if conn is not None and version.get("skill_md_file_id"):
+            content = _read_skill_md_file_safe(conn, str(version["skill_md_file_id"]))
+
+        if not content:
+            md_path_str = version.get("skill_md_path")
+            if md_path_str:
+                content = _read_skill_md_safe(md_path_str)
+
+        if content:
+            base = content
         else:
             base = None
 
@@ -2330,6 +3375,30 @@ def _build_system_prompt(
             base += "\n\n" + instruction
 
     return base
+
+
+def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:
+    """Read skill markdown through the files table to avoid path-only coupling."""
+    try:
+        row = fetch_one(
+            conn,
+            """
+            SELECT file_id, storage_backend, storage_key, stored_path
+            FROM files
+            WHERE file_id = %s
+              AND lifecycle_status = 'active'
+            """,
+            (file_id,),
+        )
+        if not row:
+            return None
+        path = require_local_path(row)
+        if not path.is_file():
+            return None
+        text = path.read_text(encoding="utf-8")
+        return text if text.strip() else None
+    except Exception:
+        return None
 
 
 def _get_declared_patterns(version: dict) -> list[str]:
@@ -2434,6 +3503,9 @@ def _build_file_role_context(
     user_id: str = "system",
     is_admin: bool = False,
     include_data_tables: bool = True,
+    selected_doc_ids: list[str] | None = None,
+    selected_doc_collection_ids: list[str] | None = None,
+    selected_table_ids: list[str] | None = None,
 ) -> str:
     """Build file-role context for a skill, grouped by role.
 
@@ -2457,11 +3529,17 @@ def _build_file_role_context(
         conn,
         f"""
         SELECT skb.binding_role,
+               d.doc_id,
                COALESCE(f.original_name, d.doc_title, d.doc_id) AS display_name,
-               f.stored_path
+               f.stored_path,
+               f.storage_backend,
+               f.storage_key,
+               f.folder_id,
+               lf.folder_name
         FROM skill_kb_bindings skb
         JOIN kb_documents d ON d.doc_id = skb.doc_id
         LEFT JOIN files f ON f.file_id = d.source_file_id
+        LEFT JOIN library_folders lf ON lf.folder_id = f.folder_id
         WHERE skb.skill_id = %s AND skb.enabled IS TRUE
           AND (
             (d.source_file_id IS NOT NULL AND f.file_id IS NOT NULL
@@ -2473,6 +3551,24 @@ def _build_file_role_context(
         """,
         (skill_id, *vis_params, is_admin),
     )
+    selected_doc_id_set = {
+        str(item or "").strip()
+        for item in (selected_doc_ids or [])
+        if str(item or "").strip()
+    }
+    selected_doc_collection_id_set = {
+        str(item or "").strip()
+        for item in (selected_doc_collection_ids or [])
+        if str(item or "").strip()
+    }
+    if selected_doc_id_set:
+        kb_rows = [row for row in kb_rows if str(row.get("doc_id") or "") in selected_doc_id_set]
+    elif selected_doc_collection_id_set:
+        kb_rows = [
+            row
+            for row in kb_rows
+            if str(row.get("folder_id") or "") in selected_doc_collection_id_set
+        ]
 
     # Data tables — owner_user_id check (skip for deep_agent: no SQL tool)
     dt_rows: list = []
@@ -2480,13 +3576,24 @@ def _build_file_role_context(
         dt_rows = _fetch_all(
             conn,
             """
-            SELECT original_name, pg_table_name, column_names, row_count
+            SELECT table_id, original_name, pg_table_name, column_names, row_count
             FROM skill_data_tables
             WHERE skill_id = %s AND enabled = TRUE AND (owner_user_id = %s OR %s)
             ORDER BY created_at
             """,
             (skill_id, user_id, is_admin),
         )
+        selected_table_id_set = {
+            str(item or "").strip()
+            for item in (selected_table_ids or [])
+            if str(item or "").strip()
+        }
+        if selected_table_id_set:
+            dt_rows = [
+                row
+                for row in dt_rows
+                if str(row.get("table_id") or "").strip() in selected_table_id_set
+            ]
 
     if not kb_rows and not dt_rows:
         return {"system": "", "data": "", "has_visible_samples": False}
@@ -2529,10 +3636,8 @@ def _build_file_role_context(
         from app.services.ingest_service import extract_inline_context
 
         for r in sample_files:
-            stored = r.get("stored_path")
-            if not stored:
-                continue
             try:
+                stored = require_local_path(r)
                 content = extract_inline_context(stored, max_chars=4000)
                 if content:
                     name = r["display_name"]
@@ -2609,9 +3714,9 @@ def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", tem
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        # Keep raw-call behavior aligned with global LLM settings.
-        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
+    if getattr(settings, "llm_enable_thinking", False):
+        payload["enable_thinking"] = True
     if settings.llm_reasoning_split:
         payload["extra_body"] = {"reasoning_split": True}
 
@@ -2705,8 +3810,9 @@ def _call_llm_raw_messages(
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
         "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-        "enable_thinking": bool(getattr(settings, "llm_enable_thinking", False)),
     }
+    if getattr(settings, "llm_enable_thinking", False):
+        payload["enable_thinking"] = True
     if settings.llm_reasoning_split:
         payload["extra_body"] = {"reasoning_split": True}
 

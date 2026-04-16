@@ -5,11 +5,125 @@ import uuid
 from typing import Optional
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
+from app.services.skill_service import (
+    _apply_skill_canonical_fields,
+    _apply_skill_package_summary,
+    resolve_preferred_entry_shell,
+)
 
 logger = logging.getLogger(__name__)
 
 # Single-tenant user_id constant
 _DEFAULT_USER = "system"
+
+
+def _load_preferred_versions(conn, skill_ids: list[str]) -> dict[str, dict]:
+    if not skill_ids:
+        return {}
+    rows = fetch_all(
+        conn,
+        """
+        WITH ranked AS (
+            SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
+                   launch_contract_json, reasoning_schema_json, is_published,
+                   package_id, entry_shell_policy,
+                   ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
+                   ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
+            FROM skill_versions
+            WHERE skill_id = ANY(%s)
+        )
+        SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
+               launch_contract_json, reasoning_schema_json, is_published, rn_latest, rn_pub,
+               package_id, entry_shell_policy
+        FROM ranked
+        WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
+        """,
+        (skill_ids,),
+    )
+    version_map: dict[str, dict] = {}
+    for row in rows:
+        sid = row["skill_id"]
+        if sid not in version_map or (row["is_published"] and row["rn_pub"] == 1):
+            version_map[sid] = row
+    return version_map
+
+
+def _load_package_summaries(conn, package_ids: list[str]) -> dict[str, dict]:
+    keys = [str(package_id or "").strip() for package_id in package_ids if str(package_id or "").strip()]
+    if not keys:
+        return {}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT package_id, source_type, source_ref, source_repo, source_path,
+               source_branch, import_status, pack_format
+        FROM skill_packages
+        WHERE package_id = ANY(%s)
+        """,
+        (keys,),
+    )
+    return {
+        str(row.get("package_id")): {
+            "package_id": row.get("package_id"),
+            "package_source_type": row.get("source_type"),
+            "package_source_ref": row.get("source_ref"),
+            "package_source_repo": row.get("source_repo"),
+            "package_source_path": row.get("source_path"),
+            "package_source_branch": row.get("source_branch"),
+            "package_import_status": row.get("import_status"),
+            "package_pack_format": row.get("pack_format"),
+        }
+        for row in rows
+        if row.get("package_id")
+    }
+
+
+def _attach_package_summary(version: dict | None, package_map: dict[str, dict]) -> dict | None:
+    if not version:
+        return version
+    package_id = str(version.get("package_id") or "").strip()
+    if not package_id:
+        return version
+    return {
+        **version,
+        **package_map.get(
+            package_id,
+            {
+                "package_id": package_id,
+                "package_source_type": None,
+                "package_source_ref": None,
+                "package_source_repo": None,
+                "package_source_path": None,
+                "package_source_branch": None,
+                "package_import_status": None,
+                "package_pack_format": None,
+            },
+        ),
+    }
+
+
+def _build_installed_version(row: dict) -> dict | None:
+    installed_version_id = row.get("installed_version_id")
+    if not installed_version_id:
+        return None
+    return {
+        "skill_version_id": installed_version_id,
+        "skill_id": row.get("installed_skill_id"),
+        "runtime_mode": row.get("version_runtime_mode"),
+        "runtime_adapter": row.get("version_runtime_adapter"),
+        "output_object_types_json": row.get("version_output_object_types_json"),
+        "launch_contract_json": row.get("version_launch_contract_json"),
+        "reasoning_schema_json": row.get("version_reasoning_schema_json"),
+        "entry_shell_policy": row.get("version_entry_shell_policy"),
+        "package_id": row.get("version_package_id"),
+        "package_source_type": row.get("package_source_type"),
+        "package_source_ref": row.get("package_source_ref"),
+        "package_source_repo": row.get("package_source_repo"),
+        "package_source_path": row.get("package_source_path"),
+        "package_source_branch": row.get("package_source_branch"),
+        "package_import_status": row.get("package_import_status"),
+        "package_pack_format": row.get("package_pack_format"),
+    }
 
 
 # ─── Listing CRUD ────────────────────────────────────────────────────
@@ -27,6 +141,29 @@ def create_listing(conn, payload: dict) -> dict:
     skill = fetch_one(conn, "SELECT skill_id, skill_name FROM skills WHERE skill_id = %s", (payload["skill_id"],))
     if not skill:
         raise ValueError(f"skill not found: {payload['skill_id']}")
+
+    version = None
+    version_id = payload.get("version_id")
+    if version_id:
+        version = fetch_one(
+            conn,
+            "SELECT runtime_mode FROM skill_versions WHERE skill_id = %s AND skill_version_id = %s",
+            (payload["skill_id"], version_id),
+        )
+    else:
+        version = fetch_one(
+            conn,
+            """
+            SELECT runtime_mode
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC
+            LIMIT 1
+            """,
+            (payload["skill_id"],),
+        )
+    if version and (version.get("runtime_mode") or "default") == "workflow":
+        raise ValueError("WORKFLOW_SKILL_CANNOT_BE_LISTED")
 
     now = utc_now_iso()
     listing_id = str(uuid.uuid4())
@@ -136,7 +273,10 @@ def list_listings(
 ) -> list[dict]:
     """List listings with optional filters. include_all=False returns only published."""
     query = """
-        SELECT l.*, s.skill_name, s.skill_code, s.skill_category
+        SELECT l.*, s.skill_name, s.skill_code, s.skill_category,
+               s.execution_profile, s.skill_scope, s.capability_type,
+               s.skill_kind, s.domain_engine, s.capability_family,
+               s.domain_profile_json, s.default_launch_contract_json
         FROM skill_market_listings l
         JOIN skills s ON s.skill_id = l.skill_id
         WHERE 1=1
@@ -162,10 +302,31 @@ def list_listings(
 
     query += " ORDER BY l.install_count DESC, l.created_at DESC"
     rows = fetch_all(conn, query, tuple(params))
+    version_map = _load_preferred_versions(
+        conn,
+        [row["skill_id"] for row in rows if row.get("skill_id")],
+    )
+    package_map = _load_package_summaries(
+        conn,
+        [version.get("package_id") for version in version_map.values() if version.get("package_id")],
+    )
+
+    from app.services.launch_contract_service import infer_launch_contract
 
     for row in rows:
         row["tags"] = loads_json(row.get("tags"), [])
         row["extra_meta"] = loads_json(row.get("extra_meta_json"), {})
+        version = _attach_package_summary(version_map.get(row.get("skill_id")), package_map)
+        enriched = _apply_skill_canonical_fields(row, version=version)
+        row.update(enriched)
+        row.update(_apply_skill_package_summary(row, version=version))
+        row["launch_contract"] = infer_launch_contract(skill=row, version=version)
+        row["entry_shell_policy"] = (version or {}).get("entry_shell_policy") or "auto"
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            version,
+            launch_contract=row["launch_contract"],
+        )
     return rows
 
 
@@ -173,7 +334,10 @@ def get_listing(conn, listing_id: str) -> Optional[dict]:
     """Get a single listing with skill info."""
     row = fetch_one(
         conn,
-        """SELECT l.*, s.skill_name, s.skill_code, s.skill_category
+        """SELECT l.*, s.skill_name, s.skill_code, s.skill_category,
+                  s.execution_profile, s.skill_scope, s.capability_type,
+                  s.skill_kind, s.domain_engine, s.capability_family,
+                  s.domain_profile_json, s.default_launch_contract_json
            FROM skill_market_listings l
            JOIN skills s ON s.skill_id = l.skill_id
            WHERE l.listing_id = %s""",
@@ -182,6 +346,24 @@ def get_listing(conn, listing_id: str) -> Optional[dict]:
     if row:
         row["tags"] = loads_json(row.get("tags"), [])
         row["extra_meta"] = loads_json(row.get("extra_meta_json"), {})
+        version_map = _load_preferred_versions(conn, [row["skill_id"]])
+        package_map = _load_package_summaries(
+            conn,
+            [version.get("package_id") for version in version_map.values() if version.get("package_id")],
+        )
+        version = _attach_package_summary(version_map.get(row["skill_id"]), package_map)
+        enriched = _apply_skill_canonical_fields(row, version=version)
+        row.update(enriched)
+        row.update(_apply_skill_package_summary(row, version=version))
+        from app.services.launch_contract_service import infer_launch_contract
+
+        row["launch_contract"] = infer_launch_contract(skill=row, version=version)
+        row["entry_shell_policy"] = (version or {}).get("entry_shell_policy") or "auto"
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            version,
+            launch_contract=row["launch_contract"],
+        )
     return row
 
 
@@ -445,16 +627,33 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
     query = """
         SELECT i.*, l.display_name, l.display_description, l.trust_level, l.tags,
                s.skill_name, s.skill_code, s.skill_category, s.execution_profile,
+               s.skill_scope, s.capability_type,
+               s.skill_kind, s.domain_engine, s.capability_family,
+               s.domain_profile_json, s.default_launch_contract_json,
                sv.source_ref AS version_source_ref,
+               sv.package_id AS version_package_id,
                sv.runtime_mode AS version_runtime_mode,
+               sv.runtime_adapter AS version_runtime_adapter,
                sv.runtime_status AS version_runtime_status,
                sv.compatibility_status AS version_compatibility_status,
-               sv.pack_format AS version_pack_format
+               sv.pack_format AS version_pack_format,
+               sv.entry_shell_policy AS version_entry_shell_policy,
+               sv.output_object_types_json AS version_output_object_types_json,
+               sv.launch_contract_json AS version_launch_contract_json,
+               sv.reasoning_schema_json AS version_reasoning_schema_json,
+               p.source_type AS package_source_type,
+               p.source_ref AS package_source_ref,
+               p.source_repo AS package_source_repo,
+               p.source_path AS package_source_path,
+               p.source_branch AS package_source_branch,
+               p.import_status AS package_import_status,
+               p.pack_format AS package_pack_format
         , s.status AS skill_status
         FROM skill_installs i
         JOIN skill_market_listings l ON l.listing_id = i.listing_id
         JOIN skills s ON s.skill_id = i.installed_skill_id
         LEFT JOIN skill_versions sv ON sv.skill_version_id = i.installed_version_id
+        LEFT JOIN skill_packages p ON p.package_id = sv.package_id
         WHERE i.user_id = %s
     """
     params: list = [user_id]
@@ -468,6 +667,22 @@ def list_installs(conn, user_id: str, *, status: Optional[str] = None) -> list[d
     query += " ORDER BY i.installed_at DESC"
     rows = fetch_all(conn, query, tuple(params))
 
+    from app.services.launch_contract_service import infer_launch_contract
+
     for row in rows:
         row["tags"] = loads_json(row.get("tags"), [])
+        installed_version = _build_installed_version(row)
+        enriched = _apply_skill_canonical_fields(row, version=installed_version)
+        row.update(enriched)
+        row.update(_apply_skill_package_summary(row, version=installed_version))
+        row["launch_contract"] = infer_launch_contract(
+            skill=row,
+            version=installed_version,
+        )
+        row["entry_shell_policy"] = (installed_version or {}).get("entry_shell_policy") or "auto"
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            installed_version,
+            launch_contract=row["launch_contract"],
+        )
     return rows

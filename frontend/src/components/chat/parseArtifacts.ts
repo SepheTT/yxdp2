@@ -17,6 +17,8 @@ export type MessageSegment =
       title: string;
       content: string;
       complete: boolean;
+      /** Optional artifact id — live path sets a temp "live-<msgId>-0" id; persisted path sets the real id. */
+      artifactId?: string;
     };
 
 const ARTIFACT_RE =
@@ -25,7 +27,8 @@ const ARTIFACT_RE =
 const OPEN_RE = /<artifact\s/g;
 const CLOSE_STR = "</artifact>";
 const MAX_ARTIFACT_CHARS = 50_000;
-const KNOWN_TYPES = new Set(["html", "code"]);
+// v5: whitelist aligned with backend chat_artifact_service._KNOWN_TYPES
+const KNOWN_TYPES = new Set(["markdown", "html", "code", "text"]);
 
 export function parseMessageSegments(content: string): MessageSegment[] {
   // Count ALL open/close tags in raw content (no stripping).

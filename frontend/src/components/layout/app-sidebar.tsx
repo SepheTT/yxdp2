@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useState } from 'react'
-import { LogOut, Settings, User, ChevronsUpDown } from 'lucide-react'
+import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, User, Wrench } from 'lucide-react'
 import {
   Sidebar,
   SidebarContent,
   SidebarFooter,
   SidebarHeader,
   SidebarRail,
+  useSidebar,
 } from '@/components/ui/sidebar'
 import {
   DropdownMenu,
@@ -16,12 +17,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Badge } from '@/components/ui/badge'
 import { NavGroup } from './nav-group'
 import { buildSidebarData } from './sidebar-data'
 import { getFeatureFlags } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import type { SidebarData } from './types'
+import { Button } from '@/components/ui/button'
 
 const ROLE_LABELS: Record<string, string> = {
   admin: '管理员',
@@ -31,6 +32,7 @@ const ROLE_LABELS: Record<string, string> = {
 
 export function AppSidebar() {
   const { user, logout } = useAuth()
+  const { isMobile, setOpen, setOpenMobile, state } = useSidebar()
   const role = user?.role || 'member'
 
   const [data, setData] = useState<SidebarData>(() =>
@@ -54,16 +56,48 @@ export function AppSidebar() {
       })
   }, [role])
 
+  function handleSidebarModeToggle() {
+    if (isMobile) {
+      setOpenMobile(false)
+      return
+    }
+    setOpen(state !== 'expanded')
+  }
+
   return (
     <Sidebar collapsible='icon'>
       <SidebarHeader>
-        <div className='flex items-center gap-3 px-2 py-1.5'>
-          <div className='flex h-8 w-8 items-center justify-center rounded-[6px] bg-primary text-sm font-bold text-primary-foreground'>
+        <div className='flex items-center gap-2 px-2 py-1.5'>
+          <div className='flex size-7 items-center justify-center rounded-sm bg-primary text-white text-badge font-bold'>
             M
           </div>
-          <span className='truncate text-sm font-semibold tracking-tight group-data-[collapsible=icon]:hidden'>
+          <span className='text-nav text-foreground font-semibold group-data-[collapsible=icon]:hidden'>
             MedAI OS
           </span>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='ml-auto size-7 text-muted-foreground hover:bg-sidebar-accent group-data-[collapsible=icon]:hidden'
+            onClick={handleSidebarModeToggle}
+            title='精简侧边栏'
+            aria-label='精简侧边栏'
+          >
+            <PanelLeftClose className='size-4' />
+          </Button>
+        </div>
+        <div className='hidden justify-center px-2 pb-1 group-data-[collapsible=icon]:flex'>
+          <Button
+            type='button'
+            variant='ghost'
+            size='icon'
+            className='size-7 text-muted-foreground hover:bg-sidebar-accent'
+            onClick={handleSidebarModeToggle}
+            title='展开侧边栏'
+            aria-label='展开侧边栏'
+          >
+            <PanelLeftOpen className='size-4' />
+          </Button>
         </div>
       </SidebarHeader>
       <SidebarContent>
@@ -76,20 +110,14 @@ export function AppSidebar() {
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left hover:bg-sidebar-accent transition-colors outline-none"
+              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-sidebar-accent transition-colors outline-none"
             >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-200 dark:bg-zinc-700 text-sm font-medium">
-                <User className="h-4 w-4" />
+              <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-foreground">
+                <User className="size-4" />
               </div>
-              <div className="flex flex-1 flex-col text-sm leading-tight min-w-0 group-data-[collapsible=icon]:hidden">
-                <span className="truncate font-medium">
-                  {user?.display_name || user?.username || '未登录'}
-                </span>
-                <span className="truncate text-xs text-muted-foreground">
-                  {ROLE_LABELS[user?.role || ''] || user?.role || ''}
-                </span>
-              </div>
-              <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50 group-data-[collapsible=icon]:hidden" />
+              <span className="text-caption text-sidebar-foreground truncate group-data-[collapsible=icon]:hidden">
+                {user?.display_name || user?.username || '未登录'}
+              </span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="w-56">
@@ -104,10 +132,18 @@ export function AppSidebar() {
                 个人设置
               </a>
             </DropdownMenuItem>
+            {role === 'admin' && (
+              <DropdownMenuItem asChild>
+                <a href="/platform-config" className="cursor-pointer">
+                  <Wrench className="mr-2 h-4 w-4" />
+                  平台配置
+                </a>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => logout()}
-              className="cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50 dark:focus:bg-red-950"
+              className="cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50"
             >
               <LogOut className="mr-2 h-4 w-4" />
               退出登录

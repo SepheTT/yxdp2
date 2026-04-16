@@ -8,9 +8,9 @@ Also provides fast-path inline context extraction for immediate Chat use.
 """
 from __future__ import annotations
 
-import asyncio
 import logging
 from pathlib import Path
+from typing import Any, Mapping
 from urllib.parse import urlparse
 
 from app.core.config import get_settings
@@ -24,12 +24,15 @@ TRIGRAPH_MIN_CHUNKS = 3
 # doc_types eligible for trigraph building
 TRIGRAPH_ELIGIBLE_DOC_TYPES = {"guideline", "paper", "consensus"}
 
+# User-initiated KB uploads should build trigraphs by default, even when the
+# uploaded file is still tagged as a generic "other" document.
+TRIGRAPH_ACTIVE_UPLOAD_CHANNELS = frozenset({"library_upload", "kb_upload", "kb_submission"})
+
 
 def enqueue_library_ingest(
     conn,
     *,
     doc_id: str,
-    stored_path: str,
 ) -> str:
     """Enqueue async ingest for a placeholder kb_document.
 
@@ -87,41 +90,6 @@ def _is_worker_alive() -> bool:
         return r.exists("arq:queue:health-check") > 0
     except Exception:
         return False
-
-
-def _enqueue_arq_job(doc_id: str, stored_path: str) -> None:
-    """Enqueue index_kb_document to ARQ, raising if no worker is alive."""
-    if not _is_worker_alive():
-        raise RuntimeError("No ARQ worker registered — falling back to sync indexing")
-
-    from arq import create_pool
-    from arq.connections import RedisSettings
-
-    settings = get_settings()
-    parsed_url = urlparse(settings.redis_url)
-    redis_settings = RedisSettings(
-        host=parsed_url.hostname or "127.0.0.1",
-        port=parsed_url.port or 6379,
-    )
-
-    async def _enqueue():
-        pool = await create_pool(redis_settings)
-        await pool.enqueue_job("index_kb_document", doc_id, stored_path)
-        await pool.close()
-
-    def _on_done(task):
-        if task.cancelled():
-            return
-        exc = task.exception()
-        if exc:
-            logger.error("ARQ enqueue failed (fire-and-forget): %s", exc)
-
-    try:
-        loop = asyncio.get_running_loop()
-        task = loop.create_task(_enqueue())
-        task.add_done_callback(_on_done)
-    except RuntimeError:
-        asyncio.run(_enqueue())
 
 
 # ─── Fast-path inline context ────────────────────────────────────────
@@ -247,7 +215,7 @@ def _ocr_selected_pages(doc, page_indices: list[int], original_path: Path) -> li
 
 
 def extract_inline_context(
-    stored_path: str,
+    file_ref: str | Path | Mapping[str, Any],
     *,
     max_chars: int = INLINE_CONTEXT_MAX_CHARS,
     pdf_mode: str = "legacy",
@@ -255,7 +223,9 @@ def extract_inline_context(
     """Extract text from a file for immediate inline context.
 
     Args:
-        stored_path: Path to the file.
+        file_ref: Resolved local Path, file row, or legacy path string.
+            In strict resolver mode, bare legacy path strings are rejected;
+            callers should pass a Path or full file row instead.
         max_chars: Truncation limit.
         pdf_mode: PDF extraction strategy.
             "legacy" (default) — full adaptive extraction with VLM OCR fallback
@@ -263,8 +233,9 @@ def extract_inline_context(
             "text_layer_only" — pymupdf text layer only, no OCR, sub-second
                 (used by Chat uploads; KB worker handles OCR asynchronously).
     """
-    from app.core.config import normalize_stored_path
-    p = Path(normalize_stored_path(stored_path))
+    from app.core.storage import resolve_file_reference_path
+
+    p = file_ref if isinstance(file_ref, Path) else resolve_file_reference_path(file_ref)
     if not p.exists():
         return ""
     suffix = p.suffix.lower()
@@ -357,11 +328,13 @@ def should_build_trigraph(
     doc_type: str,
     chunk_count: int,
     is_skill_bound: bool = False,
+    source_channel: str | None = None,
 ) -> bool:
     """Determine whether a document qualifies for tri-graph building.
 
     Conditions (all must be true):
-    1. doc_type is in TRIGRAPH_ELIGIBLE_DOC_TYPES OR file is bound to a skill
+    1. doc_type is in TRIGRAPH_ELIGIBLE_DOC_TYPES, OR file is bound to a skill,
+       OR file came from a user-initiated KB upload channel
        (when FEATURE_LINEARRAG_GENERAL is enabled, any doc_type is eligible)
     2. chunk_count >= TRIGRAPH_MIN_CHUNKS
     """
@@ -370,7 +343,8 @@ def should_build_trigraph(
         type_eligible = True
     else:
         type_eligible = (doc_type or "").lower() in TRIGRAPH_ELIGIBLE_DOC_TYPES
-    if not (type_eligible or is_skill_bound):
+    active_upload = (source_channel or "").lower() in TRIGRAPH_ACTIVE_UPLOAD_CHANNELS
+    if not (type_eligible or is_skill_bound or active_upload):
         return False
     if chunk_count < TRIGRAPH_MIN_CHUNKS:
         return False

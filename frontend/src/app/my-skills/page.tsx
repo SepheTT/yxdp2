@@ -2,20 +2,28 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
+  type LaunchContract,
   type SkillItem,
   type SkillInstall,
   listSkills,
   listMyInstalls,
   setSkillVisibility,
 } from "@/lib/api";
+import { getSkillEntryShellLabel, getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Card,
   CardContent,
@@ -24,7 +32,7 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Share2, Pencil, Play, Sparkles, Clock3, Tag } from "lucide-react";
+import { Share2, Pencil, Play, Sparkles, Clock3, MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
 const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
@@ -39,18 +47,79 @@ const STATUS_BADGE_VARIANT: Record<string, "success" | "secondary" | "warning"> 
   archived: "warning",
 };
 
-function formatTime(value?: string | null): string {
+const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
+  official: "success",
+  community: "info",
+  untrusted: "secondary",
+};
+
+function formatCardTime(value?: string | null): string {
   if (!value) return "-";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString("zh-CN", {
-    year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   });
+}
+
+function skillCategoryLabel(value?: string | null): string | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const labels: Record<string, string> = {
+    drug: "用药审查",
+    disease: "专病管理",
+    general: "通用任务",
+  };
+  return labels[raw] ?? raw;
+}
+
+function skillStatusLabel(value?: string | null): string {
+  const raw = String(value ?? "").trim();
+  const labels: Record<string, string> = {
+    published: "已发布",
+    draft: "草稿",
+    archived: "已归档",
+  };
+  return labels[raw] ?? (raw || "未设置");
+}
+
+function trustLevelLabel(value?: string | null): string | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  const labels: Record<string, string> = {
+    official: "官方",
+    community: "社区",
+    untrusted: "未认证",
+  };
+  return labels[raw] ?? raw;
+}
+
+function HeroMetricCard({
+  label,
+  value,
+  tone = "default",
+}: {
+  label: string;
+  value: string | number;
+  tone?: "default" | "success";
+}) {
+  return (
+    <div
+      className={[
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm",
+        tone === "success"
+          ? "border-success-border/60 bg-success-bg/60"
+          : "border-border-faint bg-background/80",
+      ].join(" ")}
+    >
+      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
+    </div>
+  );
 }
 
 function SkillCard({
@@ -64,148 +133,123 @@ function SkillCard({
   onShare?: (skillId: string, shared: boolean) => void;
   allowRun?: boolean;
 }) {
+  const categoryLabel = skillCategoryLabel(skill.skill_category);
+  const modeLabel = getSkillEntryShellLabel(
+    skill.preferred_entry_shell ?? null,
+    skill.launch_contract ?? skill.default_launch_contract ?? null,
+  );
+  const statusLabel = skillStatusLabel(skill.status);
+
   return (
-    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-base font-semibold leading-snug truncate">{skill.skill_name}</CardTitle>
-          <Badge
-            variant={STATUS_BADGE_VARIANT[skill.status] ?? "secondary"}
-            className="shrink-0"
-          >
-            {skill.status}
-          </Badge>
-        </div>
-        <p className="text-xs text-muted-foreground truncate">{skill.skill_code}</p>
-      </CardHeader>
-      <CardContent className="space-y-3 pt-0">
-        <div className="flex flex-wrap gap-1.5">
-          <Badge variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"}>
-            {skill.skill_category}
-          </Badge>
-          {skill.execution_profile && (
-            <Badge variant="outline">
-              {skill.execution_profile === "medical_strict" ? "医学严格" : "通用灵活"}
+    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-2.5">
+            <CardTitle className="line-clamp-2 text-[14px] font-semibold leading-5 text-foreground">
+              {skill.skill_name}
+            </CardTitle>
+            <Badge
+              variant={STATUS_BADGE_VARIANT[skill.status] ?? "secondary"}
+              className="h-5 shrink-0 px-2 text-[10px]"
+            >
+              {statusLabel}
             </Badge>
-          )}
-          {skill.current_version && (
-            <Badge variant="outline">v{skill.current_version}</Badge>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Clock3 className="size-3 shrink-0" />
-          <span>{formatTime(skill.updated_at)}</span>
-        </div>
-
-        {(showActions || (allowRun && skill.can_run)) && (
-          <div className="flex justify-end gap-2 border-t border-border/50 pt-3">
-            {allowRun && skill.can_run && (
-              <Link href={`/skill-run/${skill.skill_id}`}>
-                <Button size="sm">
-                  <Play className="mr-1 h-3.5 w-3.5" />
-                  运行
-                </Button>
-              </Link>
-            )}
-            {showActions && (
-              <>
-                <Link href={`/skills/${skill.skill_id}/edit`}>
-                  <Button variant="outline" size="sm">
-                    <Pencil className="mr-1 h-3.5 w-3.5" />
-                    编辑
-                  </Button>
-                </Link>
-                {onShare && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => onShare(skill.skill_id, true)}
-                  >
-                    <Share2 className="mr-1 h-3.5 w-3.5" />
-                    分享
-                  </Button>
-                )}
-              </>
-            )}
           </div>
-        )}
+          <p className="mt-1 truncate text-[10px] text-muted-foreground">{skill.skill_code}</p>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
+        <div className="flex flex-wrap gap-1">
+          {categoryLabel ? (
+            <Badge variant={CATEGORY_BADGE_VARIANT[skill.skill_category] ?? "secondary"} className="h-5 px-2 text-[10px]">
+              {categoryLabel}
+            </Badge>
+          ) : null}
+          {modeLabel ? <Badge variant="outline" className="h-5 px-2 text-[10px]">{modeLabel}</Badge> : null}
+        </div>
+
+        <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+          <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+            <Clock3 className="size-3 shrink-0" />
+            <span className="truncate">更新于 {formatCardTime(skill.updated_at)}</span>
+          </div>
+          <SkillActionArea
+            skillId={skill.skill_id}
+            skillName={skill.skill_name}
+            preferredEntryShell={skill.preferred_entry_shell}
+            launchContract={skill.launch_contract}
+            executionProfile={skill.execution_profile}
+            allowRun={allowRun && !!skill.can_run}
+            editHref={showActions ? `/skills/${skill.skill_id}/edit` : undefined}
+            shareAction={onShare ? { shared: skill.visibility_scope === "shared", onToggle: onShare } : undefined}
+          />
+        </div>
       </CardContent>
     </Card>
   );
 }
 
 function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
+  const categoryLabel = skillCategoryLabel(install.skill_category);
+  const modeLabel = getSkillEntryShellLabel(
+    install.preferred_entry_shell ?? null,
+    install.launch_contract,
+  );
+  const trustLabel = trustLevelLabel(install.trust_level);
+  const secondaryLine = String(
+    install.display_description
+      || install.skill_code
+      || install.skill_name
+      || "暂无说明"
+  ).trim();
+
   return (
-    <Card className="gap-0 overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md">
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-base font-semibold leading-snug truncate">
-            {install.display_name || install.skill_name}
-          </CardTitle>
-          {install.skill_status === "archived" ? (
-            <Badge variant="warning" className="shrink-0">已下线</Badge>
-          ) : install.trust_level ? (
-            <Badge
-              variant={
-                install.trust_level === "official"
-                  ? "success"
-                  : install.trust_level === "community"
-                    ? "info"
-                    : "secondary"
-              }
-              className="shrink-0"
-            >
-              {install.trust_level}
-            </Badge>
-          ) : null}
-        </div>
-        <p className="text-xs text-muted-foreground truncate">
-          {install.skill_code || install.skill_name}
-        </p>
-      </CardHeader>
-      <CardContent className="space-y-3 pt-0">
-        {install.display_description ? (
-          <p className="text-sm leading-relaxed text-muted-foreground line-clamp-2">
-            {install.display_description}
-          </p>
-        ) : (
-          <p className="text-sm italic text-muted-foreground/60">暂无描述</p>
-        )}
-
-        {(install.tags ?? []).length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {install.tags!.map((t) => (
-              <Badge key={t} variant="secondary">
-                <Tag className="mr-1 size-2.5" />
-                {t}
-              </Badge>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Clock3 className="size-3 shrink-0" />
-          <span>安装于 {formatTime(install.installed_at)}</span>
-        </div>
-
-        {allowRun && install.execution_profile === "general_flexible" && (
-          <div className="flex justify-end border-t border-border/50 pt-3">
+    <Card className="group h-full min-h-[144px] gap-0 overflow-hidden rounded-[14px] border border-border-faint bg-white/95 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+      <CardHeader className="border-b-0 px-3.5 pt-3.5 pb-1">
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-2.5">
+            <CardTitle className="line-clamp-2 text-[14px] font-semibold leading-5 text-foreground">
+              {install.display_name || install.skill_name}
+            </CardTitle>
             {install.skill_status === "archived" ? (
-              <Button size="sm" disabled variant="outline">
-                <Play className="mr-1 h-3.5 w-3.5" />
-                已下线
-              </Button>
+              <Badge variant="warning" className="h-5 shrink-0 px-2 text-[10px]">已下线</Badge>
             ) : (
-              <Link href={`/skill-run/${install.installed_skill_id}`}>
-                <Button size="sm">
-                  <Play className="mr-1 h-3.5 w-3.5" />
-                  运行
-                </Button>
-              </Link>
+              <Badge
+                variant={TRUST_BADGE_VARIANT[install.trust_level || ""] ?? "secondary"}
+                className="h-5 shrink-0 px-2 text-[10px]"
+              >
+                {trustLabel || "已安装"}
+              </Badge>
             )}
           </div>
-        )}
+          <p className="mt-1 truncate text-[10px] text-muted-foreground">{secondaryLine}</p>
+        </div>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-2 px-3.5 pb-3.5 pt-0">
+        <div className="flex flex-wrap gap-1">
+          {categoryLabel ? (
+            <Badge variant={CATEGORY_BADGE_VARIANT[install.skill_category || ""] ?? "secondary"} className="h-5 px-2 text-[10px]">
+              {categoryLabel}
+            </Badge>
+          ) : null}
+          {modeLabel ? <Badge variant="outline" className="h-5 px-2 text-[10px]">{modeLabel}</Badge> : null}
+        </div>
+
+        <div className="mt-auto flex items-end justify-between gap-2 pt-1">
+          <div className="flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground">
+            <Clock3 className="size-3 shrink-0" />
+            <span className="truncate">安装于 {formatCardTime(install.installed_at)}</span>
+          </div>
+          <SkillActionArea
+            skillId={install.installed_skill_id}
+            skillName={install.display_name || install.skill_name || "技能"}
+            preferredEntryShell={install.preferred_entry_shell}
+            launchContract={install.launch_contract}
+            executionProfile={install.execution_profile}
+            allowRun={allowRun && install.skill_status !== "archived"}
+            archived={install.skill_status === "archived"}
+          />
+        </div>
       </CardContent>
     </Card>
   );
@@ -213,9 +257,9 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
 
 function LoadingGrid() {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
       {Array.from({ length: 6 }).map((_, i) => (
-        <Skeleton key={i} className="h-40 w-full rounded-lg" />
+        <Skeleton key={i} className="h-36 w-full rounded-[14px]" />
       ))}
     </div>
   );
@@ -281,51 +325,30 @@ export default function MySkillsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "我的技能" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(236,72,153,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">My Skills</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">我的技能</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  统一查看自己创建的技能、市场安装项，以及系统和共享技能池。
-                </p>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">我的技能</h1>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">我创建的 {myCreated.length} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">已安装 {installs.length} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">系统技能 {systemSkills.length} 个</Badge>
-                <Badge variant="secondary" className="bg-background/80">共享技能 {sharedSkills.length} 个</Badge>
-              </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">我的创建</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{myCreated.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">支持编辑、分享和运行。</div>
-              </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">已安装</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{installs.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">来自市场的技能安装记录。</div>
-              </div>
-              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">可运行</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{canUsePublicRun ? "已开放" : "受限"}</div>
-                <div className="mt-1 text-xs text-muted-foreground">根据当前角色显示运行入口。</div>
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-5 xl:min-w-[760px]">
+                <HeroMetricCard label="我创建的" value={myCreated.length} />
+                <HeroMetricCard label="已安装" value={installs.length} />
+                <HeroMetricCard label="系统技能" value={systemSkills.length} />
+                <HeroMetricCard label="共享技能" value={sharedSkills.length} />
+                <HeroMetricCard
+                  label="运行入口"
+                  value={canUsePublicRun ? "开放" : "受限"}
+                  tone="success"
+                />
               </div>
             </div>
           </div>
-        </section>
 
-        <PageSectionCard
-          title="技能视图"
-          description="按来源和所有权整理技能，保持原有的编辑、分享和运行操作。"
-        >
-          <div className="px-6 py-5">
-            <Tabs defaultValue="created" className="space-y-5">
-              <TabsList className="gap-4">
+          <div className="border-t border-border-faint bg-background px-4 py-2.5">
+            <Tabs defaultValue="created" className="space-y-3.5">
+              <TabsList className="gap-3">
                 <TabsTrigger value="created">
                   我创建的
                   {!loading && myCreated.length > 0 ? (
@@ -356,7 +379,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="创建并发布第一个技能后，这里会展示你的私有与可分享资产。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {myCreated.map((skill) => (
                       <SkillCard
                         key={skill.skill_id}
@@ -380,7 +403,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="去技能市场挑选一个技能安装后，这里会自动同步安装记录。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {installs.map((install) => (
                       <InstallCard key={install.install_id} install={install} allowRun={canUsePublicRun} />
                     ))}
@@ -398,7 +421,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="系统技能会在这里统一展示，方便直接运行或参考。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {systemSkills.map((skill) => (
                       <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
                     ))}
@@ -416,7 +439,7 @@ export default function MySkillsPage(): JSX.Element {
                     description="其他成员分享出来的技能会集中显示在这里。"
                   />
                 ) : (
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {sharedSkills.map((skill) => (
                       <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
                     ))}
@@ -425,8 +448,88 @@ export default function MySkillsPage(): JSX.Element {
               </TabsContent>
             </Tabs>
           </div>
-        </PageSectionCard>
+        </section>
       </Main>
     </>
+  );
+}
+
+function SkillActionArea({
+  skillId,
+  skillName,
+  preferredEntryShell,
+  launchContract,
+  executionProfile,
+  allowRun,
+  archived = false,
+  editHref,
+  shareAction,
+}: {
+  skillId: string;
+  skillName: string;
+  preferredEntryShell?: SkillItem["preferred_entry_shell"] | SkillInstall["preferred_entry_shell"];
+  launchContract?: SkillItem["launch_contract"] | SkillInstall["launch_contract"];
+  executionProfile?: string | null;
+  allowRun?: boolean;
+  archived?: boolean;
+  editHref?: string;
+  shareAction?: {
+    shared: boolean;
+    onToggle: (skillId: string, shared: boolean) => void;
+  };
+}) {
+  const router = useRouter();
+  const preferredShell = preferredEntryShell ?? null;
+  const hasMenu = Boolean(editHref || shareAction);
+
+  const handleDirectRun = () => {
+    router.push(getSkillPrimaryRunHref(skillId, preferredShell, launchContract));
+  };
+
+  const renderPrimaryButton = () => {
+    if (archived) {
+      return (
+        <Button size="sm" className="h-7 px-2.5 text-[11px]" disabled variant="outline">
+          <Play className="mr-1 h-3 w-3" />
+          已下线
+        </Button>
+      );
+    }
+
+    if (!allowRun) return null;
+
+    return (
+      <Button size="sm" className="h-7 px-2.5 text-[11px]" onClick={handleDirectRun}>
+        <Play className="mr-1 h-3 w-3" />
+        运行
+      </Button>
+    );
+  };
+
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      {renderPrimaryButton()}
+      {hasMenu ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon" className="h-7 w-7">
+              <MoreHorizontal className="h-3.5 w-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {editHref ? (
+              <DropdownMenuItem asChild>
+                <Link href={editHref}>编辑</Link>
+              </DropdownMenuItem>
+            ) : null}
+            {shareAction ? (
+              <DropdownMenuItem onSelect={() => shareAction.onToggle(skillId, !shareAction.shared)}>
+                {shareAction.shared ? "取消分享" : "分享"}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </div>
   );
 }

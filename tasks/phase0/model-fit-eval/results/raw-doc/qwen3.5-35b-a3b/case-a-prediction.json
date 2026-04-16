@@ -1,0 +1,315 @@
+{
+  "status": "completed",
+  "model": "qwen3.5-35b-a3b",
+  "case_id": "case_a",
+  "patient_facts": {
+    "patient_id": "case_a_0488476",
+    "demographics": {
+      "age": 71,
+      "sex": "male",
+      "admission": "2026-01-25T21:00:00+08:00",
+      "discharge": "2026-01-30T08:44:00+08:00"
+    },
+    "clinical_typing": {
+      "stroke_type": "tia"
+    },
+    "diagnoses": [
+      {
+        "name": "短暂性脑缺血发作",
+        "confirmed_on_admission": true
+      }
+    ],
+    "medications": [
+      {
+        "name": "阿司匹林",
+        "dose": "0.1 g",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "氯吡格雷",
+        "dose": "75 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "瑞舒伐他汀",
+        "dose": "10 mg",
+        "frequency": "qn",
+        "route": "po"
+      },
+      {
+        "name": "依折麦布",
+        "dose": "10 mg",
+        "frequency": "qd",
+        "route": "po"
+      },
+      {
+        "name": "兰索拉唑",
+        "dose": "30 mg",
+        "frequency": "qd",
+        "route": "iv",
+        "medication_class": "PPI"
+      }
+    ],
+    "medication_timeline": [
+      {
+        "op": "start",
+        "drug": "阿司匹林",
+        "ts": "2026-01-25T21:19:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "氯吡格雷",
+        "ts": "2026-01-25T21:19:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "瑞舒伐他汀",
+        "ts": "2026-01-25T21:19:00+08:00"
+      },
+      {
+        "op": "start",
+        "drug": "依折麦布",
+        "ts": "2026-01-26T11:22:00+08:00"
+      },
+      {
+        "ts": "2026-01-30T08:44:00+08:00",
+        "op": "discharge"
+      },
+      {
+        "ts": "2026-02-15",
+        "op": "planned_stop",
+        "drug": "氯吡格雷"
+      }
+    ],
+    "procedures": [
+      {
+        "name": "全脑血管造影术 (DSA)",
+        "timestamp": "2026-01-28T16:40:00+08:00",
+        "notes": "左侧颈内动脉 C4 段约 80% 狭窄"
+      }
+    ],
+    "imaging": [
+      {
+        "description": "MRA 左侧颈内动脉狭窄"
+      },
+      {
+        "description": "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+      }
+    ],
+    "document_profile": {
+      "course_events": [
+        "入院记录",
+        "首次病程记录",
+        "术后首次病程记录",
+        "出院记录"
+      ],
+      "procedure_lines": [
+        "全脑血管造影术 (DSA)"
+      ],
+      "imaging_lines": [
+        "MRA 左侧颈内动脉狭窄",
+        "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+      ]
+    },
+    "clinical_flags": {
+      "has_gi_bleed_signal": false,
+      "has_pneumonia_or_infection_signal": true,
+      "has_worsening_neuro_signal": false,
+      "has_dual_antiplatelet_signal": true,
+      "has_gpiib_signal": false,
+      "has_antiplatelet_intensity_risk": false,
+      "has_ppi_therapy": false,
+      "has_pcsk9_therapy": false,
+      "has_low_ldl_signal": false,
+      "has_low_potassium_signal": false,
+      "has_low_phosphorus_signal": false,
+      "lowest_ldl": 3.8,
+      "lowest_potassium": null,
+      "lowest_phosphorus": null,
+      "ldl_values": [
+        3.8
+      ]
+    },
+    "adverse_events": [],
+    "labs": [],
+    "followup_plan": {
+      "summary": "非出血路径；出院后规范续药 16 天后停氯吡格雷，保留阿司匹林",
+      "restart_strategy": null,
+      "trigger_or_timing": "出院后 16 天停氯吡格雷",
+      "note": "动态随访、多饮水、保持血容量、避免低灌注、避免血压过低"
+    },
+    "chief_complaint": "发作性视物模糊 6 小时余。",
+    "known_allergies": "无",
+    "comorbidities": [
+      "右眼白内障术后",
+      "高血压",
+      "糖尿病",
+      "高脂血症"
+    ]
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "evt_pred_severe_large_vessel_stenosis",
+        "event_type": "severe_large_vessel_stenosis"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "hospital_stay_case_a"
+      },
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      },
+      {
+        "episode_id": "high_intensity_statin_regimen"
+      },
+      {
+        "episode_id": "statin_plus_ezetimibe_regimen"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-TYPE-01": "pass",
+    "STROKE-DAPT-01": "pass",
+    "STROKE-LVO-01": "pass",
+    "STROKE-GP-01": "na",
+    "STROKE-GP-02": "na",
+    "STROKE-BLEED-01": "na",
+    "STROKE-BLEED-02": "na",
+    "STROKE-LIPID-01": "pass"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病历中未记录出血事件（临床标志位 has_gi_bleed_signal 为 false，不良事件列表为空），因此不存在针对出血后的抗栓再启动计划或门槛。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "出院医嘱明确记载氯吡格雷'出院后在服用 16 天，停用该药'，同时保留阿司匹林，清晰定义了双抗疗程及停药节点。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "患者已完成 DSA 评估证实左侧颈内动脉重度狭窄，术后病程及出院记录均明确要求'多饮水，保持血容量充足，避免血压过低'，符合大血管狭窄的血流动力学管理计划标准。"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "患者住院期间无消化道出血事件（临床标志位 has_gi_bleed_signal 为 false），病历中未涉及因出血导致的抗栓药物暂停及后续再启动计划，仅包含常规用药期间的出血风险观察提示，不符合‘出血后’的记录前提。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "出院医嘱明确记录氯吡格雷使用时长及停药节点：'硫酸氢氯吡格雷片（波立维）...（出院后在服用 16 天，停用该药）'，同时注明保留阿司匹林，清晰体现了双抗疗程及转为单抗的计划。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "患者已行 DSA 确诊左侧颈内动脉 C4 段重度狭窄（80%），术后首次病程及出院记录均明确制定了血流动力学管理策略，包括'多饮水，保持血容量充足，避免血压过低'及维持血压目标值，符合信号定义第 3 条标准。"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "restart_plan_documented": {
+          "label": "unsupported",
+          "confidence_bucket": "high",
+          "rationale": "病历中未记录胃肠道出血或其他出血事件（临床标志位 has_gi_bleed_signal 为 false，不良事件列表为空），因此不存在针对出血后抗栓再启动的具体计划、门槛或时间窗记录。"
+        },
+        "dapt_duration_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "出院记录及随访计划明确记载双联抗血小板治疗（阿司匹林 + 氯吡格雷）的疗程，指出出院后继续服用氯吡格雷 16 天后停用，保留阿司匹林单药治疗，且 medication_timeline 中有明确的停药计划时间点（2026-02-15）。"
+        },
+        "hemodynamic_or_revascularization_plan_documented": {
+          "label": "supported",
+          "confidence_bucket": "high",
+          "rationale": "DSA 检查确认左侧颈内动脉 C4 段重度狭窄（80%），术后首次病程记录及出院医嘱中明确提出了血流动力学管理策略，包括‘多饮水’、‘保持血容量充足’、‘避免血压过低’等要求，符合定义中关于 DSA 评估后明确管理要求的标准。"
+        }
+      }
+    }
+  ],
+  "runner_meta": {
+    "source_document": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/raw-doc-inputs/case-a.docx",
+    "source_mode": "raw_doc",
+    "parse_status": "success_docx_native",
+    "parse_sources": [],
+    "source_context_files": [
+      "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/raw-doc-inputs/case-a.docx"
+    ],
+    "generated_at": "2026-04-12T20:05:06",
+    "deterministic_signals": {
+      "dual_antiplatelet_exposed": true,
+      "dual_antiplatelet_duration_days": 21,
+      "gp2b3a_exposed": false,
+      "intensive_antithrombotic_window_present": false,
+      "possible_gi_bleed_signal_present": false,
+      "antithrombotic_deescalated_after_bleed": false,
+      "ppi_escalated_after_bleed": false,
+      "ppi_cover_present_during_intensive_antithrombotic_window": false,
+      "high_intensity_lipid_lowering_present": true,
+      "severe_large_vessel_stenosis_present": true
+    },
+    "hybrid_majority": {
+      "restart_plan_documented": "unsupported",
+      "dapt_duration_plan_documented": "supported",
+      "hemodynamic_or_revascularization_plan_documented": "supported"
+    },
+    "patient_meta": {
+      "source_mode": "raw_doc",
+      "segment_meta": [
+        {
+          "task": "extract_segment_facts",
+          "model_name": "qwen3.5-35b-a3b",
+          "segment_index": 0
+        }
+      ],
+      "chunk_count": 15,
+      "source_refs": [
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-1",
+          "label": "# 医院患者病案信息 ## 基本信息 项目 内容 --- --- **患者姓名** 何*泉 **住院号** 0488476 **入院日期** 2026-01-2"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-2",
+          "label": "正常，查体合作。皮肤黏膜：全身皮肤及粘膜正常，皮肤温度正常，弹性正常，无水肿，无皮疹，未见皮下出血，无蜘蛛痣，无肝掌，无瘢痕，无溃疡。淋巴结：全身浅表淋巴结未触"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-3",
+          "label": "动：下颚偏向:居中 嚼肌:左＝右 颞肌:左＝右反射：角膜反射:直接：左:正常 右正常 角膜反射:间接：左:正常 右:正常下颚反射:+ Ⅶ：额纹：左:正常 右:正"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-4",
+          "label": "r征：左:— 右:— 括约肌功能:正常 汗腺分泌:正常划痕试验:阴性辅助检查 检查日期 检查项目结 果 检查单位 2026.1.25 颅脑CT 未见明显异常。本"
+        },
+        {
+          "source_type": "chunk",
+          "chunk_id": "mfe1-chunk-5",
+          "label": "给予拜阿司匹林、波立维抗血小板聚集，他汀钙片抗动脉粥样硬化，银杏叶提取物注射液活血化瘀，胞磷胆碱改善神经细胞代谢等综合对症治疗。 完善颅脑磁共振，心脏超声、颈部"
+        }
+      ]
+    },
+    "parse_page_count": 1,
+    "ocr_pages": 0,
+    "parse_failed_pages": 0,
+    "skipped_pages": 0
+  }
+}

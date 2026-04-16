@@ -77,6 +77,47 @@ def _fallback_summary(findings: list[dict]) -> str:
     )
 
 
+def _summary_count_signature(summary: str) -> dict[str, int]:
+    """Extract bucket counts from an LLM summary when present.
+
+    The report prompt usually uses one of these phrasings:
+    - 合理 X 条，不合理 Y 条，待核验 Z 条
+    - 合理 X 条，问题 Y 条，待完善 Z 条
+    """
+    text = str(summary or "")
+    result: dict[str, int] = {}
+
+    patterns = {
+        "ok": [r"(?<!不)合理\s*(\d+)\s*条"],
+        "issue": [r"不合理\s*(\d+)\s*条", r"问题\s*(\d+)\s*条"],
+        "needs_plan": [r"待核验\s*(\d+)\s*条", r"待完善\s*(\d+)\s*条"],
+        "insufficient": [r"信息不足\s*(\d+)\s*条"],
+    }
+    for key, regexes in patterns.items():
+        for pattern in regexes:
+            match = re.search(pattern, text)
+            if match:
+                result[key] = int(match.group(1))
+                break
+    return result
+
+
+def _summary_conflicts_with_findings(summary: str, findings: list[dict]) -> bool:
+    parsed = _summary_count_signature(summary)
+    if not parsed:
+        return False
+
+    actual = {"issue": 0, "needs_plan": 0, "ok": 0, "insufficient": 0}
+    for item in findings:
+        key = _FINDING_TYPE_CANONICAL.get(str(item.get("finding_type") or ""), "insufficient")
+        actual[key] += 1
+
+    for key, value in parsed.items():
+        if actual.get(key, 0) != value:
+            return True
+    return False
+
+
 def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
     if blocked:
         return "high"
@@ -93,6 +134,7 @@ def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
 def generate_report(state: GraphState) -> GraphState:
     findings = state.get("findings", [])
     report_sections = state.get("report_sections")
+    platform_document_outputs = state.get("platform_document_outputs") or []
     blocked = bool(state.get("flags", {}).get("blocked", False))
     final_outcome = compute_final_outcome(state)
 
@@ -107,7 +149,9 @@ def generate_report(state: GraphState) -> GraphState:
         if llm_findings:
             findings = llm_findings
 
-    if not findings and not blocked:
+    # Don't fallback if platform document outputs exist (summary/education skills)
+    has_platform_docs = bool(platform_document_outputs)
+    if not findings and not blocked and not has_platform_docs:
         review_types = state.get("review_types") or []
         if not review_types:
             state.setdefault("warnings", []).append({
@@ -136,6 +180,8 @@ def generate_report(state: GraphState) -> GraphState:
             findings = [fallback_finding]
             state["findings"] = findings
             final_outcome = "insufficient_info"
+    elif not blocked and has_platform_docs and not findings and final_outcome == "insufficient_info":
+        final_outcome = "normal"
 
     llm_input = {
         "blocked": blocked,
@@ -155,6 +201,11 @@ def generate_report(state: GraphState) -> GraphState:
 
     summary = _sanitize_summary(llm_result.get("overall_summary"))
     if not summary:
+        if has_platform_docs and not findings:
+            summary = f"已生成 {len(platform_document_outputs)} 个平台文档输出。"
+        else:
+            summary = _fallback_summary(findings)
+    elif findings and _summary_conflicts_with_findings(summary, findings):
         summary = _fallback_summary(findings)
     risk_level = str(llm_result.get("overall_risk_level") or "").lower()
     max_finding_risk = _fallback_overall_risk(findings, blocked)
@@ -169,6 +220,8 @@ def generate_report(state: GraphState) -> GraphState:
         "overall_risk_level": risk_level,
         "findings": state.get("findings", []),  # full findings for audit
     }
+    if platform_document_outputs:
+        report["platform_document_outputs"] = platform_document_outputs
 
     # Attach framework info for frontend display
     if state.get("missing_facts"):
@@ -182,6 +235,22 @@ def generate_report(state: GraphState) -> GraphState:
 
     if blocked:
         report["overall_risk_level"] = "high"
+
+    derived_views_status = str(state.get("derived_views_status") or "").strip().lower()
+    if derived_views_status in {"ready", "partial", "failed"}:
+        if derived_views_status == "ready":
+            notice = "本次输出包含 AI 归纳结果（run-local 草案视图），仅用于辅助解释，不可视为病例真值。"
+        elif derived_views_status == "partial":
+            notice = "本次输出部分参考了 AI 归纳结果（run-local 草案视图）；草案生成存在降级，请结合稳定 facts 复核。"
+        else:
+            notice = "AI 归纳结果未能完整生成，本次分析已回退到稳定底座继续执行。"
+        report["derived_views_notice"] = notice
+        report["derived_views_status"] = derived_views_status
+        report["degraded"] = derived_views_status in {"partial", "failed"}
+        if derived_views_status == "failed":
+            report["manual_review_recommended"] = True
+        if notice not in report["overall_summary"]:
+            report["overall_summary"] = f"{notice} {report['overall_summary']}".strip()
 
     state["report"] = report
     return state

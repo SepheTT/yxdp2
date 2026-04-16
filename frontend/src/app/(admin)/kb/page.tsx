@@ -83,12 +83,12 @@ function MetricCard({
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "danger"
             ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border/70 bg-background/80",
+            : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
     </div>
   );
 }
@@ -282,17 +282,17 @@ export default function KbPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "知识库" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(217,119,6,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Knowledge Base</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">知识库文档中心</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <h1 className="text-section-heading text-foreground">知识库文档中心</h1>
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   集中管理 PDF 解析引擎、文档入库和重建索引任务。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">
                   当前文档 {documents.length} 份
                 </Badge>
@@ -353,7 +353,7 @@ export default function KbPage(): JSX.Element {
               <form onSubmit={(e) => void handleUpload(e)} className="space-y-5">
                 <div className="grid gap-4 md:grid-cols-2 mb-4">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">知识库层级</label>
+                    <label className="text-badge text-muted-foreground">知识库层级</label>
                     <Select value={uploadKbTier} onValueChange={(v) => { setUploadKbTier(v as "system" | "department" | "personal"); if (v !== "department") setUploadDeptId(""); }}>
                       <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -365,7 +365,7 @@ export default function KbPage(): JSX.Element {
                   </div>
                   {uploadKbTier === "department" ? (
                     <div className="space-y-1.5">
-                      <label className="text-xs font-medium text-muted-foreground">目标部门</label>
+                      <label className="text-badge text-muted-foreground">目标部门</label>
                       <Select value={uploadDeptId} onValueChange={setUploadDeptId}>
                         <SelectTrigger className="h-10"><SelectValue placeholder="选择部门" /></SelectTrigger>
                         <SelectContent>
@@ -379,7 +379,7 @@ export default function KbPage(): JSX.Element {
                 </div>
                 <div className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">文档类型</label>
+                    <label className="text-badge text-muted-foreground">文档类型</label>
                     <Select value={uploadDocType} onValueChange={(value) => setUploadDocType(value as "guideline" | "paper" | "consensus")}>
                       <SelectTrigger className="h-10">
                         <SelectValue />
@@ -392,7 +392,7 @@ export default function KbPage(): JSX.Element {
                     </Select>
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">版本号</label>
+                    <label className="text-badge text-muted-foreground">版本号</label>
                     <Input
                       className="h-10"
                       placeholder="可选，如 2024 版"
@@ -401,7 +401,7 @@ export default function KbPage(): JSX.Element {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">生效日期</label>
+                    <label className="text-badge text-muted-foreground">生效日期</label>
                     <Input
                       className="h-10"
                       type="date"
@@ -411,14 +411,14 @@ export default function KbPage(): JSX.Element {
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-dashed border-border/80 bg-muted/20 px-5 py-5">
+                <div className="rounded-2xl border border-dashed border-border-faint bg-secondary px-5 py-5">
                   <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                     <div className="space-y-2">
-                      <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                      <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                         <UploadCloud className="h-4 w-4 text-muted-foreground" />
                         上传文件
                       </div>
-                      <p className="text-sm leading-6 text-muted-foreground">
+                      <p className="text-caption-light leading-6 text-muted-foreground">
                         支持 `.pdf`、`.doc`、`.docx`、`.txt`、`.md`、`.rtf`。文件会按当前类型和版本信息进入原有的入库流程。
                       </p>
                       {selectedFiles.length > 0 ? (
@@ -462,7 +462,7 @@ export default function KbPage(): JSX.Element {
               >
                 <div className="space-y-4 px-6 py-5">
                   <div className="space-y-2">
-                    <div className="text-xs font-medium text-muted-foreground">默认解析引擎</div>
+                    <div className="text-badge text-muted-foreground">默认解析引擎</div>
                     <Select
                       value={engineInfo.default_engine}
                       onValueChange={(value) => void handleEngineChange(value)}
@@ -480,8 +480,8 @@ export default function KbPage(): JSX.Element {
                       </SelectContent>
                     </Select>
                   </div>
-                  <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm leading-6 text-muted-foreground">
-                    <div className="flex items-center gap-2 font-medium text-foreground">
+                  <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light leading-6 text-muted-foreground">
+                    <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                       <Settings2 className="h-4 w-4 text-muted-foreground" />
                       切换说明
                     </div>
@@ -489,7 +489,7 @@ export default function KbPage(): JSX.Element {
                       OpenDataLoader 需要本地 Java 支撑；GLM-OCR 会将整份 PDF 发送到线上 OCR 服务。已有文档若要切换策略，仍需在文档表里手动触发重解析。
                     </p>
                     {savingEngine ? (
-                      <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
+                      <div className="mt-3 flex items-center gap-2 text-badge text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         正在保存配置...
                       </div>
@@ -507,22 +507,22 @@ export default function KbPage(): JSX.Element {
               title="入库提醒"
               description="上传前后关注这些要点，可以让知识文档更快进入可用状态。"
             >
-              <div className="space-y-4 px-6 py-5 text-sm">
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
-                  <div className="flex items-center gap-2 font-medium text-foreground">
+              <div className="space-y-4 px-6 py-5">
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4">
+                  <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <FileSearch className="h-4 w-4 text-muted-foreground" />
                     建议先观察解析状态
                   </div>
-                  <p className="mt-2 leading-6 text-muted-foreground">
+                  <p className="mt-2 text-caption-light leading-6 text-muted-foreground">
                     解析和索引都成功后，文档才更适合用于检索和绑定。失败文档可以在下方直接加入重解析或重建索引队列。
                   </p>
                 </div>
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
-                  <div className="flex items-center gap-2 font-medium text-foreground">
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4">
+                  <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <ShieldAlert className="h-4 w-4 text-muted-foreground" />
                     绑定 Skill 前先确认版本
                   </div>
-                  <p className="mt-2 leading-6 text-muted-foreground">
+                  <p className="mt-2 text-caption-light leading-6 text-muted-foreground">
                     如果同名指南有多个版本，建议补全版本号和生效日期，方便后续溯源与绑定管理。
                   </p>
                 </div>
@@ -561,7 +561,7 @@ export default function KbPage(): JSX.Element {
             <>
               <div className="overflow-x-auto">
                 <TooltipProvider>
-                  <Table className="min-w-[1800px] text-sm">
+                  <Table className="min-w-[1800px]">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-[240px]">文档标题</TableHead>
@@ -585,7 +585,7 @@ export default function KbPage(): JSX.Element {
                                   <span className="block max-w-[220px] truncate font-medium text-foreground">
                                     {record.doc_title}
                                   </span>
-                                  <div className="text-xs text-muted-foreground">
+                                  <div className="text-badge text-muted-foreground">
                                     {record.version_label || "未填写版本"}{record.effective_date ? ` · ${record.effective_date}` : ""}
                                   </div>
                                 </div>
@@ -705,7 +705,7 @@ export default function KbPage(): JSX.Element {
                 </TooltipProvider>
               </div>
 
-              <div className="border-t border-border/70 px-6 py-4">
+              <div className="border-t border-border-faint px-6 py-4">
                 <DataTablePagination
                   page={docPage}
                   pageSize={docPageSize}

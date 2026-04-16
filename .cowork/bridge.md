@@ -1,80 +1,85 @@
 ---
-agent: Claude Code
-timestamp: 2026-02-28T15:40:00+08:00
+agent: Codex
+timestamp: 2026-04-12T10:21:52.140094+00:00
+cwd: /Users/ryan/Documents/dev/vscodeprjs/yxdp2
+branch: codex/universal-skill-platform
+head: f2c06e65cf4dcbf8fc52caf4e0f3e4c1f776dddd
 ---
 
 # Cowork Bridge
 
-## Session Summary
+## Handoff Intent
+用户主动要求把当前工作交接出去。下一位接手者应直接继续 raw-doc MFE-1，不要重复此前的 summary-mode 搭建工作。
 
-本次会话完成两项工作：
+## Current Goal
+当前目标是把 `qwen3.5-27b` 的 raw-doc `MFE-1` 跑通并拿到可信结论。文件可读性问题已解决到“可复制到仓库本地副本”，现在的主要问题变成 raw-doc 文本提取质量与 rerun 是否能显著改善评分。
 
-1. **统一集成方案评审**：对 Codex 的严格评审（`unified-integration-plan-2026-02-28.md` §A-§F）逐条验证源码，确认 3 个 P0 阻断项全部成立，给出解法并写入 `unified-integration-plan-claude-review-2026-02-28.md`。修订为 7 PR + 1 独立里程碑的执行序列。
+## Status Summary
+此前的 Phase 1 / MFE-1 基础设施已经完成：gold baselines、evaluator、prediction runner、summary-mode 结果与文档均已落地。最近新增了 raw-doc 独立 manifest，并让 runner 在 raw-doc 失败时写 `pending` 而不是整轮挂死。随后把外部两份 `.docx` 成功复制到仓库内 `tasks/phase0/raw-doc-inputs/`，并把 `source-note.md` 路径切到了本地副本。`backend/app/parsing/docling_parser.py` 已进一步修成“保留段落边界”的原生 `.docx` 提取，`parse_document()` 对本地副本 smoke check 成功。注意：`tasks/phase0/model-fit-eval/results/raw-doc/mfe1-eval-report.json` 里的 raw-doc fail 结果是 **旧版扁平提取文本** 跑出来的，已经过时；我随后发起了新的 quick rerun（`--hybrid-runs 1`），但用户中途打断了进程，未形成新的稳定结果文件。
 
-2. **Phase B 分支合并**：将 `codex/phase-b-rerank-guardrails-contextual`（6 commits）合并到 main，解决 4 个文件冲突，204 单测全通过，前端 build 通过，已推送。
+## Repository Snapshot
+- Branch: `codex/universal-skill-platform`
+- HEAD: `f2c06e65cf4dcbf8fc52caf4e0f3e4c1f776dddd`
+- Last commit: `f2c06e6 feat: add phase1 model gateway check script`
+- Working tree: `dirty`
 
-## Key Changes
+## Working Tree
+- Modified: `.cowork/bridge.md`
+- Modified: `backend/app/parsing/docling_parser.py`
+- Modified: `tasks/phase0/golden-cases/case-a/source-note.md`
+- Modified: `tasks/phase0/golden-cases/case-b/source-note.md`
+- Untracked: `backend/scripts/eval_phase1_model_fit.py`
+- Untracked: `backend/scripts/run_phase1_model_fit_predictions.py`
+- Untracked: `backend/tests/fixtures/mfe1_eval/`
+- Untracked: `backend/tests/unit/test_docling_parser.py`
+- Untracked: `backend/tests/unit/test_mfe1_eval.py`
+- Untracked: `backend/tests/unit/test_phase1_model_fit_prediction_runner.py`
+- Untracked: `tasks/phase0/model-fit-eval/`
+- Untracked: `tasks/phase0/raw-doc-inputs/`
+- Untracked but unrelated/noise: `tasks/phase0/handoff-2026-04-12.md`
+- No staged changes
 
-最近提交历史（main）：
+## Files Touched
+- `backend/app/parsing/docling_parser.py` - 为 `.docx` 增加安全原生提取路径；先尝试原生文本，再 fallback；最新版本保留段落边界，避免把整份病历压成一段文本。
+- `backend/scripts/run_phase1_model_fit_predictions.py` - 新增 `raw_doc` source mode、raw-doc/source payload 抽取、`pending` payload 回写，以及 source-mode 感知的 case hints。
+- `backend/scripts/eval_phase1_model_fit.py` - MFE-1 evaluator；此前已支持 repo-relative 路径与 pending case。
+- `backend/tests/unit/test_docling_parser.py` - 覆盖 `.docx` 原生提取优先级与段落边界保留。
+- `backend/tests/unit/test_phase1_model_fit_prediction_runner.py` - 覆盖 raw-doc source payload、pending payload、source-mode hints 行为。
+- `tasks/phase0/golden-cases/case-a/source-note.md` - 已将病例源路径改到本地副本 `tasks/phase0/raw-doc-inputs/case-a.docx`。
+- `tasks/phase0/golden-cases/case-b/source-note.md` - 已将病例源路径改到本地副本 `tasks/phase0/raw-doc-inputs/case-b.docx`。
+- `tasks/phase0/raw-doc-inputs/case-a.docx` - 从原外部目录复制到仓库内的本地 raw-doc 副本。
+- `tasks/phase0/raw-doc-inputs/case-b.docx` - 从原外部目录复制到仓库内的本地 raw-doc 副本。
+- `tasks/phase0/model-fit-eval/mfe1-eval-manifest.raw-doc.json` - raw-doc 独立评测 manifest。
+- `tasks/phase0/model-fit-eval/results/raw-doc/...` - raw-doc 结果目录；当前已有旧版提取产生的 qwen27 fail 结果，需覆盖重跑。
+- `tasks/phase0/model-fit-eval/README.md` / `mfe1-runbook.md` / `mfe1-production-recommendation.md` / `results/README.md` - 已回填 raw-doc 流程说明，但其中“内容不可读”表述在 source-note 改到本地副本后已部分过时，待 rerun 后统一刷新。
 
-- `af41ba1` — merge: Phase B rerank/guardrails/contextual into main（含 4 文件冲突解决）
-- `19e21b1` — fix: dedupe map rebuild, citation consistency, unified evidence validity
-- `d56e0d1` — fix: evidence gate chain downgrade, cross-domain persistence, switch separation
-- `e938972` — feat(llm): set qwen3.5-27b defaults and disable thinking by top-level flag
+## Decisions And Constraints
+- 继续优先做 Track B 的 `MFE-1` raw-doc 收敛；Track A 不是当前优先级。
+- 不要误带 `tasks/phase0/handoff-2026-04-12.md`。
+- `qwen3.5-27b` 是唯一值得优先做 raw-doc 正式复核的模型；另外两模型先不急着跑，除非 qwen27 的 raw-doc 结果已经稳定。
+- 当前 `results/raw-doc/mfe1-eval-report.json` 和 `results/raw-doc/qwen3.5-27b/*.json` 仍反映 **旧版扁平 docx 文本提取**，不要把它们当最终结论。
+- 用户偏好：不要中途停下来问；除非一个明确阶段完成，否则直接继续开发。
 
-### Phase B 合并带入的改动（来自 6 commits: d24da3a → 785a83e）
-- `backend/app/core/config.py` — RERANKER_ENABLED/GUARDRAILS_ENABLED 默认值切换为 true
-- `backend/app/graph/nodes/aggregate_findings.py` — finding_type 映射简化（feature 分支版本，合并时保留 main 的完整分级逻辑）
-- `backend/app/graph/nodes/bind_evidence.py` — to_verify → insufficient 统一
-- `backend/app/graph/nodes/finding_postprocess.py` — finding_type 归一化
-- `backend/app/graph/nodes/load_skill_version.py` — 加载逻辑优化
-- `backend/app/graph/nodes/run_skill_reasoning.py` — recovery 逻辑调整
-- `backend/app/graph/workflow.py` — 工作流微调
-- `backend/app/services/review_service.py` — 服务层适配
-- `backend/.env.example` — 环境变量示例更新
+## Validation
+- `PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_docling_parser backend.tests.unit.test_phase1_model_fit_prediction_runner backend.tests.unit.test_mfe1_eval -v` 之前通过（36 tests）
+- `PYTHONPYCACHEPREFIX=/tmp/pycache python3 -m unittest backend.tests.unit.test_docling_parser -v` 在最新段落提取修改后通过（3 tests）
+- `python3 -u - <<'PY' ... parse_document(Path('tasks/phase0/raw-doc-inputs/case-a.docx')) ...` smoke check 成功：`success_docx_native`，长度约 `13339`
+- `python3 -u - <<'PY' ... parse_document(Path('tasks/phase0/raw-doc-inputs/case-b.docx')) ...` smoke check 成功：`success_docx_native`，长度约 `18428`
+- 旧版 raw-doc 正式跑分文件仍在：`tasks/phase0/model-fit-eval/results/raw-doc/mfe1-eval-report.json`，其中 `qwen3.5-27b` 为 fail（`overall_score=0.5725`），但该结果已过时
+- 最新 quick rerun 命令：`python3 backend/scripts/run_phase1_model_fit_predictions.py --manifest tasks/phase0/model-fit-eval/mfe1-eval-manifest.raw-doc.json --models qwen3.5-27b --source-mode raw_doc --hybrid-runs 1 --force`；用户在 `case_a` 进入 `hybrid_signal_judge` 后手动中断，因此没有稳定新结果
 
-### 冲突解决策略（4 个文件，全部保留 main）
-| 文件 | 原因 | 解决 |
-|------|------|------|
-| config.py | feature 删除 strict_evidence_gate + coverage_recovery_mode，main 保留 | 保留 main |
-| aggregate_findings.py | feature 简化证据门控，main 有完整 medium/low 分级 | 保留 main |
-| run_skill_reasoning.py | feature 删除 coverage_recovery_mode 检查 | 保留 main |
-| test_phase_d_evidence_consistency.py | warning type 命名不一致 | 保留 main（与源码一致） |
+## Open Risks Or Blockers
+- 最大风险不是文件访问，而是 raw-doc 文本虽然已可提取，但抽取质量是否足够好仍未验证；必须完成 rerun 才知道段落保留是否显著改善 L1/L2/E2E。
+- `tasks/phase0/model-fit-eval/results/raw-doc/qwen3.5-27b/case-a-prediction.json` 和 `case-b-prediction.json` 的当前内容很可能仍是旧版提取结果，继续分析前要先覆盖重跑。
+- 文档里关于 raw-doc blocker 的表述部分已过时；应在拿到新 rerun 结果后统一刷新，避免误导。
 
-### 新增文档
-- `tasks/unified-integration-plan-claude-review-2026-02-28.md` — Claude 对 Codex 评审的回应与修订执行计划
+## Next Step
+从仓库根目录直接重跑 `qwen3.5-27b` 的 raw-doc quick eval，覆盖掉旧版 raw-doc 结果：先执行 `python3 backend/scripts/run_phase1_model_fit_predictions.py --manifest tasks/phase0/model-fit-eval/mfe1-eval-manifest.raw-doc.json --models qwen3.5-27b --source-mode raw_doc --hybrid-runs 1 --force`，然后立刻执行 `python3 backend/scripts/eval_phase1_model_fit.py tasks/phase0/model-fit-eval/mfe1-eval-manifest.raw-doc.json > tasks/phase0/model-fit-eval/results/raw-doc/mfe1-eval-report.json`，检查新指标是否明显优于旧版 fail 结果。
 
-## Decisions Made
+## Resume Instructions
+- 先打开 `backend/app/parsing/docling_parser.py` 和 `tasks/phase0/golden-cases/case-a/source-note.md` / `case-b/source-note.md`，确认 source note 已指向 `tasks/phase0/raw-doc-inputs/*.docx`，并确认 `.docx` 原生提取是段落保留版。
+- 先运行 quick rerun：`python3 backend/scripts/run_phase1_model_fit_predictions.py --manifest tasks/phase0/model-fit-eval/mfe1-eval-manifest.raw-doc.json --models qwen3.5-27b --source-mode raw_doc --hybrid-runs 1 --force`；如果用户再次中断，至少确认是否已写出新的 `case-a-prediction.json` / `case-b-prediction.json` 时间戳。
+- rerun 完成后立即执行 evaluator 并比对 `tasks/phase0/model-fit-eval/results/raw-doc/mfe1-eval-report.json`；如果 `qwen3.5-27b` 仍然明显 fail，就转入 root-cause diff（重点看 L1 mismatches、course_events、imaging/procedure lines、generic medication normalization）；如果 quick run 已明显改善，再考虑用 `--hybrid-runs 3` 做正式 raw-doc 结论。
 
-1. **P0-1 解法**：general 用独立端点 `POST /api/v1/general-tasks`，不复用 `POST /reviews`
-2. **P0-2 解法**：general 端点不调用 `_assert_kb_bindings_ready`
-3. **P0-3 解法**：最小管理员鉴权 `X-Admin-Token` + `Depends(require_admin)`
-4. **skill_category 双字段策略**：保留原有 `drug/disease` 值，用 `execution_profile` 做路由
-5. **LinearRAG 拆期**：独立为 Wave 2 里程碑，先闭环双引擎 + 市场
-6. **合并冲突全部保留 main**：main 的 strict_evidence_gate、coverage_recovery_mode、完整证据门控分级逻辑是更新更完整的版本
-
-## Pending Tasks
-
-- [ ] 统一集成方案待 Codex 第二轮评审（`unified-integration-plan-claude-review-2026-02-28.md` 已提交）
-- [ ] 评审通过后启动 PR1: DB 最小基座（`feat/dual-skill-model`）
-- [ ] 修订后 7 PR 序列：PR1(DB) → PR2(Router) + PR3(Auth) + PR-K(KB) → PR4(市场) → PR5(General Engine) → PR6(GitHub 导入) → PR7(LinearRAG, Wave 2)
-- [ ] F-11 (P3): 时间字段迁移到 TIMESTAMPTZ
-- [ ] F-13 (P3): review_service.py 拆分
-
-## Blockers & Notes
-
-- **Phase B 分支已合并**：`codex/phase-b-rerank-guardrails-contextual` 已并入 main，可删除远端分支
-- **204 单测全通过**，前端 build 通过
-- **统一集成方案解锁条件 4/4 已回复**：general 契约、KB 校验分支、管理员鉴权、LinearRAG 拆期
-- **工作区有未跟踪文件**：tasks 文档、.agent/、.claude/ 等
-
-## Context
-
-- **分支**: main（最新 commit: `af41ba1`）
-- **远程**: https://github.com/SepheTT/yxdp2.git（已推送）
-- **环境**: Python 3.9 + psycopg (PostgreSQL) + FastAPI + Next.js 14.2
-- **LLM 模式**: 测试使用 `LLM_MOCK_MODE=true`
-- **关键文档**:
-  - `tasks/unified-integration-plan-2026-02-28.md` — 统一集成方案 v2（含 Codex 评审）
-  - `tasks/unified-integration-plan-claude-review-2026-02-28.md` — Claude 回应与修订执行计划
-  - `tasks/lessons.md` — 经验教训
+## Suggested Prompt
+Read `.cowork/bridge.md`, verify the git snapshot, then continue the raw-doc qwen3.5-27b rerun from the Next Step section without repeating the completed summary-mode work.

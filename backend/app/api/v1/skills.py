@@ -41,6 +41,13 @@ from app.services.skill_service import (
     rollback_skill,
     validate_version,
 )
+from app.services.skill_package_service import get_skill_package, list_skill_packages
+from app.services.local_skill_package_service import (
+    LocalPackageUpload,
+    import_local_skill_package,
+    materialize_local_skill_package,
+)
+from app.services.workflow_service import list_available_skills_for_workflow
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
@@ -75,6 +82,96 @@ def get_skills(
     ))
 
 
+@router.get("/packages")
+def get_skill_packages(
+    source_type: Optional[str] = Query(default=None),
+    import_status: Optional[str] = Query(default=None),
+    materialized_skill_id: Optional[str] = Query(default=None),
+    include_system: bool = Query(default=True),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    items = list_skill_packages(
+        conn,
+        owner_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+        source_type=source_type,
+        import_status=import_status,
+        materialized_skill_id=materialized_skill_id,
+        include_system=include_system,
+    )
+    return ok(items)
+
+
+@router.get("/packages/{package_id}")
+def get_skill_package_item(
+    package_id: str,
+    include_system: bool = Query(default=True),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    item = get_skill_package(
+        conn,
+        package_id,
+        owner_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+        include_system=include_system,
+    )
+    if not item:
+        raise HTTPException(status_code=404, detail="skill package not found")
+    return ok(item)
+
+
+@router.post("/packages/import-local")
+async def import_local_package(
+    files: list[UploadFile] = File(...),
+    relative_paths: Optional[list[str]] = Form(default=None, alias="relative_paths[]"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if not files:
+        raise HTTPException(status_code=400, detail="files is required")
+    if relative_paths is not None and len(relative_paths) != len(files):
+        raise HTTPException(status_code=400, detail="relative_paths[] length must match files[] length")
+
+    uploads: list[LocalPackageUpload] = []
+    for index, item in enumerate(files):
+        uploads.append(
+            LocalPackageUpload(
+                filename=str(item.filename or "").strip() or f"upload-{index}",
+                content=await item.read(),
+                relative_path=relative_paths[index] if relative_paths is not None else None,
+            )
+        )
+    try:
+        result = import_local_skill_package(
+            conn,
+            owner_user_id=current_user.user_id,
+            files=uploads,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/packages/{package_id}/materialize")
+def materialize_skill_package_item(
+    package_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = materialize_local_skill_package(
+            conn,
+            package_id=package_id,
+            owner_user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
 @router.post("")
 def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
     try:
@@ -90,6 +187,23 @@ def create_skill_item(payload: CreateSkillRequest, conn=Depends(get_db), current
         logger.exception("Unexpected error creating skill")
         raise HTTPException(status_code=500, detail="Internal server error") from exc
     return ok({"skill_id": skill_id})
+
+
+@router.get("/available-for-workflow")
+def get_available_skills_for_workflow(
+    scope: str = Query(default="user"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        items = list_available_skills_for_workflow(
+            conn,
+            scope=scope,
+            user_id=current_user.user_id,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok({"skills": items})
 
 
 def _decode_upload(content: bytes) -> str:
@@ -305,7 +419,7 @@ def get_skill_versions(
 @router.post("/{skill_id}/versions")
 def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
     try:
-        version_id = create_skill_version(conn, skill_id, payload.model_dump())
+        version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"version_id": version_id})
@@ -315,7 +429,7 @@ def create_skill_version_item(skill_id: str, payload: CreateSkillVersionRequest,
 def save_and_publish_version(skill_id: str, payload: CreateSkillVersionRequest, conn=Depends(get_db)):
     """Atomic create + publish for InlineSkillEditor."""
     try:
-        version_id = create_skill_version(conn, skill_id, payload.model_dump())
+        version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
         warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存")
     except ValueError as exc:
         _raise_for_value_error(exc)

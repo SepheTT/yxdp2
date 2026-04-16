@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import dataclass
@@ -14,12 +15,34 @@ def _parse_optional_bool(val: str | None) -> bool | None:
     return val.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, str]:
+    value = str(raw or "").strip()
+    if not value:
+        return {}
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{field_name} must be valid JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError(f"{field_name} must be a JSON object")
+
+    result: dict[str, str] = {}
+    for key, item in parsed.items():
+        name = str(key or "").strip()
+        model = str(item or "").strip()
+        if not name or not model:
+            continue
+        result[name] = model
+    return result
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str
     api_prefix: str
     repo_root: Path
     storage_root: Path
+    file_resolver_mode: str
     uploads_dir: Path
     parsed_dir: Path
     reports_dir: Path
@@ -30,6 +53,7 @@ class Settings:
     llm_api_base: str
     llm_api_key: str
     llm_model_name: str
+    llm_task_model_overrides: dict[str, str]
     llm_temperature: float
     llm_top_p: float
     llm_max_tokens: int
@@ -69,10 +93,16 @@ class Settings:
     pg_pool_min_size: int
     pg_pool_max_size: int
     cors_allow_origins: tuple[str, ...]
+    cors_allow_origin_regex: str
     debug_override_token: str
     # PR1: Feature flags (all default OFF)
     feature_skill_profile_router: bool
     feature_general_engine: bool
+    skill_runs_create_accept: bool
+    worker_metrics_port: int
+    review_run_reaper_interval_seconds: int
+    review_run_stale_running_minutes: int
+    review_run_stale_enqueue_minutes: int
     feature_linearrag: bool
     feature_kb_flex_binding: bool
     feature_skill_market: bool
@@ -226,7 +256,7 @@ def _auto_jwt_secret() -> str:
 
 
 @lru_cache(maxsize=1)
-def get_settings() -> Settings:
+def _get_settings_cached() -> Settings:
     repo_root = Path(__file__).resolve().parents[3]
     _load_env_file(repo_root / ".env")
     _load_env_file(repo_root / "backend" / ".env")
@@ -251,6 +281,12 @@ def get_settings() -> Settings:
 
     default_storage_root = repo_root / "storage"
     storage_root = Path(os.getenv("STORAGE_ROOT", default_storage_root))
+    file_resolver_mode = (os.getenv("FILE_RESOLVER_MODE", "legacy").strip().lower() or "legacy")
+    if file_resolver_mode not in {"legacy", "strict"}:
+        raise RuntimeError(
+            f"FILE_RESOLVER_MODE='{file_resolver_mode}' is not valid. "
+            "Must be 'legacy' or 'strict'."
+        )
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
@@ -260,6 +296,7 @@ def get_settings() -> Settings:
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,
+        file_resolver_mode=file_resolver_mode,
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,
         reports_dir=reports_dir,
@@ -270,6 +307,10 @@ def get_settings() -> Settings:
         llm_api_base=llm_api_base,
         llm_api_key=llm_api_key,
         llm_model_name=os.getenv("LLM_MODEL_NAME", "qwen3.5-27b"),
+        llm_task_model_overrides=_parse_json_mapping_env(
+            os.getenv("LLM_TASK_MODEL_OVERRIDES_JSON"),
+            field_name="LLM_TASK_MODEL_OVERRIDES_JSON",
+        ),
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0.1")),
         llm_top_p=float(os.getenv("LLM_TOP_P", "0.9")),
         llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2000")),
@@ -318,9 +359,18 @@ def get_settings() -> Settings:
             ).split(",")
             if origin.strip()
         ),
+        cors_allow_origin_regex=os.getenv(
+            "CORS_ALLOW_ORIGIN_REGEX",
+            r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?$",
+        ).strip(),
         debug_override_token=os.getenv("DEBUG_OVERRIDE_TOKEN", "").strip(),
         feature_skill_profile_router=os.getenv("FEATURE_SKILL_PROFILE_ROUTER", "false").lower() in {"1", "true", "yes", "on"},
         feature_general_engine=os.getenv("FEATURE_GENERAL_ENGINE", "false").lower() in {"1", "true", "yes", "on"},
+        skill_runs_create_accept=os.getenv("SKILL_RUNS_CREATE_ACCEPT", "true").lower() in {"1", "true", "yes", "on"},
+        worker_metrics_port=int(os.getenv("WORKER_METRICS_PORT", "8001")),
+        review_run_reaper_interval_seconds=int(os.getenv("REVIEW_RUN_REAPER_INTERVAL_SECONDS", "60")),
+        review_run_stale_running_minutes=int(os.getenv("REVIEW_RUN_STALE_RUNNING_MINUTES", "40")),
+        review_run_stale_enqueue_minutes=int(os.getenv("REVIEW_RUN_STALE_ENQUEUE_MINUTES", "5")),
         feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},
         # Default true (exception to OFF convention): legacy binding endpoint is flag-gated, OFF would regress existing flows
         feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "true").lower() in {"1", "true", "yes", "on"},
@@ -403,6 +453,25 @@ def get_settings() -> Settings:
     _validate_linearrag_general(s)
 
     return s
+
+
+def get_settings() -> Settings:
+    return _get_settings_cached()
+
+
+def reset_runtime_caches() -> None:
+    """Clear cached settings plus storage backends derived from those settings."""
+    try:
+        from app.core.storage import get_storage
+
+        get_storage.cache_clear()
+    except Exception:
+        # Avoid import-time loops or narrow bootstrap failures during cache reset.
+        pass
+    _get_settings_cached.cache_clear()
+
+
+get_settings.cache_clear = reset_runtime_caches  # type: ignore[assignment]
 
 
 def _validate_linearrag_general(s: "Settings") -> None:

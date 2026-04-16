@@ -10,11 +10,15 @@ Usage:
 """
 from __future__ import annotations
 
+import json
 from functools import lru_cache
+import logging
+from pathlib import Path
 from typing import Any, Optional
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Float,
@@ -30,9 +34,185 @@ from sqlalchemy import (
 )
 from sqlalchemy.engine import Engine
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_stored_path
+from app.core.storage import derive_storage_key_from_stored_path
 
 metadata = MetaData()
+logger = logging.getLogger(__name__)
+
+SCHEMA_MIGRATION_LOCK_ID = 2026040501
+
+
+def _sync_local_storage_keys_from_existing_paths(conn: Any) -> int:
+    rows = conn.execute(text("""
+        SELECT file_id, stored_path, storage_key
+        FROM files
+        WHERE COALESCE(storage_backend, 'local') <> 'virtual'
+          AND stored_path IS NOT NULL
+        ORDER BY file_id
+    """)).mappings().all()
+    updates: list[dict[str, str]] = []
+    for row in rows:
+        file_id = str(row.get("file_id") or "").strip()
+        if not file_id:
+            continue
+        derived_key = derive_storage_key_from_stored_path(str(row.get("stored_path") or ""), require_exists=True)
+        if not derived_key:
+            continue
+        current_key = str(row.get("storage_key") or "").strip()
+        if current_key == derived_key:
+            continue
+        updates.append({
+            "file_id": file_id,
+            "storage_key": derived_key,
+        })
+    if updates:
+        conn.execute(
+            text("UPDATE files SET storage_key = :storage_key WHERE file_id = :file_id"),
+            updates,
+        )
+    return len(updates)
+
+
+def _sync_skill_md_file_ids_from_existing_paths(conn: Any) -> int:
+    rows = conn.execute(
+        text(
+            """
+            SELECT sv.skill_version_id, sv.skill_md_path
+            FROM skill_versions sv
+            WHERE sv.skill_md_file_id IS NULL
+              AND sv.skill_md_path IS NOT NULL
+            ORDER BY sv.skill_version_id
+            """
+        )
+    ).mappings().all()
+    updates: list[dict[str, str]] = []
+    unmatched_count = 0
+    for row in rows:
+        version_id = str(row.get("skill_version_id") or "").strip()
+        skill_md_path = str(row.get("skill_md_path") or "").strip()
+        if not version_id or not skill_md_path:
+            continue
+        file_row = None
+        derived_key = derive_storage_key_from_stored_path(skill_md_path, require_exists=True)
+        if derived_key:
+            file_row = conn.execute(
+                text(
+                    """
+                    SELECT file_id
+                    FROM files
+                    WHERE storage_key = :storage_key
+                      AND COALESCE(lifecycle_status, 'active') = 'active'
+                    ORDER BY created_at DESC, file_id DESC
+                    LIMIT 1
+                    """
+                ),
+                {"storage_key": derived_key},
+            ).mappings().first()
+        if not file_row:
+            candidate_paths: list[str] = []
+            for candidate in (
+                skill_md_path,
+                normalize_stored_path(skill_md_path),
+                str(Path(normalize_stored_path(skill_md_path)).resolve(strict=False)),
+            ):
+                value = str(candidate or "").strip()
+                if value and value not in candidate_paths:
+                    candidate_paths.append(value)
+            for candidate_path in candidate_paths:
+                file_row = conn.execute(
+                    text(
+                        """
+                        SELECT file_id
+                        FROM files
+                        WHERE stored_path = :stored_path
+                          AND COALESCE(lifecycle_status, 'active') = 'active'
+                        ORDER BY created_at DESC, file_id DESC
+                        LIMIT 1
+                        """
+                    ),
+                    {"stored_path": candidate_path},
+                ).mappings().first()
+                if file_row:
+                    break
+        file_id = str((file_row or {}).get("file_id") or "").strip()
+        if not file_id:
+            unmatched_count += 1
+            continue
+        updates.append(
+            {
+                "skill_version_id": version_id,
+                "skill_md_file_id": file_id,
+            }
+        )
+    if updates:
+        conn.execute(
+            text(
+                """
+                UPDATE skill_versions
+                SET skill_md_file_id = :skill_md_file_id
+                WHERE skill_version_id = :skill_version_id
+                """
+            ),
+            updates,
+        )
+    if unmatched_count:
+        logger.info(
+            "Could not backfill skill_md_file_id for %s skill_versions rows from legacy skill_md_path values",
+            unmatched_count,
+        )
+    return len(updates)
+
+
+def _backfill_general_entry_shell_policies(conn: Any) -> int:
+    rows = conn.execute(text("""
+        SELECT
+            sv.skill_version_id,
+            sv.entry_shell_policy,
+            sv.launch_contract_json,
+            s.skill_scope,
+            s.execution_profile
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE COALESCE(sv.entry_shell_policy, 'auto') = 'auto'
+    """)).mappings().all()
+
+    updates: list[dict[str, str]] = []
+    for row in rows:
+        skill_scope = str(row.get("skill_scope") or "").strip().lower()
+        execution_profile = str(row.get("execution_profile") or "").strip().lower()
+        if not skill_scope:
+            skill_scope = "general" if execution_profile == "general_flexible" else "case"
+        if skill_scope != "general":
+            continue
+
+        launch_mode = ""
+        raw_contract = row.get("launch_contract_json")
+        if raw_contract:
+            try:
+                launch_mode = str((json.loads(raw_contract) or {}).get("mode") or "").strip().lower()
+            except Exception:
+                launch_mode = ""
+        if launch_mode not in {"workspace", "chat"}:
+            continue
+
+        updates.append(
+            {
+                "skill_version_id": str(row.get("skill_version_id") or ""),
+                "entry_shell_policy": "chat",
+            }
+        )
+
+    if updates:
+        conn.execute(
+            text(
+                "UPDATE skill_versions "
+                "SET entry_shell_policy = :entry_shell_policy "
+                "WHERE skill_version_id = :skill_version_id"
+            ),
+            updates,
+        )
+    return len(updates)
 
 # ─── Table Definitions ───────────────────────────────────────────────
 
@@ -41,7 +221,12 @@ files = Table(
     metadata,
     Column("file_id", String, primary_key=True),
     Column("original_name", String, nullable=False),
-    Column("stored_path", String, nullable=False),
+    Column("stored_path", String),
+    Column("storage_backend", String, nullable=False, server_default="local"),
+    Column("storage_key", String),
+    Column("storage_status", String, nullable=False, server_default="unknown"),
+    Column("storage_last_checked_at", String),
+    Column("storage_missing_detected_at", String),
     Column("file_sha256", String, nullable=False),
     Column("file_size_bytes", Integer, nullable=False),
     Column("uploaded_by", String, server_default="default"),
@@ -63,11 +248,45 @@ skills = Table(
     Column("skill_code", String, nullable=False, unique=True),
     Column("skill_category", String, nullable=False),
     Column("applicable_review_type", String, nullable=False),
+    Column("skill_scope", String, nullable=False, server_default="general"),
+    Column("capability_type", String),
     Column("status", String, nullable=False, server_default="draft"),
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Column("execution_profile", String, server_default="medical_strict"),
+    Column("skill_kind", String),
+    Column("domain_engine", String),
+    Column("capability_family", String),
+    Column("domain_profile_json", Text),
+    Column("default_launch_contract_json", Text),
+)
+
+skill_packages = Table(
+    "skill_packages",
+    metadata,
+    Column("package_id", String, primary_key=True),
+    Column("owner_user_id", String, nullable=False),
+    Column("source_type", String, nullable=False),
+    Column("source_ref", Text),
+    Column("source_repo", Text),
+    Column("source_path", Text),
+    Column("source_branch", Text),
+    Column("source_commit_sha", Text),
+    Column("pack_format", String),
+    Column("bundle_root_path", Text),
+    Column("manifest_json", Text),
+    Column("file_manifest_json", Text),
+    Column("compatibility_status", String),
+    Column("compatibility_report_json", Text),
+    Column("import_status", String, nullable=False, server_default="detected"),
+    Column("materialized_skill_id", String, ForeignKey("skills.skill_id")),
+    Column("materialized_version_id", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_skill_packages_owner_status", "owner_user_id", "import_status", "updated_at"),
+    Index("idx_skill_packages_materialized_skill", "materialized_skill_id"),
+    Index("idx_skill_packages_source_type", "source_type", "updated_at"),
 )
 
 skill_versions = Table(
@@ -75,12 +294,19 @@ skill_versions = Table(
     metadata,
     Column("skill_version_id", String, primary_key=True),
     Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("package_id", String, ForeignKey("skill_packages.package_id")),
     Column("version_label", String, nullable=False),
     Column("clinical_intent", Text),
     Column("logic_notes", Text),
     Column("contraindication_notes", Text),
     Column("input_schema_json", Text),
     Column("output_schema_json", Text),
+    Column("skill_config_json", Text),
+    Column("section_schema_json", Text),
+    Column("facts_contract_json", Text),
+    Column("report_template_json", Text),
+    Column("authoring_meta_json", Text),
+    Column("reasoning_schema_json", Text),
     Column("rule_templates_json", Text),
     Column("risk_mapping_rules_json", Text),
     Column("compiled_dsl_json", Text),
@@ -90,6 +316,7 @@ skill_versions = Table(
     Column("release_note", Text),
     Column("pack_format", String, server_default="native_json"),
     Column("skill_md_path", Text),
+    Column("skill_md_file_id", String, ForeignKey("files.file_id")),
     Column("runtime_mode", String, server_default="default"),
     Column("execution_protocol", String, server_default="code_block_v1"),
     Column("agent_policy_json", Text),
@@ -102,8 +329,18 @@ skill_versions = Table(
     Column("compatibility_report_json", Text),
     Column("origin_listing_id", String),
     Column("bundle_status", String),
+    Column("runtime_adapter", String),
+    Column("runtime_bundle_json", Text),
+    Column("authoring_bundle_json", Text),
+    Column("launch_contract_json", Text),
+    Column("entry_shell_policy", String, nullable=False, server_default="auto"),
+    Column("output_object_types_json", Text),
+    Column("snapshot_digest", String),
+    Column("snapshot_path", Text),
     Column("created_at", String, nullable=False),
     Index("idx_skill_versions_skill_id", "skill_id"),
+    Index("idx_skill_versions_package_id", "package_id"),
+    Index("idx_skill_versions_runtime_adapter", "runtime_adapter"),
 )
 
 kb_documents = Table(
@@ -237,6 +474,10 @@ review_cases = Table(
     Column("source_type", String),
     Column("visit_date", String),
     Column("patient_context_json", Text),
+    Column("case_status", String, nullable=False, server_default="active"),
+    Column("case_version", Integer, nullable=False, server_default="1"),
+    Column("last_structured_at", String),
+    Column("last_ingest_error_text", Text),
     Column("created_at", String, nullable=False),
 )
 
@@ -246,7 +487,9 @@ review_case_files = Table(
     Column("case_file_id", String, primary_key=True),
     Column("case_id", String, ForeignKey("review_cases.case_id"), nullable=False),
     Column("file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("file_order", Integer),
     Column("created_at", String, nullable=False),
+    Index("idx_review_case_files_case_file", "case_id", "file_id"),
 )
 
 review_runs = Table(
@@ -255,6 +498,8 @@ review_runs = Table(
     Column("run_id", String, primary_key=True),
     Column("case_id", String, ForeignKey("review_cases.case_id"), nullable=False),
     Column("review_types_json", Text, nullable=False),
+    Column("runner_scope", String, nullable=False, server_default="case"),
+    Column("primary_skill_id", String),
     Column("status", String, nullable=False),
     Column("final_outcome", String, nullable=False, server_default="normal"),
     Column("runtime_options_json", Text),
@@ -263,14 +508,135 @@ review_runs = Table(
     Column("error_text", Text),
     Column("warning_text", Text),
     Column("started_at", String),
+    Column("enqueued_at", DateTime(timezone=True)),
     Column("ended_at", String),
+    Column("cancel_requested_at", DateTime(timezone=True)),
     Column("duration_ms", Integer),
     Column("aggregated_findings_json", Text),
     Column("missing_facts_raw_json", Text),
+    Column("result_schema_version", String),
+    Column("case_snapshot_version", Integer),
+    Column("analysis_result_json", Text),
+    Column("derived_views_json", Text),
+    Column("derived_views_status", String, server_default="skipped"),
     Column("engine_profile", String, server_default="medical_strict"),
     Column("skill_snapshot_json", Text),
+    Column("trace_json", Text),
+    Column("trace_version", String),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
+)
+
+review_run_events = Table(
+    "review_run_events",
+    metadata,
+    Column("event_id", String, primary_key=True),
+    Column("run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("seq", Integer, nullable=False),
+    Column("event_type", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("label", String),
+    Column("detail", Text),
+    Column("payload_json", Text),
+    Column("created_at", String, nullable=False),
+    Index("idx_review_run_events_run_seq", "run_id", "seq", unique=True),
+)
+
+case_structured_facts = Table(
+    "case_structured_facts",
+    metadata,
+    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
+    Column("case_version", Integer, nullable=False),
+    Column("patient_facts_json", Text, nullable=False),
+    Column("clinical_facts_json", Text, nullable=False),
+    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
+    Column("structured_status", String, nullable=False, server_default="pending"),
+    Column("error_text", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+)
+
+case_document_sections = Table(
+    "case_document_sections",
+    metadata,
+    Column("case_id", String, ForeignKey("review_cases.case_id"), primary_key=True),
+    Column("section_schema_hash", String(64), primary_key=True),
+    Column("case_version", Integer, nullable=False),
+    Column("sections_json", Text, nullable=False),
+    Column("scan_summary_json", Text),
+    Column("source_run_id", String, ForeignKey("review_runs.run_id")),
+    Column("section_status", String, nullable=False, server_default="pending"),
+    Column("error_text", Text),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_case_doc_sections_status", "section_status"),
+)
+
+rule_collections = Table(
+    "rule_collections",
+    metadata,
+    Column("collection_id", String, primary_key=True),
+    Column("collection_name", String, nullable=False),
+    Column("capability_type", String),
+    Column("scope", String, nullable=False, server_default="case"),
+    Column("description", Text),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("owner_user_id", String, nullable=False, server_default="system"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_rule_collections_owner", "owner_user_id", "created_at"),
+)
+
+rule_assets = Table(
+    "rule_assets",
+    metadata,
+    Column("rule_id", String, primary_key=True),
+    Column("collection_id", String, ForeignKey("rule_collections.collection_id"), nullable=False),
+    Column("rule_code", String),
+    Column("rule_name", String, nullable=False),
+    Column("capability_type", String),
+    Column("scope", String, nullable=False),
+    Column("severity", String, nullable=False),
+    Column("rule_card_json", Text, nullable=False),
+    Column("status", String, nullable=False, server_default="published"),
+    Column("owner_user_id", String, nullable=False, server_default="system"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_rule_assets_collection", "collection_id", "status"),
+    Index("idx_rule_assets_code", "collection_id", "rule_code"),
+)
+
+rule_asset_candidate_rows = Table(
+    "rule_asset_candidate_rows",
+    metadata,
+    Column("candidate_row_id", String, primary_key=True),
+    Column("collection_id", String, ForeignKey("rule_collections.collection_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("files.file_id")),
+    Column("source_sheet_name", String),
+    Column("source_row_number", Integer),
+    Column("raw_row_json", Text, nullable=False),
+    Column("mapped_rule_json", Text, nullable=False),
+    Column("review_status", String, nullable=False, server_default="pending"),
+    Column("review_note", Text),
+    Column("published_rule_id", String, ForeignKey("rule_assets.rule_id")),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_rule_candidate_collection", "collection_id", "review_status"),
+)
+
+rule_asset_sources = Table(
+    "rule_asset_sources",
+    metadata,
+    Column("source_id", String, primary_key=True),
+    Column("rule_id", String, ForeignKey("rule_assets.rule_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("files.file_id")),
+    Column("kb_doc_id", String, ForeignKey("kb_documents.doc_id")),
+    Column("source_sheet_name", String),
+    Column("source_row_number", Integer),
+    Column("source_text", Text),
+    Column("source_trace_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_rule_asset_sources_rule", "rule_id"),
 )
 
 findings = Table(
@@ -300,10 +666,19 @@ evidence_links = Table(
     Column("paragraph_id", String),
     Column("quote_text", Text),
     Column("source_scope", String),
+    Column("source_kind", String),
+    Column("source_id", String),
+    Column("source_chunk_id", String),
     Column("retrieval_score", Float),
     Column("is_cross_domain", Boolean, server_default="false"),
     Column("created_at", String, nullable=False),
     Index("idx_evidence_links_finding_id", "finding_id"),
+    Index(
+        "idx_evidence_links_source_ref",
+        "source_kind",
+        "source_id",
+        postgresql_where=text("source_id IS NOT NULL"),
+    ),
 )
 
 audit_runs = Table(
@@ -325,12 +700,49 @@ audit_runs = Table(
     Index("idx_audit_runs_run_id", "run_id"),
 )
 
+review_document_access_log = Table(
+    "review_document_access_log",
+    metadata,
+    Column("access_id", String, primary_key=True),
+    Column("run_id", String, nullable=False),
+    Column("user_id", String, nullable=False),
+    Column("client_ip", String),
+    Column("user_agent", Text),
+    Column("evidence_id", String),
+    Column("source_kind", String, nullable=False),
+    Column("source_id", String, nullable=False),
+    Column("source_chunk_id", String),
+    Column("requested_page_no", Integer),
+    Column("access_type", String, nullable=False),
+    Column("created_at", String, nullable=False),
+    Index("idx_review_doc_access_run_created", "run_id", "created_at"),
+    Index("idx_review_doc_access_source_created", "source_kind", "source_id", "created_at"),
+)
+
+storage_integrity_scan_runs = Table(
+    "storage_integrity_scan_runs",
+    metadata,
+    Column("scan_run_id", String, primary_key=True),
+    Column("scan_mode", String, nullable=False),
+    Column("started_at", String, nullable=False),
+    Column("ended_at", String),
+    Column("total_files", Integer, nullable=False),
+    Column("missing_count", Integer, nullable=False),
+    Column("newly_missing_count", Integer, nullable=False),
+    Column("notes_json", Text),
+    CheckConstraint(
+        "scan_mode IN ('manual', 'scheduled', 'pre_cutover')",
+        name="ck_storage_integrity_scan_runs_mode",
+    ),
+    Index("idx_storage_integrity_scan_runs_started_at", "started_at"),
+)
+
 sandbox_runs = Table(
     "sandbox_runs",
     metadata,
     Column("sandbox_run_id", String, primary_key=True),
     Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
-    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("test_file_id", String, ForeignKey("files.file_id"), nullable=True),
     Column("kb_snapshot_id", String),
     Column("run_mode", String, nullable=False),
     Column("passed", Integer, nullable=False),
@@ -365,17 +777,24 @@ general_runs = Table(
     Column("agent_trace_json", Text),
     Column("output_artifacts_json", Text),
     Column("warnings_json", Text),
+    Column("workflow_trace_json", Text),
     Column("file_role_context_snapshot", Text),
+    Column("trace_json", Text),
+    Column("trace_version", String),
     Column("error_stage", String),
     Column("started_at", String),
+    Column("enqueued_at", DateTime(timezone=True)),
     Column("ended_at", String),
+    Column("cancel_requested_at", DateTime(timezone=True)),
     Column("duration_ms", Integer),
     Column("created_at", String, nullable=False),
+    Column("parent_run_id", String, ForeignKey("general_runs.run_id")),
     # Phase 2: department access control
     Column("department_id", String),
     Column("visibility_scope", String, server_default="user"),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
+    Index("idx_general_runs_parent_run_id", "parent_run_id"),
 )
 
 general_run_events = Table(
@@ -594,6 +1013,8 @@ scheduled_tasks = Table(
     Column("last_run_id", String),
     Column("last_run_status", String),
     Column("last_run_at", String),
+    Column("last_skip_at", String),
+    Column("last_skip_reason", String),
     Column("next_run_at", String),
     Column("total_runs", Integer, server_default="0"),
     Column("total_failures", Integer, server_default="0"),
@@ -812,7 +1233,6 @@ def get_engine() -> Engine:
 def init_pg_tables() -> None:
     """Create all tables in the database if they don't exist."""
     engine = get_engine()
-    metadata.create_all(engine)
 
     # Idempotent schema migrations for columns added after initial release
     _migrations = [
@@ -820,11 +1240,99 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS aggregated_findings_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS missing_facts_raw_json TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS is_cross_domain BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_kind TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_id TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_chunk_id TEXT",
+        """CREATE INDEX IF NOT EXISTS idx_evidence_links_source_ref
+           ON evidence_links (source_kind, source_id)
+           WHERE source_id IS NOT NULL""",
+        "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",
+        """WITH ranked_case_files AS (
+               SELECT
+                   case_file_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY case_id
+                       ORDER BY created_at ASC, case_file_id ASC
+                   ) AS normalized_order
+               FROM review_case_files
+           )
+           UPDATE review_case_files rcf
+           SET file_order = ranked_case_files.normalized_order
+           FROM ranked_case_files
+           WHERE rcf.case_file_id = ranked_case_files.case_file_id
+             AND rcf.file_order IS NULL""",
+        """CREATE INDEX IF NOT EXISTS idx_review_case_files_case_file
+           ON review_case_files (case_id, file_id)""",
+        """CREATE TABLE IF NOT EXISTS review_document_access_log (
+           access_id TEXT PRIMARY KEY,
+           run_id TEXT NOT NULL,
+           user_id TEXT NOT NULL,
+           client_ip TEXT NULL,
+           user_agent TEXT NULL,
+           evidence_id TEXT NULL,
+           source_kind TEXT NOT NULL,
+           source_id TEXT NOT NULL,
+           source_chunk_id TEXT NULL,
+           requested_page_no INTEGER NULL,
+           access_type TEXT NOT NULL,
+           created_at TEXT NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_review_doc_access_run_created
+           ON review_document_access_log (run_id, created_at)""",
+        """CREATE INDEX IF NOT EXISTS idx_review_doc_access_source_created
+           ON review_document_access_log (source_kind, source_id, created_at)""",
         "ALTER TABLE writing_drafts ADD COLUMN IF NOT EXISTS generation INTEGER NOT NULL DEFAULT 0",
         # PR1 migrations
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS execution_profile VARCHAR DEFAULT 'medical_strict'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_scope VARCHAR DEFAULT 'general'",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_type TEXT",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS skill_kind VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS domain_engine VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_family VARCHAR",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS domain_profile_json TEXT",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS default_launch_contract_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_config_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS section_schema_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS facts_contract_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS report_template_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_meta_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",
+        """CREATE TABLE IF NOT EXISTS skill_packages (
+           package_id VARCHAR PRIMARY KEY,
+           owner_user_id VARCHAR NOT NULL,
+           source_type VARCHAR NOT NULL,
+           source_ref TEXT,
+           source_repo TEXT,
+           source_path TEXT,
+           source_branch TEXT,
+           source_commit_sha TEXT,
+           pack_format VARCHAR,
+           bundle_root_path TEXT,
+           manifest_json TEXT,
+           file_manifest_json TEXT,
+           compatibility_status VARCHAR,
+           compatibility_report_json TEXT,
+           import_status VARCHAR NOT NULL DEFAULT 'detected',
+           materialized_skill_id VARCHAR REFERENCES skills(skill_id),
+           materialized_version_id VARCHAR,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_skill_packages_owner_status ON skill_packages (owner_user_id, import_status, updated_at)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_packages_materialized_skill ON skill_packages (materialized_skill_id)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_packages_source_type ON skill_packages (source_type, updated_at)",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS package_id VARCHAR REFERENCES skill_packages(package_id)",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_adapter VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_bundle_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_bundle_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS launch_contract_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS entry_shell_policy VARCHAR DEFAULT 'auto'",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS output_object_types_json TEXT",
+        "CREATE INDEX IF NOT EXISTS idx_skill_versions_package_id ON skill_versions (package_id)",
+        "CREATE INDEX IF NOT EXISTS idx_skill_versions_runtime_adapter ON skill_versions (runtime_adapter)",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS enabled BOOLEAN DEFAULT TRUE",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS priority INTEGER DEFAULT 0",
         "ALTER TABLE skill_kb_bindings ADD COLUMN IF NOT EXISTS binding_role VARCHAR",  # NULL=reference, "sample"
@@ -844,7 +1352,14 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS output_artifacts_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS error_stage VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS warnings_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS workflow_trace_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES general_runs(run_id),
@@ -860,6 +1375,45 @@ def init_pg_tables() -> None:
            ON general_run_events (run_id, seq)""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_status VARCHAR DEFAULT 'active'",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_version INTEGER DEFAULT 1",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_structured_at VARCHAR",
+        "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_ingest_error_text TEXT",
+        """CREATE TABLE IF NOT EXISTS case_structured_facts (
+           case_id VARCHAR PRIMARY KEY REFERENCES review_cases(case_id),
+           case_version INTEGER NOT NULL,
+           patient_facts_json TEXT NOT NULL,
+           clinical_facts_json TEXT NOT NULL,
+           source_run_id VARCHAR REFERENCES review_runs(run_id),
+           structured_status VARCHAR NOT NULL DEFAULT 'pending',
+           error_text TEXT,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runner_scope VARCHAR DEFAULT 'case'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS primary_skill_id VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS result_schema_version VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS case_snapshot_version INTEGER",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS analysis_result_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS derived_views_status VARCHAR DEFAULT 'skipped'",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        """CREATE TABLE IF NOT EXISTS review_run_events (
+           event_id VARCHAR PRIMARY KEY,
+           run_id VARCHAR NOT NULL REFERENCES review_runs(run_id),
+           seq INTEGER NOT NULL,
+           event_type VARCHAR NOT NULL,
+           status VARCHAR NOT NULL,
+           label VARCHAR,
+           detail TEXT,
+           payload_json TEXT,
+           created_at VARCHAR NOT NULL
+        )""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS idx_review_run_events_run_seq
+           ON review_run_events (run_id, seq)""",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
         # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
@@ -873,6 +1427,50 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
         # PR5: skill_ids dual-stack transition
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
+        # PR-B4: platform context columns on review_runs
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS platform_context_json TEXT",
+        # PR-A2b: case_document_sections cache table
+        """CREATE TABLE IF NOT EXISTS case_document_sections (
+           case_id VARCHAR NOT NULL REFERENCES review_cases(case_id),
+           section_schema_hash VARCHAR(64) NOT NULL,
+           case_version INTEGER NOT NULL,
+           PRIMARY KEY (case_id, section_schema_hash),
+           sections_json TEXT NOT NULL,
+           scan_summary_json TEXT,
+           source_run_id VARCHAR REFERENCES review_runs(run_id),
+           section_status VARCHAR NOT NULL DEFAULT 'pending',
+           error_text TEXT,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_status
+           ON case_document_sections (section_status)""",
+        # Migrate existing single-key case_document_sections to composite key
+        # (safe if table was just created with composite key — the DO block checks first)
+        """DO $$ BEGIN
+            IF EXISTS (
+                SELECT 1
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                WHERE n.nspname = current_schema()
+                  AND t.relname = 'case_document_sections'
+                  AND c.contype = 'p'
+                  AND cardinality(c.conkey) = 1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM pg_attribute a
+                      WHERE a.attrelid = c.conrelid
+                        AND a.attnum = c.conkey[1]
+                        AND a.attname = 'case_id'
+                  )
+            ) THEN
+                -- Old single-column PK exists; drop data and recreate with composite key
+                DELETE FROM case_document_sections;
+                ALTER TABLE case_document_sections DROP CONSTRAINT case_document_sections_pkey;
+                ALTER TABLE case_document_sections ADD PRIMARY KEY (case_id, section_schema_hash);
+            END IF;
+        END $$""",
         # Chat tool_result idempotency: drop old (tool_call_id) index if exists, recreate as (session_id, tool_call_id)
         "DROP INDEX IF EXISTS idx_chat_messages_tool_result_unique",
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_tool_result_unique
@@ -880,6 +1478,14 @@ def init_pg_tables() -> None:
            WHERE tool_call_id IS NOT NULL AND message_type = 'tool_result'""",
     ]
     with engine.connect() as conn:
+        logger.info("Waiting for schema migration lock")
+        conn.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_id)"),
+            {"lock_id": SCHEMA_MIGRATION_LOCK_ID},
+        )
+        logger.info("Schema migration lock acquired")
+        metadata.create_all(conn)
+
         # Dedup tool_results before creating unique index (prevents startup failure)
         conn.execute(text("""
             DELETE FROM chat_messages WHERE message_id IN (
@@ -915,6 +1521,21 @@ def init_pg_tables() -> None:
                 (SELECT rr.owner_user_id FROM review_runs rr WHERE rr.case_id = review_cases.case_id LIMIT 1),
                 'admin'
             ) WHERE owner_user_id IS NULL
+        """))
+        conn.execute(text(
+            "UPDATE review_cases SET case_status = 'active' WHERE case_status IS NULL"
+        ))
+        conn.execute(text(
+            "UPDATE review_cases SET case_version = 1 WHERE case_version IS NULL OR case_version < 1"
+        ))
+        conn.execute(text("""
+            UPDATE review_runs rr
+            SET case_snapshot_version = COALESCE(
+                rr.case_snapshot_version,
+                (SELECT rc.case_version FROM review_cases rc WHERE rc.case_id = rr.case_id),
+                1
+            )
+            WHERE rr.case_snapshot_version IS NULL
         """))
 
         # PR6: source_ref column + GitHub source dedup index
@@ -964,6 +1585,21 @@ def init_pg_tables() -> None:
         conn.execute(
             text(
                 """
+                UPDATE skills
+                SET skill_scope = CASE
+                    WHEN execution_profile = 'general_flexible' THEN 'general'
+                    ELSE 'case'
+                END
+                WHERE skill_scope IS NULL
+                   OR skill_scope NOT IN ('case', 'general')
+                """
+            )
+        )
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN skill_scope SET DEFAULT 'general'"))
+        conn.execute(text("ALTER TABLE skills ALTER COLUMN skill_scope SET NOT NULL"))
+        conn.execute(
+            text(
+                """
                 DO $$ BEGIN
                     IF NOT EXISTS (
                         SELECT 1 FROM pg_constraint
@@ -973,6 +1609,23 @@ def init_pg_tables() -> None:
                         ALTER TABLE skills
                             ADD CONSTRAINT ck_skills_execution_profile
                             CHECK (execution_profile IN ('medical_strict', 'general_flexible'));
+                    END IF;
+                END $$;
+                """
+            )
+        )
+        conn.execute(
+            text(
+                """
+                DO $$ BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_skills_skill_scope'
+                          AND conrelid = 'skills'::regclass
+                    ) THEN
+                        ALTER TABLE skills
+                            ADD CONSTRAINT ck_skills_skill_scope
+                            CHECK (skill_scope IN ('case', 'general'));
                     END IF;
                 END $$;
                 """
@@ -1068,6 +1721,27 @@ def init_pg_tables() -> None:
                 END $$;
             """))
 
+        # skill_runs_view depends on review/general run time columns, so drop it
+        # before widening legacy VARCHAR columns to TIMESTAMPTZ and recreate it
+        # later from the canonical definition below.
+        conn.execute(text("DROP VIEW IF EXISTS skill_runs_view"))
+
+        for tbl in ("review_runs", "general_runs"):
+            for col in ("enqueued_at", "cancel_requested_at"):
+                conn.execute(text(f"""
+                    DO $$ BEGIN
+                        IF EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_name = '{tbl}' AND column_name = '{col}'
+                              AND data_type NOT IN ('timestamp with time zone')
+                        ) THEN
+                            ALTER TABLE {tbl}
+                                ALTER COLUMN {col} TYPE TIMESTAMPTZ
+                                USING NULLIF({col}, '')::timestamptz;
+                        END IF;
+                    END $$;
+                """))
+
         # PR7: LinearRAG composite indexes (functional index needs raw DDL)
         conn.execute(text("""
             CREATE INDEX IF NOT EXISTS idx_tg_entities_doc_text
@@ -1156,6 +1830,8 @@ def init_pg_tables() -> None:
             "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS pinned_inputs_json TEXT",
             "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS scheduled_task_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS uploaded_by VARCHAR DEFAULT 'default'",
+            "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS last_skip_at VARCHAR",
+            "ALTER TABLE scheduled_tasks ADD COLUMN IF NOT EXISTS last_skip_reason VARCHAR",
         ]:
             conn.execute(text(col_sql))
 
@@ -1169,14 +1845,143 @@ def init_pg_tables() -> None:
         # ── PR1-library: Unified library schema migrations ──────────────
         # files: new columns for unified library
         for col_sql in [
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_backend VARCHAR DEFAULT 'local'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_key VARCHAR",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_status VARCHAR DEFAULT 'unknown'",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_last_checked_at TEXT",
+            "ALTER TABLE files ADD COLUMN IF NOT EXISTS storage_missing_detected_at TEXT",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'user'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS owner_user_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS folder_id VARCHAR",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS source_channel VARCHAR DEFAULT 'legacy'",
+            "ALTER TABLE sandbox_runs ALTER COLUMN test_file_id DROP NOT NULL",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR DEFAULT 'active'",
             "ALTER TABLE files ADD COLUMN IF NOT EXISTS inline_context TEXT",
         ]:
             conn.execute(text(col_sql))
+
+        # Allow startup maintenance/backfill to run even if a prior boot already
+        # installed a stricter write-time storage_key gate.
+        conn.execute(text("ALTER TABLE files DROP CONSTRAINT IF EXISTS ck_files_storage_key_required"))
+        conn.execute(text("ALTER TABLE files ALTER COLUMN stored_path DROP NOT NULL"))
+        conn.execute(text("ALTER TABLE files ALTER COLUMN storage_backend SET DEFAULT 'local'"))
+        conn.execute(text("ALTER TABLE files ALTER COLUMN storage_status SET DEFAULT 'unknown'"))
+        synced_storage_keys = _sync_local_storage_keys_from_existing_paths(conn)
+        if synced_storage_keys:
+            logger.info("Synced %s local file rows to verified storage_key values", synced_storage_keys)
+        synced_skill_md_file_ids = _sync_skill_md_file_ids_from_existing_paths(conn)
+        if synced_skill_md_file_ids:
+            logger.info("Synced %s skill_versions rows to storage-backed skill_md_file_id values", synced_skill_md_file_ids)
+        conn.execute(text("""
+            UPDATE files
+            SET storage_backend = CASE
+                WHEN COALESCE(source_channel, '') = 'sentinel' THEN 'virtual'
+                ELSE 'local'
+            END
+            WHERE storage_backend IS NULL
+              AND (
+                storage_key IS NOT NULL
+                OR COALESCE(source_channel, '') = 'sentinel'
+              )
+        """))
+        conn.execute(text("UPDATE files SET storage_status = 'unknown' WHERE storage_status IS NULL"))
+        conn.execute(text("""
+            UPDATE files
+            SET lifecycle_status = 'archived',
+                owner_user_id = COALESCE(owner_user_id, 'system'),
+                visibility_scope = COALESCE(visibility_scope, 'system'),
+                storage_backend = 'virtual',
+                storage_key = NULL
+            WHERE COALESCE(source_channel, '') = 'sentinel'
+              AND COALESCE(lifecycle_status, 'active') = 'active'
+        """))
+
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_files_storage_backend_key
+            ON files(storage_backend, storage_key)
+            WHERE storage_backend <> 'virtual' AND storage_key IS NOT NULL
+        """))
+
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_files_storage_backend'
+                      AND conrelid = 'files'::regclass
+                ) THEN
+                    ALTER TABLE files
+                        ADD CONSTRAINT ck_files_storage_backend
+                        CHECK (storage_backend IN ('local', 'virtual', 's3', 'oss', 'minio'))
+                        NOT VALID;
+                END IF;
+            END $$;
+        """))
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_files_storage_status'
+                      AND conrelid = 'files'::regclass
+                ) THEN
+                    ALTER TABLE files
+                        ADD CONSTRAINT ck_files_storage_status
+                        CHECK (storage_status IN ('available', 'missing', 'unknown'))
+                        NOT VALID;
+                END IF;
+            END $$;
+        """))
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'ck_files_storage_reference'
+                      AND conrelid = 'files'::regclass
+                ) THEN
+                    ALTER TABLE files
+                        ADD CONSTRAINT ck_files_storage_reference
+                        CHECK (
+                            (storage_backend = 'virtual' AND storage_key IS NULL)
+                            OR
+                            (storage_backend <> 'virtual' AND (storage_key IS NOT NULL OR stored_path IS NOT NULL))
+                        )
+                        NOT VALID;
+                END IF;
+            END $$;
+        """))
+        conn.execute(text("""
+            CREATE OR REPLACE FUNCTION enforce_files_storage_key_write()
+            RETURNS trigger AS $$
+            BEGIN
+                IF COALESCE(NEW.storage_backend, 'local') = 'virtual' THEN
+                    IF COALESCE(BTRIM(NEW.storage_key), '') <> '' THEN
+                        RAISE EXCEPTION 'virtual files must not set storage_key (file_id=%)', COALESCE(NEW.file_id, '<unknown>');
+                    END IF;
+                    RETURN NEW;
+                END IF;
+
+                IF COALESCE(BTRIM(NEW.storage_key), '') = '' THEN
+                    RAISE EXCEPTION 'non-virtual files require storage_key (file_id=%)', COALESCE(NEW.file_id, '<unknown>');
+                END IF;
+
+                RETURN NEW;
+            END;
+            $$ LANGUAGE plpgsql
+        """))
+        conn.execute(text("""
+            DO $$ BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_trigger
+                    WHERE tgname = 'trg_files_enforce_storage_key_write'
+                      AND tgrelid = 'files'::regclass
+                ) THEN
+                    CREATE TRIGGER trg_files_enforce_storage_key_write
+                    BEFORE INSERT OR UPDATE OF storage_backend, storage_key, stored_path
+                    ON files
+                    FOR EACH ROW
+                    EXECUTE FUNCTION enforce_files_storage_key_write();
+                END IF;
+            END $$;
+        """))
 
         # File dedup indexes (split by scope) — must run AFTER columns above exist
         conn.execute(text("""
@@ -1378,6 +2183,9 @@ def init_pg_tables() -> None:
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS compatibility_report_json TEXT",
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS origin_listing_id VARCHAR",
             "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS bundle_status VARCHAR",
+            # Phase B: skill version snapshots
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS snapshot_digest VARCHAR",
+            "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS snapshot_path TEXT",
         ]:
             conn.execute(text(col_sql))
 
@@ -1438,7 +2246,11 @@ def init_pg_tables() -> None:
             FROM files AS f
             WHERE d.parse_strategy IS NULL
               AND d.source_file_id = f.file_id
-              AND LOWER(f.stored_path) LIKE '%.pdf'
+              AND (
+                LOWER(COALESCE(f.original_name, '')) LIKE '%.pdf'
+                OR LOWER(COALESCE(f.storage_key, '')) LIKE '%.pdf'
+                OR LOWER(COALESCE(f.stored_path, '')) LIKE '%.pdf'
+              )
         """))
 
         # Backfill status_updated_at from created_at
@@ -1475,6 +2287,30 @@ def init_pg_tables() -> None:
             "VALUES ('sandbox_desired_packages', :val, NOW()::text) "
             "ON CONFLICT (setting_key) DO NOTHING"
         ), {"val": _json.dumps(_desired)})
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
+            "VALUES ('capability_family_registry', :val, NOW()::text, 'system') "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps({
+            "version": "1.0",
+            "values": [
+                "utility",
+                "evaluate",
+                "analyze",
+                "plan",
+                "educate",
+                "render",
+                "consult",
+                "automate",
+                "research",
+                "compliance",
+            ],
+        })})
+        conn.execute(text(
+            "INSERT INTO system_settings (setting_key, setting_value_json, updated_at, updated_by) "
+            "VALUES ('launch_contract_schema_version', :val, NOW()::text, 'system') "
+            "ON CONFLICT (setting_key) DO NOTHING"
+        ), {"val": _json.dumps({"version": "1.0"})})
 
         # ── Phase 1: Unified permission — departments + review approval ──
         # users: is_department_head
@@ -1524,6 +2360,35 @@ def init_pg_tables() -> None:
               AND rr.department_id IS NULL
               AND u.department IS NOT NULL AND u.department != ''
         """))
+        conn.execute(text("""
+            UPDATE review_runs
+            SET runner_scope = 'case'
+            WHERE runner_scope IS NULL
+               OR runner_scope NOT IN ('case', 'general')
+        """))
+        conn.execute(text("ALTER TABLE review_runs ALTER COLUMN runner_scope SET DEFAULT 'case'"))
+        conn.execute(text("ALTER TABLE review_runs ALTER COLUMN runner_scope SET NOT NULL"))
+        conn.execute(text(
+            "UPDATE review_runs SET derived_views_status = 'skipped' WHERE derived_views_status IS NULL"
+        ))
+        conn.execute(text("ALTER TABLE review_runs ALTER COLUMN derived_views_status SET DEFAULT 'skipped'"))
+        conn.execute(
+            text(
+                """
+                DO $$ BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_review_runs_runner_scope'
+                          AND conrelid = 'review_runs'::regclass
+                    ) THEN
+                        ALTER TABLE review_runs
+                            ADD CONSTRAINT ck_review_runs_runner_scope
+                            CHECK (runner_scope IN ('case', 'general'));
+                    END IF;
+                END $$;
+                """
+            )
+        )
 
         # ── Phase 1 Batch B: KB tier + upload approval ──
         # kb_documents: kb_tier (NULL = legacy fallback) + department_id
@@ -1628,6 +2493,156 @@ def init_pg_tables() -> None:
               AND s.department_id IS NULL
               AND u.department IS NOT NULL AND u.department != ''
         """))
+
+        # ── Unified Chat Artifacts v1: session_artifacts + artifact_versions ──
+        # (see tasks/unified-chat-artifacts-plan-v5.md)
+        conn.execute(text(
+            "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS default_skill_id VARCHAR"
+        ))
+        conn.execute(text(
+            "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS artifact_ids_json TEXT"
+        ))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS session_artifacts (
+                artifact_id         VARCHAR PRIMARY KEY,
+                session_id          VARCHAR NOT NULL REFERENCES chat_sessions(session_id) ON DELETE CASCADE,
+                user_id             VARCHAR NOT NULL,
+                source_type         VARCHAR NOT NULL,
+                source_message_id   VARCHAR,
+                source_run_id       VARCHAR,
+                source_artifact_path VARCHAR,
+                title               VARCHAR NOT NULL,
+                content_type        VARCHAR NOT NULL,
+                language            VARCHAR,
+                file_extension      VARCHAR,
+                size_bytes          INTEGER,
+                current_version     INTEGER NOT NULL DEFAULT 1,
+                has_user_edits      BOOLEAN NOT NULL DEFAULT FALSE,
+                previewable         BOOLEAN NOT NULL DEFAULT TRUE,
+                editable            BOOLEAN NOT NULL DEFAULT FALSE,
+                backfill_batch_id   VARCHAR,
+                created_at          VARCHAR NOT NULL,
+                updated_at          VARCHAR NOT NULL
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_session_artifacts_session ON session_artifacts(session_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_session_artifacts_source_msg ON session_artifacts(source_message_id)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_session_artifacts_source_run ON session_artifacts(source_run_id)"
+        ))
+        conn.execute(text("""
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_session_artifacts_ai
+            ON session_artifacts(session_id, source_message_id)
+            WHERE source_type = 'ai_generated'
+        """))
+        job_artifact_idx_row = conn.execute(text("""
+            SELECT indexdef
+            FROM pg_indexes
+            WHERE schemaname = current_schema()
+              AND indexname = 'uq_session_artifacts_job'
+        """)).fetchone()
+        job_artifact_idx_def = None
+        if job_artifact_idx_row is not None:
+            if hasattr(job_artifact_idx_row, "_mapping"):
+                job_artifact_idx_def = job_artifact_idx_row._mapping.get("indexdef")
+            elif isinstance(job_artifact_idx_row, dict):
+                job_artifact_idx_def = job_artifact_idx_row.get("indexdef")
+            else:
+                job_artifact_idx_def = job_artifact_idx_row[0]
+        if not job_artifact_idx_def or "COALESCE(source_artifact_path" not in str(job_artifact_idx_def):
+            conn.execute(text("DROP INDEX IF EXISTS uq_session_artifacts_job"))
+            conn.execute(text("""
+                CREATE UNIQUE INDEX uq_session_artifacts_job
+                ON session_artifacts(
+                    session_id,
+                    source_run_id,
+                    COALESCE(source_artifact_path, '__output__')
+                )
+                WHERE source_type = 'job_run'
+            """))
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS artifact_versions (
+                version_id          VARCHAR PRIMARY KEY,
+                artifact_id         VARCHAR NOT NULL REFERENCES session_artifacts(artifact_id) ON DELETE CASCADE,
+                version_number      INTEGER NOT NULL,
+                content_text        TEXT,
+                content_ref         VARCHAR,
+                edit_source         VARCHAR NOT NULL,
+                edited_by_user_id   VARCHAR,
+                base_version_number INTEGER,
+                created_at          VARCHAR NOT NULL,
+                UNIQUE(artifact_id, version_number)
+            )
+        """))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions(artifact_id)"
+        ))
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW skill_runs_view AS
+            SELECT
+                rr.run_id,
+                'case'::VARCHAR AS runner_scope,
+                rr.primary_skill_id AS skill_id,
+                NULL::VARCHAR AS skill_version_id,
+                NULL::VARCHAR AS parent_run_id,
+                NULL::VARCHAR AS scheduled_task_id,
+                rr.case_id,
+                rr.status,
+                rr.final_outcome,
+                NULL::VARCHAR AS runtime_mode,
+                NULL::VARCHAR AS execution_protocol,
+                rr.error_text,
+                rr.warning_text,
+                rr.created_at,
+                rr.enqueued_at,
+                rr.started_at,
+                rr.ended_at,
+                rr.cancel_requested_at,
+                rr.duration_ms,
+                rr.owner_user_id,
+                NULL::VARCHAR AS user_id,
+                rr.visibility_scope,
+                rr.department_id,
+                rr.trace_json,
+                rr.trace_version
+            FROM review_runs rr
+            UNION ALL
+            SELECT
+                gr.run_id,
+                'general'::VARCHAR AS runner_scope,
+                gr.skill_id,
+                gr.skill_version_id,
+                gr.parent_run_id,
+                gr.scheduled_task_id,
+                NULL::VARCHAR AS case_id,
+                gr.status,
+                NULL::VARCHAR AS final_outcome,
+                gr.runtime_mode,
+                gr.execution_protocol,
+                gr.error_text,
+                NULL::TEXT AS warning_text,
+                gr.created_at,
+                gr.enqueued_at,
+                gr.started_at,
+                gr.ended_at,
+                gr.cancel_requested_at,
+                gr.duration_ms,
+                NULL::VARCHAR AS owner_user_id,
+                gr.user_id,
+                gr.visibility_scope,
+                gr.department_id,
+                gr.trace_json,
+                gr.trace_version
+            FROM general_runs gr
+        """))
+
+        updated_shell_policies = _backfill_general_entry_shell_policies(conn)
+        if updated_shell_policies:
+            logger.info("backfilled %s general skill version entry shell policies", updated_shell_policies)
 
         conn.commit()
 

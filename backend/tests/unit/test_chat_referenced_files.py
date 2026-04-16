@@ -11,7 +11,9 @@ Covers:
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch, AsyncMock
 
 from app.schemas.chat import SendMessageRequest
@@ -101,6 +103,69 @@ class TestLoadReferencedFileContents(unittest.TestCase):
         self.assertEqual(len(params), 3)
 
 
+class TestChatFileReadHelpers(unittest.TestCase):
+
+    @patch("app.services.ingest_service.extract_inline_context", return_value="resolved text")
+    @patch("app.api.v1.chat.resolve_file_reference_path")
+    def test_read_file_content_uses_resolved_path_for_storage_backed_non_pdf(self, mock_resolve_file_reference_path, mock_extract):
+        from app.api.v1.chat import _read_file_content
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = Path(tmp_dir) / "note.txt"
+            path.write_text("hello", encoding="utf-8")
+            mock_resolve_file_reference_path.return_value = path
+
+            result = _read_file_content(
+                {
+                    "file_id": "f1",
+                    "storage_backend": "local",
+                    "storage_key": "uploads/note.txt",
+                    "stored_path": "/old/storage/uploads/note.txt",
+                    "original_name": "note.txt",
+                }
+            )
+
+        self.assertEqual(result, "resolved text")
+        mock_extract.assert_called_once_with(str(path))
+
+    @patch("app.api.v1.chat.resolve_file_reference_path")
+    def test_read_file_content_returns_empty_when_strict_string_ref_is_rejected(self, mock_resolve_file_reference_path):
+        from app.core.storage import FileResolverError
+        from app.api.v1.chat import _read_file_content
+
+        mock_resolve_file_reference_path.side_effect = FileResolverError("STRICT_MODE_REQUIRES_FILE_ROW")
+
+        result = _read_file_content("/old/storage/uploads/note.txt")
+
+        self.assertEqual(result, "")
+
+    @patch("app.api.v1.chat.fetch_one")
+    def test_get_file_parse_status_treats_storage_key_pdf_as_pdf(self, mock_fetch_one):
+        from app.api.v1.chat import _get_file_parse_status
+
+        mock_fetch_one.side_effect = [
+            {
+                "original_name": "case.pdf",
+                "storage_backend": "local",
+                "storage_key": "uploads/case.pdf",
+                "stored_path": None,
+                "inline_context": "inline ready text",
+            },
+            {
+                "doc_id": "d1",
+                "parse_status": "pending",
+                "index_status": "pending",
+                "is_searchable": False,
+                "parse_failed_pages": 0,
+            },
+        ]
+
+        result = _get_file_parse_status(MagicMock(), "f1")
+
+        self.assertFalse(result["is_ready"])
+        self.assertEqual(result["progress"], 10)
+
+
 # ─── Global Budget Tests ──────────────────────────────────────────────
 
 class TestMaterializeSnapshotsBudget(unittest.TestCase):
@@ -133,6 +198,25 @@ class TestMaterializeSnapshotsBudget(unittest.TestCase):
         }
         result = _materialize_snapshots(["f1"], file_map, origin="upload")
         self.assertEqual(result[0]["origin"], "upload")
+
+    def test_storage_key_only_pdf_pending_uses_pdf_placeholder(self):
+        from app.api.v1.chat import _materialize_snapshots
+
+        file_map = {
+            "f1": {
+                "file_id": "f1",
+                "original_name": None,
+                "storage_key": "uploads/case.pdf",
+                "stored_path": None,
+                "inline_context": "partial inline text",
+                "is_searchable": False,
+            },
+        }
+
+        result = _materialize_snapshots(["f1"], file_map, origin="upload")
+
+        self.assertEqual(len(result), 1)
+        self.assertIn("PDF 正在后台解析中", result[0]["content_truncated"])
 
 
 # ─── Dedup Tests ──────────────────────────────────────────────────────
@@ -252,7 +336,9 @@ class TestApiSendMessageIntegration(unittest.TestCase):
 
             # Call the endpoint (returns StreamingResponse, we just need the side effects)
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                request = MagicMock()
+                request.is_disconnected = AsyncMock(return_value=False)
+                resp = await api_send_message("s1", req, request=request, user_id="u1")
                 # Drain the stream to trigger the generator
                 async for _ in resp.body_iterator:
                     pass
@@ -311,7 +397,9 @@ class TestApiSendMessageIntegration(unittest.TestCase):
             )
 
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                request = MagicMock()
+                request.is_disconnected = AsyncMock(return_value=False)
+                resp = await api_send_message("s1", req, request=request, user_id="u1")
                 async for _ in resp.body_iterator:
                     pass
 
@@ -341,7 +429,9 @@ class TestApiSendMessageIntegration(unittest.TestCase):
             )
 
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                request = MagicMock()
+                request.is_disconnected = AsyncMock(return_value=False)
+                resp = await api_send_message("s1", req, request=request, user_id="u1")
                 async for _ in resp.body_iterator:
                     pass
 
@@ -369,7 +459,9 @@ class TestApiSendMessageIntegration(unittest.TestCase):
             req = SendMessageRequest(content="test", file_ids=["u1"])
 
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                request = MagicMock()
+                request.is_disconnected = AsyncMock(return_value=False)
+                resp = await api_send_message("s1", req, request=request, user_id="u1")
                 async for _ in resp.body_iterator:
                     pass
 
@@ -404,7 +496,9 @@ class TestApiSendMessageIntegration(unittest.TestCase):
             )
 
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                request = MagicMock()
+                request.is_disconnected = AsyncMock(return_value=False)
+                resp = await api_send_message("s1", req, request=request, user_id="u1")
                 async for _ in resp.body_iterator:
                     pass
 

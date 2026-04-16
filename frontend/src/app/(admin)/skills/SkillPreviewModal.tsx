@@ -297,7 +297,7 @@ export default function SkillPreviewModal({
             )}
 
             {/* Import settings */}
-            <div className="bg-muted/50 rounded-lg p-4 border">
+            <div className="bg-secondary rounded-lg p-4 border">
               <span className="font-semibold">导入设置</span>
               <div className="flex items-center gap-4 mt-3 flex-wrap">
                 <div className="flex items-center gap-2">

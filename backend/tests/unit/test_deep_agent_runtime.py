@@ -348,6 +348,78 @@ class TestNoBoundFiles(unittest.TestCase):
             unittest.mock.ANY, ["upload-1"], "u1", is_admin=False,
         )
 
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}._EXECUTOR")
+    @patch(f"{_SVC}._build_file_role_context", return_value={"system": "", "data": "", "has_visible_samples": False})
+    @patch(f"{_AGENT_SVC}.freeze_bound_files_snapshot", return_value='[{"runtime_path":"/kb/doc-2.txt"}]')
+    @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[{"runtime_path": "/kb/doc-2.txt"}])
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_propagates_runtime_scopes_to_runtime_context(
+        self,
+        mock_exec,
+        mock_fetch,
+        mock_resolve_bound,
+        mock_freeze_snapshot,
+        mock_build_frc,
+        mock_executor,
+        mock_append_event,
+    ):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "t"},
+            {"install_id": "i1"},
+            {
+                "skill_version_id": "sv-1", "skill_id": "sk-1",
+                "runtime_mode": "deep_agent", "runtime_status": "ready",
+                "is_published": 1,
+            },
+            None,  # has_data_tables check
+        ]
+
+        result = create_general_task(
+            _mock_conn(),
+            {
+                "skill_id": "sk-1",
+                "input_text": "test",
+                "options": {
+                    "skill_run_context": {
+                        "kb_scope": {
+                            "collection_ids": ["kb-col-2"],
+                            "doc_ids": ["doc-2"],
+                        },
+                        "data_source_scope": {
+                            "table_ids": ["table-1"],
+                        },
+                    },
+                },
+            },
+        )
+
+        self.assertEqual(result["status"], "queued")
+        mock_resolve_bound.assert_called_once_with(
+            unittest.mock.ANY,
+            "sk-1",
+            user_id="system",
+            is_admin=False,
+            selected_doc_ids=["doc-2"],
+            selected_collection_ids=["kb-col-2"],
+        )
+        mock_build_frc.assert_called_once_with(
+            unittest.mock.ANY,
+            "sk-1",
+            user_id="system",
+            is_admin=False,
+            include_data_tables=False,
+            selected_doc_ids=["doc-2"],
+            selected_doc_collection_ids=["kb-col-2"],
+            selected_table_ids=["table-1"],
+        )
+        mock_freeze_snapshot.assert_called_once()
+        mock_append_event.assert_called_once()
+        self.assertTrue(mock_executor.submit.called)
+
     @patch(f"{_AGENT_SVC}.resolve_bound_files", return_value=[])
     @patch(f"{_SVC}.execute")
     def test_run_skill_sync_no_bound_files(self, mock_exec, mock_resolve):
@@ -423,14 +495,30 @@ class TestBoundFilesSnapshot(unittest.TestCase):
         from app.services.general_agent_runtime_service import freeze_bound_files_snapshot
 
         files = [
-            {"file_id": "f1", "stored_path": "/a/b.pdf", "file_sha256": "abc123", "original_name": "test.pdf"},
-            {"file_id": "f2", "stored_path": "/a/c.xlsx", "file_sha256": "def456", "original_name": "data.xlsx"},
+            {
+                "file_id": "f1",
+                "stored_path": "/a/b.pdf",
+                "storage_backend": "local",
+                "storage_key": "uploads/f1.pdf",
+                "file_sha256": "abc123",
+                "original_name": "test.pdf",
+            },
+            {
+                "file_id": "f2",
+                "stored_path": "/a/c.xlsx",
+                "storage_backend": "local",
+                "storage_key": "uploads/f2.xlsx",
+                "file_sha256": "def456",
+                "original_name": "data.xlsx",
+            },
         ]
         snapshot = freeze_bound_files_snapshot(files)
         parsed = json.loads(snapshot)
         self.assertEqual(len(parsed), 2)
         self.assertEqual(parsed[0]["file_id"], "f1")
         self.assertEqual(parsed[0]["stored_path"], "/a/b.pdf")
+        self.assertEqual(parsed[0]["storage_backend"], "local")
+        self.assertEqual(parsed[0]["storage_key"], "uploads/f1.pdf")
         self.assertEqual(parsed[0]["file_sha256"], "abc123")
         self.assertEqual(parsed[0]["original_name"], "test.pdf")
 
@@ -515,6 +603,74 @@ class TestStagedDirManagement(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir)
 
+    def test_stage_input_files_prefers_storage_key_resolution(self):
+        """Storage-aware snapshots should stage from resolver output, not stale stored_path."""
+        from app.services.general_agent_runtime_service import stage_input_files
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "source.txt"
+            src_file.write_text("from-storage-key")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"), \
+                 patch(f"{_AGENT_SVC}.require_local_path", return_value=src_file) as mock_require:
+                bound_files = [
+                    {
+                        "file_id": "f1",
+                        "stored_path": "/stale/legacy/path/source.txt",
+                        "storage_backend": "local",
+                        "storage_key": "uploads/f1.txt",
+                        "file_sha256": "abc",
+                        "original_name": "input.txt",
+                    },
+                ]
+                input_dir = stage_input_files("run-storage-key", bound_files)
+
+                staged_files = list(input_dir.iterdir())
+                self.assertEqual(len(staged_files), 1)
+                self.assertEqual(staged_files[0].read_text(), "from-storage-key")
+                mock_require.assert_called_once()
+        finally:
+            shutil.rmtree(tmpdir)
+
+    def test_stage_input_files_strict_skips_legacy_fallback_when_resolver_rejects(self):
+        from app.core.storage import FileResolverError
+        from app.services.general_agent_runtime_service import (
+            _collect_stage_file_warnings,
+            _iter_promptable_files,
+            stage_input_files,
+        )
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            src_file = Path(tmpdir) / "legacy.txt"
+            src_file.write_text("legacy-data")
+
+            with patch(f"{_AGENT_SVC}._get_staged_dir", return_value=Path(tmpdir) / "staged"), \
+                 patch(f"{_AGENT_SVC}.require_local_path", side_effect=FileResolverError("STRICT_MODE_REQUIRES_STORAGE_KEY")), \
+                 patch(f"{_AGENT_SVC}.get_settings", return_value=MagicMock(file_resolver_mode="strict")):
+                bound_files = [
+                    {
+                        "file_id": "f-strict",
+                        "stored_path": str(src_file),
+                        "storage_backend": "local",
+                        "storage_key": None,
+                        "file_sha256": "abc",
+                        "original_name": "legacy.txt",
+                    },
+                ]
+                input_dir = stage_input_files("run-strict-skip", bound_files)
+
+                self.assertEqual(list(input_dir.iterdir()), [])
+                self.assertEqual(bound_files[0]["_stage_error"], "STRICT_MODE_REQUIRES_STORAGE_KEY")
+                self.assertEqual(
+                    _collect_stage_file_warnings(bound_files, label="bound"),
+                    ["bound_file_skipped:f-strict(STRICT_MODE_REQUIRES_STORAGE_KEY)"],
+                )
+                self.assertEqual(_iter_promptable_files(bound_files), [])
+        finally:
+            shutil.rmtree(tmpdir)
+
     def test_janitor_cleans_old_dirs(self):
         from app.services.general_agent_runtime_service import janitor_cleanup_stale
 
@@ -582,6 +738,87 @@ class TestDeepAgentDispatchMetadata(unittest.TestCase):
         self.assertEqual(kwargs["version_meta"]["bundle_root_path"], "/bundle/skill")
         self.assertEqual(kwargs["llm_config"]["model"], "qwen-test")
         self.assertEqual(kwargs["bound_files"][0]["original_name"], "contacts.csv")
+
+    @patch("app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent")
+    def test_execute_deep_agent_passes_authoring_bundle_to_tool_runtime(self, mock_run):
+        from app.services.general_task_service import _execute_deep_agent
+
+        mock_run.return_value = {"output": "ok", "artifacts": [], "warnings": []}
+        version = {
+            "skill_version_id": "sv-chart-qc",
+            "skill_id": "sk-chart-qc",
+            "bundle_root_path": "/bundle/chart-qc",
+            "logic_notes": "system",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "capability_type": "chart_qc",
+            "applicable_review_type": "chart_qc_case_review",
+            "agent_policy_json": json.dumps(
+                {
+                    "sandbox_image": "skill-runtime:latest",
+                    "max_steps": 8,
+                }
+            ),
+        }
+
+        _execute_deep_agent("run-chart-qc", version, "query", None)
+
+        kwargs = mock_run.call_args.kwargs
+        self.assertEqual(kwargs["version_meta"]["capability_type"], "chart_qc")
+        self.assertEqual(kwargs["version_meta"]["applicable_review_type"], "chart_qc_case_review")
+        self.assertEqual(
+            kwargs["version_meta"]["authoring_bundle"]["section_schema"]["schema_id"],
+            "inpatient_cn_base_v1",
+        )
+        self.assertEqual(
+            kwargs["version_meta"]["authoring_bundle"]["facts_contract"]["contract_id"],
+            "chart_qc_inpatient_v1",
+        )
+        self.assertEqual(
+            kwargs["version_meta"]["authoring_bundle"]["report_template"]["template_id"],
+            "chart_qc_inpatient_v1",
+        )
+
+    @patch("app.services.document_rule_citation_service.load_rule_citation_registry_from_db")
+    @patch("app.services.deep_agent_tool_runtime_service.run_tool_runtime_agent")
+    def test_execute_deep_agent_narrows_citations_with_explicit_rule_scope(self, mock_run, mock_load_citations):
+        from app.services.general_task_service import _execute_deep_agent
+
+        mock_run.return_value = {"output": "ok", "artifacts": [], "warnings": []}
+        mock_load_citations.return_value = {"规则0038": [{"doc_title": "chart_qc_rules.xlsx"}]}
+        version = {
+            "skill_version_id": "sv-chart-qc",
+            "skill_id": "sk-chart-qc",
+            "bundle_root_path": "/bundle/chart-qc",
+            "logic_notes": "system",
+            "runtime_mode": "deep_agent",
+            "execution_protocol": "tool_runtime_v1",
+            "capability_type": "chart_qc",
+            "applicable_review_type": "chart_qc_case_review",
+            "agent_policy_json": json.dumps({"sandbox_image": "skill-runtime:latest", "max_steps": 8}),
+        }
+
+        _execute_deep_agent(
+            "run-chart-qc",
+            version,
+            "query",
+            None,
+            conn=MagicMock(),
+            runtime_options={"rule_scope": {"collection_ids": ["rc-1"], "rule_ids": ["rule-0038"]}},
+        )
+
+        mock_load_citations.assert_called_once()
+        self.assertEqual(mock_load_citations.call_args.kwargs["collection_ids"], ["rc-1"])
+        self.assertEqual(mock_load_citations.call_args.kwargs["rule_ids"], ["rule-0038"])
+        kwargs = mock_run.call_args.kwargs
+        self.assertEqual(
+            kwargs["version_meta"]["resolved_rule_scope"]["requested_collection_ids"],
+            ["rc-1"],
+        )
+        self.assertEqual(
+            kwargs["version_meta"]["resolved_rule_scope"]["resolved_rule_ids"],
+            ["rule-0038"],
+        )
 
 
     def test_persist_artifacts_moves_files(self):
@@ -757,7 +994,10 @@ class _FakeToolRuntimeSession:
         self.files = dict(files or {})
         self.read_calls: list[tuple[str, int, int]] = []
         self.write_calls: list[tuple[str, str, bool]] = []
+        self.command_calls: list[tuple[str, int]] = []
         self.last_stdout_was_truncated = False
+        self.backend_name = "docker"
+        self.start_ms = 0
 
     def __enter__(self):
         return self
@@ -781,9 +1021,41 @@ class _FakeToolRuntimeSession:
         return True, ""
 
     def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200):
-        return True, [], ""
+        base = runtime_path.rstrip("/") or "/"
+        if base not in {"/skill", "/input", "/work", "/output", "/tmp"}:
+            return False, [], f"path not found: {runtime_path}"
+        prefix = base + "/"
+        items: list[dict[str, str]] = []
+        seen_dirs: set[str] = set()
+        for runtime_file in sorted(self.files.keys()):
+            if not runtime_file.startswith(prefix):
+                continue
+            relative = runtime_file[len(prefix):]
+            if not relative:
+                continue
+            parts = relative.split("/")
+            if recursive:
+                for depth in range(1, len(parts)):
+                    dir_rel = "/".join(parts[:depth])
+                    if dir_rel not in seen_dirs:
+                        seen_dirs.add(dir_rel)
+                        items.append({"path": dir_rel, "type": "dir"})
+                items.append({"path": relative, "type": "file"})
+            else:
+                entry_rel = parts[0]
+                if len(parts) > 1:
+                    if entry_rel in seen_dirs:
+                        continue
+                    seen_dirs.add(entry_rel)
+                    items.append({"path": entry_rel, "type": "dir"})
+                else:
+                    items.append({"path": entry_rel, "type": "file"})
+            if len(items) >= max_entries:
+                break
+        return True, items[:max_entries], ""
 
     def execute_command(self, command: str, timeout: int = 30):
+        self.command_calls.append((command, timeout))
         return 0, "", ""
 
     def offload_last_stdout(self, sandbox_path: str) -> bool:
@@ -862,17 +1134,89 @@ class TestToolRuntimeRunner(unittest.TestCase):
             pptx_path = Path(tmpdir) / "history.pptx"
             _make_fake_pptx(pptx_path, slide_count=22)
 
-            strategy = _infer_tool_runtime_strategy(
-                user_input="Create /output/history-deck.html from this HTML presentation request",
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
-                version_meta={"bundle_root_path": str(root)},
-            )
+            with patch(
+                "app.services.deep_agent_tool_runtime_service.get_settings",
+                return_value=MagicMock(
+                    storage_root=str(Path(tmpdir)),
+                    sandbox_staged_dir=str(Path(tmpdir) / "sandbox"),
+                ),
+            ):
+                strategy = _infer_tool_runtime_strategy(
+                    user_input="Create /output/history-deck.html from this HTML presentation request",
+                    runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
+                    version_meta={"bundle_root_path": str(root)},
+                )
 
         self.assertTrue(strategy["constrained_html_mode"])
         self.assertEqual(strategy["source_name"], "history.pptx")
         self.assertEqual(strategy["source_slide_count"], 22)
         self.assertEqual(strategy["expected_output_path"], "/output/history-deck.html")
         self.assertEqual(strategy["theme"], "clean tech")
+
+    @patch("app.services.deep_agent_tool_runtime_service.require_local_path")
+    def test_infer_tool_runtime_strategy_accepts_storage_backed_runtime_file(self, mock_require_local_path):
+        from app.services.deep_agent_tool_runtime_service import _infer_tool_runtime_strategy
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "bundle"
+            scripts_dir = root / "scripts"
+            scripts_dir.mkdir(parents=True)
+            (scripts_dir / "extract-pptx.py").write_text("print('ok')", encoding="utf-8")
+            pptx_path = Path(tmpdir) / "history.pptx"
+            _make_fake_pptx(pptx_path, slide_count=18)
+            mock_require_local_path.return_value = pptx_path
+
+            strategy = _infer_tool_runtime_strategy(
+                user_input="Create /output/history-deck.html from this HTML presentation request",
+                runtime_files=[{
+                    "storage_backend": "local",
+                    "storage_key": "uploads/history.pptx",
+                    "stored_path": "/old/storage/uploads/history.pptx",
+                    "original_name": "history.pptx",
+                }],
+                version_meta={"bundle_root_path": str(root)},
+            )
+
+        self.assertTrue(strategy["constrained_html_mode"])
+        self.assertEqual(strategy["source_slide_count"], 18)
+        mock_require_local_path.assert_called_once()
+
+    def test_resolve_runtime_file_path_rejects_non_storage_rows_without_runtime_path(self):
+        from app.services.deep_agent_tool_runtime_service import _resolve_runtime_file_path
+
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_file_path(
+                {
+                    "stored_path": "/tmp/legacy-only.pptx",
+                    "original_name": "legacy-only.pptx",
+                }
+            )
+
+        self.assertIn("runtime_path", str(ctx.exception))
+
+    def test_resolve_runtime_file_path_rejects_absolute_paths_outside_managed_roots(self):
+        from app.services.deep_agent_tool_runtime_service import _resolve_runtime_file_path
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            storage_root = root / "storage"
+            sandbox_root = root / "sandbox"
+            outside_file = root / "outside.txt"
+            storage_root.mkdir()
+            sandbox_root.mkdir()
+            outside_file.write_text("x", encoding="utf-8")
+
+            with patch(
+                "app.services.deep_agent_tool_runtime_service.get_settings",
+                return_value=MagicMock(
+                    storage_root=str(storage_root),
+                    sandbox_staged_dir=str(sandbox_root),
+                ),
+            ):
+                with self.assertRaises(ValueError) as ctx:
+                    _resolve_runtime_file_path({"runtime_path": str(outside_file)})
+
+        self.assertIn("outside managed storage", str(ctx.exception))
 
     @patch("app.services.sandbox_build_service.get_active_packages_for_prompt", return_value={"python": [], "npm": []})
     def test_tool_runtime_prompt_includes_constrained_html_section(self, _mock_pkgs):
@@ -937,6 +1281,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -981,6 +1326,375 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_prewarms_chart_qc_document_runtime_files(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n"
+                "<<<PAGE 2>>>\n出院记录\n出院情况稳定。\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            mock_create_session.return_value = fake_session
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            result = run_tool_runtime_agent(
+                run_id="run-document-prewarm",
+                system_prompt="system",
+                user_input="请检查病历质控结果",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                },
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("/work/scan_summary.json", fake_session.files)
+        self.assertIn("/work/facts_contract_summary.json", fake_session.files)
+        self.assertIn("/work/field_check_summary.json", fake_session.files)
+        scan_summary = json.loads(fake_session.files["/work/scan_summary.json"])
+        contract_summary = json.loads(fake_session.files["/work/facts_contract_summary.json"])
+        field_check_summary = json.loads(fake_session.files["/work/field_check_summary.json"])
+        self.assertEqual(scan_summary["source_file"], "sample.parsed.txt")
+        self.assertGreater(scan_summary["sections_found"], 0)
+        self.assertEqual(contract_summary["contract_id"], "chart_qc_inpatient_v1")
+        self.assertIn("summary", field_check_summary)
+        self.assertTrue(any(path.startswith("/work/result_template_") for path in fake_session.files))
+        self.assertTrue(any(path.startswith("/work/section_") for path, _content, _append in fake_session.write_calls))
+        system_prompt = mock_call_llm.call_args.args[0][0]["content"]
+        self.assertIn("## 已预热运行文件", system_prompt)
+        self.assertIn("/work/scan_summary.json", system_prompt)
+        self.assertIn("/work/facts_contract_summary.json", system_prompt)
+        self.assertIn("/work/field_check_summary.json", system_prompt)
+        self.assertIn("result_template_", system_prompt)
+        self.assertIn("系统会自动校验并补全 `/output/report.md`", system_prompt)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_prewarms_rule_citation_registry_when_kb_references_exist(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n住院病案首页\n出院时间：\n",
+                encoding="utf-8",
+            )
+            (input_dir / "病历内涵质控规则.md").write_text(
+                "### 规则 0038：时间逻辑检查\n- **规则描述**：出院时间不能早于入院时间\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            mock_create_session.return_value = fake_session
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            result = run_tool_runtime_agent(
+                run_id="run-document-citation-prewarm",
+                system_prompt="system",
+                user_input="请检查病历质控结果",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                    "rule_citation_registry": {
+                        "指标13": [
+                            {
+                                "source_type": "rule_asset_source",
+                                "doc_title": "chart_qc_indicator_rules.xlsx",
+                                "quote_text": "二级护理/三级护理出院率",
+                            }
+                        ]
+                    },
+                },
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("/work/rule_citation_registry.json", fake_session.files)
+        registry = json.loads(fake_session.files["/work/rule_citation_registry.json"])
+        self.assertIn("规则0038", registry)
+        self.assertIn("指标13", registry)
+        system_prompt = mock_call_llm.call_args.args[0][0]["content"]
+        self.assertIn("/work/rule_citation_registry.json", system_prompt)
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_blocks_legacy_assemble_report_when_contract_prewarmed(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            fake_session.execute_command = MagicMock(return_value=(0, "ok", ""))
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-assemble-1",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps(
+                                    {"command": "python /skill/scripts/assemble_report.py --patient-name 张三"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-document-contract-block-legacy-assemble",
+                system_prompt="system",
+                user_input="请检查病历质控结果",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                },
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("tool_runtime_legacy_assemble_report_blocked", result["warnings"])
+        fake_session.execute_command.assert_not_called()
+        tool_message = mock_call_llm.call_args_list[1].args[0][-1]
+        self.assertIn("legacy assemble_report.py 被禁止执行", tool_message["content"])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_blocks_legacy_scan_structure_when_prewarmed(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        _mock_cleanup,
+        _mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=120,
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            fake_session.execute_command = MagicMock(return_value=(0, "ok", ""))
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-scan-1",
+                            "function": {
+                                "name": "execute_command",
+                                "arguments": json.dumps(
+                                    {"command": "python /skill/scripts/scan_structure.py /input/sample.parsed.txt"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-document-contract-block-legacy-scan",
+                system_prompt="system",
+                user_input="请检查病历质控结果",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                },
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("tool_runtime_legacy_scan_structure_blocked", result["warnings"])
+        fake_session.execute_command.assert_not_called()
+        tool_message = mock_call_llm.call_args_list[1].args[0][-1]
+        self.assertIn("legacy scan_structure.py 被禁止执行", tool_message["content"])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_auto_assembles_report_from_result_files(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession(
+                files={
+                    "/work/result_0.json": json.dumps(
+                        {
+                            "section_type": "入院记录",
+                            "items": [],
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            with patch(
+                "app.services.deep_agent_tool_runtime_service.assemble_document_report",
+                return_value={
+                    "merged_results": [],
+                    "warnings": [],
+                    "contract_validation": {
+                        "errors": [{"code": "missing_result_file", "message": "缺少必需结果文件"}],
+                        "warnings": [],
+                    },
+                    "report_markdown": "# 住院病历质控审核报告\n\nsample.parsed.txt\n",
+                },
+            ):
+                result = run_tool_runtime_agent(
+                    run_id="run-document-report-autofill",
+                    system_prompt="system",
+                    user_input="请检查病历质控结果",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4},
+                    version_meta={
+                        "bundle_root_path": "/bundle",
+                        "capability_type": "chart_qc",
+                        "applicable_review_type": "chart_qc_case_review",
+                    },
+                )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("/output/report.md", fake_session.files)
+        self.assertIn("质控审核报告", fake_session.files["/output/report.md"])
+        self.assertIn("sample.parsed.txt", fake_session.files["/output/report.md"])
+        self.assertIn("tool_runtime_document_result_contract_invalid", result["warnings"])
+        autofill_step = next(item for item in result["trace"]["steps"] if item.get("tool") == "document_report_autofill")
+        self.assertEqual(autofill_step["contract_error_count"], 1)
+        self.assertTrue(any(item["name"] == "report.md" for item in result["artifacts"]))
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
     def test_tool_runtime_write_file_supports_append(
         self,
         mock_settings,
@@ -999,6 +1713,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1096,6 +1811,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1164,7 +1880,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 8},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -1211,6 +1927,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1295,7 +2012,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 8},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -1340,6 +2057,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1438,7 +2156,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 9},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -1478,6 +2196,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1546,6 +2265,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1643,6 +2363,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
             mock_settings.return_value = SimpleNamespace(
                 sandbox_image="skill-runtime:latest",
                 sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
                 sandbox_staged_dir=staged_root,
             )
             mock_stage_input.return_value = input_dir
@@ -1694,7 +2415,7 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 bound_files=[],
                 agent_policy={"max_steps": 8},
                 version_meta={"bundle_root_path": str(bundle_root)},
-                runtime_files=[{"stored_path": str(pptx_path), "original_name": "history.pptx"}],
+                runtime_files=[{"runtime_path": str(pptx_path), "original_name": "history.pptx"}],
             )
 
         self.assertEqual(result["output"], "html complete")
@@ -1863,6 +2584,21 @@ class TestSchemaValidation(unittest.TestCase):
         self.assertEqual(req.runtime_mode, "default")
         self.assertIsNone(req.agent_policy)
 
+    def test_create_skill_version_request_accepts_platform_authoring_fields(self):
+        from app.schemas.skills import CreateSkillVersionRequest
+
+        req = CreateSkillVersionRequest(
+            version_label="v1",
+            section_schema={"sections": []},
+            facts_contract={"required_facts": ["chief_complaint"]},
+            report_template={"sections": [{"key": "summary"}]},
+            authoring_meta={"checkpoints": ["draft"]},
+        )
+        self.assertEqual(req.section_schema, {"sections": []})
+        self.assertEqual(req.facts_contract, {"required_facts": ["chief_complaint"]})
+        self.assertEqual(req.report_template, {"sections": [{"key": "summary"}]})
+        self.assertEqual(req.authoring_meta, {"checkpoints": ["draft"]})
+
     def test_create_skill_request_has_no_runtime_mode(self):
         from app.schemas.skills import CreateSkillRequest
 
@@ -1980,6 +2716,342 @@ class TestCreateVersionRuntimeMode(unittest.TestCase):
         self.assertIn("runtime_mode", insert_sql)
         self.assertIn("agent_policy_json", insert_sql)
 
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_platform_fields_carry_forward_when_omitted(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {
+                "skill_id": "sk-1",
+                "execution_profile": "medical_strict",
+                "skill_scope": "case",
+            },
+            {
+                "execution_protocol": "code_block_v1",
+                "bundle_root_path": None,
+            },
+            {
+                "section_schema_json": dumps_json({"sections": [{"code": "admission_note"}]}),
+                "facts_contract_json": dumps_json({"required_facts": ["chief_complaint"]}),
+                "report_template_json": dumps_json({"sections": [{"key": "summary"}]}),
+                "authoring_meta_json": dumps_json({"checkpoints": ["draft"]}),
+            },
+        ]
+
+        create_skill_version(
+            _mock_conn(),
+            "sk-1",
+            {"version_label": "v1"},
+        )
+
+        params = mock_exec.call_args[0][2]
+        self.assertEqual(json.loads(params[9]), {"sections": [{"code": "admission_note"}]})
+        self.assertEqual(json.loads(params[10]), {"required_facts": ["chief_complaint"]})
+        self.assertEqual(json.loads(params[11]), {"sections": [{"key": "summary"}]})
+        self.assertEqual(json.loads(params[12]), {"checkpoints": ["draft"]})
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_platform_fields_preserve_explicit_empty_object_over_carry_forward(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {
+                "skill_id": "sk-1",
+                "execution_profile": "medical_strict",
+                "skill_scope": "case",
+            },
+            {
+                "execution_protocol": "code_block_v1",
+                "bundle_root_path": None,
+            },
+            {
+                "section_schema_json": dumps_json({"sections": [{"code": "admission_note"}]}),
+                "facts_contract_json": dumps_json({"required_facts": ["chief_complaint"]}),
+                "report_template_json": dumps_json({"sections": [{"key": "summary"}]}),
+                "authoring_meta_json": dumps_json({"checkpoints": ["draft"]}),
+            },
+        ]
+
+        create_skill_version(
+            _mock_conn(),
+            "sk-1",
+            {
+                "version_label": "v1",
+                "section_schema": {},
+                "report_template": {},
+            },
+        )
+
+        params = mock_exec.call_args[0][2]
+        self.assertEqual(json.loads(params[9]), {})
+        self.assertEqual(json.loads(params[11]), {})
+        self.assertEqual(json.loads(params[10]), {"required_facts": ["chief_complaint"]})
+        self.assertEqual(json.loads(params[12]), {"checkpoints": ["draft"]})
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_non_compilation_edits_carry_forward_previous_compiled_dsl(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {
+                "skill_id": "sk-1",
+                "execution_profile": "medical_strict",
+                "skill_scope": "case",
+                "capability_type": "chart_qc",
+                "applicable_review_type": "chart_qc_case_review",
+            },
+            {
+                "execution_protocol": "code_block_v1",
+                "bundle_root_path": None,
+            },
+            {
+                "section_schema_json": dumps_json({"sections": [{"code": "admission_note"}]}),
+                "facts_contract_json": dumps_json({"required_facts": ["chief_complaint"]}),
+                "report_template_json": dumps_json({"sections": [{"key": "summary"}]}),
+                "authoring_meta_json": dumps_json({"compat_mode": "legacy_chart_qc_defaults"}),
+                "input_schema_json": dumps_json({"source": "prompt_editor", "fields": []}),
+                "output_schema_json": dumps_json(
+                    {"source": "prompt_editor", "model_config": {"model": "", "temperature": 0.7, "max_tokens": 4096}}
+                ),
+                "skill_config_json": dumps_json(
+                    {
+                        "run_contract": {
+                            "needs_case": True,
+                            "supports_case_upload": True,
+                            "needs_data_source": False,
+                            "needs_kb_selector": True,
+                            "needs_rule_selector": True,
+                        },
+                        "required_case_views": [],
+                        "required_assets": [],
+                        "derived_views": {
+                            "enabled": False,
+                            "optional_views": [],
+                            "required_local_views": [],
+                            "persistence": "run_local",
+                        },
+                    }
+                ),
+                "rule_templates_json": dumps_json([]),
+                "risk_mapping_rules_json": dumps_json([]),
+                "compiled_dsl_json": dumps_json({"rules": [{"rule_id": "seed_chart_qc_overview"}]}),
+                "validation_result": "pass",
+                "validation_messages_json": dumps_json([]),
+                "logic_notes": "same prompt",
+                "runtime_mode": "default",
+            },
+        ]
+
+        create_skill_version(
+            _mock_conn(),
+            "sk-1",
+            {
+                "version_label": "v1",
+                "logic_notes": "same prompt",
+                "input_schema": {"source": "prompt_editor", "fields": []},
+                "output_schema": {
+                    "source": "prompt_editor",
+                    "model_config": {"model": "", "temperature": 0.7, "max_tokens": 4096},
+                },
+                "skill_config": {
+                    "run_contract": {
+                        "needs_case": True,
+                        "supports_case_upload": True,
+                        "needs_data_source": False,
+                        "needs_kb_selector": True,
+                        "needs_rule_selector": True,
+                    },
+                    "required_case_views": [],
+                    "required_assets": [],
+                    "derived_views": {
+                        "enabled": False,
+                        "optional_views": [],
+                        "required_local_views": [],
+                        "persistence": "run_local",
+                    },
+                },
+                "authoring_meta": {"compat_mode": "new-mode"},
+            },
+        )
+
+        params = mock_exec.call_args[0][2]
+        self.assertEqual(json.loads(params[16]), {"rules": [{"rule_id": "seed_chart_qc_overview"}]})
+        self.assertEqual(params[17], "pass")
+        self.assertEqual(json.loads(params[18]), [])
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_non_compilation_edits_fall_back_to_latest_non_empty_compiled_dsl(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {
+                "skill_id": "sk-1",
+                "execution_profile": "medical_strict",
+                "skill_scope": "case",
+                "capability_type": "chart_qc",
+                "applicable_review_type": "chart_qc_case_review",
+            },
+            {
+                "execution_protocol": "code_block_v1",
+                "bundle_root_path": None,
+            },
+            {
+                "section_schema_json": dumps_json({"sections": [{"code": "admission_note"}]}),
+                "facts_contract_json": dumps_json({"required_facts": ["chief_complaint"]}),
+                "report_template_json": dumps_json({"sections": [{"key": "summary"}]}),
+                "authoring_meta_json": dumps_json({"compat_mode": "legacy_chart_qc_defaults"}),
+                "input_schema_json": dumps_json({"source": "prompt_editor", "fields": []}),
+                "output_schema_json": dumps_json(
+                    {"source": "prompt_editor", "model_config": {"model": "", "temperature": 0.7, "max_tokens": 4096}}
+                ),
+                "skill_config_json": dumps_json(
+                    {
+                        "run_contract": {
+                            "needs_case": True,
+                            "supports_case_upload": True,
+                            "needs_data_source": False,
+                            "needs_kb_selector": True,
+                            "needs_rule_selector": True,
+                        },
+                        "required_case_views": [],
+                        "required_assets": [],
+                        "derived_views": {
+                            "enabled": False,
+                            "optional_views": [],
+                            "required_local_views": [],
+                            "persistence": "run_local",
+                        },
+                    }
+                ),
+                "rule_templates_json": dumps_json([]),
+                "risk_mapping_rules_json": dumps_json([]),
+                "compiled_dsl_json": dumps_json({}),
+                "validation_result": "warn",
+                "validation_messages_json": dumps_json(["not compiled"]),
+                "logic_notes": "same prompt",
+                "runtime_mode": "default",
+            },
+            {
+                "input_schema_json": dumps_json({"source": "prompt_editor", "fields": []}),
+                "output_schema_json": dumps_json(
+                    {"source": "prompt_editor", "model_config": {"model": "", "temperature": 0.7, "max_tokens": 4096}}
+                ),
+                "skill_config_json": dumps_json(
+                    {
+                        "run_contract": {
+                            "needs_case": True,
+                            "supports_case_upload": True,
+                            "needs_data_source": False,
+                            "needs_kb_selector": True,
+                            "needs_rule_selector": True,
+                        },
+                        "required_case_views": [],
+                        "required_assets": [],
+                        "derived_views": {
+                            "enabled": False,
+                            "optional_views": [],
+                            "required_local_views": [],
+                            "persistence": "run_local",
+                        },
+                    }
+                ),
+                "rule_templates_json": dumps_json([]),
+                "risk_mapping_rules_json": dumps_json([]),
+                "compiled_dsl_json": dumps_json({"rules": [{"rule_id": "seed_chart_qc_overview"}]}),
+                "validation_result": "pass",
+                "validation_messages_json": dumps_json([]),
+                "logic_notes": "same prompt",
+                "runtime_mode": "default",
+            },
+        ]
+
+        create_skill_version(
+            _mock_conn(),
+            "sk-1",
+            {
+                "version_label": "v1",
+                "logic_notes": "same prompt",
+                "input_schema": {"source": "prompt_editor", "fields": []},
+                "output_schema": {
+                    "source": "prompt_editor",
+                    "model_config": {"model": "", "temperature": 0.7, "max_tokens": 4096},
+                },
+                "skill_config": {
+                    "run_contract": {
+                        "needs_case": True,
+                        "supports_case_upload": True,
+                        "needs_data_source": False,
+                        "needs_kb_selector": True,
+                        "needs_rule_selector": True,
+                    },
+                    "required_case_views": [],
+                    "required_assets": [],
+                    "derived_views": {
+                        "enabled": False,
+                        "optional_views": [],
+                        "required_local_views": [],
+                        "persistence": "run_local",
+                    },
+                },
+                "authoring_meta": {"compat_mode": "new-mode"},
+            },
+        )
+
+        params = mock_exec.call_args[0][2]
+        self.assertEqual(json.loads(params[16]), {"rules": [{"rule_id": "seed_chart_qc_overview"}]})
+        self.assertEqual(params[17], "pass")
+        self.assertEqual(json.loads(params[18]), [])
+
+    @patch(f"{_SKILL_SVC}.fetch_one")
+    @patch(f"{_SKILL_SVC}.execute")
+    def test_chart_qc_defaults_backfill_when_previous_platform_fields_missing(self, mock_exec, mock_fetch):
+        from app.services.skill_service import create_skill_version
+
+        mock_fetch.side_effect = [
+            {
+                "skill_id": "sk-1",
+                "execution_profile": "general_flexible",
+                "skill_scope": "case",
+                "capability_type": "chart_qc",
+                "applicable_review_type": "chart_qc_case_review",
+            },
+            {
+                "execution_protocol": "tool_runtime_v1",
+                "bundle_root_path": "/tmp/bundle",
+            },
+            {
+                "section_schema_json": None,
+                "facts_contract_json": None,
+                "report_template_json": None,
+                "authoring_meta_json": None,
+            },
+            {
+                "output_schema_json": json.dumps({}),
+                "logic_notes": "",
+            },
+        ]
+
+        create_skill_version(
+            _mock_conn(),
+            "sk-1",
+            {
+                "version_label": "v1",
+                "runtime_mode": "deep_agent",
+                "logic_notes": "# 病历质控",
+                "agent_policy": {"max_steps": 12},
+            },
+        )
+
+        params = mock_exec.call_args[0][2]
+        self.assertEqual(json.loads(params[9])["schema_id"], "inpatient_cn_base_v1")
+        self.assertEqual(json.loads(params[10])["contract_id"], "chart_qc_inpatient_v1")
+        self.assertEqual(json.loads(params[11])["template_id"], "chart_qc_inpatient_v1")
+        self.assertEqual(json.loads(params[12])["compat_mode"], "legacy_chart_qc_defaults")
+
 
 # ─── 14. Warnings persistence ─────────────────────────────────────────
 
@@ -2022,6 +3094,39 @@ class TestWarningsPersistence(unittest.TestCase):
         self.assertTrue(len(update_calls) >= 1)
         self.assertTrue(any("warnings_json" in c[0][1] for c in update_calls))
 
+    @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "artifacts": [], "warnings": ["tool_warning"]})
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
+    @patch(f"{_SVC}._resolve_runtime_files_with_warnings", return_value=([{"file_id": "good-file", "stored_path": "/tmp/good.txt"}], ["runtime_file_skipped:bad-file(FILE_MISSING)"]))
+    def test_sync_run_surfaces_runtime_file_warnings(
+        self,
+        mock_resolve_runtime_files,
+        mock_build_tools,
+        mock_execute_default,
+    ):
+        from app.services.general_task_service import run_skill_sync
+
+        conn = _mock_conn()
+        version = {
+            "skill_version_id": "sv-1",
+            "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "logic_notes": "prompt",
+            "output_schema_json": None,
+            "clinical_intent": None,
+            "skill_md_path": None,
+        }
+
+        result = run_skill_sync(
+            conn,
+            skill_id="sk-1",
+            version=version,
+            input_text="test",
+            runtime_file_ids=["good-file", "bad-file"],
+        )
+
+        self.assertIn("tool_warning", result["warnings"])
+        self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", result["warnings"])
+
     def test_get_general_task_reads_warnings(self):
         """get_general_task() parses warnings_json from DB row."""
         from app.services.general_task_service import get_general_task
@@ -2061,6 +3166,111 @@ class TestWarningsPersistence(unittest.TestCase):
 
         self.assertEqual(result["warnings"], [])
 
+    @patch(f"{_SVC}.build_general_run_trace_payload", return_value={})
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.get_conn")
+    @patch(f"{_SVC}._enrich_version_with_skill_metadata", side_effect=lambda conn, version, skill_id=None: version)
+    @patch(
+        f"{_SVC}._resolve_runtime_files_with_warnings",
+        return_value=([{"file_id": "good-file", "stored_path": "/tmp/good.txt"}], ["runtime_file_skipped:bad-file(FILE_MISSING)"]),
+    )
+    @patch(
+        f"{_SVC}._execute_workflow",
+        return_value={"output": "ok", "status": "success", "warnings": ["workflow_warning"], "workflow_trace": []},
+    )
+    def test_background_workflow_persists_runtime_file_warnings(
+        self,
+        mock_execute_workflow,
+        mock_resolve_runtime_files,
+        mock_enrich,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_execute,
+        mock_append_event,
+        mock_build_trace,
+    ):
+        from app.services.general_task_service import _run_task
+
+        conn = _mock_conn()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        ctx.__exit__.return_value = False
+        mock_get_conn.return_value = ctx
+        mock_fetch_one.return_value = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": json.dumps(["good-file", "bad-file"]),
+            "user_id": "u1",
+            "caller_is_admin": 0,
+            "file_role_context_snapshot": "",
+        }
+        version = {
+            "skill_id": "sk-1",
+            "runtime_mode": "workflow",
+            "compiled_dsl_json": "{}",
+        }
+
+        _run_task("run-1", {"input_text": "hello", "safe_mode": False}, version)
+
+        self.assertEqual(mock_execute_workflow.call_args.kwargs["runtime_file_ids"], ["good-file"])
+        update_calls = [c for c in mock_execute.call_args_list if "UPDATE general_runs" in c.args[1]]
+        warnings_json = update_calls[-1].args[2][9]
+        self.assertIn("workflow_warning", json.loads(warnings_json))
+        self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", json.loads(warnings_json))
+
+    @patch(f"{_SVC}.build_general_run_trace_payload", return_value={})
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.get_conn")
+    @patch(f"{_SVC}._enrich_version_with_skill_metadata", side_effect=lambda conn, version, skill_id=None: version)
+    @patch(
+        f"{_SVC}._resolve_runtime_files_with_warnings",
+        return_value=([{"file_id": "good-file", "stored_path": "/tmp/good.txt"}], ["runtime_file_skipped:bad-file(FILE_MISSING)"]),
+    )
+    @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "status": "success", "warnings": ["tool_warning"]})
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, []))
+    def test_background_default_persists_runtime_file_warnings(
+        self,
+        mock_build_tools,
+        mock_execute_default,
+        mock_resolve_runtime_files,
+        mock_enrich,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_execute,
+        mock_append_event,
+        mock_build_trace,
+    ):
+        from app.services.general_task_service import _run_task
+
+        conn = _mock_conn()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        ctx.__exit__.return_value = False
+        mock_get_conn.return_value = ctx
+        mock_fetch_one.return_value = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": json.dumps(["good-file", "bad-file"]),
+            "user_id": "u1",
+            "caller_is_admin": 0,
+            "file_role_context_snapshot": "",
+        }
+        version = {
+            "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "compiled_dsl_json": None,
+        }
+
+        _run_task("run-2", {"input_text": "hello", "options": {}}, version)
+
+        self.assertEqual(mock_build_tools.call_args.kwargs["runtime_files"], [{"file_id": "good-file", "stored_path": "/tmp/good.txt"}])
+        update_calls = [c for c in mock_execute.call_args_list if "UPDATE general_runs" in c.args[1]]
+        warnings_json = update_calls[-1].args[2][9]
+        self.assertIn("tool_warning", json.loads(warnings_json))
+        self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", json.loads(warnings_json))
+
 
 # ─── 15. Caller identity propagation ─────────────────────────────────
 
@@ -2097,6 +3307,7 @@ class TestCallerIdentityPropagation(unittest.TestCase):
         # Verify resolve_bound_files was called with caller context
         mock_resolve.assert_called_once_with(
             unittest.mock.ANY, "sk-1", user_id="caller-u1", is_admin=True,
+            selected_doc_ids=[], selected_collection_ids=[],
         )
 
 
@@ -2613,6 +3824,17 @@ class TestToHostPath(unittest.TestCase):
 class TestRuntimeFilesStaging(unittest.TestCase):
     """Tests for runtime_files parameter in stage_input_files."""
 
+    def test_runtime_input_display_name_falls_back_to_storage_key(self):
+        from app.services.general_agent_runtime_service import _runtime_input_display_name
+
+        name = _runtime_input_display_name({
+            "storage_key": "uploads/runtime/report.pdf",
+            "stored_path": None,
+            "original_name": None,
+        })
+
+        self.assertEqual(name, "report.pdf")
+
     def test_runtime_files_staged_alongside_bound(self):
         """Runtime files are copied to the same input dir as bound files."""
         from app.services.general_agent_runtime_service import stage_input_files
@@ -2689,6 +3911,43 @@ class TestRuntimeFilesStaging(unittest.TestCase):
         finally:
             shutil.rmtree(tmpdir)
 
+    def test_export_parsed_text_for_pdfs_prefers_storage_key_suffix(self):
+        """PDF sidecar export should still trigger when only storage_key carries the suffix."""
+        from app.services.general_agent_runtime_service import _export_parsed_text_for_pdfs
+
+        tmpdir = tempfile.mkdtemp()
+        try:
+            staged_dir = Path(tmpdir)
+            runtime_files = [
+                {
+                    "file_id": "f1",
+                    "stored_path": "/tmp/runtime-upload.bin",
+                    "storage_key": "uploads/f1.pdf",
+                    "original_name": None,
+                    "_staged_name": "report.bin",
+                },
+            ]
+            mock_conn = MagicMock()
+            mock_ctx = MagicMock()
+            mock_ctx.__enter__.return_value = mock_conn
+            mock_ctx.__exit__.return_value = False
+
+            with patch("app.core.database.get_conn", return_value=mock_ctx), \
+                 patch("app.core.database.fetch_one", return_value={"doc_id": "doc-1"}), \
+                 patch(
+                     "app.core.database.fetch_all",
+                     return_value=[{"page_no": 1, "chunk_text": "PDF page text"}],
+                 ), \
+                 patch("app.services.general_task_service._clean_ocr_html", side_effect=lambda text: text):
+                _export_parsed_text_for_pdfs(staged_dir, runtime_files)
+
+            parsed_path = staged_dir / "report.parsed.txt"
+            self.assertTrue(parsed_path.exists())
+            self.assertIn("<<<PAGE 1>>>", parsed_path.read_text(encoding="utf-8"))
+            self.assertIn("PDF page text", parsed_path.read_text(encoding="utf-8"))
+        finally:
+            shutil.rmtree(tmpdir)
+
 
 # ─── _resolve_runtime_files tests ────────────────────────────────────
 
@@ -2703,7 +3962,7 @@ class TestResolveRuntimeFiles(unittest.TestCase):
             {"file_id": "f1", "stored_path": "/old/storage/uploads/a.csv", "original_name": "a.csv"},
         ]
 
-        with patch("app.core.config.normalize_stored_path", side_effect=lambda p: p.replace("/old/storage", "/new/storage")):
+        with patch("app.core.storage.normalize_stored_path", side_effect=lambda p: p.replace("/old/storage", "/new/storage")):
             result = _resolve_runtime_files(MagicMock(), ["f1"], "user1")
 
         self.assertEqual(len(result), 1)
@@ -2742,6 +4001,101 @@ class TestResolveRuntimeFiles(unittest.TestCase):
             _resolve_runtime_files(MagicMock(), ["missing-file"], "user1")
 
         self.assertIn("file_id not found: missing-file", str(ctx.exception))
+
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_unavailable_file_raises_clear_error(self, mock_fetch, mock_require_local_path):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _resolve_runtime_files
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "virtual-file",
+                "stored_path": None,
+                "storage_backend": "virtual",
+                "storage_key": None,
+                "original_name": "sentinel.txt",
+            },
+        ]
+        mock_require_local_path.side_effect = FileResolverError("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_files(MagicMock(), ["virtual-file"], "user1")
+
+        self.assertIn("file_id unavailable: virtual-file", str(ctx.exception))
+        self.assertIn("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT", str(ctx.exception))
+
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_skips_unavailable_file_when_others_are_usable(self, mock_fetch, mock_require_local_path):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _resolve_runtime_files
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "good-file",
+                "stored_path": "/old/storage/uploads/good.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/good.txt",
+                "original_name": "good.txt",
+            },
+            {
+                "file_id": "virtual-file",
+                "stored_path": None,
+                "storage_backend": "virtual",
+                "storage_key": None,
+                "original_name": "sentinel.txt",
+            },
+        ]
+
+        def _fake_require_local_path(file_row):
+            if file_row["file_id"] == "virtual-file":
+                raise FileResolverError("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+            return Path("/resolved/good.txt")
+
+        mock_require_local_path.side_effect = _fake_require_local_path
+
+        with self.assertLogs("app.services.general_task_service", level="WARNING") as logs:
+            result = _resolve_runtime_files(MagicMock(), ["good-file", "virtual-file"], "user1")
+
+        self.assertEqual([item["file_id"] for item in result], ["good-file"])
+        self.assertEqual(result[0]["stored_path"], "/resolved/good.txt")
+        self.assertTrue(any("virtual-file" in line for line in logs.output))
+
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_with_warnings_returns_skipped_diagnostics(self, mock_fetch, mock_require_local_path):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _resolve_runtime_files_with_warnings
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "good-file",
+                "stored_path": "/old/storage/uploads/good.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/good.txt",
+                "original_name": "good.txt",
+            },
+            {
+                "file_id": "virtual-file",
+                "stored_path": None,
+                "storage_backend": "virtual",
+                "storage_key": None,
+                "original_name": "sentinel.txt",
+            },
+        ]
+
+        def _fake_require_local_path(file_row):
+            if file_row["file_id"] == "virtual-file":
+                raise FileResolverError("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+            return Path("/resolved/good.txt")
+
+        mock_require_local_path.side_effect = _fake_require_local_path
+
+        rows, warnings = _resolve_runtime_files_with_warnings(MagicMock(), ["good-file", "virtual-file"], "user1")
+
+        self.assertEqual([item["file_id"] for item in rows], ["good-file"])
+        self.assertIn("runtime_file_skipped:virtual-file(VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT)", warnings)
 
 
 # ─── 22. Phase 0: ReAct loop + DeepAgentError ──────────────────────────
@@ -3082,6 +4436,347 @@ class TestReActLoop(unittest.TestCase):
         self.assertIn("请直接用文字回答", observation)
         self.assertNotIn("继续执行下一步", observation)
         self.assertFalse(result["trace"]["planning_enabled"])
+
+
+class TestCodeBlockDocumentRuntimeBridge(unittest.TestCase):
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_code_block_runtime_prewarms_chart_qc_document_files(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n"
+                "<<<PAGE 2>>>\n出院记录\n出院情况稳定。\n",
+                encoding="utf-8",
+            )
+            mock_settings_fn.return_value = MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=30,
+                sandbox_staged_dir=str(staged_root),
+                storage_root=str(staged_root / "storage"),
+                sandbox_host_storage_root="",
+                deep_agent_planning=True,
+                deep_agent_context_compression=False,
+            )
+            mock_stage.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession()
+
+            captured = []
+
+            def mock_llm(messages, **kwargs):
+                captured.append(messages[:])
+                return "最终结果"
+
+            with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+                 patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=fake_session), \
+                 patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+                result = run_deep_agent(
+                    run_id="r-codeblock-prewarm",
+                    system_prompt="你是病历质控助手",
+                    user_input="请检查病历",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "allow_code_execution": True},
+                    version_meta={
+                        "capability_type": "chart_qc",
+                        "applicable_review_type": "chart_qc_case_review",
+                    },
+                )
+
+        self.assertEqual(result["output"], "最终结果")
+        self.assertIn("/work/scan_summary.json", fake_session.files)
+        self.assertIn("/work/facts_contract_summary.json", fake_session.files)
+        self.assertIn("/work/field_check_summary.json", fake_session.files)
+        scan_summary = json.loads(fake_session.files["/work/scan_summary.json"])
+        contract_summary = json.loads(fake_session.files["/work/facts_contract_summary.json"])
+        field_check_summary = json.loads(fake_session.files["/work/field_check_summary.json"])
+        self.assertEqual(scan_summary["source_file"], "sample.parsed.txt")
+        self.assertGreater(scan_summary["sections_found"], 0)
+        self.assertEqual(contract_summary["contract_id"], "chart_qc_inpatient_v1")
+        self.assertIn("summary", field_check_summary)
+        self.assertTrue(any(path.startswith("/work/result_template_") for path in fake_session.files))
+        self.assertTrue(any(path.startswith("/work/section_") for path, _content, _append in fake_session.write_calls))
+        self.assertIn("## 已预热运行文件", captured[0][0]["content"])
+        self.assertIn("/work/scan_summary.json", captured[0][0]["content"])
+        self.assertIn("/work/facts_contract_summary.json", captured[0][0]["content"])
+        self.assertIn("/work/field_check_summary.json", captured[0][0]["content"])
+        self.assertIn("result_template_", captured[0][0]["content"])
+        self.assertIn("系统会自动校验并补全 `/output/report.md`", captured[0][0]["content"])
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_code_block_runtime_prewarms_rule_citation_registry_when_kb_references_exist(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n住院病案首页\n出院时间：\n",
+                encoding="utf-8",
+            )
+            (input_dir / "病历内涵质控规则.md").write_text(
+                "### 规则 0038：时间逻辑检查\n- **规则描述**：出院时间不能早于入院时间\n",
+                encoding="utf-8",
+            )
+            mock_settings_fn.return_value = MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=30,
+                sandbox_staged_dir=str(staged_root),
+                storage_root=str(staged_root / "storage"),
+                sandbox_host_storage_root="",
+                deep_agent_planning=True,
+                deep_agent_context_compression=False,
+            )
+            mock_stage.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession()
+
+            captured = []
+
+            def mock_llm(messages, **kwargs):
+                captured.append(messages[:])
+                return "最终结果"
+
+            with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+                 patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=fake_session), \
+                 patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+                result = run_deep_agent(
+                    run_id="r-codeblock-citation-prewarm",
+                    system_prompt="你是病历质控助手",
+                    user_input="请检查病历",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "allow_code_execution": True},
+                    version_meta={
+                        "capability_type": "chart_qc",
+                        "applicable_review_type": "chart_qc_case_review",
+                        "rule_citation_registry": {
+                            "指标13": [
+                                {
+                                    "source_type": "rule_asset_source",
+                                    "doc_title": "chart_qc_indicator_rules.xlsx",
+                                    "quote_text": "二级护理/三级护理出院率",
+                                }
+                            ]
+                        },
+                    },
+                )
+
+        self.assertEqual(result["output"], "最终结果")
+        self.assertIn("/work/rule_citation_registry.json", fake_session.files)
+        registry = json.loads(fake_session.files["/work/rule_citation_registry.json"])
+        self.assertIn("规则0038", registry)
+        self.assertIn("指标13", registry)
+        self.assertIn("/work/rule_citation_registry.json", captured[0][0]["content"])
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_code_block_runtime_blocks_legacy_assemble_report_when_contract_prewarmed(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings_fn.return_value = MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=30,
+                sandbox_staged_dir=str(staged_root),
+                storage_root=str(staged_root / "storage"),
+                sandbox_host_storage_root="",
+                deep_agent_planning=True,
+                deep_agent_context_compression=False,
+            )
+            mock_stage.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession()
+            fake_session.execute_command = MagicMock(return_value=(0, "", ""))
+
+            responses = iter(
+                [
+                    "```bash\npython /skill/scripts/assemble_report.py --patient-name 张三\n```",
+                    "最终结果",
+                ]
+            )
+
+            def mock_llm(_messages, **_kwargs):
+                return next(responses)
+
+            with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+                 patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=fake_session), \
+                 patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+                result = run_deep_agent(
+                    run_id="r-codeblock-block-legacy-assemble",
+                    system_prompt="你是病历质控助手",
+                    user_input="请检查病历",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "allow_code_execution": True},
+                    version_meta={
+                        "capability_type": "chart_qc",
+                        "applicable_review_type": "chart_qc_case_review",
+                    },
+                )
+
+        self.assertEqual(result["output"], "最终结果")
+        self.assertIn("code_block_legacy_assemble_report_blocked", result["warnings"])
+        fake_session.execute_command.assert_not_called()
+        blocked_step = next(item for item in result["trace"]["steps"] if item.get("tool") == "blocked_legacy_assemble_report")
+        self.assertEqual(blocked_step["language"], "bash")
+
+    def test_code_block_runtime_blocks_legacy_scan_structure_when_prewarmed(self):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            fake_session = _FakeToolRuntimeSession()
+            responses = iter(
+                [
+                    "```bash\npython /skill/scripts/scan_structure.py /input/sample.parsed.txt\n```",
+                    "最终结果",
+                ]
+            )
+
+            def mock_llm(_messages, **_kwargs):
+                return next(responses)
+
+            with patch("app.services.general_agent_runtime_service.get_settings", return_value=MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=30,
+                sandbox_staged_dir=str(staged_root),
+                storage_root=str(staged_root / "storage"),
+                sandbox_host_storage_root="",
+                deep_agent_planning=True,
+                deep_agent_context_compression=False,
+            )), \
+                 patch("app.services.general_agent_runtime_service.stage_input_files", return_value=input_dir), \
+                 patch("app.services.general_agent_runtime_service.cleanup_staged_dir"), \
+                 patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+                 patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=fake_session), \
+                 patch("app.services.general_task_service.call_llm_raw_messages", side_effect=mock_llm):
+                result = run_deep_agent(
+                    run_id="r-codeblock-block-legacy-scan",
+                    system_prompt="你是病历质控助手",
+                    user_input="请检查病历",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "allow_code_execution": True},
+                    version_meta={
+                        "capability_type": "chart_qc",
+                        "applicable_review_type": "chart_qc_case_review",
+                    },
+                )
+
+        self.assertEqual(result["output"], "最终结果")
+        self.assertIn("code_block_legacy_scan_structure_blocked", result["warnings"])
+        self.assertEqual(fake_session.command_calls, [])
+        blocked_step = next(item for item in result["trace"]["steps"] if item.get("tool") == "blocked_legacy_scan_structure")
+        self.assertEqual(blocked_step["language"], "bash")
+
+    @patch(f"{_AGENT_SVC}.cleanup_staged_dir")
+    @patch(f"{_AGENT_SVC}.stage_input_files")
+    @patch(f"{_AGENT_SVC}.get_settings")
+    def test_code_block_runtime_auto_assembles_report_from_result_files(
+        self,
+        mock_settings_fn,
+        mock_stage,
+        mock_cleanup,
+    ):
+        from app.services.general_agent_runtime_service import run_deep_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings_fn.return_value = MagicMock(
+                sandbox_image="python:3.11-slim",
+                sandbox_timeout_seconds=30,
+                sandbox_staged_dir=str(staged_root),
+                storage_root=str(staged_root / "storage"),
+                sandbox_host_storage_root="",
+                deep_agent_planning=True,
+                deep_agent_context_compression=False,
+            )
+            mock_stage.return_value = input_dir
+            fake_session = _FakeToolRuntimeSession(
+                files={
+                    "/work/result_0.json": json.dumps(
+                        {
+                            "section_type": "入院记录",
+                            "items": [],
+                        },
+                        ensure_ascii=False,
+                    )
+                }
+            )
+
+            with patch("app.services.sandbox_backend_adapter.resolve_effective_backend", return_value="docker"), \
+                 patch("app.services.sandbox_backend_adapter.DockerSandboxSession", return_value=fake_session), \
+                 patch("app.services.general_task_service.call_llm_raw_messages", return_value="最终结果"), \
+                 patch(
+                     "app.services.document_report_service.assemble_document_report",
+                     return_value={
+                         "merged_results": [],
+                         "warnings": [],
+                         "contract_validation": {
+                             "errors": [{"code": "missing_result_file", "message": "缺少必需结果文件"}],
+                             "warnings": [],
+                         },
+                         "report_markdown": "# 住院病历质控审核报告\n",
+                     },
+                 ):
+                result = run_deep_agent(
+                    run_id="r-codeblock-report",
+                    system_prompt="你是病历质控助手",
+                    user_input="请检查病历",
+                    bound_files=[],
+                    agent_policy={"max_steps": 4, "allow_code_execution": True},
+                    version_meta={
+                        "capability_type": "chart_qc",
+                        "applicable_review_type": "chart_qc_case_review",
+                    },
+                )
+
+        self.assertEqual(result["output"], "最终结果")
+        self.assertIn("/output/report.md", fake_session.files)
+        self.assertIn("质控审核报告", fake_session.files["/output/report.md"])
+        self.assertIn("document_result_contract_invalid", result["warnings"])
+        autofill_step = next(item for item in result["trace"]["steps"] if item.get("tool") == "document_report_autofill")
+        self.assertEqual(autofill_step["contract_error_count"], 1)
+        self.assertTrue(any(item["name"] == "report.md" for item in result["artifacts"]))
 
 
 if __name__ == "__main__":

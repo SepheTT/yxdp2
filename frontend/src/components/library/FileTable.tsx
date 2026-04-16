@@ -26,6 +26,7 @@ import { DataTablePagination } from "@/components/ui/data-table-pagination";
 import { toast } from "sonner";
 import type { LibraryFile, LibraryFileCategory, LibraryFileQuery } from "@/lib/api";
 import { listLibraryFiles } from "@/lib/api";
+import { getStorageBackendLabel, getStorageStatusMeta } from "@/components/library/storage-status";
 
 type FileTableProps = {
   category?: LibraryFileCategory;
@@ -33,6 +34,7 @@ type FileTableProps = {
   scope: string | null;
   selectedFileId: string | null;
   onSelectFile: (file: LibraryFile) => void;
+  initialSearchText?: string;
   refreshKey: number;
 };
 
@@ -54,6 +56,7 @@ export default function FileTable({
   scope,
   selectedFileId,
   onSelectFile,
+  initialSearchText,
   refreshKey,
 }: FileTableProps) {
   const [files, setFiles] = useState<LibraryFile[]>([]);
@@ -61,10 +64,14 @@ export default function FileTable({
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [loading, setLoading] = useState(false);
-  const [searchText, setSearchText] = useState("");
-  const [lifecycleFilter, setLifecycleFilter] = useState<string | undefined>(undefined);
+  const [searchText, setSearchText] = useState(initialSearchText ?? "");
+  const [lifecycleFilter, setLifecycleFilter] = useState<string>("active");
   const [indexFilter, setIndexFilter] = useState<string | undefined>(undefined);
   const [docTypeFilter, setDocTypeFilter] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    setSearchText(initialSearchText ?? "");
+  }, [initialSearchText]);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
@@ -116,20 +123,20 @@ export default function FileTable({
       <div className="file-table-toolbar">
         <Input
           placeholder="搜索文件名"
-          className="h-8 w-[180px] text-sm"
+          className="h-8 w-[180px] text-caption-light"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
         />
         <Select
-          value={lifecycleFilter ?? "__all__"}
-          onValueChange={(v) => setLifecycleFilter(v === "__all__" ? undefined : v)}
+          value={lifecycleFilter}
+          onValueChange={setLifecycleFilter}
         >
-          <SelectTrigger className="h-8 w-[110px] text-sm">
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="生命周期" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="__all__">全部</SelectItem>
             <SelectItem value="active">活跃</SelectItem>
+            <SelectItem value="all">全部</SelectItem>
             <SelectItem value="archived">已归档</SelectItem>
             <SelectItem value="deleted">已删除</SelectItem>
           </SelectContent>
@@ -138,7 +145,7 @@ export default function FileTable({
           value={indexFilter ?? "__all__"}
           onValueChange={(v) => setIndexFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-sm">
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="索引状态" />
           </SelectTrigger>
           <SelectContent>
@@ -152,7 +159,7 @@ export default function FileTable({
           value={docTypeFilter ?? "__all__"}
           onValueChange={(v) => setDocTypeFilter(v === "__all__" ? undefined : v)}
         >
-          <SelectTrigger className="h-8 w-[110px] text-sm">
+          <SelectTrigger className="h-8 w-[110px] text-caption-light">
             <SelectValue placeholder="文档类型" />
           </SelectTrigger>
           <SelectContent>
@@ -171,29 +178,31 @@ export default function FileTable({
           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
         </div>
       ) : files.length === 0 ? (
-        <div className="flex justify-center py-12 text-sm text-muted-foreground">
+        <div className="flex justify-center py-12 text-caption-light text-muted-foreground">
           暂无文件
         </div>
       ) : (
         <>
           <div className="overflow-x-auto">
-            <Table className="text-sm min-w-[500px]">
+            <Table className="text-caption-light min-w-[500px]">
               <TableHeader>
                 <TableRow>
                   <TableHead>文件名</TableHead>
                   <TableHead className="w-[80px]">类型</TableHead>
                   <TableHead className="w-[90px]">大小</TableHead>
-                  <TableHead className="w-[160px]">状态</TableHead>
+                  <TableHead className="w-[220px]">状态</TableHead>
                   <TableHead className="w-[120px]">时间</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {files.map((file) => (
+                {files.map((file) => {
+                  const storageMeta = getStorageStatusMeta(file);
+                  return (
                   <TableRow
                     key={file.file_id}
                     className={cn(
-                      "cursor-pointer",
-                      file.file_id === selectedFileId && "bg-primary/5"
+                      "cursor-pointer hover:bg-secondary",
+                      file.file_id === selectedFileId && "bg-secondary"
                     )}
                     onClick={() => onSelectFile(file)}
                   >
@@ -229,11 +238,20 @@ export default function FileTable({
                             索引:{file.index_status}
                           </Badge>
                         )}
+                        <Badge variant={statusBadgeVariant(storageMeta.tone)} className="text-[11px] px-1.5 py-0 h-5">
+                          {storageMeta.label}
+                        </Badge>
+                        {file.storage_backend ? (
+                          <Badge variant={statusBadgeVariant(file.storage_backend)} className="text-[11px] px-1.5 py-0 h-5">
+                            {getStorageBackendLabel(file.storage_backend)}
+                          </Badge>
+                        ) : null}
                       </div>
                     </TableCell>
                     <TableCell>{formatDate(file.created_at)}</TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </div>

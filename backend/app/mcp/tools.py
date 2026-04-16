@@ -163,6 +163,8 @@ def mcp_tool_wrapper(tool_name: str):
                 conn = _get_conn()
                 identity = _mcp_tool_precheck(meta, conn)
                 result = tool_func(conn=conn, identity=identity, **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
                 audit_params.update(result_status="ok", error_code=None)
                 return result
             except McpToolError as e:
@@ -326,7 +328,7 @@ def register_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(name="create_review", description="Create a medical review from uploaded case files")
     @mcp_tool_wrapper("create_review")
-    def create_review(
+    async def create_review(
         conn, identity: McpIdentity,
         case_name: str, file_ids: list[str],
         skill_ids: list[str] | None = None,
@@ -334,9 +336,12 @@ def register_tools(mcp: FastMCP) -> None:
         review_types: list[str] | None = None,
         runtime_options: dict | None = None,
     ) -> dict:
+        from app.core.config import get_settings
         from app.schemas.reviews import CreateReviewRequest
-        from app.services.review_service import create_review_with_progress
+        from app.services.review_service import create_review_queued
 
+        if not get_settings().skill_runs_create_accept:
+            raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
         if not skill_ids and not review_types:
             raise McpToolError("error", "MISSING_PARAMS", "Either skill_ids or review_types must be provided")
         payload = CreateReviewRequest(
@@ -348,7 +353,7 @@ def register_tools(mcp: FastMCP) -> None:
             runtime_options=runtime_options or {},
         )
         try:
-            run_id, status = create_review_with_progress(
+            run_id, status = await create_review_queued(
                 conn, payload,
                 user_id=identity.platform_user_id,
                 role=identity.role,
@@ -526,8 +531,12 @@ def register_tools(mcp: FastMCP) -> None:
         input_files: list[str] | None = None,
         options: dict | None = None,
     ) -> dict:
+        from app.core.config import get_settings
         from app.core.database import fetch_one
         from app.services.general_task_service import create_general_task
+
+        if not get_settings().skill_runs_create_accept:
+            raise McpToolError("error", "SERVICE_UNAVAILABLE", "技能运行入口正在维护中")
 
         # Also extract skill_name from options (nanobot may pass it there)
         if not skill_id and not skill_name and options:
@@ -651,8 +660,13 @@ def register_tools(mcp: FastMCP) -> None:
         import hashlib
         import uuid as _uuid
 
-        from app.core.config import get_settings
         from app.core.database import execute as db_execute, utc_now_iso
+        from app.core.storage import (
+            STORAGE_BACKEND_LOCAL,
+            STORAGE_STATUS_AVAILABLE,
+            build_file_storage_key,
+            get_storage,
+        )
 
         # Size guard: 10MB decoded (base64 is ~33% larger)
         MAX_ENCODED_LEN = 14 * 1024 * 1024  # ~10MB decoded
@@ -667,7 +681,6 @@ def register_tools(mcp: FastMCP) -> None:
         if len(raw_bytes) > 10 * 1024 * 1024:
             raise McpToolError("error", "FILE_TOO_LARGE", "Decoded file exceeds 10MB limit")
 
-        settings = get_settings()
         file_id = str(_uuid.uuid4())
         # Sanitize filename
         from pathlib import Path as _Path
@@ -675,12 +688,10 @@ def register_tools(mcp: FastMCP) -> None:
         if safe_name in (".", ".."):
             safe_name = "upload"
 
-        # Save to uploads dir
-        dest_dir = settings.uploads_dir / "mcp"
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        suffix = _Path(safe_name).suffix
-        dest_path = dest_dir / f"{file_id}{suffix}"
-        dest_path.write_bytes(raw_bytes)
+        storage_key = build_file_storage_key("mcp", file_id, safe_name)
+        storage = get_storage()
+        storage.save(storage_key, raw_bytes)
+        dest_path = storage.local_path(storage_key)
 
         sha256 = hashlib.sha256(raw_bytes).hexdigest()
         uploader = identity.platform_user_id or identity.im_user_id or "system"
@@ -688,11 +699,23 @@ def register_tools(mcp: FastMCP) -> None:
 
         try:
             db_execute(conn, """
-                INSERT INTO files (file_id, original_name, stored_path, file_size_bytes,
-                                   file_sha256, uploaded_by, visibility_scope,
+                INSERT INTO files (file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+                                   file_size_bytes, file_sha256, uploaded_by, visibility_scope,
                                    owner_user_id, source_channel, lifecycle_status, created_at)
-                VALUES (%s, %s, %s, %s, %s, %s, 'user', %s, 'mcp', 'active', %s)
-            """, (file_id, safe_name, str(dest_path), len(raw_bytes), sha256, uploader, uploader, now))
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'user', %s, 'mcp', 'active', %s)
+            """, (
+                file_id,
+                safe_name,
+                str(dest_path),
+                STORAGE_BACKEND_LOCAL,
+                storage_key,
+                STORAGE_STATUS_AVAILABLE,
+                len(raw_bytes),
+                sha256,
+                uploader,
+                uploader,
+                now,
+            ))
             conn.commit()
         except Exception:
             try:

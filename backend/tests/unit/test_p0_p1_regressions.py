@@ -375,6 +375,38 @@ class P0P1RegressionTests(unittest.TestCase):
         gate_warnings = [w for w in out.get("warnings", []) if w.get("type") == "evidence_gate_downgraded"]
         self.assertEqual(len(gate_warnings), 2)  # two downgrades
 
+    def test_chain_downgrade_rewrites_visible_labels_to_insufficient(self) -> None:
+        """Evidence-gate downgrade must not leave stale [issue] text in the UI payload."""
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f_chain_label",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "review_type": "stroke_medication_review",
+                    "target_medication": "阿司匹林",
+                    "conclusion": "[issue] 出院带药中未见抗血小板药物",
+                    "reasoning_path": "结论：[issue] 出院带药中未见抗血小板药物，存在二级预防中断风险",
+                    "trigger_conditions": {"dedupe_key": "k_chain_label", "target_medications": ["阿司匹林"]},
+                    "evidence": [{"source_scope": "kb"}],
+                }
+            ],
+            "runtime_options": {"strict_high_risk_gate": True, "cross_bucket_dedup": False},
+            "warnings": [],
+        }
+        settings_mock = unittest.mock.MagicMock()
+        settings_mock.strict_evidence_gate = True
+        with patch("app.core.config.get_settings", return_value=settings_mock):
+            out = aggregate_findings(state)
+
+        item = (out.get("report_sections") or {}).get("insufficient", [])[0]
+        self.assertEqual(item.get("finding_type"), "insufficient")
+        self.assertTrue(str(item.get("conclusion") or "").startswith("[insufficient]"))
+        self.assertIn("结论：[insufficient]", str(item.get("reasoning_path") or ""))
+        self.assertNotIn("结论：[issue]", str(item.get("reasoning_path") or ""))
+
     def test_issue_without_dual_source_warning_for_issue_bucket(self) -> None:
         """With both gates off, issue/medium stays in issue bucket → observability warning."""
         import unittest.mock as mock
@@ -440,6 +472,7 @@ class P0P1RegressionTests(unittest.TestCase):
             {
                 "chunk_id": "kb-1",
                 "_evidence_source": "kb",
+                "doc_id": "doc-kb-1",
                 "doc_title": "卒中指南",
                 "paragraph_id": "g1",
                 "page_no": 3,
@@ -449,6 +482,7 @@ class P0P1RegressionTests(unittest.TestCase):
             {
                 "chunk_id": "case-1",
                 "_evidence_source": "case",
+                "file_id": "file-case-1",
                 "doc_title": "病历记录",
                 "paragraph_id": "c1",
                 "page_no": 1,
@@ -458,7 +492,19 @@ class P0P1RegressionTests(unittest.TestCase):
         ]
         bound = bind_evidence(finding, evidence_chunks)
         scopes = [str(item.get("source_scope") or "").lower() for item in bound]
+        case_item = next((item for item in bound if str(item.get("source_scope") or "").lower() == "case"), None)
+        kb_item = next((item for item in bound if str(item.get("source_scope") or "").lower() == "kb"), None)
         self.assertIn("case", scopes)
+        self.assertIsNotNone(case_item)
+        self.assertIsNotNone(kb_item)
+        assert case_item is not None
+        assert kb_item is not None
+        self.assertEqual(case_item.get("source_kind"), "case")
+        self.assertEqual(case_item.get("source_id"), "file-case-1")
+        self.assertIsNone(case_item.get("source_chunk_id"))
+        self.assertEqual(kb_item.get("source_kind"), "kb")
+        self.assertEqual(kb_item.get("source_id"), "doc-kb-1")
+        self.assertEqual(kb_item.get("source_chunk_id"), "kb-1")
 
     @patch("app.graph.nodes.generate_report.llm_generate_report")
     def test_overall_risk_clamped_by_findings_max(self, mock_llm_generate_report) -> None:

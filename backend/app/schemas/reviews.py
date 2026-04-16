@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -12,6 +12,8 @@ ReviewType = Literal[
     "pneumonia_medication_review",
     "ppi_medication_review",
     "antibiotic_medication_review",
+    "medication_analysis_case_review",
+    "chart_qc_case_review",
 ]
 
 RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
@@ -39,6 +41,7 @@ class RuntimeOptions(BaseModel):
     strict_high_risk_gate: bool = True
     cross_bucket_dedup: bool = True
     selected_skill_ids: list[str] = Field(default_factory=list)
+    skill_run_context: dict = Field(default_factory=dict)
     debug_override_reason: Optional[str] = None
     debug_override_authorized: bool = False
     debug_override_actor: Optional[str] = None
@@ -83,6 +86,9 @@ class EvidenceItem(BaseModel):
     paragraph_id: Optional[str] = None
     quote_text: str
     source_scope: Optional[str] = None
+    source_kind: Optional[str] = None
+    source_id: Optional[str] = None
+    source_chunk_id: Optional[str] = None
     retrieval_score: Optional[float] = None
 
 
@@ -93,7 +99,7 @@ class FindingItem(BaseModel):
     conclusion_text: Optional[str] = None
     citation_summary: list[str] = Field(default_factory=list)
     risk_level: Optional[RiskLevel] = None
-    trigger_conditions: Optional[Union[Dict, List[str]]] = None
+    trigger_conditions: Optional[Union[Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None
     dedupe_key: Optional[str] = None
     target_medications: list[str] = Field(default_factory=list)
     reasoning_path: Optional[str] = None
@@ -166,11 +172,17 @@ class AggregatedFindingItem(BaseModel):
     missing_fact: Optional[str] = None
     confidence_score: Optional[float] = None
     blocked: bool = False
-    trigger_conditions: Optional[Union[Dict, List[str]]] = None
+    trigger_conditions: Optional[Union[Dict[str, Any], List[Union[str, Dict[str, Any]]]]] = None
     evidence: list[dict] = Field(default_factory=list)
     case_evidence: list[str] = Field(default_factory=list)
     kb_evidence: list[str] = Field(default_factory=list)
     dedupe_key: Optional[str] = None
+    title: Optional[str] = None
+    review_type: Optional[str] = None
+    source_unit: Optional[str] = None
+    source_unit_idx: Optional[int] = None
+    checkpoint_id: Optional[str] = None
+    checkpoint_severity: Optional[str] = None
 
 
 class ExportFormat(BaseModel):

@@ -179,6 +179,22 @@ def strip_page_markers(text: str) -> str:
 # 第三部分：全文标题扫描
 # ============================================================
 
+def _flex_cjk_keyword(kw: str) -> str:
+    """允许 CJK 字符之间出现空白：'入院记录' -> '入\\s*院\\s*记\\s*录'。
+
+    适配中文公文常见的"宽松排版"（如 "入  院  记  录" 或换行排版）。
+    不影响关键词中的正则元字符（如 '.*'）：仅在两个连续 CJK 字符之间插入 \\s*。
+    """
+    out: list[str] = []
+    for i, ch in enumerate(kw):
+        out.append(ch)
+        if i + 1 < len(kw):
+            nxt = kw[i + 1]
+            if "\u4e00" <= ch <= "\u9fff" and "\u4e00" <= nxt <= "\u9fff":
+                out.append(r"\s*")
+    return "".join(out)
+
+
 def scan_all_titles(text: str) -> list[dict]:
     """全文扫描所有文书标题关键词。
 
@@ -189,7 +205,7 @@ def scan_all_titles(text: str) -> list[dict]:
 
     for sdef in SECTION_DEFS:
         for kw in sdef["keywords"]:
-            pattern = re.compile(kw)
+            pattern = re.compile(_flex_cjk_keyword(kw))
             for m in pattern.finditer(text):
                 # 提取上下文作为 instance_name
                 ctx_start = max(0, m.start() - 10)

@@ -12,10 +12,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw } from "lucide-react";
+import { Save, Upload, Loader2, ArrowLeft, FlaskConical, RotateCcw, Check } from "lucide-react";
 import Link from "next/link";
 import type { SkillItem, SkillVersion } from "@/lib/api";
 import { rollbackSkillVersion } from "@/lib/api";
+import {
+  buildEvalWorkbenchHref,
+  normalizeStudioReturnHref,
+  withStudioReturnTo,
+} from "@/lib/skill-studio-navigation";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
@@ -25,14 +30,43 @@ type EditorHeaderProps = {
   selectedVersionId: string;
   onVersionChange: (id: string) => void;
   onSave: () => void;
-  onPublish: () => void;
+  onPublish: (versionId: string) => void;
   onReload?: () => void;
   saving: boolean;
   publishing: boolean;
   skillName: string;
   onNameChange: (name: string) => void;
   backHref?: string;
+  onBackClick?: () => void;
+  hasUnsavedChanges?: boolean;
+  isMedicalStrict?: boolean;
 };
+
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) return null;
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
+}
+
+function shortSourceRef(sourceRef?: string | null): string | null {
+  const value = String(sourceRef ?? "").trim();
+  if (!value) return null;
+  if (value.startsWith("http://") || value.startsWith("https://")) {
+    return "ref:link";
+  }
+  return value.length > 12 ? `ref:${value.slice(0, 12)}…` : `ref:${value}`;
+}
 
 // ─── Component ───────────────────────────────────────────────────────
 
@@ -49,11 +83,16 @@ export default function EditorHeader({
   skillName,
   onNameChange,
   backHref = "/skills",
+  onBackClick,
+  hasUnsavedChanges = false,
+  isMedicalStrict = false,
 }: EditorHeaderProps) {
   const [rollingBack, setRollingBack] = useState(false);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
   const publishedVersion = versions.find((v) => v.is_published);
+  const selectedPackageSource = packageSourceLabel(selectedVersion?.package_source_type);
+  const selectedPackageRef = shortSourceRef(selectedVersion?.package_source_ref);
   // Show rollback only when a non-published version is selected and there is a published version to rollback to
   const canRollback =
     selectedVersion &&
@@ -86,17 +125,28 @@ export default function EditorHeader({
     skill.execution_profile === "medical_strict" ? "医学" : "通用";
   const profileVariant =
     skill.execution_profile === "medical_strict" ? "destructive" : "secondary";
+  const studioReturnHref = normalizeStudioReturnHref(backHref);
+  const editorHref = backHref.startsWith("/skill-studio")
+    ? withStudioReturnTo(`/skill-studio/prompt/${skill.skill_id}`, studioReturnHref)
+    : `/skills/${skill.skill_id}/edit`;
+  const evalHref = buildEvalWorkbenchHref(skill.skill_id, studioReturnHref, editorHref);
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 border-b border-border bg-card sticky top-0 z-10">
+    <div className="flex items-center gap-3 px-4 h-12 border-b border-border-faint bg-white sticky top-0 z-10">
       <SidebarTrigger className="h-8 w-8 md:hidden shrink-0" />
 
       {/* Back button */}
-      <Link href={backHref} className="shrink-0">
-        <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="返回">
+      {onBackClick ? (
+        <Button variant="ghost" size="icon" className="h-8 w-8 shrink-0" aria-label="返回" onClick={onBackClick}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-      </Link>
+      ) : (
+        <Link href={backHref} className="shrink-0">
+          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="返回">
+            <ArrowLeft className="h-4 w-4" />
+          </Button>
+        </Link>
+      )}
 
       {/* Editable name */}
       <Input
@@ -121,32 +171,62 @@ export default function EditorHeader({
 
       {/* Version selector */}
       <div className="ml-auto flex items-center gap-2">
-        <Select value={selectedVersionId} onValueChange={onVersionChange}>
-          <SelectTrigger className="h-8 w-56 text-xs">
-            <SelectValue placeholder="选择版本" />
-          </SelectTrigger>
-          <SelectContent>
-            {versions.map((v) => (
-              <SelectItem
-                key={v.skill_version_id}
-                value={v.skill_version_id}
-              >
-                <span className="font-mono text-xs">
-                  {v.version_label}
-                </span>
-                {v.is_published && (
-                  <span className="ml-1.5 text-success-fg text-[10px]">
-                    published
+        <div className="flex flex-col items-end gap-1">
+          <Select value={selectedVersionId} onValueChange={onVersionChange}>
+            <SelectTrigger className="h-8 w-56 text-xs">
+              <SelectValue placeholder="选择版本" />
+            </SelectTrigger>
+            <SelectContent>
+              {versions.map((v) => (
+                <SelectItem
+                  key={v.skill_version_id}
+                  value={v.skill_version_id}
+                >
+                  <span className="font-mono text-xs">
+                    {v.version_label}
                   </span>
-                )}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+                  {v.is_published && (
+                    <span className="ml-1.5 text-success-fg text-[10px]">
+                      published
+                    </span>
+                  )}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectedVersion ? (
+            <div className="flex max-w-[340px] flex-wrap justify-end gap-1">
+              {selectedVersion.package_pack_format ? (
+                <Badge variant="outline" className="text-[10px]">
+                  {selectedVersion.package_pack_format}
+                </Badge>
+              ) : null}
+              {selectedPackageSource ? (
+                <Badge variant="outline" className="text-[10px]">
+                  {selectedPackageSource}
+                </Badge>
+              ) : null}
+              {selectedPackageRef ? (
+                <Badge variant="outline" className="text-[10px]">
+                  {selectedPackageRef}
+                </Badge>
+              ) : null}
+              {selectedVersion.package_id ? (
+                <Link
+                  href={`/skill-packages/${selectedVersion.package_id}`}
+                  className="text-[10px] text-info-fg hover:underline"
+                >
+                  Package {selectedVersion.package_id.slice(0, 8)}…
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         {/* Rollback button (visible when selecting a non-published version) */}
         {canRollback && (
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={handleRollback}
@@ -163,7 +243,7 @@ export default function EditorHeader({
         )}
 
         {/* Eval button */}
-        <Link href={`/skill-studio/eval/${skill.skill_id}`}>
+        <Link href={evalHref}>
           <Button variant="outline" size="sm" className="h-8">
             <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
             评测
@@ -172,26 +252,45 @@ export default function EditorHeader({
 
         {/* Save button */}
         <Button
+          type="button"
           variant="outline"
           size="sm"
           onClick={onSave}
           disabled={saving}
-          className="h-8"
+          className={`h-8 ${
+            hasUnsavedChanges && !saving
+              ? "border-warning-border text-warning-fg hover:bg-warning-bg"
+              : ""
+          }`}
+          title={hasUnsavedChanges ? "有未保存的修改" : "所有修改已同步"}
         >
           {saving ? (
             <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-          ) : (
+          ) : hasUnsavedChanges ? (
             <Save className="h-3.5 w-3.5 mr-1.5" />
+          ) : (
+            <Check className="h-3.5 w-3.5 mr-1.5 text-success-fg" />
           )}
-          保存
+          {hasUnsavedChanges ? "保存" : "已同步"}
         </Button>
 
         {/* Publish button */}
         <Button
+          type="button"
           size="sm"
-          onClick={onPublish}
+          onClick={() => onPublish(selectedVersionId)}
           disabled={publishing || !selectedVersionId}
           className="h-8"
+          data-testid="prompt-editor-publish-button"
+          title={
+            !selectedVersionId
+              ? "请先选择一个版本"
+              : isMedicalStrict
+                ? "医学模式需先通过 Sandbox 验证才能发布"
+                : hasUnsavedChanges
+                  ? "建议先保存再发布"
+                  : "发布当前版本"
+          }
         >
           {publishing ? (
             <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />

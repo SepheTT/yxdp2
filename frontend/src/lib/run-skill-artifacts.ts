@@ -1,4 +1,4 @@
-import type { ChatInlineArtifact } from "./api";
+import type { ArtifactMeta, ChatInlineArtifact } from "./api";
 
 export type RunSkillArtifactFile = {
   name: string;
@@ -15,6 +15,8 @@ export type RunSkillResultPayload = {
   artifacts?: RunSkillArtifactFile[];
   inline_artifact?: ChatInlineArtifact | null;
   results?: Array<Record<string, unknown>>;
+  /** v5: artifact metas embedded in tool_result JSON (stream + replay unified) */
+  artifact_metas?: ArtifactMeta[];
 };
 
 export type RunSkillPanelData = {
@@ -23,6 +25,10 @@ export type RunSkillPanelData = {
   code: string;
   language: string;
   title?: string;
+  interactive?: boolean;
+  artifactId?: string;
+  currentVersion?: number;
+  editable?: boolean;
   storedArtifact?: {
     runId: string;
     filename: string;
@@ -54,11 +60,17 @@ export function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifac
     && typeof candidate.filename === "string";
 }
 
+function _firstMeta(parsedResult: RunSkillResultPayload | null): ArtifactMeta | null {
+  if (!parsedResult || !parsedResult.artifact_metas) return null;
+  return parsedResult.artifact_metas[0] || null;
+}
+
 export function buildRunSkillPanelData(
   parsedResult: RunSkillResultPayload | null,
   toolCallId: string,
 ): RunSkillPanelData | null {
   if (!parsedResult) return null;
+  const meta = _firstMeta(parsedResult);
 
   if (isStoredHtmlArtifact(parsedResult.inline_artifact)) {
     return {
@@ -67,6 +79,10 @@ export function buildRunSkillPanelData(
       code: "",
       language: "html",
       title: parsedResult.inline_artifact.title || parsedResult.skill_name || "技能输出",
+      interactive: true,
+      artifactId: meta?.artifact_id,
+      currentVersion: meta?.current_version,
+      editable: meta?.editable,
       storedArtifact: {
         runId: parsedResult.inline_artifact.run_id,
         filename: parsedResult.inline_artifact.filename,
@@ -89,6 +105,10 @@ export function buildRunSkillPanelData(
       code: parsedResult.output,
       language: "html",
       title: parsedResult.skill_name || "技能输出",
+      interactive: true,
+      artifactId: meta?.artifact_id,
+      currentVersion: meta?.current_version,
+      editable: meta?.editable,
     };
   }
 
@@ -100,6 +120,9 @@ export function buildRunSkillPanelData(
       code: parsedResult.output,
       language: "markdown",
       title: parsedResult.skill_name || "技能输出",
+      artifactId: meta?.artifact_id,
+      currentVersion: meta?.current_version,
+      editable: meta?.editable,
     };
   }
 

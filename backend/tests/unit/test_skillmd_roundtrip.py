@@ -112,6 +112,32 @@ class TestExportSkillAsMd(unittest.TestCase):
     """Test export_skill_as_md with mocked DB."""
 
     @patch("app.services.skill_service._read_skill_md_safe")
+    @patch("app.services.skill_service._read_skill_md_file_safe")
+    @patch("app.services.skill_service.fetch_one")
+    def test_export_prefers_skill_md_file_id(self, mock_fetch, mock_read_file, mock_read_path):
+        """Export should prefer storage-backed file_id over legacy skill_md_path."""
+        from app.services.skill_service import export_skill_as_md
+
+        mock_fetch.side_effect = [
+            {"skill_id": "sk1", "skill_name": "Test", "execution_profile": "general_flexible"},
+            {
+                "skill_version_id": "v1",
+                "skill_id": "sk1",
+                "is_published": 1,
+                "skill_md_file_id": "file-skill-md-1",
+                "skill_md_path": "/tmp/legacy.md",
+                "clinical_intent": "desc",
+                "logic_notes": "body",
+            },
+        ]
+        mock_read_file.return_value = _STANDARD_SKILL_MD
+
+        result = export_skill_as_md(MagicMock(), "sk1")
+        self.assertEqual(result, _STANDARD_SKILL_MD)
+        mock_read_file.assert_called_once()
+        mock_read_path.assert_not_called()
+
+    @patch("app.services.skill_service._read_skill_md_safe")
     @patch("app.services.skill_service.fetch_one")
     def test_export_reads_skill_md_path(self, mock_fetch, mock_read):
         """Export reads original from skill_md_path for bit-for-bit round-trip."""

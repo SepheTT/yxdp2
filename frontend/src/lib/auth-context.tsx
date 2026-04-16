@@ -9,7 +9,13 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { getAuthToken, setAuthToken, setUserId, getUserId } from "./api";
+import {
+  clearReviewDocumentSourceMetaCache,
+  getAuthToken,
+  setAuthToken,
+  setUserId,
+  getUserId,
+} from "./api";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
@@ -74,6 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .catch(() => {
           // Debug/legacy probe failed — clear stale user_id to prevent
           // hasAnyCredential() from keeping user on broken pages
+          clearReviewDocumentSourceMetaCache();
           setUserId("");
         })
         .finally(() => setLoading(false));
@@ -91,6 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         // JWT expired or invalid — clear all stored credentials
+        clearReviewDocumentSourceMetaCache();
         setAuthToken("");
         setUserId("");
       })
@@ -98,12 +106,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = useCallback((token: string, u: AuthUser) => {
+    clearReviewDocumentSourceMetaCache();
     setAuthToken(token);
     setUserId(u.user_id);
     setUser(u);
   }, []);
 
   const logout = useCallback(() => {
+    clearReviewDocumentSourceMetaCache();
     setAuthToken("");
     setUserId("");
     setUser(null);

@@ -40,7 +40,19 @@ def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, t
             entry["_rrf"] = float(entry.get("_rrf", 0.0)) + rrf_weight / float(rank + 1)
 
             # Fill missing text/metadata from either side.
-            for field in ("text", "doc_title", "doc_version", "page_no", "paragraph_id", "source_scope", "doc_id", "run_id"):
+            for field in (
+                "text",
+                "doc_title",
+                "doc_version",
+                "page_no",
+                "paragraph_id",
+                "source_scope",
+                "doc_id",
+                "file_id",
+                "run_id",
+                "case_id",
+                "case_version",
+            ):
                 if entry.get(field) in {None, ""} and item.get(field) not in {None, ""}:
                     entry[field] = item.get(field)
             merged[str(chunk_id)] = entry
@@ -69,10 +81,26 @@ def index_kb_chunks(chunks: list[dict[str, Any]]) -> int:
     return len(chunks)
 
 
-def index_case_chunks(*, run_id: str, chunks: list[dict[str, Any]], doc_title: str = "uploaded_case") -> int:
-    if not run_id or not chunks:
+def index_case_chunks(
+    *,
+    case_id: str = "",
+    case_version: int | None = None,
+    run_id: str = "",
+    chunks: list[dict[str, Any]],
+    doc_title: str = "uploaded_case",
+) -> int:
+    case_key = str(case_id or "").strip()
+    run_key = str(run_id or "").strip()
+    if (not case_key and not run_key) or not chunks:
         return 0
     ensure_pg_schema()
+
+    normalized_case_version = None
+    if case_version is not None:
+        try:
+            normalized_case_version = max(1, int(case_version))
+        except (TypeError, ValueError):
+            normalized_case_version = None
 
     payload: list[dict[str, Any]] = []
     for chunk in chunks:
@@ -80,17 +108,25 @@ def index_case_chunks(*, run_id: str, chunks: list[dict[str, Any]], doc_title: s
         text = str(chunk.get("text") or "").strip()
         if not raw_chunk_id or not text:
             continue
-        chunk_id = f"{run_id}::{raw_chunk_id}"
+        if case_key and normalized_case_version is not None:
+            chunk_id = f"{case_key}::v{normalized_case_version}::{raw_chunk_id}"
+        elif case_key:
+            chunk_id = f"{case_key}::{raw_chunk_id}"
+        else:
+            chunk_id = f"{run_key}::{raw_chunk_id}"
         payload.append(
             {
                 "chunk_id": chunk_id,
                 "source_scope": "case",
-                "run_id": run_id,
+                "run_id": run_key or None,
+                "case_id": case_key or None,
+                "case_version": normalized_case_version,
                 "doc_id": None,
-                "doc_title": doc_title,
+                "doc_title": chunk.get("doc_title") or doc_title,
                 "doc_version": "uploaded",
                 "page_no": chunk.get("page_no"),
                 "paragraph_id": chunk.get("paragraph_id"),
+                "file_id": chunk.get("file_id"),
                 "text": text,
             }
         )
@@ -103,20 +139,33 @@ def index_case_chunks(*, run_id: str, chunks: list[dict[str, Any]], doc_title: s
     return len(payload)
 
 
-def search_case_hybrid(*, run_id: str, query: str, top_k: int = 40) -> list[dict[str, Any]]:
-    if not run_id:
+def search_case_hybrid(
+    *,
+    case_id: str = "",
+    case_version: int | None = None,
+    run_id: str = "",
+    query: str,
+    top_k: int = 40,
+) -> list[dict[str, Any]]:
+    case_key = str(case_id or "").strip()
+    run_key = str(run_id or "").strip()
+    if not case_key and not run_key:
         return []
     candidate_limit = min(max(top_k * 5, 40), 260)
     lexical = search_retrieval_chunks_fts(
         query,
         source_scope="case",
-        run_id=run_id,
+        run_id=run_key or None,
+        case_id=case_key or None,
+        case_version=case_version,
         limit=candidate_limit,
     )
     semantic = search_semantic_remote(
         query=query,
         source_scope="case",
-        run_id=run_id,
+        run_id=run_key or None,
+        case_id=case_key or None,
+        case_version=case_version,
         limit=candidate_limit,
     )
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k)

@@ -1,0 +1,21 @@
+{
+  "section_type": "血糖测量记录单",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 血糖测量记录单 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0076",
+      "group": "完整性",
+      "field": "血糖测量记录单",
+      "check": "须包含患者基本信息（姓名、性别、年龄、科别、病案号）、测量时间（精确到分钟）、血糖值、测量者签名；触发条件：缺血糖测量记录单，或缺项，或时间未精确到分钟",
+      "rule_ref": "规则0076",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充血糖测量记录单，时间须精确到分钟",
+      "single_reject": false,
+      "source_heading": "七、护理病历"
+    }
+  ]
+}

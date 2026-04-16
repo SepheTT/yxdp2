@@ -21,6 +21,7 @@ class TestStudioToolSchemas(unittest.TestCase):
         props = create_tool["function"]["parameters"]["properties"]
         self.assertIn("runtime_mode", props)
         self.assertIn("agent_policy", props)
+        self.assertIn("workflow", props["runtime_mode"]["enum"])
 
     def test_update_tool_exposes_runtime_fields(self):
         from app.api.v1.skill_studio import STUDIO_TOOLS
@@ -32,6 +33,18 @@ class TestStudioToolSchemas(unittest.TestCase):
         props = update_tool["function"]["parameters"]["properties"]
         self.assertIn("runtime_mode", props)
         self.assertIn("agent_policy", props)
+        self.assertIn("workflow", props["runtime_mode"]["enum"])
+
+    def test_eval_tool_description_mentions_all_runtime_modes(self):
+        from app.api.v1.skill_studio import STUDIO_TOOLS
+
+        eval_tool = next(
+            tool for tool in STUDIO_TOOLS
+            if tool["function"]["name"] == "eval_skill"
+        )
+        description = eval_tool["function"]["description"]
+        self.assertIn("workflow", description)
+        self.assertIn("deep_agent", description)
 
 
 class TestStudioHistoryRebuild(unittest.TestCase):
@@ -127,6 +140,70 @@ class TestStudioToolExecutors(unittest.TestCase):
 
         self.assertEqual(result["status"], "incomplete")
         self.assertTrue(any("不能作为 data_source" in item for item in result["missing"]))
+
+    def test_confirm_requirements_accepts_workflow_runtime(self):
+        from app.api.v1.skill_studio import _execute_confirm_requirements
+
+        result = json.loads(
+            _execute_confirm_requirements(
+                {
+                    "skill_name": "流程编排",
+                    "core_function": "编排多个子技能完成串行处理",
+                    "runtime_mode": "workflow",
+                    "trigger_examples": ["帮我串一下流程", "把这套审核流程跑起来"],
+                    "expected_output_format": "步骤化结果",
+                    "data_source": "已存在的子 Skill 输出",
+                    "sample_input": "先摘要，再格式化输出",
+                },
+                context={},
+            )
+        )
+
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["summary"]["runtime_mode"], "workflow")
+        self.assertTrue(any("Flow 编辑器" in item for item in result["warnings"]))
+
+    @patch("app.core.database.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.core.database.execute")
+    @patch("app.services.skill_service.publish_version")
+    @patch("app.services.skill_service.create_skill_version")
+    @patch("app.services.skill_service.create_skill")
+    @patch("app.api.v1.skill_studio.get_conn")
+    def test_execute_create_skill_workflow_returns_flow_editor_url(
+        self,
+        mock_get_conn,
+        mock_create_skill,
+        mock_create_version,
+        mock_publish,
+        _mock_execute,
+        _mock_now,
+    ):
+        from app.api.v1.skill_studio import _execute_create_skill
+
+        conn = MagicMock()
+        mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        mock_create_skill.return_value = "skill-workflow"
+        mock_create_version.return_value = "version-workflow"
+        mock_publish.return_value = []
+
+        result = json.loads(
+            _execute_create_skill(
+                {
+                    "skill_name": "流程技能",
+                    "prompt_template": "用这个描述创建 workflow",
+                    "runtime_mode": "workflow",
+                    "clinical_intent": "串行编排两个子技能",
+                },
+                context={"user_id": "u-1"},
+            )
+        )
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["editor_url"], "/skill-studio/flow/skill-workflow")
+        create_payload = mock_create_version.call_args.args[2]
+        self.assertEqual(create_payload["runtime_mode"], "workflow")
+        self.assertEqual(create_payload["workflow_definition"]["format"], "workflow_v1")
 
     @patch("app.core.database.utc_now_iso", return_value="2026-03-01T00:00:00Z")
     @patch("app.core.database.execute")
@@ -377,26 +454,32 @@ class TestEvalSkillExecutor(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("不能为空", result["error"])
 
+    @patch("app.services.general_task_service.run_skill_sync")
     @patch("app.api.v1.skill_studio.get_conn")
-    def test_eval_deep_agent(self, mock_get_conn):
+    def test_eval_deep_agent(self, mock_get_conn, mock_run):
         from app.api.v1.skill_studio import _execute_eval_skill
-        from app.core.database import fetch_one as _real_fetch_one
 
         conn = MagicMock()
         mock_get_conn.return_value.__enter__ = MagicMock(return_value=conn)
         mock_get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        mock_run.return_value = {
+            "output": "deep agent ok",
+            "warnings": ["artifact generated"],
+            "runtime_mode": "deep_agent",
+            "run_id": "run-da-1",
+        }
 
-        with patch("app.api.v1.skill_studio.fetch_one", create=True) as mock_fo:
-            # patch the local import inside the executor
-            with patch("app.core.database.fetch_one", return_value={
-                "runtime_mode": "deep_agent", "skill_id": "sk-1",
-            }):
-                result = json.loads(_execute_eval_skill(
-                    {"test_input": "test"},
-                    context={"created_skill_id": "sk-1", "user_id": "u-1"},
-                ))
-        self.assertFalse(result["ok"])
-        self.assertIn("暂不支持", result["error"])
+        with patch("app.core.database.fetch_one", side_effect=[
+            {"installed_version_id": None, "pin_version": False},
+            {"runtime_mode": "deep_agent", "skill_id": "sk-1"},
+        ]):
+            result = json.loads(_execute_eval_skill(
+                {"test_input": "test"},
+                context={"created_skill_id": "sk-1", "user_id": "u-1"},
+            ))
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["runtime_mode"], "deep_agent")
+        self.assertEqual(result["run_id"], "run-da-1")
 
     @patch("app.services.general_task_service.run_skill_sync")
     @patch("app.core.database.fetch_one")

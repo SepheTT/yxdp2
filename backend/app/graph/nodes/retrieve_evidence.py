@@ -141,6 +141,22 @@ def _doc_title_key(value: str) -> str:
     return text
 
 
+def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
+    reference_scope = state.get("reference_scope") or {}
+    raw_doc_ids = reference_scope.get("doc_ids") if isinstance(reference_scope, dict) else []
+    if not isinstance(raw_doc_ids, list):
+        return []
+    doc_ids: list[str] = []
+    seen: set[str] = set()
+    for item in raw_doc_ids:
+        value = str(item or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        doc_ids.append(value)
+    return doc_ids
+
+
 def _is_noisy_text(value: str) -> bool:
     text = str(value or "")
     if not text:
@@ -396,6 +412,87 @@ def _case_doc_title(state: GraphState) -> str:
     return "uploaded_case"
 
 
+def _build_mock_case_hits(case_chunks: list[dict[str, Any]], *, doc_title: str) -> list[dict[str, Any]]:
+    hits: list[dict[str, Any]] = []
+    for index, chunk in enumerate(case_chunks):
+        text = _normalize_text(str(chunk.get("text") or chunk.get("content") or ""))
+        if not text:
+            continue
+        hits.append(
+            {
+                "chunk_id": str(chunk.get("chunk_id") or f"mock-case-{index + 1}"),
+                "file_id": chunk.get("file_id"),
+                "file_order": chunk.get("file_order"),
+                "page_no": _safe_int(chunk.get("page_no"), index + 1),
+                "paragraph_id": str(
+                    chunk.get("paragraph_id")
+                    or chunk.get("chunk_id")
+                    or f"mock-paragraph-{index + 1}"
+                ),
+                "text": text[:1600],
+                "doc_title": str(chunk.get("doc_title") or chunk.get("file_name") or doc_title),
+                "source_scope": "case",
+                "_evidence_source": "case",
+                "retrieval_score": max(0.1, 0.92 - index * 0.04),
+            }
+        )
+        if len(hits) >= 32:
+            break
+    return hits
+
+
+def _select_mock_case_hits(
+    finding: dict[str, Any],
+    case_hits: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str], str]:
+    trigger_conds = finding.get("trigger_conditions") or []
+    if isinstance(trigger_conds, dict):
+        trigger_conds = [str(value) for value in trigger_conds.values() if value]
+    elif isinstance(trigger_conds, list) and trigger_conds and isinstance(trigger_conds[0], dict):
+        trigger_conds = [str(item.get("check") or item.get("checkpoint_id") or "") for item in trigger_conds if isinstance(item, dict)]
+    else:
+        trigger_conds = [str(item) for item in trigger_conds]
+
+    query_terms: list[str] = []
+    query_terms.extend(
+        _normalize_query_terms(
+            [str(item) for item in (finding.get("evidence_queries") or [])],
+            max_items=10,
+            max_term_len=80,
+        )
+    )
+    query_terms.extend(_extract_short_tokens(trigger_conds, limit=8))
+    query_terms.extend(
+        _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=6)
+    )
+
+    medication = _extract_medication_name(finding)
+    if medication:
+        query_terms.extend(_medication_aliases(medication))
+
+    query_terms = _normalize_query_terms(query_terms, max_items=16, max_term_len=48)
+    query = " ".join(query_terms).strip() or "病例 证据"
+    lowered_terms = [term.lower() for term in query_terms if term]
+
+    scored_hits: list[dict[str, Any]] = []
+    for item in case_hits:
+        text = _normalize_text(str(item.get("text") or "")).lower()
+        score = float(item.get("retrieval_score") or 0.0)
+        match_count = sum(1 for term in lowered_terms[:12] if term in text)
+        if match_count:
+            score += min(1.2, match_count * 0.2)
+        if any(keyword in text for keyword in ["医嘱", "病程", "现病史", "既往史", "过敏", "出血"]):
+            score += 0.08
+        enriched = dict(item)
+        enriched["_adjusted_score"] = score
+        scored_hits.append(enriched)
+
+    scored_hits.sort(key=lambda row: float(row.get("_adjusted_score") or 0.0), reverse=True)
+    if scored_hits and float(scored_hits[0].get("_adjusted_score") or 0.0) > 0.0:
+        return scored_hits[:6], query_terms, query
+    return case_hits[:4], query_terms, query
+
+
 def _safe_int(value: Any, default: int) -> int:
     try:
         return int(value)
@@ -495,6 +592,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     skill_ids = state.get("skill_ids_used", [])
     trace: list[dict] = []
     retrieval_path = choose_retrieval_path()
+    runtime_options = state.get("runtime_options") or {}
+    skill_run_context = runtime_options.get("skill_run_context") or {}
+    use_skill_run_mock_fast_path = bool(getattr(settings, "llm_mock_mode", False)) and (
+        str(skill_run_context.get("source") or "").strip() in {"skill_runs", "sandbox"}
+    )
 
     if retrieval_path == "blocked":
         state.setdefault("errors", []).append(
@@ -536,6 +638,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     else:
         readable_set = set(resolve_readable_doc_ids(conn, user_id=user_id))
 
+    runtime_reference_doc_ids = [
+        doc_id for doc_id in _runtime_reference_doc_ids(state)
+        if doc_id in readable_set
+    ]
+
     # Cache bound doc IDs once per run; intersect with readable set.
     _raw_bound = list_bound_doc_ids_for_skills(
         conn, skill_ids, include_all_bound=False, require_searchable=True,
@@ -548,12 +655,64 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         fallback_bound_doc_ids = [d for d in _raw_fallback if d in readable_set]
 
-    if retrieval_path == "pg_qdrant":
+    if retrieval_path == "pg_qdrant" and not use_skill_run_mock_fast_path:
         index_case_chunks(
+            case_id=str(state.get("case_id") or ""),
+            case_version=state.get("case_version"),
             run_id=str(state.get("run_id") or ""),
             chunks=case_chunks,
             doc_title=_case_doc_title(state),
         )
+    mock_case_hits = _build_mock_case_hits(case_chunks, doc_title=_case_doc_title(state)) if use_skill_run_mock_fast_path else []
+
+    # ── rule_ref → citation registry shortcut ──
+    # Build a flat citation registry from all review types for rule_ref direct matching
+    _flat_citation_registry: dict[str, list[dict[str, Any]]] = {}
+    _citation_bundle = state.get("rule_citation_registry_bundle") or {}
+    if isinstance(_citation_bundle, dict):
+        for _rt_citations in _citation_bundle.values():
+            if isinstance(_rt_citations, dict):
+                for _ref_key, _entries in _rt_citations.items():
+                    if isinstance(_entries, list) and _entries:
+                        _flat_citation_registry.setdefault(str(_ref_key), []).extend(_entries)
+
+    def _try_rule_ref_citation(finding: dict[str, Any]) -> list[dict] | None:
+        """If finding carries rule_ref(s) and registry has matching entries, return them as evidence hits."""
+        from app.services.document_rule_citation_service import normalize_rule_ref
+        rule_refs: list[str] = []
+        # Finding may carry rule_ref directly or via source checklist item metadata
+        raw_ref = finding.get("rule_ref") or finding.get("source_rule_ref") or ""
+        if raw_ref:
+            rule_refs.append(str(raw_ref))
+        # Also check trigger_conditions for embedded rule_ref patterns
+        for tc in (finding.get("trigger_conditions") or []):
+            tc_ref = tc.get("rule_ref") if isinstance(tc, dict) else None
+            if tc_ref:
+                rule_refs.append(str(tc_ref))
+
+        if not rule_refs or not _flat_citation_registry:
+            return None
+
+        citation_hits: list[dict] = []
+        for ref in rule_refs:
+            normalized = normalize_rule_ref(ref)
+            if not normalized:
+                continue
+            entries = _flat_citation_registry.get(normalized, [])
+            for entry in entries[:3]:  # max 3 entries per rule_ref
+                if not isinstance(entry, dict):
+                    continue
+                citation_hits.append({
+                    "chunk_id": f"rule_citation:{normalized}",
+                    "doc_title": str(entry.get("doc_title") or ""),
+                    "text": str(entry.get("quote_text") or ""),
+                    "retrieval_score": 1.0,
+                    "source_type": str(entry.get("source_type") or "rule_asset"),
+                    "heading": str(entry.get("heading") or ""),
+                    "line_no": int(entry.get("line_no") or 0),
+                    "_rule_ref": normalized,
+                })
+        return citation_hits if citation_hits else None
 
     def _retrieve_for_finding(
         finding: dict[str, Any],
@@ -572,11 +731,61 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 "rerank_rationale": "insufficient finding does not bind evidence",
             }
 
+        # ── Priority: rule_ref direct citation match ──
+        citation_hits = _try_rule_ref_citation(finding)
+        if citation_hits:
+            finding["_evidence_candidates"] = citation_hits
+            return finding, citation_hits, {
+                "finding_id": finding_id,
+                "query": finding.get("rule_ref") or finding.get("source_rule_ref") or "",
+                "evidence_source": "rule_citation_registry",
+                "candidate_chunk_ids": [h.get("chunk_id") for h in citation_hits],
+                "rerank_rationale": f"rule_ref direct match: {len(citation_hits)} citation(s) from registry",
+                "retrieval_path": "rule_ref_direct",
+            }
+
+        if use_skill_run_mock_fast_path:
+            selected_hits, query_terms, query = _select_mock_case_hits(finding, mock_case_hits)
+            finding["_evidence_candidates"] = selected_hits
+            return finding, selected_hits, {
+                "finding_id": finding_id,
+                "query": query,
+                "evidence_source": "case" if selected_hits else "none",
+                "retrieval_path": "mock_case_fast_path",
+                "kb_scope": "skipped_in_mock",
+                "skill_kb_binding_count": 0,
+                "skill_kb_hit_count": 0,
+                "vector_backend": getattr(settings, "vector_backend", "mock"),
+                "kb_noisy_filtered_count": 0,
+                "candidate_chunk_ids": [item.get("chunk_id") for item in selected_hits],
+                "case_candidate_count": len(selected_hits),
+                "kb_candidate_count": 0,
+                "kb_selected_doc_count": 0,
+                "kb_available_doc_count": 0,
+                "kb_medication_specific_count": 0,
+                "rerank_rationale": (
+                    f"skill_runs mock path selected {len(selected_hits)} case chunks from local parsed text"
+                ),
+                "rerank_backend": "mock_case_fast_path",
+                "rerank_strategy": "mock_case_fast_path",
+                "rerank_llm_fallback_used": False,
+                "rerank_error": "",
+                "cross_domain_count": 0,
+                "domain_profile_confidence": None,
+                "case_fallback_used": False,
+                "case_fallback_query": "",
+                "linearrag_used": False,
+                "linearrag_fallback_reason": "mock_case_fast_path",
+                "query_terms": query_terms,
+            }
+
         query_terms: list[str] = []
         target_medication = _extract_medication_name(finding)
         trigger_conds = finding.get("trigger_conditions") or []
         if isinstance(trigger_conds, dict):
             trigger_conds = [str(v) for v in trigger_conds.values() if v]
+        elif isinstance(trigger_conds, list) and trigger_conds and isinstance(trigger_conds[0], dict):
+            trigger_conds = [str(item.get("check") or item.get("checkpoint_id") or "") for item in trigger_conds if isinstance(item, dict)]
         trigger_terms = _extract_short_tokens([str(item) for item in trigger_conds], limit=10)
         focus_terms = _extract_short_tokens([str(item) for item in (finding.get("focus_terms") or [])], limit=10)
 
@@ -586,12 +795,23 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             max_items=10,
             max_term_len=80,
         )
+        # Extract case-relevant terms from reasoning_path "病历具体情况：" section
+        _reasoning_text = str(finding.get("reasoning_path") or "")
+        _case_section = ""
+        if "病历具体情况：" in _reasoning_text:
+            _case_section = _reasoning_text.split("病历具体情况：", 1)[1].split("\n")[0].strip()
+        _case_terms = _extract_short_tokens([_case_section], limit=8) if _case_section else []
+
         if evidence_queries:
             query_terms.extend(evidence_queries)
         else:
             # Fallback: use trigger/focus terms + review-type-specific terms
             query_terms.extend(trigger_terms)
             query_terms.extend(focus_terms)
+
+        # Supplement with case-section terms for better case evidence matching
+        if _case_terms:
+            query_terms.extend(_case_terms)
 
         if target_medication:
             query_terms.extend(_medication_aliases(target_medication))
@@ -615,12 +835,18 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 query_terms.extend(_REVIEW_TYPE_TERMS.get(review_type, ["指南", "推荐", "适应证", "禁忌证", "剂量", "疗程"]))
         query_terms = _normalize_query_terms(query_terms, max_items=36, max_term_len=60)
         query = " ".join(query_terms).strip()
-        if len(query) > 220:
-            query = query[:220]
+        if len(query) > 500:
+            query = query[:500]
         if not query:
             query = "病历 用药 诊断 检验 病程"
 
-        f_case_hits = search_case_hybrid(run_id=str(state.get("run_id") or ""), query=query, top_k=40)
+        f_case_hits = search_case_hybrid(
+            case_id=str(state.get("case_id") or ""),
+            case_version=state.get("case_version"),
+            run_id=str(state.get("run_id") or ""),
+            query=query,
+            top_k=40,
+        )
         case_fallback_used = False
         case_fallback_query = ""
         if not f_case_hits:
@@ -636,6 +862,8 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             ).strip()
             if case_fallback_query and case_fallback_query != query:
                 fallback_hits = search_case_hybrid(
+                    case_id=str(state.get("case_id") or ""),
+                    case_version=state.get("case_version"),
                     run_id=str(state.get("run_id") or ""),
                     query=case_fallback_query,
                     top_k=24,
@@ -643,14 +871,18 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 if fallback_hits:
                     f_case_hits = fallback_hits
                     case_fallback_used = True
-        f_kb_doc_ids = list(selected_bound_doc_ids)
-        f_kb_scope = "selected_skills"
-        if not f_kb_doc_ids:
-            f_kb_doc_ids = list(fallback_bound_doc_ids)
-            if f_kb_doc_ids:
-                f_kb_scope = "all_bound_fallback"
-            else:
-                f_kb_scope = "none"
+        if runtime_reference_doc_ids:
+            f_kb_doc_ids = list(runtime_reference_doc_ids)
+            f_kb_scope = "resolved_reference_scope"
+        else:
+            f_kb_doc_ids = list(selected_bound_doc_ids)
+            f_kb_scope = "selected_skills"
+            if not f_kb_doc_ids:
+                f_kb_doc_ids = list(fallback_bound_doc_ids)
+                if f_kb_doc_ids:
+                    f_kb_scope = "all_bound_fallback"
+                else:
+                    f_kb_scope = "none"
         f_kb_binding_count = len(f_kb_doc_ids)
         _linearrag_used = False
         _linearrag_fallback_reason = None

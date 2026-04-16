@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from pathlib import Path
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+from app.retrieval.pg_fts import ensure_pg_schema, get_retrieval_chunks_table
 
 logger = logging.getLogger(__name__)
 
@@ -15,8 +18,884 @@ DEFAULT_SKILLS = [
     ("abx-med-v1", "抗菌药点评", "antibiotic_medication_review"),
 ]
 
+SEED_MEDICATION_ANALYSIS_REVIEW_TYPE = "medication_analysis_case_review"
+SEED_CHART_QC_REVIEW_TYPE = "chart_qc_case_review"
 
-def ensure_seed_data(conn) -> None:
+SAMPLE_SKILLS = [
+    {
+        "skill_code": "sample-case-medication-analysis-v1",
+        "skill_name": "全量用药分析（样板）",
+        "skill_category": "drug",
+        "applicable_review_type": SEED_MEDICATION_ANALYSIS_REVIEW_TYPE,
+        "skill_scope": "case",
+        "capability_type": "medication_analysis",
+        "execution_profile": "medical_strict",
+        "clinical_intent": "对病例当前用药做总览，结合诊断、检验和风险线索给出证据约束下的重点问题。",
+        "logic_notes": "V1 样板：依赖 patient_facts、clinical_facts_v1 和 reference_kb；V1.5 可消费 run-local derived views。",
+        "input_schema": {},
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "overall_summary": {"type": "string"},
+                "findings": {"type": "array", "items": {"type": "object"}},
+            },
+        },
+        "skill_config": {
+            "clinical_domains": ["medication_review"],
+            "required_case_views": ["patient_facts", "clinical_typing", "missing_critical_info"],
+            "required_assets": ["reference_kb"],
+            "run_contract": {
+                "needs_case": True,
+                "supports_case_upload": True,
+                "needs_data_source": False,
+                "needs_kb_selector": True,
+                "needs_rule_selector": False,
+            },
+            "derived_views": {
+                "enabled": True,
+                "optional_views": [
+                    "medication_timeline_draft",
+                    "risk_event_draft",
+                    "clinical_phase_draft",
+                ],
+                "persistence": "run_local",
+            },
+            "evidence_policy": {
+                "priority": ["case_chunk", "reference_kb", "rule_asset"],
+            },
+            "ui_manifest": {
+                "display_name": "全量用药分析",
+                "short_description": "结合病例事实和参考知识给出高风险用药问题分析。",
+                "badges": ["病例分析", "需要知识库", "AI 归纳结果"],
+                "empty_state_hint": "请选择病例后运行，平台会自动装载基础病例事实和参考知识。",
+            },
+        },
+        "compiled_dsl": {
+            "domain_profile": {
+                "primary_domain": "medication_analysis",
+                "required_topics": ["用药", "适应证", "禁忌证", "剂量", "疗程", "检验"],
+                "medication_classes": ["当前用药", "高风险药物"],
+                "evidence_intents": ["用药总览", "高风险问题", "调整建议"],
+                "confidence": 0.65,
+            },
+            "rules": [
+                {
+                    "rule_id": "seed_medication_overview",
+                    "checkpoint": "梳理当前用药与诊断、检验和风险之间的主要问题",
+                    "condition": "结合病例当前用药、诊断、检验和病程线索，识别需要人工复核的高风险用药问题。",
+                    "action": "输出问题点、触发条件、推理链路、证据段落和建议动作。",
+                    "emits_finding": True,
+                    "severity": "medium",
+                    "rule_type": "decision",
+                    "retrieval_query_template": "用药 适应证 禁忌证 剂量 疗程 检验 风险 指南 推荐",
+                }
+            ],
+        },
+        "entry_shell_policy": "case_workspace",
+    },
+    {
+        "skill_code": "sample-case-chart-qc-v1",
+        "skill_name": "病历质控（样板）",
+        "skill_category": "record",
+        "applicable_review_type": SEED_CHART_QC_REVIEW_TYPE,
+        "skill_scope": "case",
+        "capability_type": "chart_qc",
+        "execution_profile": "medical_strict",
+        "clinical_intent": "检查病例缺项、矛盾和规范性问题，并给出规则来源与规范依据。",
+        "logic_notes": "V1 样板：依赖 patient_facts、clinical_facts_v1、rule_assets 和 reference_kb。",
+        "input_schema": {},
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "overall_summary": {"type": "string"},
+                "findings": {"type": "array", "items": {"type": "object"}},
+            },
+        },
+        "skill_config": {
+            "clinical_domains": ["chart_qc"],
+            "required_case_views": ["patient_facts", "clinical_typing", "missing_critical_info"],
+            "required_assets": ["rule_assets", "reference_kb"],
+            "run_contract": {
+                "needs_case": True,
+                "supports_case_upload": True,
+                "needs_data_source": False,
+                "needs_kb_selector": True,
+                "needs_rule_selector": True,
+            },
+            "derived_views": {
+                "enabled": True,
+                "optional_views": ["clinical_phase_draft"],
+                "persistence": "run_local",
+            },
+            "evidence_policy": {
+                "priority": ["rule_asset", "case_chunk", "reference_kb"],
+            },
+            "ui_manifest": {
+                "display_name": "病历质控",
+                "short_description": "检查病历缺项、矛盾和规范性问题。",
+                "badges": ["病例分析", "规则驱动", "需要知识库"],
+                "empty_state_hint": "请选择病例并指定规则集，平台会自动装载规则卡和参考知识。",
+            },
+        },
+        "compiled_dsl": {
+            "domain_profile": {
+                "primary_domain": "chart_qc",
+                "required_topics": ["病历完整性", "主诉", "现病史", "过敏史", "文书规范"],
+                "evidence_intents": ["文书完整性", "规范性问题"],
+                "confidence": 0.7,
+            },
+            "rules": [
+                {
+                    "rule_id": "seed_chart_qc_overview",
+                    "checkpoint": "检查病历关键信息缺项、矛盾和规范性问题",
+                    "condition": "结合病例文书与结构化事实，识别需要人工复核的缺项、冲突和规范性问题。",
+                    "action": "输出缺项、冲突、证据依据和建议动作。",
+                    "emits_finding": True,
+                    "severity": "medium",
+                    "rule_type": "decision",
+                    "retrieval_query_template": "病历 完整性 主诉 现病史 过敏史 文书 规范 记录",
+                },
+                {
+                    "rule_id": "seed_chart_qc_allergy_history",
+                    "checkpoint": "检查过敏史是否完整记录",
+                    "condition": "若入院记录、首次病程或医嘱说明中缺少明确过敏史，标记为需人工复核。",
+                    "action": "指出过敏史缺失位置，并建议补录过敏史或明确记录无过敏史。",
+                    "emits_finding": True,
+                    "severity": "medium",
+                    "rule_type": "decision",
+                    "retrieval_query_template": "病历 过敏史 缺失 入院记录 病程记录",
+                },
+                {
+                    "rule_id": "seed_chart_qc_present_illness",
+                    "checkpoint": "检查现病史和病程记录是否过于简略",
+                    "condition": "若主诉、现病史或病程记录无法支持当前诊疗经过，标记为需人工复核。",
+                    "action": "说明现病史/病程记录缺失的关键要点，并建议补充病情演变与诊疗经过。",
+                    "emits_finding": True,
+                    "severity": "medium",
+                    "rule_type": "decision",
+                    "retrieval_query_template": "病历 现病史 病程记录 简略 缺项 规范",
+                },
+            ],
+        },
+        "entry_shell_policy": "case_workspace",
+    },
+    {
+        "skill_code": "sample-general-directory-query-v1",
+        "skill_name": "通讯录查询（样板）",
+        "skill_category": "general",
+        "applicable_review_type": "general_task",
+        "skill_scope": "general",
+        "capability_type": "directory_query",
+        "execution_profile": "general_flexible",
+        "clinical_intent": "查询医院通讯录、科室电话和联系人信息。",
+        "logic_notes": "V1 样板：依赖 skill_data_tables，证明 general + data_source 路径可用。",
+        "input_schema": {
+            "source": "inline_form",
+            "fields": [
+                {
+                    "key": "query",
+                    "label": "查询问题",
+                    "type": "textarea",
+                    "required": True,
+                    "placeholder": "帮我查神经内科护士站电话",
+                }
+            ],
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "results": {"type": "array", "items": {"type": "object"}},
+                "summary": {"type": "string"},
+            },
+        },
+        "skill_config": {
+            "required_case_views": [],
+            "required_assets": ["data_source"],
+            "run_contract": {
+                "needs_case": False,
+                "supports_case_upload": False,
+                "needs_data_source": True,
+                "needs_kb_selector": False,
+                "needs_rule_selector": False,
+            },
+            "derived_views": {
+                "enabled": False,
+                "optional_views": [],
+                "persistence": "run_local",
+            },
+            "evidence_policy": {
+                "priority": ["data_source"],
+            },
+            "ui_manifest": {
+                "display_name": "通讯录查询",
+                "short_description": "查询医院通讯录、科室电话和联系人信息。",
+                "badges": ["数据查询", "需要数据表"],
+                "empty_state_hint": "请选择通讯录数据表后再运行。",
+            },
+        },
+        "compiled_dsl": {"rules": []},
+        "entry_shell_policy": "chat",
+    },
+]
+
+SEED_REFERENCE_DOC_ID = "seed-case-platform-reference-kb"
+SEED_REFERENCE_CHUNK_ID = "seed-case-platform-reference-kb::chunk-1"
+SEED_RULE_COLLECTION_ID = "seed-case-platform-chart-qc-rules"
+SEED_RULE_ID = "seed-chart-qc-chief-complaint"
+SEED_DIRECTORY_FILE_ID = "seed-case-platform-directory-file"
+SEED_DIRECTORY_TABLE_NAME = "sdt_case_platform_directory_seed"
+SEED_DIRECTORY_ROWS = [
+    ("神经内科", "护士站", "值班电话", "021-10086", "住院楼 A"),
+    ("药学部", "值班药师", "药学咨询", "021-20086", "门诊楼 B"),
+    ("信息科", "总机", "运维支持", "021-30086", "行政楼"),
+]
+
+
+def _ensure_sample_skill(
+    conn,
+    *,
+    now: str,
+    skill_code: str,
+    skill_name: str,
+    skill_category: str,
+    applicable_review_type: str,
+    skill_scope: str,
+    capability_type: str | None,
+    execution_profile: str,
+    clinical_intent: str,
+    logic_notes: str,
+    input_schema: dict,
+    output_schema: dict,
+    skill_config: dict,
+    compiled_dsl: dict,
+    entry_shell_policy: str = "auto",
+) -> str:
+    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
+    if not skill:
+        skill_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              skill_scope, capability_type, status, updated_by, created_at, updated_at,
+              execution_profile, owner_user_id, visibility_scope
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                skill_name,
+                skill_code,
+                skill_category,
+                applicable_review_type,
+                skill_scope,
+                capability_type,
+                "published",
+                "system",
+                now,
+                now,
+                execution_profile,
+                "system",
+                "system",
+            ),
+        )
+    else:
+        skill_id = str(skill["skill_id"])
+        execute(
+            conn,
+            """
+            UPDATE skills
+            SET skill_name = %s,
+                skill_category = %s,
+                applicable_review_type = %s,
+                skill_scope = %s,
+                capability_type = %s,
+                status = 'published',
+                updated_by = 'system',
+                updated_at = %s,
+                execution_profile = %s,
+                owner_user_id = COALESCE(owner_user_id, 'system'),
+                visibility_scope = COALESCE(visibility_scope, 'system')
+            WHERE skill_id = %s
+            """,
+            (
+                skill_name,
+                skill_category,
+                applicable_review_type,
+                skill_scope,
+                capability_type,
+                now,
+                execution_profile,
+                skill_id,
+            ),
+        )
+
+    version = fetch_one(
+        conn,
+        """
+        SELECT skill_version_id
+        FROM skill_versions
+        WHERE skill_id = %s AND release_note = 'seed'
+        ORDER BY created_at DESC, skill_version_id DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
+    if not version:
+        version_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skill_versions(
+              skill_version_id, skill_id, version_label, clinical_intent,
+              logic_notes, contraindication_notes, input_schema_json,
+              output_schema_json, skill_config_json, rule_templates_json,
+              risk_mapping_rules_json, compiled_dsl_json, validation_result,
+              validation_messages_json, is_published, release_note, created_at,
+              entry_shell_policy
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                version_id,
+                skill_id,
+                "v1.0.0",
+                clinical_intent,
+                logic_notes,
+                None,
+                dumps_json(input_schema),
+                dumps_json(output_schema),
+                dumps_json(skill_config),
+                "[]",
+                "[]",
+                dumps_json(compiled_dsl),
+                "pass",
+                "[]",
+                1,
+                "seed",
+                now,
+                entry_shell_policy,
+            ),
+        )
+    else:
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET version_label = %s,
+                clinical_intent = %s,
+                logic_notes = %s,
+                contraindication_notes = %s,
+                input_schema_json = %s,
+                output_schema_json = %s,
+                skill_config_json = %s,
+                rule_templates_json = %s,
+                risk_mapping_rules_json = %s,
+                compiled_dsl_json = %s,
+                validation_result = %s,
+                validation_messages_json = %s,
+                is_published = %s,
+                release_note = %s,
+                entry_shell_policy = %s
+            WHERE skill_version_id = %s
+            """,
+            (
+                "v1.0.0",
+                clinical_intent,
+                logic_notes,
+                None,
+                dumps_json(input_schema),
+                dumps_json(output_schema),
+                dumps_json(skill_config),
+                "[]",
+                "[]",
+                dumps_json(compiled_dsl),
+                "pass",
+                "[]",
+                1,
+                "seed",
+                entry_shell_policy,
+                str(version["skill_version_id"]),
+            ),
+        )
+    return skill_id
+
+
+_DEMO_SKILLS_DIR = Path(__file__).resolve().parents[1] / "chart_platform" / "demo_skills"
+
+PLATFORM_DEMO_SKILL_FILES = [
+    "chart_qc_platform_v2.json",
+    "neurology_med_risk_v1.json",
+    "ppi_analysis_v1.json",
+]
+
+
+def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
+    """Bootstrap a platform demo skill with authoring fields (section_schema, facts_contract, etc.)."""
+    skill_code = skill_def["skill_code"]
+    skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
+    if not skill:
+        skill_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              skill_scope, capability_type, status, updated_by, created_at, updated_at,
+              execution_profile, owner_user_id, visibility_scope
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                skill_def["skill_name"],
+                skill_code,
+                skill_def["skill_category"],
+                skill_def["applicable_review_type"],
+                skill_def.get("skill_scope", "case"),
+                skill_def.get("capability_type"),
+                "published",
+                "system",
+                now,
+                now,
+                skill_def.get("execution_profile", "medical_strict"),
+                "system",
+                "system",
+            ),
+        )
+    else:
+        skill_id = str(skill["skill_id"])
+
+    # Load preset data
+    section_schema = None
+    facts_contract = None
+    report_template = None
+    preset_id = skill_def.get("section_schema_preset")
+    if preset_id:
+        try:
+            from app.services.document_section_service import load_section_preset
+            section_schema = load_section_preset(preset_id)
+        except Exception:
+            pass
+    fc_preset_id = skill_def.get("facts_contract_preset")
+    if fc_preset_id:
+        try:
+            from app.services.skill_authoring_service import load_facts_contract_preset
+            facts_contract = load_facts_contract_preset(fc_preset_id)
+        except Exception:
+            pass
+    rt_preset_id = skill_def.get("report_template_preset")
+    if rt_preset_id:
+        try:
+            from app.services.skill_authoring_service import load_report_template_preset
+            report_template = load_report_template_preset(rt_preset_id)
+        except Exception:
+            pass
+
+    # Merge enabled_extensions into facts_contract
+    if isinstance(facts_contract, dict) and skill_def.get("enabled_extensions"):
+        facts_contract["enabled_extensions"] = skill_def["enabled_extensions"]
+
+    authoring_meta = skill_def.get("authoring_meta") or {}
+
+    version = fetch_one(
+        conn,
+        "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND release_note = 'platform_demo' ORDER BY created_at DESC LIMIT 1",
+        (skill_id,),
+    )
+    if not version:
+        version_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO skill_versions(
+              skill_version_id, skill_id, version_label, clinical_intent,
+              logic_notes, input_schema_json, output_schema_json,
+              skill_config_json, compiled_dsl_json,
+              section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
+              validation_result, validation_messages_json,
+              is_published, release_note, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                version_id,
+                skill_id,
+                "v1.0.0",
+                skill_def.get("clinical_intent", ""),
+                skill_def.get("logic_notes", ""),
+                dumps_json({}),
+                dumps_json({}),
+                dumps_json(skill_def.get("skill_config") or {}),
+                dumps_json(skill_def.get("compiled_dsl") or {}),
+                dumps_json(section_schema) if section_schema else None,
+                dumps_json(facts_contract) if facts_contract else None,
+                dumps_json(report_template) if report_template else None,
+                dumps_json(authoring_meta) if authoring_meta else None,
+                "pass",
+                "[]",
+                1,
+                "platform_demo",
+                now,
+            ),
+        )
+    return skill_id
+
+
+def _ensure_seed_reference_kb(
+    conn,
+    *,
+    now: str,
+    skill_ids: list[str],
+    ensure_retrieval_schema: bool = True,
+) -> None:
+    row = fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (SEED_REFERENCE_DOC_ID,))
+    if not row:
+        execute(
+            conn,
+            """
+            INSERT INTO kb_documents(
+              doc_id, doc_title, doc_type, source_file_id,
+              upload_status, parse_status, index_status,
+              total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
+              visibility_scope, owner_user_id, source_channel, is_searchable,
+              parse_strategy, status_updated_at, kb_tier, department_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+            """,
+            (
+                SEED_REFERENCE_DOC_ID,
+                "Case 平台样板参考依据",
+                "guideline",
+                None,
+                "uploaded",
+                "success",
+                "success",
+                1,
+                0,
+                0,
+                1.0,
+                now,
+                "system",
+                "system",
+                "seed",
+                True,
+                "seed",
+                "system",
+                None,
+            ),
+        )
+    else:
+        execute(
+            conn,
+            """
+            UPDATE kb_documents
+            SET doc_title = %s,
+                doc_type = %s,
+                upload_status = 'uploaded',
+                parse_status = 'success',
+                index_status = 'success',
+                total_pages = 1,
+                ocr_pages = 0,
+                parse_failed_pages = 0,
+                quality_score = 1.0,
+                visibility_scope = 'system',
+                owner_user_id = 'system',
+                source_channel = 'seed',
+                is_searchable = TRUE,
+                parse_strategy = 'seed',
+                kb_tier = 'system'
+            WHERE doc_id = %s
+            """,
+            ("Case 平台样板参考依据", "guideline", SEED_REFERENCE_DOC_ID),
+        )
+
+    for skill_id in skill_ids:
+        binding = fetch_one(
+            conn,
+            "SELECT binding_id FROM skill_kb_bindings WHERE skill_id = %s AND doc_id = %s",
+            (skill_id, SEED_REFERENCE_DOC_ID),
+        )
+        if not binding:
+            execute(
+                conn,
+                """
+                INSERT INTO skill_kb_bindings(
+                  binding_id, skill_id, doc_id, binding_scope,
+                  enabled, priority, binding_role, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    skill_id,
+                    SEED_REFERENCE_DOC_ID,
+                    "specific",
+                    True,
+                    100,
+                    "reference",
+                    now,
+                ),
+            )
+        else:
+            execute(
+                conn,
+                """
+                UPDATE skill_kb_bindings
+                SET binding_scope = %s,
+                    enabled = %s,
+                    priority = %s,
+                    binding_role = %s
+                WHERE binding_id = %s
+                """,
+                ("specific", True, 100, "reference", str(binding["binding_id"])),
+            )
+
+    if ensure_retrieval_schema and not ensure_pg_schema(conn=conn):
+        return
+
+    table_name = get_retrieval_chunks_table()
+    chunk_text = (
+        "样板参考依据：用药分析需结合当前用药、适应证、禁忌证、剂量、疗程和检验结果综合判断；"
+        "病历质控需检查主诉、现病史、过敏史和关键文书完整性，并明确需人工复核项。"
+    )
+    execute(
+        conn,
+        f"""
+        INSERT INTO {table_name}(
+          chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
+          page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
+          visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
+        ) VALUES (
+          %s, %s, %s, %s, %s, %s, %s, %s,
+          %s, %s, %s, to_tsvector('simple', %s), NOW(), NOW(),
+          %s, %s, %s, %s, %s, %s
+        )
+        ON CONFLICT (chunk_id) DO UPDATE SET
+          source_scope = EXCLUDED.source_scope,
+          doc_id = EXCLUDED.doc_id,
+          doc_title = EXCLUDED.doc_title,
+          doc_version = EXCLUDED.doc_version,
+          page_no = EXCLUDED.page_no,
+          paragraph_id = EXCLUDED.paragraph_id,
+          chunk_text = EXCLUDED.chunk_text,
+          chunk_tsv = to_tsvector('simple', EXCLUDED.chunk_text),
+          visibility_scope = EXCLUDED.visibility_scope,
+          owner_user_id = EXCLUDED.owner_user_id,
+          lifecycle_status = EXCLUDED.lifecycle_status,
+          is_searchable = EXCLUDED.is_searchable,
+          updated_at = NOW()
+        """,
+        (
+            SEED_REFERENCE_CHUNK_ID,
+            "kb",
+            None,
+            None,
+            None,
+            SEED_REFERENCE_DOC_ID,
+            "Case 平台样板参考依据",
+            "v1",
+            1,
+            "seed-p1",
+            chunk_text,
+            chunk_text,
+            "system",
+            "system",
+            None,
+            None,
+            "active",
+            True,
+        ),
+    )
+
+
+def _ensure_seed_chart_qc_rule_assets(conn, *, now: str) -> None:
+    execute(
+        conn,
+        """
+        INSERT INTO rule_collections(
+          collection_id, collection_name, capability_type, scope, description,
+          status, owner_user_id, created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (collection_id) DO UPDATE SET
+          collection_name = EXCLUDED.collection_name,
+          capability_type = EXCLUDED.capability_type,
+          scope = EXCLUDED.scope,
+          description = EXCLUDED.description,
+          status = EXCLUDED.status,
+          owner_user_id = EXCLUDED.owner_user_id,
+          updated_at = EXCLUDED.updated_at
+        """,
+        (
+            SEED_RULE_COLLECTION_ID,
+            "样板病历质控规则集",
+            "chart_qc",
+            "case",
+            "PR-10 样板 Skill 使用的最小病历质控规则卡集合。",
+            "published",
+            "system",
+            now,
+            now,
+        ),
+    )
+    execute(
+        conn,
+        """
+        INSERT INTO rule_assets(
+          rule_id, collection_id, rule_code, rule_name, capability_type, scope,
+          severity, rule_card_json, status, owner_user_id, created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (rule_id) DO UPDATE SET
+          collection_id = EXCLUDED.collection_id,
+          rule_code = EXCLUDED.rule_code,
+          rule_name = EXCLUDED.rule_name,
+          capability_type = EXCLUDED.capability_type,
+          scope = EXCLUDED.scope,
+          severity = EXCLUDED.severity,
+          rule_card_json = EXCLUDED.rule_card_json,
+          status = EXCLUDED.status,
+          owner_user_id = EXCLUDED.owner_user_id,
+          updated_at = EXCLUDED.updated_at
+        """,
+        (
+            SEED_RULE_ID,
+            SEED_RULE_COLLECTION_ID,
+            "QC-001",
+            "主诉缺项检查",
+            "chart_qc",
+            "case",
+            "medium",
+            dumps_json(
+                {
+                    "applies_to": {
+                        "clinical_domains": ["chart_qc"],
+                        "capability_types": ["chart_qc"],
+                    },
+                    "required_views": ["patient_facts", "clinical_typing"],
+                    "trigger_hints": ["chief_complaint_missing", "document_incomplete"],
+                    "judgment_instruction": "检查病例中是否能明确识别主诉；若主诉缺失或不清晰，标记为需人工复核。",
+                    "output_template": {
+                        "finding_type": "issue",
+                        "title": "病历疑似缺少主诉",
+                        "risk_level": "medium",
+                    },
+                    "explanation_template": "主诉缺失会影响病历完整性判断，应提示人工复核。",
+                }
+            ),
+            "published",
+            "system",
+            now,
+            now,
+        ),
+    )
+
+
+def _ensure_seed_directory_table(conn, *, now: str, skill_id: str) -> None:
+    file_row = fetch_one(conn, "SELECT file_id FROM files WHERE file_id = %s", (SEED_DIRECTORY_FILE_ID,))
+    if not file_row:
+        execute(
+            conn,
+            """
+            INSERT INTO files(
+              file_id, original_name, stored_path, storage_backend, storage_key, storage_status,
+              file_sha256, file_size_bytes, uploaded_by, created_at,
+              visibility_scope, owner_user_id, source_channel, lifecycle_status
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                SEED_DIRECTORY_FILE_ID,
+                "case_platform_directory_seed.csv",
+                None,
+                "virtual",
+                None,
+                "unknown",
+                "seed-case-platform-directory",
+                0,
+                "system",
+                now,
+                "system",
+                "system",
+                "seed",
+                "active",
+            ),
+        )
+
+    conn.execute(
+        f"""
+        CREATE TABLE IF NOT EXISTS "{SEED_DIRECTORY_TABLE_NAME}" (
+          "department" TEXT,
+          "contact_name" TEXT,
+          "position" TEXT,
+          "phone" TEXT,
+          "campus" TEXT
+        )
+        """
+    )
+    row = fetch_one(conn, f'SELECT COUNT(*) AS cnt FROM "{SEED_DIRECTORY_TABLE_NAME}"', ())
+    if int((row or {}).get("cnt", 0)) <= 0:
+        for seed_row in SEED_DIRECTORY_ROWS:
+            execute(
+                conn,
+                f'INSERT INTO "{SEED_DIRECTORY_TABLE_NAME}"("department", "contact_name", "position", "phone", "campus") VALUES (%s, %s, %s, %s, %s)',
+                seed_row,
+            )
+
+    table_row = fetch_one(
+        conn,
+        "SELECT table_id FROM skill_data_tables WHERE skill_id = %s AND pg_table_name = %s",
+        (skill_id, SEED_DIRECTORY_TABLE_NAME),
+    )
+    if not table_row:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_data_tables(
+              table_id, skill_id, source_file_id, pg_table_name, original_name,
+              sheet_name, column_names, row_count, enabled, owner_user_id, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                str(uuid.uuid4()),
+                skill_id,
+                SEED_DIRECTORY_FILE_ID,
+                SEED_DIRECTORY_TABLE_NAME,
+                "医院通讯录（样板）",
+                None,
+                dumps_json(["department", "contact_name", "position", "phone", "campus"]),
+                len(SEED_DIRECTORY_ROWS),
+                True,
+                "system",
+                now,
+                now,
+            ),
+        )
+    else:
+        execute(
+            conn,
+            """
+            UPDATE skill_data_tables
+            SET source_file_id = %s,
+                original_name = %s,
+                sheet_name = %s,
+                column_names = %s,
+                row_count = %s,
+                enabled = %s,
+                owner_user_id = %s,
+                updated_at = %s
+            WHERE table_id = %s
+            """,
+            (
+                SEED_DIRECTORY_FILE_ID,
+                "医院通讯录（样板）",
+                None,
+                dumps_json(["department", "contact_name", "position", "phone", "campus"]),
+                len(SEED_DIRECTORY_ROWS),
+                True,
+                "system",
+                now,
+                str(table_row["table_id"]),
+            ),
+        )
+
+
+def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
     now = utc_now_iso()
 
     # ── PR1-RBAC: Seed admin user if users table is empty ──
@@ -59,6 +938,24 @@ def ensure_seed_data(conn) -> None:
     for skill_code, skill_name, review_type in DEFAULT_SKILLS:
         skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
         if skill:
+            execute(
+                conn,
+                """
+                UPDATE skills
+                SET skill_scope = %s,
+                    capability_type = %s,
+                    execution_profile = %s,
+                    updated_at = %s
+                WHERE skill_id = %s
+                """,
+                (
+                    "case",
+                    "medication_analysis",
+                    "medical_strict",
+                    now,
+                    skill["skill_id"],
+                ),
+            )
             continue
 
         skill_id = str(uuid.uuid4())
@@ -67,8 +964,11 @@ def ensure_seed_data(conn) -> None:
         execute(
             conn,
             """
-            INSERT INTO skills(skill_id, skill_name, skill_code, skill_category, applicable_review_type, status, created_at, updated_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              skill_scope, capability_type, status, created_at, updated_at, execution_profile
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 skill_id,
@@ -76,9 +976,12 @@ def ensure_seed_data(conn) -> None:
                 skill_code,
                 "drug",
                 review_type,
+                "case",
+                "medication_analysis",
                 "published",
                 now,
                 now,
+                "medical_strict",
             ),
         )
 
@@ -112,6 +1015,65 @@ def ensure_seed_data(conn) -> None:
                 now,
             ),
         )
+
+    sample_skill_ids: dict[str, str] = {}
+    for sample in SAMPLE_SKILLS:
+        sample_skill_ids[sample["skill_code"]] = _ensure_sample_skill(
+            conn,
+            now=now,
+            skill_code=sample["skill_code"],
+            skill_name=sample["skill_name"],
+            skill_category=sample["skill_category"],
+            applicable_review_type=sample["applicable_review_type"],
+            skill_scope=sample["skill_scope"],
+            capability_type=sample.get("capability_type"),
+            execution_profile=sample["execution_profile"],
+            clinical_intent=sample["clinical_intent"],
+            logic_notes=sample["logic_notes"],
+            input_schema=sample["input_schema"],
+            output_schema=sample["output_schema"],
+            skill_config=sample["skill_config"],
+            compiled_dsl=sample["compiled_dsl"],
+            entry_shell_policy=str(sample.get("entry_shell_policy") or "auto"),
+        )
+
+    _ensure_seed_reference_kb(
+        conn,
+        now=now,
+        skill_ids=[
+            sample_skill_ids["sample-case-medication-analysis-v1"],
+            sample_skill_ids["sample-case-chart-qc-v1"],
+        ],
+        ensure_retrieval_schema=ensure_retrieval_schema,
+    )
+    # Platform demo skills (PR-B5)
+    platform_demo_ids: list[str] = []
+    for demo_file in PLATFORM_DEMO_SKILL_FILES:
+        demo_path = _DEMO_SKILLS_DIR / demo_file
+        if demo_path.exists():
+            try:
+                with demo_path.open("r", encoding="utf-8") as fp:
+                    demo_def = json.load(fp)
+                demo_id = _ensure_platform_demo_skill(conn, now=now, skill_def=demo_def)
+                platform_demo_ids.append(demo_id)
+            except Exception as exc:
+                logger.warning("bootstrap: failed to load platform demo skill %s: %s", demo_file, exc)
+
+    # Bind reference KB to platform demo skills
+    if platform_demo_ids:
+        _ensure_seed_reference_kb(
+            conn,
+            now=now,
+            skill_ids=platform_demo_ids,
+            ensure_retrieval_schema=False,
+        )
+
+    _ensure_seed_chart_qc_rule_assets(conn, now=now)
+    _ensure_seed_directory_table(
+        conn,
+        now=now,
+        skill_id=sample_skill_ids["sample-general-directory-query-v1"],
+    )
 
     # ── Nanobot gateway identity binding ──
     # UPSERT: insert or fix stale/inactive record. Role = 'member' (was 'reviewer').

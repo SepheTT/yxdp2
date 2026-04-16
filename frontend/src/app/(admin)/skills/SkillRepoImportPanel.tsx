@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiRequestError,
@@ -60,6 +61,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
   const [urlInput, setUrlInput] = useState("");
   const [importingUrl, setImportingUrl] = useState(false);
   const [importingPath, setImportingPath] = useState<string | null>(null);
+  const [lastImportResult, setLastImportResult] = useState<ImportResult | null>(null);
   const [featureDisabled, setFeatureDisabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rateLimited, setRateLimited] = useState(false);
@@ -153,7 +155,11 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
         const result = await importFromGitHub(
           { source_id: selectedSourceId, skill_path: entry.skill_path, auto_publish: false },
         );
+        setLastImportResult(result);
         showImportResult(result);
+        listMarketListings({ include_all: true })
+          .then(setExistingListings)
+          .catch(() => {});
         onImportSuccess();
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "导入失败");
@@ -179,8 +185,12 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
     setImportingUrl(true);
     try {
       const result = await importRepoShortcutFromUrl(url, sources);
+      setLastImportResult(result);
       showImportResult(result);
       setUrlInput("");
+      listMarketListings({ include_all: true })
+        .then(setExistingListings)
+        .catch(() => {});
       onImportSuccess();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "URL 导入失败");
@@ -193,15 +203,16 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
   function showImportResult(result: ImportResult) {
     const isUpdate = existingListings.some((l) => l.listing_id === result.listing_id);
     const verb = isUpdate ? "已更新" : "已导入";
+    const packageSuffix = result.package_id ? ` · package ${result.package_id.slice(0, 8)}…` : "";
 
     if (result.post_commit_error) {
-      toast.warning(`${verb}技能，但 bundle/runtime 尚未就绪：${result.post_commit_error}`);
+      toast.warning(`${verb}技能${packageSuffix}，但 bundle/runtime 尚未就绪：${result.post_commit_error}`);
     } else if (result.auto_publish_failed) {
       toast.warning(
-        `${verb}技能，但未自动发布${result.auto_publish_failure_reason ? `：${result.auto_publish_failure_reason}` : ""}`
+        `${verb}技能${packageSuffix}，但未自动发布${result.auto_publish_failure_reason ? `：${result.auto_publish_failure_reason}` : ""}`
       );
     } else {
-      toast.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）`);
+      toast.success(`${verb}技能 ${result.source_path}（${result.runtime_mode}）${packageSuffix}`);
     }
 
     // Show missing sandbox dependency warning (applies to all import paths)
@@ -325,6 +336,48 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                   </AlertDescription>
                 </Alert>
               )}
+
+              {lastImportResult ? (
+                <Alert className="border-success-border bg-success-bg/60 text-foreground">
+                  <Info className="h-4 w-4" />
+                  <AlertDescription className="space-y-2">
+                    <div className="font-medium">
+                      最近一次导入：{lastImportResult.source_path}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs">
+                      <Badge variant="secondary">{lastImportResult.runtime_mode}</Badge>
+                      <Badge variant="outline">{lastImportResult.pack_format}</Badge>
+                      {lastImportResult.package_id ? (
+                        <Badge variant="outline" className="font-mono">
+                          {lastImportResult.package_id}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-3 text-xs">
+                      {lastImportResult.package_id ? (
+                        <Link
+                          href={`/skill-packages/${lastImportResult.package_id}`}
+                          className="text-info-fg hover:underline"
+                        >
+                          查看 Package
+                        </Link>
+                      ) : null}
+                      <Link
+                        href="/admin-market"
+                        className="text-info-fg hover:underline"
+                      >
+                        查看 Listing 管理
+                      </Link>
+                      <Link
+                        href={`/skills/${lastImportResult.skill_id}/edit`}
+                        className="text-info-fg hover:underline"
+                      >
+                        打开 Skill
+                      </Link>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
               {/* Skill list */}
               {loadingSkills ? (

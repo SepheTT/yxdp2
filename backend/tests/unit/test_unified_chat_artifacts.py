@@ -1,0 +1,640 @@
+"""Unit tests for unified chat artifacts v1 (tasks/unified-chat-artifacts-plan-v5.md).
+
+Covers:
+- KNOWN_TYPES whitelist expansion in chat_artifact_service.extract_artifact()
+- chat_message_adapter row-level injection, merge semantics, run_skill injection
+- session_artifact_service helpers (normalize_content_type, extract_run_ids)
+"""
+from __future__ import annotations
+
+import json
+import unittest
+from contextlib import nullcontext
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+
+class TestExtractArtifactKnownTypes(unittest.TestCase):
+    """v5 第 7 轮：KNOWN_TYPES 扩到 {markdown, html, code, text}."""
+
+    def test_markdown_type_preserved(self):
+        from app.services.chat_artifact_service import extract_artifact
+
+        raw = '<artifact type="markdown" title="Report"># Hello\n\nbody</artifact>'
+        _, art = extract_artifact(raw)
+        self.assertIsNotNone(art)
+        self.assertEqual(art["type"], "markdown")
+
+    def test_text_type_preserved(self):
+        from app.services.chat_artifact_service import extract_artifact
+
+        raw = '<artifact type="text" title="Note">plain body text</artifact>'
+        _, art = extract_artifact(raw)
+        self.assertIsNotNone(art)
+        self.assertEqual(art["type"], "text")
+
+    def test_html_type_preserved(self):
+        from app.services.chat_artifact_service import extract_artifact
+
+        raw = '<artifact type="html" title="Page"><p>Hi</p></artifact>'
+        _, art = extract_artifact(raw)
+        self.assertIsNotNone(art)
+        self.assertEqual(art["type"], "html")
+
+    def test_code_type_preserved(self):
+        from app.services.chat_artifact_service import extract_artifact
+
+        raw = '<artifact type="code" title="Snippet">print(1)</artifact>'
+        _, art = extract_artifact(raw)
+        self.assertIsNotNone(art)
+        self.assertEqual(art["type"], "code")
+
+    def test_unknown_type_normalized_to_code(self):
+        from app.services.chat_artifact_service import extract_artifact
+
+        raw = '<artifact type="python" title="Script">print(1)</artifact>'
+        _, art = extract_artifact(raw)
+        self.assertIsNotNone(art)
+        self.assertEqual(art["type"], "code")
+
+    def test_multi_artifact_blocks_skip_extraction(self):
+        """v5 第 9 轮：v1 assistant 多 artifact 块返回原文不抽取."""
+        from app.services.chat_artifact_service import extract_artifact
+
+        raw = (
+            '<artifact type="markdown" title="A">aaa</artifact>\n'
+            'text in between\n'
+            '<artifact type="html" title="B">bbb</artifact>'
+        )
+        out_text, art = extract_artifact(raw)
+        self.assertIsNone(art)
+        self.assertEqual(out_text, raw)
+
+
+class TestCoreToUiMessagesInjection(unittest.TestCase):
+    """v5: core_to_ui_messages is a pure function; caller passes artifact_lookup."""
+
+    def test_single_assistant_row_injects_metas(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        rows = [
+            {
+                "message_id": "m1",
+                "seq": 1,
+                "role": "assistant",
+                "message_type": "text",
+                "content": "hi",
+            },
+        ]
+        lookup = {
+            "by_msg": {
+                "m1": [{
+                    "artifact_id": "art1",
+                    "title": "T",
+                    "content_type": "markdown",
+                    "current_version": 1,
+                    "editable": True,
+                    "source_type": "ai_generated",
+                }],
+            },
+            "by_run": {},
+        }
+        out = core_to_ui_messages(rows, artifacts_enabled=True, artifact_lookup=lookup)
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["artifact_metas"][0]["artifact_id"], "art1")
+
+    def test_merge_scenario_row_level_injection(self):
+        """Two consecutive assistant text rows; only the second has metas → merged msg retains them."""
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        rows = [
+            {"message_id": "m1", "seq": 1, "role": "assistant", "message_type": "text", "content": "a"},
+            {"message_id": "m2", "seq": 2, "role": "assistant", "message_type": "text", "content": "b"},
+        ]
+        lookup = {
+            "by_msg": {
+                "m2": [{
+                    "artifact_id": "art2", "title": "T2", "content_type": "text",
+                    "current_version": 1, "editable": True, "source_type": "ai_generated",
+                }],
+            },
+            "by_run": {},
+        }
+        out = core_to_ui_messages(rows, artifacts_enabled=True, artifact_lookup=lookup)
+        self.assertEqual(len(out), 1)
+        # merged ui_msg['id'] is m1 (first row), but metas from m2 must still be present
+        self.assertEqual(out[0]["id"], "m1")
+        self.assertEqual(out[0]["artifact_metas"][0]["artifact_id"], "art2")
+
+    def test_merge_dedup_by_artifact_id(self):
+        from app.services.chat_message_adapter import _merge_artifact_metas
+
+        msg = {"artifact_metas": [{"artifact_id": "a"}, {"artifact_id": "b"}]}
+        _merge_artifact_metas(msg, [{"artifact_id": "b"}, {"artifact_id": "c"}])
+        self.assertEqual([m["artifact_id"] for m in msg["artifact_metas"]], ["a", "b", "c"])
+
+    def test_run_skill_metas_injected_into_tool_result_json(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        rows = [
+            {
+                "message_id": "tc1", "seq": 1, "role": "assistant",
+                "message_type": "tool_call", "tool_call_id": "call-1",
+                "tool_name": "run_skill", "tool_args_json": "{}",
+            },
+            {
+                "message_id": "tr1", "seq": 2, "role": "assistant",
+                "message_type": "tool_result", "tool_call_id": "call-1",
+                "content": json.dumps({"skill_name": "X", "run_id": "run-42", "output": "ok"}),
+            },
+        ]
+        lookup = {
+            "by_msg": {},
+            "by_run": {
+                "run-42": [{
+                    "artifact_id": "art42", "title": "Report", "content_type": "html",
+                    "current_version": 1, "editable": True, "source_type": "job_run",
+                }],
+            },
+        }
+        out = core_to_ui_messages(rows, artifacts_enabled=True, artifact_lookup=lookup)
+        self.assertEqual(len(out), 1)
+        part = out[0]["parts"][0]
+        self.assertEqual(part["type"], "tool-invocation")
+        result_obj = json.loads(part["toolInvocation"]["result"])
+        self.assertEqual(result_obj["artifact_metas"][0]["artifact_id"], "art42")
+
+    def test_run_skill_existing_metas_not_overwritten(self):
+        """If tool_result JSON already has artifact_metas (fresh streaming path), don't overwrite."""
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        existing_metas = [{
+            "artifact_id": "live-art", "title": "Live", "content_type": "markdown",
+            "current_version": 1, "editable": True, "source_type": "job_run",
+        }]
+        rows = [
+            {
+                "message_id": "tc1", "seq": 1, "role": "assistant",
+                "message_type": "tool_call", "tool_call_id": "call-1",
+                "tool_name": "run_skill", "tool_args_json": "{}",
+            },
+            {
+                "message_id": "tr1", "seq": 2, "role": "assistant",
+                "message_type": "tool_result", "tool_call_id": "call-1",
+                "content": json.dumps({
+                    "skill_name": "X",
+                    "run_id": "run-42",
+                    "output": "ok",
+                    "artifact_metas": existing_metas,
+                }),
+            },
+        ]
+        lookup = {
+            "by_msg": {},
+            "by_run": {
+                "run-42": [{
+                    "artifact_id": "stale-art", "title": "stale", "content_type": "html",
+                    "current_version": 1, "editable": True, "source_type": "job_run",
+                }],
+            },
+        }
+        out = core_to_ui_messages(rows, artifacts_enabled=True, artifact_lookup=lookup)
+        result_obj = json.loads(out[0]["parts"][0]["toolInvocation"]["result"])
+        # Must not be overwritten
+        self.assertEqual(result_obj["artifact_metas"][0]["artifact_id"], "live-art")
+
+    def test_flag_off_no_injection(self):
+        from app.services.chat_message_adapter import core_to_ui_messages
+
+        rows = [
+            {"message_id": "m1", "seq": 1, "role": "assistant", "message_type": "text", "content": "hi"},
+        ]
+        lookup = {
+            "by_msg": {"m1": [{"artifact_id": "x"}]},
+            "by_run": {},
+        }
+        out = core_to_ui_messages(rows, artifacts_enabled=False, artifact_lookup=lookup)
+        self.assertNotIn("artifact_metas", out[0])
+
+
+class TestSessionArtifactServiceHelpers(unittest.TestCase):
+    def test_normalize_content_type_whitelist(self):
+        from app.services.session_artifact_service import normalize_content_type
+
+        self.assertEqual(normalize_content_type("markdown"), "markdown")
+        self.assertEqual(normalize_content_type("HTML"), "html")
+        self.assertEqual(normalize_content_type("text"), "text")
+        self.assertEqual(normalize_content_type("code"), "code")
+        self.assertEqual(normalize_content_type("python"), "code")
+        self.assertEqual(normalize_content_type(None), "code")
+
+    def test_derive_artifact_capabilities_marks_pptx_as_download_only(self):
+        from app.services.session_artifact_service import derive_artifact_capabilities
+
+        self.assertEqual(
+            derive_artifact_capabilities("code", "deck.pptx"),
+            (False, False),
+        )
+
+    def test_derive_artifact_capabilities_keeps_text_like_files_previewable(self):
+        from app.services.session_artifact_service import derive_artifact_capabilities
+
+        self.assertEqual(
+            derive_artifact_capabilities("code", "report.json"),
+            (True, True),
+        )
+        self.assertEqual(
+            derive_artifact_capabilities("markdown", "report.md"),
+            (True, True),
+        )
+
+    def test_create_artifact_normalizes_output_pseudo_path_for_job_run(self):
+        from app.services.session_artifact_service import (
+            OUTPUT_PSEUDO_PATH,
+            create_artifact,
+        )
+
+        conn = MagicMock()
+        insert_cursor = MagicMock()
+        insert_cursor.fetchone.return_value = None
+        conn.execute.return_value = insert_cursor
+        existing = {"artifact_id": "art_existing"}
+
+        with patch(
+            "app.services.session_artifact_service._find_existing_artifact",
+            return_value=existing,
+        ) as mock_find, patch(
+            "app.services.session_artifact_service.utc_now_iso",
+            return_value="2026-04-11T00:00:00Z",
+        ):
+            out = create_artifact(
+                conn,
+                session_id="sess-1",
+                user_id="u1",
+                source_type="job_run",
+                source_run_id="run-1",
+                source_artifact_path=None,
+                title="Skill 输出",
+                content_type="text",
+            )
+
+        self.assertEqual(out, existing)
+        insert_params = conn.execute.call_args.args[1]
+        self.assertEqual(insert_params[6], OUTPUT_PSEUDO_PATH)
+        self.assertEqual(
+            mock_find.call_args.kwargs["source_artifact_path"],
+            OUTPUT_PSEUDO_PATH,
+        )
+
+    def test_extract_run_ids_from_tool_results(self):
+        from app.services.chat_service import _extract_run_ids_from_tool_results
+
+        rows = [
+            {"message_type": "text", "content": "hi"},
+            {
+                "message_type": "tool_result",
+                "tool_result_json": json.dumps({"run_id": "r1", "output": "ok"}),
+            },
+            {
+                "message_type": "tool_result",
+                "tool_result_json": json.dumps({"run_id": "r2"}),
+            },
+            # duplicate run_id → single entry
+            {
+                "message_type": "tool_result",
+                "content": json.dumps({"run_id": "r1"}),
+            },
+            # malformed → skipped
+            {"message_type": "tool_result", "content": "not json"},
+        ]
+        run_ids = _extract_run_ids_from_tool_results(rows)
+        self.assertEqual(sorted(run_ids), ["r1", "r2"])
+
+    def test_resolve_content_prefers_artifact_json_content(self):
+        from app.services.session_artifact_service import resolve_content
+
+        version_row = {"content_text": None, "content_ref": "message:msg-1"}
+        with patch("app.services.session_artifact_service.fetch_one", return_value={
+            "content": "[__artifact__x:html:Demo]",
+            "artifact_json": json.dumps({"content": "<p>real html</p>"}),
+        }):
+            content = resolve_content(MagicMock(), version_row)
+        self.assertEqual(content, "<p>real html</p>")
+
+    def test_resolve_content_from_run_output(self):
+        from app.services.session_artifact_service import resolve_content
+
+        version_row = {"content_text": None, "content_ref": "run:run-1:output"}
+        with patch("app.services.session_artifact_service.fetch_one", return_value={"output": "# report"}):
+            content = resolve_content(MagicMock(), version_row)
+        self.assertEqual(content, "# report")
+
+    def test_resolve_content_from_run_file(self):
+        from app.services.session_artifact_service import resolve_content
+
+        version_row = {"content_text": None, "content_ref": "run:run-1:path:report.md"}
+        with patch("app.services.session_artifact_service._read_run_artifact_file", return_value="file-body") as mock_read:
+            content = resolve_content(MagicMock(), version_row)
+        self.assertEqual(content, "file-body")
+        mock_read.assert_called_once()
+        self.assertEqual(mock_read.call_args.args[:2], ("run-1", "report.md"))
+
+    def test_save_user_edit_conflict_raises(self):
+        from app.services.session_artifact_service import ArtifactConflictError, save_user_edit
+
+        with patch("app.services.session_artifact_service.fetch_one", return_value={
+            "artifact_id": "art-1",
+            "current_version": 2,
+            "editable": True,
+            "previewable": True,
+            "content_type": "markdown",
+            "source_artifact_path": "__output__",
+        }):
+            with self.assertRaises(ArtifactConflictError):
+                save_user_edit(
+                    MagicMock(),
+                    artifact_id="art-1",
+                    content_text="updated",
+                    base_version_number=1,
+                    user_id="u1",
+                )
+
+    def test_save_user_edit_validation_raises_on_empty(self):
+        from app.services.session_artifact_service import ArtifactValidationError, save_user_edit
+
+        with self.assertRaises(ArtifactValidationError):
+            save_user_edit(
+                MagicMock(),
+                artifact_id="art-1",
+                content_text="   ",
+                base_version_number=1,
+                user_id="u1",
+            )
+
+    def test_save_user_edit_rejects_binary_artifact(self):
+        from app.services.session_artifact_service import ArtifactValidationError, save_user_edit
+
+        with patch("app.services.session_artifact_service.fetch_one", return_value={
+            "artifact_id": "art-1",
+            "current_version": 1,
+            "editable": True,
+            "previewable": True,
+            "content_type": "code",
+            "source_artifact_path": "slides.pptx",
+        }):
+            with self.assertRaises(ArtifactValidationError):
+                save_user_edit(
+                    MagicMock(),
+                    artifact_id="art-1",
+                    content_text="updated",
+                    base_version_number=1,
+                    user_id="u1",
+                )
+
+
+class TestBuildSessionUiMessagesArtifactsDisabled(unittest.TestCase):
+    """When artifacts_enabled=False, the service layer must NOT query session_artifacts."""
+
+    def test_no_lookup_calls_when_disabled(self):
+        from app.services import chat_service
+
+        fake_core = [
+            {"message_id": "m1", "seq": 1, "role": "assistant", "message_type": "text", "content": "hi"},
+        ]
+        with patch.object(chat_service, "get_session_messages_core", return_value=fake_core), \
+             patch("app.services.session_artifact_service.batch_lookup_metas_by_message_ids") as mock_by_msg, \
+             patch("app.services.session_artifact_service.batch_lookup_metas_by_run_ids") as mock_by_run:
+            result = chat_service.build_session_ui_messages(
+                MagicMock(), "s1", limit=10, artifacts_enabled=False
+            )
+            self.assertEqual(len(result), 1)
+            mock_by_msg.assert_not_called()
+            mock_by_run.assert_not_called()
+
+
+class TestResolveSkillById(unittest.TestCase):
+    def test_resolve_skill_by_id_admin_bypass(self):
+        from app.llm import chat_tools
+
+        fake_row = {"skill_id": "sk-1", "skill_name": "X"}
+        # fetch_one is imported inside the function body → patch the source module
+        with patch("app.core.database.fetch_one", return_value=fake_row) as mock_fetch:
+            out = chat_tools._resolve_skill_by_id(
+                MagicMock(), skill_id="sk-1", user_id="u1", is_admin=True
+            )
+            self.assertEqual(out, fake_row)
+            # Verify the SQL includes LEFT JOIN skill_installs predicate
+            query = mock_fetch.call_args[0][1]
+            self.assertIn("LEFT JOIN skill_installs", query)
+            self.assertIn("execution_profile = 'general_flexible'", query)
+
+
+class TestArtifactsApiMappings(unittest.TestCase):
+    def _user(self):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(user_id="u1", role="member")
+
+    def test_api_save_user_edit_maps_conflict_to_409(self):
+        from fastapi import HTTPException
+        from app.api.v1 import artifacts as artifacts_api
+        from app.services.session_artifact_service import ArtifactConflictError
+
+        conn = MagicMock()
+        req = artifacts_api.SaveArtifactVersionRequest(
+            content_text="hello",
+            base_version_number=1,
+        )
+        with patch.object(artifacts_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(artifacts_api, "_require_artifact", return_value={"artifact_id": "art-1"}), \
+             patch.object(artifacts_api.sas, "save_user_edit", side_effect=ArtifactConflictError("conflict")):
+            with self.assertRaises(HTTPException) as cm:
+                artifacts_api.api_save_user_edit("art-1", req, self._user())
+        self.assertEqual(cm.exception.status_code, 409)
+
+    def test_api_save_user_edit_maps_validation_to_422(self):
+        from fastapi import HTTPException
+        from app.api.v1 import artifacts as artifacts_api
+        from app.services.session_artifact_service import ArtifactValidationError
+
+        conn = MagicMock()
+        req = artifacts_api.SaveArtifactVersionRequest(
+            content_text="hello",
+            base_version_number=1,
+        )
+        with patch.object(artifacts_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(artifacts_api, "_require_artifact", return_value={"artifact_id": "art-1"}), \
+             patch.object(artifacts_api.sas, "save_user_edit", side_effect=ArtifactValidationError("bad payload")):
+            with self.assertRaises(HTTPException) as cm:
+                artifacts_api.api_save_user_edit("art-1", req, self._user())
+        self.assertEqual(cm.exception.status_code, 422)
+
+
+class TestDefaultSkillStatusQueries(unittest.TestCase):
+    def test_list_sessions_status_query_checks_permission_loss(self):
+        from app.services import chat_service
+
+        with patch.object(chat_service, "fetch_one", return_value={"cnt": 0}), \
+             patch.object(chat_service, "fetch_all", return_value=[]) as mock_fetch_all:
+            chat_service.list_sessions(MagicMock(), user_id="u1")
+            query = mock_fetch_all.call_args[0][1]
+            self.assertIn("skill_installs", query)
+            self.assertIn("visibility_scope = 'system'", query)
+            self.assertIn("execution_profile != 'general_flexible'", query)
+
+    def test_get_session_status_query_checks_permission_loss(self):
+        from app.services import chat_service
+
+        with patch.object(chat_service, "fetch_one", return_value={}) as mock_fetch_one:
+            chat_service.get_session(MagicMock(), "sess-1")
+            query = mock_fetch_one.call_args[0][1]
+            self.assertIn("skill_installs", query)
+            self.assertIn("visibility_scope = 'system'", query)
+            self.assertIn("execution_profile != 'general_flexible'", query)
+
+
+class TestSessionAccessHelper(unittest.TestCase):
+    def test_require_session_access_allows_admin(self):
+        from app.api.v1 import chat as chat_api
+
+        with patch.object(chat_api, "get_session", return_value={"session_id": "s1", "user_id": "owner"}):
+            out = chat_api._require_session_access(
+                MagicMock(),
+                "s1",
+                user_id="admin-user",
+                is_admin=True,
+            )
+            self.assertEqual(out["session_id"], "s1")
+
+
+class TestSessionUploadDownload(unittest.TestCase):
+    def _user(self, *, role: str = "user"):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(user_id="u1", role=role)
+
+    def test_download_upload_masks_not_in_session_as_404(self):
+        from fastapi import HTTPException
+        from app.api.v1 import chat as chat_api
+
+        conn = MagicMock()
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+             patch.object(chat_api, "_session_has_attachment_file", return_value=False):
+            with self.assertRaises(HTTPException) as cm:
+                chat_api.api_download_session_upload("s1", "file-x", self._user())
+        self.assertEqual(cm.exception.status_code, 404)
+        self.assertEqual(cm.exception.detail, "file not found")
+
+    def test_download_upload_masks_missing_file_row_as_404(self):
+        from fastapi import HTTPException
+        from app.api.v1 import chat as chat_api
+
+        conn = MagicMock()
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+             patch.object(chat_api, "_session_has_attachment_file", return_value=True), \
+             patch.object(chat_api, "fetch_one", return_value=None):
+            with self.assertRaises(HTTPException) as cm:
+                chat_api.api_download_session_upload("s1", "file-x", self._user())
+        self.assertEqual(cm.exception.status_code, 404)
+        self.assertEqual(cm.exception.detail, "file not found")
+
+    def test_download_upload_masks_missing_payload_as_404(self):
+        from fastapi import HTTPException
+        from app.api.v1 import chat as chat_api
+
+        conn = MagicMock()
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+             patch.object(chat_api, "_session_has_attachment_file", return_value=True), \
+             patch.object(chat_api, "fetch_one", return_value={"original_name": "demo.pdf", "stored_path": "/tmp/missing.pdf"}), \
+             patch("app.core.config.normalize_stored_path", return_value="/tmp/missing.pdf"):
+            with self.assertRaises(HTTPException) as cm:
+                chat_api.api_download_session_upload("s1", "file-x", self._user())
+        self.assertEqual(cm.exception.status_code, 404)
+        self.assertEqual(cm.exception.detail, "file not found")
+
+    def test_download_upload_masks_malformed_storage_key_as_404(self):
+        from fastapi import HTTPException
+        from app.api.v1 import chat as chat_api
+        from app.core.storage import StorageKeyError
+
+        conn = MagicMock()
+        with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+             patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+             patch.object(chat_api, "_session_has_attachment_file", return_value=True), \
+             patch.object(
+                 chat_api,
+                 "fetch_one",
+                 return_value={
+                     "original_name": "demo.pdf",
+                     "storage_backend": "local",
+                     "storage_key": "../escape.pdf",
+                     "stored_path": None,
+                 },
+             ), \
+             patch.object(
+                 chat_api,
+                 "require_local_path",
+                 side_effect=StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL"),
+             ):
+            with self.assertRaises(HTTPException) as cm:
+                chat_api.api_download_session_upload("s1", "file-x", self._user())
+        self.assertEqual(cm.exception.status_code, 404)
+        self.assertEqual(cm.exception.detail, "file not found")
+
+    def test_download_upload_uses_storage_key_suffix_when_name_missing(self):
+        from app.api.v1 import chat as chat_api
+        from fastapi.responses import FileResponse
+
+        conn = MagicMock()
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp_dir:
+            file_path = Path(tmp_dir) / "file-x.pdf"
+            file_path.write_bytes(b"%PDF-1.4 test")
+
+            with patch.object(chat_api, "get_conn", return_value=nullcontext(conn)), \
+                 patch.object(chat_api, "_require_session_access", return_value={"session_id": "s1"}), \
+                 patch.object(chat_api, "_session_has_attachment_file", return_value=True), \
+                 patch.object(
+                     chat_api,
+                     "fetch_one",
+                     return_value={
+                         "original_name": None,
+                         "storage_backend": "local",
+                         "storage_key": "uploads/file-x.pdf",
+                         "stored_path": None,
+                     },
+                 ), \
+                 patch.object(chat_api, "require_local_path", return_value=file_path):
+                response = chat_api.api_download_session_upload("s1", "file-x", self._user())
+
+        self.assertIsInstance(response, FileResponse)
+        self.assertEqual(response.media_type, "application/pdf")
+        cd = response.headers.get("Content-Disposition", "")
+        self.assertIn('filename="file-x.pdf"', cd)
+        self.assertIn("filename*=UTF-8''file-x.pdf", cd)
+
+
+class TestReadFileContent(unittest.TestCase):
+    def test_malformed_storage_key_returns_empty_string_and_logs_warning(self):
+        from app.api.v1 import chat as chat_api
+        from app.core.storage import StorageKeyError
+
+        with patch.object(
+            chat_api,
+            "resolve_file_reference_path",
+            side_effect=StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL"),
+        ), patch.object(chat_api, "logger") as mock_logger:
+            result = chat_api._read_file_content(
+                {"storage_backend": "local", "storage_key": "../escape.pdf"},
+            )
+
+        self.assertEqual(result, "")
+        mock_logger.warning.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

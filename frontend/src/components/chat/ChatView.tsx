@@ -8,6 +8,7 @@ import {
   Check,
   FileText,
   Files,
+  FolderOpen,
   FolderPlus,
   Loader2,
   MessageSquare,
@@ -18,7 +19,7 @@ import {
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
 import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
-import { RunProgressList, RunStatusStrip } from "@/components/chat/RunProgress";
+import { RunProgressList } from "@/components/chat/RunProgress";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import { ChatInputArea } from "@/components/chat/ChatInputArea";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,8 @@ import type { LibraryFile } from "@/lib/api";
 import { toast } from "sonner";
 import { parseMessageSegments } from "@/components/chat/parseArtifacts";
 import ArtifactCard from "@/components/chat/ArtifactCard";
+import { SessionFilesPanel } from "@/components/chat/SessionFilesPanel";
+import { SkillContextBadge } from "@/components/chat/SkillContextBadge";
 import {
   Dialog,
   DialogContent,
@@ -146,6 +149,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact: _rawOpenArtifact, closeArtifact } = useArtifactPanel();
+  const [filesPanelOpen, setFilesPanelOpen] = useState(false);
   // Wrap openArtifact to notify parent (so it can close RunHistoryDrawer)
   const openArtifact = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
     _rawOpenArtifact(data);
@@ -155,6 +159,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
   const autoOpenedRef = useRef<Set<string>>(new Set());
+  const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
   // Expose imperative handle for external panels (RunHistoryDrawer)
   useImperativeHandle(ref, () => ({
@@ -518,16 +523,22 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     return () => clearInterval(interval);
   }, [attachedFiles]);
 
-  const handleAddReference = useCallback((file: LibraryFile) => {
+  const handleAddReferences = useCallback((files: LibraryFile[]) => {
     setRefPickerOpen(false);
     setReferencedFiles((prev) => {
-      if (prev.some((f) => f.file_id === file.file_id)) return prev;
-      return [...prev, {
-        file_id: file.file_id,
-        original_name: file.original_name,
-        is_searchable: file.is_searchable,
-        visibility_scope: file.visibility_scope,
-      }];
+      const seen = new Set(prev.map((file) => file.file_id));
+      const next = [...prev];
+      for (const file of files) {
+        if (seen.has(file.file_id)) continue;
+        seen.add(file.file_id);
+        next.push({
+          file_id: file.file_id,
+          original_name: file.original_name,
+          is_searchable: file.is_searchable,
+          visibility_scope: file.visibility_scope,
+        });
+      }
+      return next;
     });
   }, []);
 
@@ -569,26 +580,72 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="flex h-full bg-[radial-gradient(circle_at_top,rgba(15,118,110,0.08),transparent_26%),linear-gradient(180deg,rgba(15,23,42,0.02),transparent_24%)]">
+      <div className="flex h-full bg-white">
         <div
           className={`flex h-full min-w-0 flex-col transition-all duration-200 ${
-            artifactOpen && isLargeScreen ? "w-[56%]" : "w-full"
+            artifactOpen && isLargeScreen ? "w-[46%]" : "w-full"
           }`}
         >
-          {activeRunProgress ? (
-            <div className="border-b border-border/70 bg-background/80 px-4 py-3 md:px-6">
-              <div className="mx-auto max-w-4xl">
-                <RunStatusStrip
-                  title="技能执行进度"
-                  runProgress={activeRunProgress.runProgress}
-                />
+          <div className="border-b border-border-faint bg-white px-4 py-3 md:px-6">
+            <div className="mx-auto flex max-w-3xl flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="truncate text-sm font-semibold text-foreground md:text-base">
+                    {session.title || "新对话"}
+                  </h1>
+                  {session.session_type === "scheduled_notify" ? (
+                    <Badge variant="secondary">定时通知</Badge>
+                  ) : null}
+                  {session.session_type === "pinned_skill" ? (
+                    <Badge variant="info">Pinned Skill</Badge>
+                  ) : null}
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  最近更新 {formatSessionMetaTime(session.last_message_at || session.updated_at)}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {canManageDefaultSkill ? (
+                  <SkillContextBadge
+                    sessionId={sessionId}
+                    session={session}
+                    skills={skills}
+                    onSessionUpdate={onSessionUpdate}
+                  />
+                ) : null}
+                {chatArtifactsEnabled && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs text-muted-foreground"
+                    onClick={() => {
+                      if (!filesPanelOpen) closeArtifact();
+                      setFilesPanelOpen((o) => !o);
+                    }}
+                  >
+                    <FolderOpen className="mr-1 h-3.5 w-3.5" />
+                    会话文件
+                  </Button>
+                )}
+                {onRunHistoryOpen && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 text-xs text-muted-foreground"
+                    onClick={onRunHistoryOpen}
+                  >
+                    <FileText className="mr-1 h-3.5 w-3.5" />
+                    执行记录
+                  </Button>
+                )}
               </div>
             </div>
-          ) : null}
+          </div>
           <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
-            <div className="mx-auto max-w-4xl">
+            <div className="mx-auto max-w-3xl">
               {messages.length === 0 ? (
-                <div className="rounded-[18px] border border-dashed border-border/80 bg-card/60 px-6 py-12 text-center shadow-sm">
+                <div className="rounded-[12px] border border-dashed border-border bg-secondary px-6 py-12 text-center">
                   <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary">
                     <MessageSquare className="size-7" />
                   </div>
@@ -644,7 +701,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
               {(status === "submitted" || status === "streaming") &&
                 messages[messages.length - 1]?.role === "user" && (
-                  <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border/80 bg-card/80 px-4 py-2 text-sm text-muted-foreground shadow-sm">
+                  <div className="mt-6 inline-flex items-center gap-2 rounded-full border border-border bg-white px-4 py-2 text-sm text-muted-foreground shadow-sm">
                     <span className="animate-pulse text-primary">●</span>
                     {status === "submitted" ? "正在思考..." : "正在生成回复..."}
                   </div>
@@ -656,7 +713,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   <Button
                     variant="outline"
                     size="sm"
-                    className="border-danger-border bg-background/80 text-danger-fg hover:bg-background"
+                    className="border-danger-border bg-white text-danger-fg hover:bg-white"
                     onClick={() => { setStreamError(null); reload(); }}
                   >
                     重试
@@ -666,17 +723,8 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </div>
           </div>
 
-          {onRunHistoryOpen && (
-            <div className="flex items-center justify-end px-4 py-1">
-              <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground" onClick={onRunHistoryOpen}>
-                <FileText className="h-3.5 w-3.5 mr-1" />
-                执行记录
-              </Button>
-            </div>
-          )}
-
           {readOnly ? (
-            <div className="px-4 py-3 border-t border-border/70 bg-muted/30 text-sm text-muted-foreground text-center">
+            <div className="px-4 py-3 border-t border-border-faint bg-secondary text-sm text-muted-foreground text-center">
               {readOnlyNotice || "当前为只读模式"}
             </div>
           ) : (
@@ -685,7 +733,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
-              onStop={() => { userStoppedRef.current = true; stop(); }}
+              onStop={() => {
+                userStoppedRef.current = true;
+                stop();
+                // Clear attached files to prevent accidental empty re-submit
+                setAttachedFiles([]);
+              }}
               status={status}
               models={models}
               currentModel={currentModel}
@@ -708,7 +761,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         </div>
 
         {artifactOpen && isLargeScreen && artifactData && (
-          <div className="w-[44%] border-l border-border/80 bg-card/80 overflow-hidden">
+          <div className="w-[54%] border-l border-border-faint bg-white overflow-hidden">
             <ArtifactPanel data={artifactData} onClose={closeArtifact} />
           </div>
         )}
@@ -720,13 +773,41 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             </DialogContent>
           </Dialog>
         )}
+
+        {filesPanelOpen && !artifactOpen && isLargeScreen && (
+          <div className="w-[30%] min-w-[280px] border-l border-border-faint bg-white overflow-hidden">
+            <SessionFilesPanel
+              sessionId={sessionId}
+              onClose={() => setFilesPanelOpen(false)}
+              onOpenArtifact={(data) => {
+                setFilesPanelOpen(false);
+                openArtifact(data);
+              }}
+            />
+          </div>
+        )}
+
+        {filesPanelOpen && !artifactOpen && !isLargeScreen && (
+          <Dialog open onOpenChange={(open) => { if (!open) setFilesPanelOpen(false); }}>
+            <DialogContent className="max-w-[95vw] h-[90vh] p-0">
+              <SessionFilesPanel
+                sessionId={sessionId}
+                onClose={() => setFilesPanelOpen(false)}
+                onOpenArtifact={(data) => {
+                  setFilesPanelOpen(false);
+                  openArtifact(data);
+                }}
+              />
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       {/* Referenced file picker */}
       <ReferencedFilePicker
         open={refPickerOpen}
         onClose={() => setRefPickerOpen(false)}
-        onSelect={handleAddReference}
+        onConfirm={handleAddReferences}
         alreadyReferencedIds={referencedFileIds}
       />
     </TooltipProvider>
@@ -741,8 +822,8 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
   return (
     <div className={cn("flex w-full gap-3", isUser ? "justify-end" : "justify-start")}>
       <div className={cn("flex max-w-[min(100%,48rem)] gap-3", isUser ? "flex-row-reverse" : "flex-row")}>
-        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-primary/20 bg-primary/10" : "border-border bg-muted/60")}>
-          <AvatarFallback className={cn(isUser ? "bg-primary/10 text-primary" : "bg-muted text-foreground")}>
+        <Avatar className={cn("mt-1 size-9 border", isUser ? "border-primary/20 bg-primary/10" : "border-border bg-secondary")}>
+          <AvatarFallback className={cn(isUser ? "bg-primary/10 text-primary" : "bg-secondary text-foreground")}>
             {isUser ? <UserRound className="size-4" /> : <Bot className="size-4" />}
           </AvatarFallback>
         </Avatar>
@@ -755,10 +836,10 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
           ) : null}
 
       <div
-            className={`overflow-hidden px-4 py-3 text-sm leading-7 shadow-sm ${
+            className={`overflow-hidden px-4 py-3 text-sm leading-7 ${
           isUser
-                ? "rounded-[18px] rounded-br-md bg-primary text-primary-foreground"
-                : "rounded-[18px] rounded-bl-md border border-border/80 bg-card/95 text-foreground"
+                ? "rounded-[12px] bg-secondary text-foreground"
+                : "rounded-[12px] border border-border bg-white text-foreground shadow-sm"
         }`}
       >
         {message.parts && message.parts.length > 0
@@ -795,22 +876,36 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 if (shouldParseArtifacts) {
                   const segments = parseMessageSegments(part.text);
                   if (segments.length > 1 || (segments.length === 1 && segments[0].type === "artifact")) {
+                    // v5 dual-path: prefer persisted artifact_metas (real id + version), fall
+                    // back to live temp id "live-<msgId>-0" for the freshly streamed assistant msg.
+                    const persistedMetas = (message as Message & { artifact_metas?: import("@/lib/api").ArtifactMeta[] }).artifact_metas || [];
                     return (
                       <React.Fragment key={i}>
-                        {segments.map((seg, si) =>
-                          seg.type === "text" ? (
-                            <MarkdownRenderer key={si} content={seg.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
-                          ) : (
+                        {segments.map((seg, si) => {
+                          if (seg.type === "text") {
+                            return (
+                              <MarkdownRenderer
+                                key={si}
+                                content={seg.content}
+                                enableArtifactPanel={!!onOpenArtifact}
+                                onOpenArtifact={onOpenArtifact}
+                              />
+                            );
+                          }
+                          const meta = persistedMetas[0] || null;
+                          const artifactId = meta?.artifact_id || `live-${message.id}-0`;
+                          return (
                             <ArtifactCard
                               key={si}
                               segment={seg}
-                              artifactId={`${message.id}-artifact-${si}`}
+                              artifactId={artifactId}
                               isLatestAssistantMessage={isLatestAssistantMessage}
                               onOpenPanel={onOpenArtifact}
                               interactiveEnabled={chatArtifactsEnabled}
+                              meta={meta}
                             />
-                          )
-                        )}
+                          );
+                        })}
                       </React.Fragment>
                     );
                   }
@@ -831,6 +926,17 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                 );
               }
               if (part.type === "tool-invocation" && "toolInvocation" in part) {
+                // Pinned-skill sessions: backend writes a synthetic tool_call per
+                // user turn paired with an assistant text summary. The tool card
+                // adds nothing for the user — hide it when a text reply follows,
+                // so the UI feels like a pure conversation. Artifacts still
+                // auto-open in the side panel.
+                const toolCallId = String(part.toolInvocation.toolCallId || "");
+                const isPinnedSynthetic = toolCallId.startsWith("pinned-");
+                const hasFollowingText = message.parts!.slice(i + 1).some((p) => p.type === "text");
+                if (isPinnedSynthetic && hasFollowingText) {
+                  return null;
+                }
                 return (
                   <ToolInvocationCard
                     key={i}
@@ -839,7 +945,7 @@ const MessageBubble = React.memo(function MessageBubble({ message, onOpenArtifac
                     onOpenArtifact={onOpenArtifact}
                     autoOpenedRef={autoOpenedRef}
                     hydratedRef={hydratedRef}
-                    runProgress={runProgressByToolCall[String(part.toolInvocation.toolCallId || "")]}
+                    runProgress={runProgressByToolCall[toolCallId]}
                   />
                 );
               }
@@ -999,10 +1105,10 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="mt-3 overflow-hidden rounded-2xl border border-border/70 bg-background/70" data-tool-call-id={inv.toolCallId}>
-        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40">
+      <div className="mt-3 overflow-hidden rounded-[12px] border border-border bg-white" data-tool-call-id={inv.toolCallId}>
+        <CollapsibleTrigger className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs text-muted-foreground transition-colors hover:bg-secondary">
           {isComplete ? (
-            <span className="text-green-600">&#10003;</span>
+            <span className="text-success-fg">&#10003;</span>
           ) : (
             <span className="animate-spin">&#9696;</span>
           )}
@@ -1028,7 +1134,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
           </span>
         </CollapsibleTrigger>
         {showActionStrip ? (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/70 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border-faint px-3 py-2">
             {resultRunId && resultArtifacts.length > 0 ? (
               resultArtifacts.map((artifact, i) => (
                 <React.Fragment key={`${artifact.path || artifact.name}-${i}`}>
@@ -1085,7 +1191,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
               <Button
                 variant="link"
                 size="sm"
-                className="h-auto p-0 text-xs text-blue-600 hover:text-blue-800"
+                className="h-auto p-0 text-xs text-primary hover:text-primary/80"
                 onClick={() => onOpenArtifact(panelData)}
               >
                 在面板中打开
@@ -1106,7 +1212,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                     {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
                   </p>
                   {resultWarnings.length > 0 ? (
-                    <div className="text-[11px] text-amber-600">
+                    <div className="text-[11px] text-warning-fg">
                       {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
@@ -1124,7 +1230,7 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
                     <p className="text-muted-foreground">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
                   )}
                   {resultWarnings.length > 0 && (
-                    <div className="text-[11px] text-amber-600">
+                    <div className="text-[11px] text-warning-fg">
                       {resultWarnings.map((w: string, i: number) => (
                         <div key={i}>⚠ {w}</div>
                       ))}
@@ -1187,7 +1293,7 @@ function KBSearchResults({
       {results.map((r, i) => (
         <div
           key={i}
-          className="rounded-xl border border-border/70 bg-muted/30 p-2.5"
+          className="rounded-md border border-border bg-secondary p-2.5"
         >
           <div className="flex items-center gap-2 mb-1">
             <span className="font-medium text-foreground">
@@ -1230,7 +1336,7 @@ function CopyButton({ text }: { text: string }) {
     <Button
       variant="ghost"
       size="sm"
-      className="h-auto rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+      className="h-auto rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground"
       onClick={handleCopy}
       title="复制"
     >

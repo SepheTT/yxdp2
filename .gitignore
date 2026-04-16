@@ -13,8 +13,14 @@ backend/*.egg-info/
 node_modules/
 .next/
 .next-dev/
+.next-dev-*/
+.next-dev-e2e/
+.auth/
+frontend/tests/e2e/.auth/
 .next-build/
 *.tsbuildinfo
+frontend/test-results/
+test-results/
 
 # Local DB and runtime data
 backend/*.db
@@ -35,6 +41,7 @@ storage/parsed/*
 storage/reports/*
 storage/artifacts/
 storage/bundles/
+storage/skill-snapshots/
 !storage/uploads/.gitkeep
 !storage/parsed/.gitkeep
 !storage/reports/.gitkeep

@@ -93,7 +93,7 @@ const STATUS_META: Record<
 > = {
   active: { variant: "success", label: "运行中", description: "会按计划持续调度" },
   paused: { variant: "secondary", label: "已暂停", description: "任务被手动停用" },
-  executing: { variant: "info", label: "执行中", description: "当前已有实例在运行" },
+  executing: { variant: "info", label: "执行中", description: "已有实例在运行" },
   error: { variant: "danger", label: "配置异常", description: "技能版本或运行条件异常" },
 };
 
@@ -150,7 +150,7 @@ function ToolbarField({
 }) {
   return (
     <div className={`space-y-1.5 ${className ?? ""}`}>
-      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="text-badge text-muted-foreground">{label}</div>
       {children}
     </div>
   );
@@ -170,17 +170,23 @@ function SummaryCard({
   return (
     <div
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "rounded-xl border px-3 py-3 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "danger"
             ? "border-danger-border/60 bg-danger-bg/60"
-            : "border-border/70 bg-background/80",
+            : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
+          {hint ? (
+            <div className="mt-1 text-[11px] leading-5 text-muted-foreground">{hint}</div>
+          ) : null}
+        </div>
+        <div className="shrink-0 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
+      </div>
     </div>
   );
 }
@@ -268,24 +274,24 @@ export default function ScheduledTasksPage() {
           </Button>
         </Header>
         <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(30,64,175,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-            <div className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+          <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-5 py-4 shadow-sm">
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
               <div className="space-y-3">
-                <div className="h-5 w-24 rounded bg-muted" />
-                <div className="h-10 w-56 rounded bg-muted" />
-                <div className="h-5 w-full max-w-xl rounded bg-muted" />
+                <div className="h-8 w-44 rounded bg-muted" />
+                <div className="flex flex-wrap gap-2">
+                  <div className="h-6 w-28 rounded-full bg-muted" />
+                  <div className="h-6 w-28 rounded-full bg-muted" />
+                  <div className="h-6 w-28 rounded-full bg-muted" />
+                </div>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="h-24 rounded-2xl border border-border/70 bg-background/80" />
+                  <div key={index} className="h-20 rounded-xl border border-border-faint bg-background/80" />
                 ))}
               </div>
             </div>
           </section>
-          <PageSectionCard
-            title="任务列表"
-            description="统一查看调度任务、最近执行结果和配置异常。"
-          >
+          <PageSectionCard title="任务列表">
             <SectionSkeleton rows={6} variant="table" />
           </PageSectionCard>
         </Main>
@@ -346,21 +352,15 @@ export default function ScheduledTasksPage() {
         </Button>
       </Header>
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(30,64,175,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Scheduler Workspace</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-                  定时任务中心
-                </h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  统一查看自动运行的技能、最近执行节奏和配置异常，便于集中管理调度任务。
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-5 py-4 shadow-sm">
+          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(720px,auto)] xl:items-center">
+            <div className="space-y-3">
+              <h1 className="text-section-heading text-foreground">
+                定时任务中心
+              </h1>
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">
-                  当前筛选结果 {total} 条
+                  筛选结果 {total} 条
                 </Badge>
                 <Badge variant="secondary" className="bg-background/80">
                   本页运行中 {pageStats.active + pageStats.executing} 条
@@ -376,27 +376,27 @@ export default function ScheduledTasksPage() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               <SummaryCard
-                label="当前页运行中"
+                label="运行中"
                 value={String(pageStats.active)}
-                hint="按计划执行且当前没有重叠实例。"
+                hint=""
                 tone="success"
               />
               <SummaryCard
-                label="当前页执行中"
+                label="执行中"
                 value={String(pageStats.executing)}
-                hint="已有任务实例正在跑，可从详情查看输出。"
+                hint=""
               />
               <SummaryCard
-                label="当前页已暂停"
+                label="已暂停"
                 value={String(pageStats.paused)}
-                hint="暂停后不会再触发，手动恢复即可继续。"
+                hint=""
               />
               <SummaryCard
-                label="当前页异常"
+                label="异常"
                 value={String(pageStats.error)}
-                hint="通常是技能版本、运行时或配置依赖不可用。"
+                hint=""
                 tone="danger"
               />
             </div>
@@ -405,7 +405,6 @@ export default function ScheduledTasksPage() {
 
         <PageSectionCard
           title="任务列表"
-          description="查看分页任务列表、运行状态、最近执行结果和配置异常。"
           action={(
             <Button variant="outline" size="sm" onClick={() => void fetchData()} disabled={loading}>
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCcw className="mr-2 h-4 w-4" />}
@@ -537,7 +536,7 @@ export default function ScheduledTasksPage() {
                           <TableCell>
                             <div className="space-y-2">
                               <button
-                                className="flex items-center gap-1.5 text-left text-sm font-medium text-foreground transition-colors hover:text-primary"
+                                className="flex items-center gap-1.5 text-left text-caption font-medium text-foreground transition-colors hover:text-primary"
                                 onClick={() => router.push(`/scheduled-tasks/${task.task_id}`)}
                               >
                                 {displayStatus === "error" ? (
@@ -545,7 +544,7 @@ export default function ScheduledTasksPage() {
                                 ) : null}
                                 <span>{task.task_name}</span>
                               </button>
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 累计执行 {task.total_runs} 次，失败 {task.total_failures} 次
                               </div>
                             </div>
@@ -555,25 +554,25 @@ export default function ScheduledTasksPage() {
                               <Badge variant={statusMeta.variant}>
                                 {task.config_error_reason === "skill_archived" ? "技能已下线" : statusMeta.label}
                               </Badge>
-                              <p className="text-xs leading-relaxed text-muted-foreground">
+                              <p className="text-badge leading-relaxed text-muted-foreground">
                                 {task.config_error_reason === "skill_archived" ? "关联的技能已被管理员下线" : statusMeta.description}
                               </p>
                             </div>
                           </TableCell>
                           <TableCell>
-                            <div className="space-y-2 text-sm">
-                              <div className={task.skill_name ? "font-medium text-foreground" : "font-medium text-danger-fg"}>
+                            <div className="space-y-2">
+                              <div className={task.skill_name ? "text-caption font-medium text-foreground" : "text-caption font-medium text-danger-fg"}>
                                 {task.skill_name || "技能已下线"}
                               </div>
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 时区 {task.timezone || "UTC"}
                               </div>
                             </div>
                           </TableCell>
                           <TableCell>
-                            <div className="space-y-2 text-sm">
-                              <div className="font-medium text-foreground">{cronToHuman(task)}</div>
-                              <div className="text-xs text-muted-foreground">
+                            <div className="space-y-2">
+                              <div className="text-caption font-medium text-foreground">{cronToHuman(task)}</div>
+                              <div className="text-badge text-muted-foreground">
                                 {task.trigger_type === "cron"
                                   ? task.cron_expression || "—"
                                   : `固定间隔 ${task.interval_seconds || 0} 秒`}
@@ -581,13 +580,13 @@ export default function ScheduledTasksPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <div className="space-y-2 text-sm">
-                              <div className="font-medium text-foreground">
+                            <div className="space-y-2">
+                              <div className="text-caption font-medium text-foreground">
                                 {displayStatus === "paused" || displayStatus === "error"
                                   ? "暂停或等待修复"
                                   : relativeTime(task.next_run_at)}
                               </div>
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 {displayStatus === "paused" || displayStatus === "error"
                                   ? "恢复或修复后重新计算时间"
                                   : formatDateTime(task.next_run_at)}
@@ -595,7 +594,7 @@ export default function ScheduledTasksPage() {
                             </div>
                           </TableCell>
                           <TableCell>
-                            <div className="space-y-2 text-sm">
+                            <div className="space-y-2">
                               {task.last_run_status ? (
                                 <Badge variant={RUN_BADGE[task.last_run_status] || "secondary"}>
                                   {task.last_run_status === "success"
@@ -604,9 +603,9 @@ export default function ScheduledTasksPage() {
                                   {RUN_LABEL[task.last_run_status] || task.last_run_status}
                                 </Badge>
                               ) : (
-                                <span className="text-sm text-muted-foreground">暂无执行记录</span>
+                                <span className="text-caption-light text-muted-foreground">暂无执行记录</span>
                               )}
-                              <div className="text-xs text-muted-foreground">
+                              <div className="text-badge text-muted-foreground">
                                 {task.last_run_at ? `${relativeTime(task.last_run_at)} · ${formatDateTime(task.last_run_at)}` : "等待首次执行"}
                               </div>
                             </div>
@@ -653,7 +652,7 @@ export default function ScheduledTasksPage() {
               </div>
 
               {total > 0 ? (
-                <div className="border-t border-border/70 px-6 py-4">
+                <div className="border-t border-border-faint px-6 py-4">
                   <DataTablePagination
                     page={page + 1}
                     pageSize={pageSize}

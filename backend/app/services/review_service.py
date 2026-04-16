@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -17,9 +18,322 @@ from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest
+from app.services.review_run_event_service import append_review_run_event, record_review_cancelled_broadcast
+from app.services.trace_view_service import (
+    PHASE1_TRACE_VERSION,
+    build_review_run_trace_payload,
+    parse_review_run_trace_view,
+)
 from app.services.visibility_policy import visibility_where
 
 _logger = logging.getLogger(__name__)
+
+
+_TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled"}
+_ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
+_ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
+
+
+def _get_abort_review_pool_lock() -> asyncio.Lock:
+    global _ABORT_REVIEW_POOL_LOCK
+    if _ABORT_REVIEW_POOL_LOCK is None:
+        _ABORT_REVIEW_POOL_LOCK = asyncio.Lock()
+    return _ABORT_REVIEW_POOL_LOCK
+
+
+def _progress_event_dict(event: ProgressEvent | dict[str, Any]) -> dict[str, Any]:
+    if isinstance(event, ProgressEvent):
+        return event.to_dict()
+    return dict(event or {})
+
+
+def _append_review_progress_event(conn: Any, run_id: str, event: ProgressEvent | dict[str, Any]) -> dict[str, Any]:
+    event_dict = _progress_event_dict(event)
+    return append_review_run_event(
+        conn,
+        run_id,
+        event_type=str(event_dict.get("type") or event_dict.get("status") or "progress"),
+        status=str(event_dict.get("status") or "progress"),
+        label=str(event_dict.get("label") or event_dict.get("node") or ""),
+        detail=str(event_dict.get("detail") or ""),
+        payload=event_dict,
+    )
+
+
+def _append_review_terminal_event(
+    conn: Any,
+    run_id: str,
+    *,
+    event_type: str,
+    status: str,
+    label: str,
+    detail: str = "",
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    event_payload = {
+        "type": event_type,
+        "status": status,
+        "node": "__terminal__",
+        "label": label,
+    }
+    if detail:
+        event_payload["detail"] = detail
+    if payload:
+        event_payload.update(payload)
+    return append_review_run_event(
+        conn,
+        run_id,
+        event_type=event_type,
+        status=status,
+        label=label,
+        detail=detail,
+        payload=event_payload,
+    )
+
+
+def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
+    """Atomically claim a queued review run for execution.
+
+    Returns a small status payload:
+    - claimed=True  -> caller now owns execution and status is committed as running
+    - claimed=False -> run was already claimed/finished/missing; caller should skip
+    """
+    started_at = utc_now_iso()
+    claimed = fetch_one(
+        conn,
+        """
+        UPDATE review_runs
+        SET status = %s,
+            started_at = %s,
+            ended_at = NULL,
+            duration_ms = NULL
+        WHERE run_id = %s
+          AND status = %s
+          AND cancel_requested_at IS NULL
+        RETURNING status, engine_profile, started_at
+        """,
+        ("running", started_at, run_id, "queued"),
+    )
+    if claimed:
+        conn.commit()
+        return {
+            "claimed": True,
+            "status": "running",
+            "engine_profile": claimed.get("engine_profile"),
+            "started_at": claimed.get("started_at"),
+        }
+
+    current = fetch_one(
+        conn,
+        "SELECT status, engine_profile, started_at FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    return {
+        "claimed": False,
+        "status": str((current or {}).get("status") or "missing"),
+        "engine_profile": (current or {}).get("engine_profile"),
+        "started_at": (current or {}).get("started_at"),
+    }
+
+
+async def _enqueue_review_workflow_job(redis_url: str, run_id: str) -> None:
+    from arq.connections import create_pool, RedisSettings
+
+    redis = await create_pool(RedisSettings.from_dsn(redis_url))
+    try:
+        await redis.enqueue_job("run_review_workflow", run_id, _job_id=run_id)
+    finally:
+        close_coro = getattr(redis, "aclose", None)
+        if close_coro is not None:
+            await close_coro()
+        else:
+            await redis.close()
+
+
+async def _abort_review_workflow_job(redis_url: str, run_id: str) -> bool:
+    from arq.connections import create_pool, RedisSettings
+    from arq.constants import default_queue_name
+    from arq.jobs import Job
+
+    lock = _get_abort_review_pool_lock()
+    async with lock:
+        redis = _ABORT_REVIEW_POOL_CACHE.get(redis_url)
+        if redis is None:
+            redis = await create_pool(RedisSettings.from_dsn(redis_url))
+            _ABORT_REVIEW_POOL_CACHE[redis_url] = redis
+
+    job = Job(run_id, redis, _queue_name=default_queue_name)
+    try:
+        return await job.abort(timeout=0)
+    except TimeoutError:
+        return False
+    except Exception as exc:
+        _logger.info("abort_job best-effort failed for %s: %s", run_id, exc)
+        return False
+
+
+def _mark_review_run_failed(
+    run_id: str,
+    error_text: str,
+    *,
+    error_stage: str,
+    only_if_status: str | None = None,
+) -> None:
+    """Persist a failed review status via a fresh connection.
+
+    Leave `only_if_status` unset for execution paths that already own the run.
+    Pass it for looser/racy paths such as enqueue fallback, where we should only
+    downgrade a row from a specific prior state.
+    """
+    message = str(error_text or "review_failed")[:500]
+    trace_payload = build_review_run_trace_payload(
+        errors=[message],
+        error_stage=error_stage,
+    )
+    sql = """
+        UPDATE review_runs
+        SET status = %s,
+            error_text = %s,
+            trace_json = %s,
+            trace_version = %s,
+            ended_at = %s
+        WHERE run_id = %s
+    """
+    params: list[Any] = [
+        "failed",
+        message,
+        dumps_json(trace_payload) if trace_payload is not None else None,
+        PHASE1_TRACE_VERSION if trace_payload is not None else None,
+        utc_now_iso(),
+        run_id,
+    ]
+    if only_if_status:
+        sql += " AND status = %s"
+        params.append(only_if_status)
+
+    with get_conn() as conn:
+        execute(conn, sql, tuple(params))
+        conn.commit()
+
+
+def _mark_review_run_enqueue_failed(run_id: str, error_text: str, *, only_if_status: str = "queued") -> None:
+    _mark_review_run_failed(
+        run_id,
+        error_text,
+        error_stage="enqueue",
+        only_if_status=only_if_status,
+    )
+
+
+def _log_review_enqueue_failure(run_id: str, exc: Exception, *, only_if_status: str = "queued") -> None:
+    _logger.exception("Failed to enqueue review workflow for run_id=%s", run_id, exc_info=exc)
+    try:
+        _mark_review_run_enqueue_failed(run_id, str(exc), only_if_status=only_if_status)
+    except Exception:
+        _logger.exception("Failed to persist enqueue failure for run_id=%s", run_id)
+
+
+def _consume_review_enqueue_result(done_task: Any) -> None:
+    try:
+        done_task.result()
+    except BaseException as exc:
+        import asyncio as _asyncio
+        if isinstance(exc, _asyncio.CancelledError):
+            return
+        if not getattr(exc, "_review_enqueue_logged", False):
+            _logger.exception("enqueue done callback double-failure")
+
+
+def janitor_cleanup_stale_review_runs(
+    conn: Any | None = None,
+    *,
+    max_age_minutes: int = 40,
+    max_enqueue_minutes: int = 5,
+) -> int:
+    """Mark stale enqueueing/queued/running review runs as failed during startup recovery."""
+    if conn is None:
+        with get_conn() as managed_conn:
+            cleaned = janitor_cleanup_stale_review_runs(
+                managed_conn,
+                max_age_minutes=max_age_minutes,
+                max_enqueue_minutes=max_enqueue_minutes,
+            )
+            managed_conn.commit()
+            return cleaned
+
+    now_dt = datetime.now(timezone.utc)
+    running_cutoff_iso = (now_dt - timedelta(minutes=max_age_minutes)).isoformat()
+    enqueue_cutoff_iso = (now_dt - timedelta(minutes=max_enqueue_minutes)).isoformat()
+    stale_rows = fetch_all(
+        conn,
+        """SELECT run_id,
+                  status,
+                  COALESCE(enqueued_at, started_at::timestamptz, created_at::timestamptz) AS activity_at
+           FROM review_runs
+           WHERE (
+                status = 'enqueueing'
+                AND COALESCE(created_at::timestamptz, started_at::timestamptz, enqueued_at) < %s::timestamptz
+           ) OR (
+                status IN ('queued', 'running')
+                AND COALESCE(enqueued_at, started_at::timestamptz, created_at::timestamptz) < %s::timestamptz
+           )""",
+        (enqueue_cutoff_iso, running_cutoff_iso),
+    )
+    if not stale_rows:
+        return 0
+
+    now = utc_now_iso()
+    cleaned = 0
+    for row in stale_rows:
+        run_id = str(row.get("run_id") or "").strip()
+        if not run_id:
+            continue
+        status = str(row.get("status") or "").strip() or "running"
+        if status == "enqueueing":
+            reason = f"stale review run auto-recovered after {max_enqueue_minutes}m enqueue timeout"
+            event_label = "排队超时"
+            event_payload = {"error_stage": "startup_recovery", "max_enqueue_minutes": max_enqueue_minutes}
+        else:
+            reason = f"stale review run auto-recovered after {max_age_minutes}m timeout"
+            event_label = "运行已过期"
+            event_payload = {"error_stage": "startup_recovery", "max_age_minutes": max_age_minutes}
+        trace_payload = build_review_run_trace_payload(
+            errors=[reason],
+            error_stage="startup_recovery",
+        )
+        result = conn.execute(
+            """UPDATE review_runs
+               SET status = 'failed',
+                   error_text = COALESCE(error_text, %s),
+                   trace_json = COALESCE(trace_json, %s),
+                   trace_version = CASE WHEN trace_json IS NULL THEN %s ELSE trace_version END,
+                   ended_at = COALESCE(ended_at, %s)
+               WHERE run_id = %s
+                 AND status = %s""",
+            (
+                reason[:500],
+                dumps_json(trace_payload) if trace_payload is not None else None,
+                PHASE1_TRACE_VERSION if trace_payload is not None else None,
+                now,
+                run_id,
+                status,
+            ),
+        )
+        if int(getattr(result, "rowcount", 0) or 0) <= 0:
+            continue
+        _append_review_terminal_event(
+            conn,
+            run_id,
+            event_type="error",
+            status="failed",
+            label=event_label,
+            detail=reason,
+            payload=event_payload,
+        )
+        _logger.warning("Janitor marked stale review run as failed: %s", run_id)
+        cleaned += 1
+    conn.commit()
+    return cleaned
 
 
 def _extract_medication_name(
@@ -41,8 +355,12 @@ def _extract_medication_name(
             return str(title).strip()
         # fall through to reasoning/recommendation heuristic below
 
+    # ---- list[dict] format (reasoning_units checkpoints) ----
+    if isinstance(trigger_conditions, list) and trigger_conditions and isinstance(trigger_conditions[0], dict):
+        pass  # no medication info in checkpoint format, fall through
+
     # ---- list[str] format (legacy) ----
-    if isinstance(trigger_conditions, list):
+    elif isinstance(trigger_conditions, list):
         for raw in trigger_conditions:
             text = str(raw or "")
             related = re.search(r"(?:关联用药|目标用药)\s*[=:：]\s*([^\n；;]+)", text)
@@ -241,7 +559,17 @@ def _build_conclusion_text(finding: dict) -> str:
     return f"{verdict}{citation_text}{warning_text}"
 
 
-def _split_trigger_items(trigger_conditions: "dict | list[str]") -> list[str]:
+def _split_trigger_items(trigger_conditions: "dict | list") -> list[str]:
+    # ---- list[dict] format (reasoning_units checkpoints) ----
+    if isinstance(trigger_conditions, list) and trigger_conditions and isinstance(trigger_conditions[0], dict):
+        output: list[str] = []
+        for item in trigger_conditions:
+            cp_id = str(item.get("checkpoint_id") or "").strip()
+            check = str(item.get("check") or "").strip()
+            text = f"检查点={cp_id}: {check}" if check else f"检查点={cp_id}"
+            output.append(text)
+        return output
+
     # ---- dict format (new structured trigger_conditions) ----
     if isinstance(trigger_conditions, dict):
         output: list[str] = []
@@ -389,6 +717,15 @@ def _pick_scope_evidence(evidence: list[dict], scope: str, limit: int = 2) -> li
 
 def _finding_problem_title(finding: dict) -> str:
     tc = finding.get("trigger_conditions")
+    # list[dict] format (reasoning_units checkpoints) — extract check text
+    if isinstance(tc, list) and tc and isinstance(tc[0], dict):
+        for item in tc:
+            check = str(item.get("check") or "").strip()
+            if check:
+                return check[:60]
+            cp_id = str(item.get("checkpoint_id") or "").strip()
+            if cp_id:
+                return f"检查点 {cp_id}"
     # If trigger_conditions is a dict, try its title first
     if isinstance(tc, dict):
         title = tc.get("title", "")
@@ -413,6 +750,8 @@ def _review_type_label(review_type: str) -> str:
         "pneumonia_medication_review": "肺炎用药分析",
         "ppi_medication_review": "PPI 用药分析",
         "antibiotic_medication_review": "抗菌药用药分析",
+        "medication_analysis_case_review": "全量用药分析",
+        "chart_qc_case_review": "病历质控",
     }
     key = str(review_type or "").strip()
     return labels.get(key, key or "-")
@@ -598,8 +937,13 @@ def _build_doctor_report(detail: dict) -> dict:
         groups: dict[str, list[dict]] = {}
         ungrouped: list[dict] = []
         for f in raw_findings:
-            tc = f.get("trigger_conditions")
-            dk = tc.get("dedupe_key") if isinstance(tc, dict) else None
+            dk = f.get("dedupe_key")  # top-level dedupe_key (reasoning_units)
+            if not dk:
+                tc = f.get("trigger_conditions")
+                if isinstance(tc, dict):
+                    dk = tc.get("dedupe_key")
+                elif isinstance(tc, list) and tc and isinstance(tc[0], dict):
+                    dk = str(tc[0].get("checkpoint_id") or "")
             if dk:
                 groups.setdefault(str(dk), []).append(f)
             else:
@@ -804,6 +1148,8 @@ def _assert_review_types(review_types: list[str]) -> None:
         "pneumonia_medication_review",
         "ppi_medication_review",
         "antibiotic_medication_review",
+        "medication_analysis_case_review",
+        "chart_qc_case_review",
     }
     if not review_types:
         raise ValueError("review_types cannot be empty")
@@ -1179,19 +1525,102 @@ def _resolve_review_approval_and_dept(conn, selected_skill_ids: list[str], user_
     return approval_status, department_id
 
 
-def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
+def _normalize_case_version(value: Any) -> int:
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return 1
+    return parsed if parsed >= 1 else 1
+
+
+def _ensure_review_case(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    now: str,
+    user_id: str,
+    department_id: Optional[str] = None,
+    case_id_override: Optional[str] = None,
+) -> tuple[str, int]:
+    if case_id_override:
+        existing = fetch_one(
+            conn,
+            "SELECT case_id, case_version FROM review_cases WHERE case_id = %s",
+            (case_id_override,),
+        )
+        if not existing:
+            raise ValueError("case not found")
+        return str(existing["case_id"]), _normalize_case_version(existing.get("case_version"))
+
+    case_id = str(uuid.uuid4())
+    execute(
+        conn,
+        """
+        INSERT INTO review_cases(
+          case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json,
+          owner_user_id, department_id, case_status, case_version, created_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            case_id,
+            payload.case_name,
+            payload.patient_id_masked,
+            payload.source_type,
+            payload.visit_date.isoformat() if payload.visit_date else None,
+            dumps_json(payload.patient_context.model_dump()),
+            user_id,
+            department_id,
+            "active",
+            1,
+            now,
+        ),
+    )
+
+    for index, file_id in enumerate(payload.file_ids, start=1):
+        execute(
+            conn,
+            "INSERT INTO review_case_files(case_file_id, case_id, file_id, file_order, created_at) VALUES (%s, %s, %s, %s, %s)",
+            (str(uuid.uuid4()), case_id, file_id, index, now),
+        )
+
+    return case_id, 1
+
+
+def create_review(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    user_id: str = "system",
+    case_id_override: Optional[str] = None,
+) -> tuple[str, str]:
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
-    case_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
 
-    # Freeze PDF parse strategy (consistent with create_review_with_progress)
+    from app.services.library_access_service import resolve_readable_doc_ids
+
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=(_user_role == "admin"),
+    )
+
+    # Freeze PDF parse strategy (consistent with queued review creation path)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps
     runtime_options["_parse_strategy"] = _get_ps(conn)
     _assert_kb_bindings_ready(
@@ -1205,50 +1634,36 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
     # Phase 1: resolve approval status and department snapshot
     _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
 
-    execute(
+    case_id, case_version = _ensure_review_case(
         conn,
-        """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, department_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            case_id,
-            payload.case_name,
-            payload.patient_id_masked,
-            payload.source_type,
-            payload.visit_date.isoformat() if payload.visit_date else None,
-            dumps_json(payload.patient_context.model_dump()),
-            user_id,
-            _dept_id,
-            now,
-        ),
+        payload,
+        now=now,
+        user_id=user_id,
+        department_id=_dept_id,
+        case_id_override=case_id_override,
     )
-
-    for file_id in payload.file_ids:
-        execute(
-            conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
-        )
 
     execute(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome,
-          runtime_options_json, engine_profile, owner_user_id, visibility_scope,
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            case_version,
             user_id,
             "user",
             _dept_id,
@@ -1257,11 +1672,19 @@ def create_review(conn: Any, payload: CreateReviewRequest, *, user_id: str = "sy
         ),
     )
 
-    state = _build_workflow_state(conn, run_id)
-    final_state = run_engine_workflow(engine_profile, conn, state)
+    claim = claim_review_run_for_execution(conn, run_id)
+    if not claim.get("claimed"):
+        return run_id, str(claim.get("status") or "queued")
 
-    conn.commit()
-    return run_id, final_state["status"]
+    try:
+        state = _build_workflow_state(conn, run_id)
+        effective_engine_profile = str(claim.get("engine_profile") or engine_profile or "medical_strict")
+        final_state = run_engine_workflow(effective_engine_profile, conn, state)
+        conn.commit()
+        return run_id, final_state["status"]
+    except Exception as exc:
+        _mark_review_run_failed(run_id, str(exc), error_stage="execution")
+        raise
 
 
 def _resolve_review_input(
@@ -1313,143 +1736,6 @@ def _resolve_review_input(
     return review_types, selected_skill_ids
 
 
-def create_review_with_progress(
-    conn: Any, payload: CreateReviewRequest, *, user_id: str = "system", role: str = "",
-) -> tuple[str, str]:
-    """Create review records synchronously, then run workflow in a background thread with progress events.
-
-    Returns immediately with (run_id, "queued"). Progress is streamed via SSE.
-    """
-    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
-    _load_files(conn, payload.file_ids)
-    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
-
-    now = utc_now_iso()
-    case_id = str(uuid.uuid4())
-    run_id = str(uuid.uuid4())
-    runtime_options = payload.runtime_options.model_dump()
-    runtime_options["selected_skill_ids"] = selected_skill_ids
-    runtime_options["_user_id"] = user_id
-    runtime_options = _sanitize_debug_override_runtime(runtime_options)
-
-    # Pre-compute accessible KB doc IDs for graph KB pre-filtering
-    from app.services.library_access_service import resolve_readable_doc_ids
-    _user_role = "admin"  # default for backward compat / system user
-    if user_id != "system":
-        from app.services.auth_service import get_user_by_id
-        _u = get_user_by_id(conn, user_id)
-        if _u:
-            _user_role = _u.get("role", "admin")
-    accessible_kb_ids = resolve_readable_doc_ids(
-        conn, user_id=user_id, is_admin=(_user_role == "admin"),
-    )
-    runtime_options["_accessible_kb_doc_ids"] = accessible_kb_ids
-
-    # Freeze PDF parse strategy at run creation time for audit traceability.
-    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
-    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
-
-    _assert_kb_bindings_ready(
-        conn,
-        selected_skill_ids,
-        review_types,
-        strict_mode=bool(runtime_options.get("strict_mode", True)),
-        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
-    )
-
-    # Phase 1: resolve approval status and department snapshot
-    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
-
-    execute(
-        conn,
-        """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, department_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            case_id,
-            payload.case_name,
-            payload.patient_id_masked,
-            payload.source_type,
-            payload.visit_date.isoformat() if payload.visit_date else None,
-            dumps_json(payload.patient_context.model_dump()),
-            user_id,
-            _dept_id,
-            now,
-        ),
-    )
-
-    for file_id in payload.file_ids:
-        execute(
-            conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
-        )
-
-    execute(
-        conn,
-        """
-        INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome,
-          runtime_options_json, engine_profile, owner_user_id, visibility_scope,
-          department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            run_id,
-            case_id,
-            dumps_json(review_types),
-            dumps_json(selected_skill_ids),
-            "queued",
-            "normal",
-            dumps_json(runtime_options),
-            engine_profile,
-            user_id,
-            "user",
-            _dept_id,
-            _approval_status,
-            now,
-        ),
-    )
-    conn.commit()
-
-    # Push initial progress event BEFORE starting thread to avoid SSE race condition.
-    # Without this, frontend may connect to SSE before the thread pushes any event,
-    # causing get_progress() to return None and SSE to close prematurely.
-    push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
-
-    def _run_in_thread():
-        try:
-            with get_conn() as bg_conn:
-                def _callback(event: ProgressEvent) -> None:
-                    push_event(run_id, event)
-
-                state = _build_workflow_state(bg_conn, run_id)
-                final_state = run_engine_workflow(engine_profile, bg_conn, state, progress_callback=_callback)
-                bg_conn.commit()
-                push_complete(run_id, final_state.get("status", "success"))
-        except Exception as exc:
-            _logger.exception("Background workflow failed for run_id=%s", run_id)
-            try:
-                with get_conn() as err_conn:
-                    execute(
-                        err_conn,
-                        "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
-                        ("failed", str(exc)[:500], run_id),
-                    )
-                    err_conn.commit()
-            except Exception:
-                _logger.exception("Failed to mark run_id=%s as failed in DB", run_id)
-            push_error(run_id, str(exc)[:500])
-        finally:
-            threading.Timer(300, cleanup, args=[run_id]).start()
-
-    thread = threading.Thread(target=_run_in_thread, daemon=True)
-    thread.start()
-
-    return run_id, "queued"
-
-
 def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str = "system") -> tuple[str, str]:
     """Create a review and enqueue processing to the ARQ worker.
 
@@ -1461,13 +1747,28 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
-    case_id = str(uuid.uuid4())
     run_id = str(uuid.uuid4())
     runtime_options = payload.runtime_options.model_dump()
     runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
     runtime_options = _sanitize_debug_override_runtime(runtime_options)
 
-    # Freeze PDF parse strategy (consistent with create_review / create_review_with_progress)
+    from app.services.library_access_service import resolve_readable_doc_ids
+
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=(_user_role == "admin"),
+    )
+
+    # Freeze PDF parse strategy (consistent with queued review creation path)
     from app.services.system_settings_service import get_kb_default_pdf_parse_strategy as _get_ps2
     runtime_options["_parse_strategy"] = _get_ps2(conn)
 
@@ -1479,51 +1780,45 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         allow_case_only=bool(runtime_options.get("allow_case_only", False)),
     )
 
-    execute(
+    case_id, case_version = _ensure_review_case(
         conn,
-        """
-        INSERT INTO review_cases(case_id, case_name, patient_id_masked, source_type, visit_date, patient_context_json, owner_user_id, created_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            case_id,
-            payload.case_name,
-            payload.patient_id_masked,
-            payload.source_type,
-            payload.visit_date.isoformat() if payload.visit_date else None,
-            dumps_json(payload.patient_context.model_dump()),
-            user_id,
-            now,
-        ),
+        payload,
+        now=now,
+        user_id=user_id,
     )
-
-    for file_id in payload.file_ids:
-        execute(
-            conn,
-            "INSERT INTO review_case_files(case_file_id, case_id, file_id, created_at) VALUES (%s, %s, %s, %s)",
-            (str(uuid.uuid4()), case_id, file_id, now),
-        )
 
     execute(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, status, final_outcome, runtime_options_json, engine_profile, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
             "normal",
             dumps_json(runtime_options),
             engine_profile,
+            case_version,
             user_id,
             "user",
             now,
         ),
+    )
+    _append_review_terminal_event(
+        conn,
+        run_id,
+        event_type="queued",
+        status="queued",
+        label="排队中",
+        payload={"node": "__queued__"},
     )
     conn.commit()
 
@@ -1531,40 +1826,203 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     try:
         import asyncio
 
-        from arq.connections import create_pool, RedisSettings
-
         settings = get_settings()
 
         async def _enqueue():
-            redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-            await redis.enqueue_job("run_review_workflow", run_id)
-            await redis.close()
+            await _enqueue_review_workflow_job(settings.redis_url, run_id)
 
-        # Run enqueue in event loop (create one if needed)
+        async def _enqueue_with_observability() -> None:
+            try:
+                await _enqueue()
+            except Exception as exc:
+                _log_review_enqueue_failure(run_id, exc)
+                setattr(exc, "_review_enqueue_logged", True)
+                raise
+
+        # If we're already in an event loop, schedule enqueue in the background and
+        # return queued immediately. Any later enqueue failure is recorded via
+        # _enqueue_with_observability instead of falling back to inline execution.
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(_enqueue())
+            task = loop.create_task(_enqueue_with_observability())
+            task.add_done_callback(_consume_review_enqueue_result)
         except RuntimeError:
-            asyncio.run(_enqueue())
+            asyncio.run(_enqueue_with_observability())
 
     except Exception:
-        # If ARQ enqueue fails, fall back to sync processing
+        # Only enqueue setup / no-event-loop failures fall back to inline processing.
+        claim = claim_review_run_for_execution(conn, run_id)
+        if not claim.get("claimed"):
+            return run_id, str(claim.get("status") or "queued")
         state = _build_workflow_state(conn, run_id)
-        final_state = run_engine_workflow(engine_profile, conn, state)
+        effective_engine_profile = str(claim.get("engine_profile") or engine_profile or "medical_strict")
+        final_state = run_engine_workflow(effective_engine_profile, conn, state)
         conn.commit()
         return run_id, final_state["status"]
 
     return run_id, "queued"
 
 
+async def create_review_queued(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    user_id: str = "system",
+    role: str = "",
+    case_id_override: Optional[str] = None,
+) -> tuple[str, str]:
+    """Create a case review run and hand it off to the durable ARQ queue."""
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
+    _load_files(conn, payload.file_ids)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
-def retry_review(
+    now = utc_now_iso()
+    run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = user_id
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    from app.services.library_access_service import resolve_readable_doc_ids
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+
+    _user_role = "admin"
+    if user_id != "system":
+        from app.services.auth_service import get_user_by_id
+
+        _u = get_user_by_id(conn, user_id)
+        if _u:
+            _user_role = _u.get("role", "admin")
+
+    runtime_options["_accessible_kb_doc_ids"] = resolve_readable_doc_ids(
+        conn,
+        user_id=user_id,
+        is_admin=(_user_role == "admin"),
+    )
+    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
+
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        review_types,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
+
+    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, user_id)
+    case_id, case_version = _ensure_review_case(
+        conn,
+        payload,
+        now=now,
+        user_id=user_id,
+        department_id=_dept_id,
+        case_id_override=case_id_override,
+    )
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_runs(
+          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
+          department_id, approval_status, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            run_id,
+            case_id,
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
+            "enqueueing",
+            "normal",
+            dumps_json(runtime_options),
+            engine_profile,
+            case_version,
+            user_id,
+            "user",
+            _dept_id,
+            _approval_status,
+            now,
+        ),
+    )
+    _append_review_terminal_event(
+        conn,
+        run_id,
+        event_type="enqueueing",
+        status="enqueueing",
+        label="排队中",
+        payload={"node": "__enqueueing__"},
+    )
+    conn.commit()
+
+    settings = get_settings()
+    try:
+        await _enqueue_review_workflow_job(settings.redis_url, run_id)
+    except Exception as exc:
+        _log_review_enqueue_failure(run_id, exc, only_if_status="enqueueing")
+        current = fetch_one(conn, "SELECT status FROM review_runs WHERE run_id = %s", (run_id,)) or {}
+        current_status = str(current.get("status") or "failed").strip() or "failed"
+        if current_status == "cancelled":
+            return run_id, "cancelled"
+        try:
+            with get_conn() as err_conn:
+                _append_review_terminal_event(
+                    err_conn,
+                    run_id,
+                    event_type="error",
+                    status="failed",
+                    label="排队失败",
+                    detail=str(exc)[:500],
+                )
+                err_conn.commit()
+        except Exception:
+            _logger.exception("Failed to append enqueue error event for run_id=%s", run_id)
+        try:
+            push_error(run_id, str(exc)[:500])
+        except Exception:
+            _logger.exception("Failed to emit enqueue error progress for run_id=%s", run_id)
+        return run_id, "failed"
+
+    enqueued_at = utc_now_iso()
+    update_result = execute(
+        conn,
+        """
+        UPDATE review_runs
+        SET status = %s,
+            enqueued_at = %s
+        WHERE run_id = %s
+          AND status = %s
+        """,
+        ("queued", enqueued_at, run_id, "enqueueing"),
+    )
+    conn.commit()
+    if getattr(update_result, "rowcount", 0):
+        _append_review_terminal_event(
+            conn,
+            run_id,
+            event_type="queued",
+            status="queued",
+            label="排队中",
+            payload={"node": "__queued__"},
+        )
+        conn.commit()
+        push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
+        return run_id, "queued"
+
+    current = fetch_one(conn, "SELECT status FROM review_runs WHERE run_id = %s", (run_id,)) or {}
+    return run_id, str(current.get("status") or "queued")
+
+
+
+def _build_retry_review_payload(
     conn: Any,
     run_id: str,
     reason: str = "manual_retry",
     runtime_options_patch: Optional[dict[str, Any]] = None,
     user_id: str = "system",
-) -> tuple[str, str]:
+) -> tuple[CreateReviewRequest, str, str]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
         raise ValueError("run not found")
@@ -1598,7 +2056,32 @@ def retry_review(
         runtime_options=runtime_opts,
     )
 
-    return create_review_with_progress(conn, payload, user_id=effective_user_id)
+    return payload, effective_user_id, str(base["case_id"])
+
+
+async def retry_review_queued(
+    conn: Any,
+    run_id: str,
+    reason: str = "manual_retry",
+    runtime_options_patch: Optional[dict[str, Any]] = None,
+    user_id: str = "system",
+    role: str = "",
+) -> tuple[str, str]:
+    payload, effective_user_id, case_id = _build_retry_review_payload(
+        conn,
+        run_id,
+        reason=reason,
+        runtime_options_patch=runtime_options_patch,
+        user_id=user_id,
+    )
+
+    return await create_review_queued(
+        conn,
+        payload,
+        user_id=effective_user_id,
+        role=role,
+        case_id_override=case_id,
+    )
 
 
 def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
@@ -1607,19 +2090,29 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
     case_files = fetch_all(
         conn,
         """
-        SELECT f.*
+        SELECT
+          f.*,
+          rcf.file_order
         FROM review_case_files rcf
         JOIN files f ON f.file_id = rcf.file_id
         WHERE rcf.case_id = %s
+        ORDER BY COALESCE(rcf.file_order, 2147483647) ASC, rcf.created_at ASC, rcf.case_file_id ASC
         """,
         (run["case_id"],),
     )
 
     rt_opts = loads_json(run["runtime_options_json"], {})
+    case_version = _normalize_case_version(run.get("case_snapshot_version") or case.get("case_version"))
+    effective_user_id = (
+        str(rt_opts.get("_user_id") or "").strip()
+        or str(run.get("owner_user_id") or "").strip()
+        or "system"
+    )
     return GraphState(
         run_id=run_id,
         case_id=run["case_id"],
-        user_id=rt_opts.get("_user_id", "system"),
+        case_version=case_version,
+        user_id=effective_user_id,
         review_types=loads_json(run["review_types_json"], []),
         runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
@@ -1663,6 +2156,18 @@ def to_shared_safe_list_item(item: dict) -> dict:
     return item
 
 
+def _extract_platform_document_outputs(run: dict) -> list:
+    """Extract platform_document_outputs from analysis_result_json."""
+    ar_json = run.get("analysis_result_json")
+    if not ar_json:
+        return []
+    ar = loads_json(ar_json, {})
+    outputs = ar.get("platform_document_outputs")
+    if isinstance(outputs, list):
+        return outputs
+    return []
+
+
 def to_shared_safe_detail(detail: dict) -> dict:
     """Strip PII and case-specific data from a shared review detail."""
     detail["is_shared_safe"] = True
@@ -1674,6 +2179,7 @@ def to_shared_safe_detail(detail: dict) -> dict:
     detail.pop("aggregated_findings_json", None)
     detail.pop("missing_facts_raw_json", None)
     detail.pop("overall_summary", None)  # may contain patient-specific narrative
+    detail["platform_document_outputs"] = []  # v7: return empty list in shared-safe view
     for finding in detail.get("findings", []):
         kb_only = [
             e for e in finding.get("evidence", [])
@@ -1775,7 +2281,7 @@ def list_reviews(
     rows = fetch_all(
         conn,
         f"""
-        SELECT rr.run_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
+        SELECT rr.run_id, rr.case_id, rr.review_types_json, rr.status, rr.final_outcome, rr.created_at,
                rr.duration_ms, rr.engine_profile, rr.owner_user_id, rr.visibility_scope,
                rc.case_name, rc.patient_id_masked
         {base_sql}
@@ -1870,6 +2376,30 @@ def get_review_detail(
             )
             finding["citation_summary"] = _build_citation_summary(evidence)
             finding["conclusion_text"] = _build_conclusion_text(finding)
+            # v7: extract source/rule_ref/reference from trigger_conditions
+            tc0 = finding["trigger_conditions"][0] if finding["trigger_conditions"] else {}
+            if isinstance(tc0, dict):
+                finding.setdefault("source", tc0.get("source"))
+                finding.setdefault("rule_ref", tc0.get("rule_ref"))
+                finding.setdefault("reference", tc0.get("reference"))
+
+    # Enrich findings with stability fields from analysis_result_json
+    ar_json = run.get("analysis_result_json")
+    if ar_json and findings:
+        ar = loads_json(ar_json, {})
+        ar_findings = ar.get("findings") or []
+        # Build lookup by finding_id (analysis_result uses short IDs, DB uses run_id::short_id)
+        ar_by_short_id: dict[str, dict] = {}
+        for af in ar_findings:
+            short_id = str(af.get("finding_id") or "")
+            ar_by_short_id[short_id] = af
+        for finding in findings:
+            full_id = finding.get("finding_id", "")
+            short_id = full_id.split("::", 1)[1] if "::" in full_id else full_id
+            ar_finding = ar_by_short_id.get(short_id, {})
+            finding["insufficient_cause"] = ar_finding.get("insufficient_cause")
+            finding["degraded_from"] = ar_finding.get("degraded_from")
+            finding["raw_reasoning_path"] = ar_finding.get("raw_reasoning_path")
 
     citation_mix = _compute_citation_mix(findings)
 
@@ -1915,7 +2445,14 @@ def get_review_detail(
         "approved_by": run.get("approved_by"),
         "approved_at": run.get("approved_at"),
         "department_id": run.get("department_id"),
+        # PR-B4: platform context for result page display
+        "platform_context": loads_json(run.get("platform_context_json"), None),
+        # v7: platform document outputs (summary/education)
+        "platform_document_outputs": _extract_platform_document_outputs(run),
     }
+    trace_view, trace_version = parse_review_run_trace_view(run, audit_row=audit)
+    detail["trace"] = trace_view
+    detail["trace_version"] = trace_version
     detail["clinical_outcome"] = _derive_clinical_outcome(detail)
     detail["doctor_report"] = _build_doctor_report(detail)
 
@@ -1991,9 +2528,10 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
                 finding.get("trigger_conditions") or [],
                 reasoning_path=finding.get("reasoning_path"),
                 recommendation=finding.get("recommendation"),
-            ) or "该用药"
+            )
+            title = medication or _finding_problem_title(finding)
             lines.append(
-                f"### {idx}) {medication} · {finding.get('finding_type')} · risk={finding.get('risk_level') or 'unknown'}"
+                f"### {idx}) {title} · {finding.get('finding_type')} · risk={finding.get('risk_level') or 'unknown'}"
             )
             lines.append(f"- 结论：{finding.get('conclusion_text') or _build_conclusion_text(finding)}")
             lines.append("- 推理链路：")
@@ -2029,48 +2567,3 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     report_path = get_settings().reports_dir / f"{run_id}.md"
     Path(report_path).write_text(report_text, encoding="utf-8")
     return report_text
-
-
-def create_batch_reviews(conn: Any, payload, *, user_id: str = "system") -> dict:
-    """Create multiple reviews, one per file_id. Each runs independently."""
-    import uuid as _uuid
-
-    batch_id = str(_uuid.uuid4())
-    items = []
-
-    max_batch = 20
-    file_ids = payload.file_ids[:max_batch]
-
-    for idx, file_id in enumerate(file_ids):
-        # Build individual review request
-        from app.schemas.reviews import PatientContext, RuntimeOptions
-
-        case_name = f"{payload.case_name_prefix}_{idx + 1}"
-
-        patient_ctx = PatientContext(**(payload.patient_context if isinstance(payload.patient_context, dict) else {}))
-        runtime_opts = RuntimeOptions(**(payload.runtime_options if isinstance(payload.runtime_options, dict) else {}))
-
-        single_request = CreateReviewRequest(
-            case_name=case_name,
-            patient_id_masked=payload.patient_id_masked,
-            file_ids=[file_id],
-            source_type=payload.source_type,
-            visit_date=payload.visit_date,
-            skill_ids=payload.skill_ids if payload.skill_ids else [],
-            review_types=payload.review_types if payload.review_types else None,
-            patient_context=patient_ctx,
-            runtime_options=runtime_opts,
-        )
-
-        try:
-            run_id, status = create_review_with_progress(conn, single_request, user_id=user_id)
-            items.append({"file_id": file_id, "run_id": run_id, "status": status})
-        except Exception as exc:
-            _logger.warning("Batch review failed for file_id=%s: %s", file_id, exc)
-            items.append({"file_id": file_id, "run_id": "", "status": f"error: {str(exc)[:200]}"})
-
-    return {
-        "batch_id": batch_id,
-        "total": len(items),
-        "items": items,
-    }

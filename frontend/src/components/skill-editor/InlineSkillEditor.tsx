@@ -16,17 +16,19 @@ import {
 } from "@/components/ui/select";
 import {
   getSkillDetail,
+  getSkillPackage,
   listSkillVersions,
   createSkillVersion,
   publishSkillVersion,
   revalidateSkillVersion,
 } from "@/lib/api";
-import type { SkillItem, SkillVersion } from "@/lib/api";
+import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   versionToEditorDraft,
   editorDraftToPayload,
 } from "./useSkillEditorState";
+import { buildCanonicalVersionFields } from "./canonicalFields";
 import type { EditorDraft } from "./types";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -34,14 +36,22 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
+import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
+import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
+import { SandboxGatePanel } from "./SandboxGatePanel";
 import ScriptPanel from "./ScriptPanel";
-import { Loader2, Save, Upload, ExternalLink } from "lucide-react";
+import { RunContractPanel } from "./RunContractPanel";
+import { LaunchContractPanel } from "./LaunchContractPanel";
+import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
+import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
 
 type InlineSkillEditorProps = {
   skillId: string;
   refreshTrigger: number;
+  fullEditorHref?: string;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 type LoadDataOptions = {
@@ -52,14 +62,7 @@ type LoadDataOptions = {
 // ─── Dirty detection ─────────────────────────────────────────────────
 
 function draftSnapshot(d: EditorDraft): string {
-  return JSON.stringify({
-    prompt_template: d.prompt_template,
-    clinical_intent: d.clinical_intent ?? "",
-    input_schema: d.input_schema,
-    model_config: d.model_config,
-    runtime_mode: d.runtime_mode ?? "default",
-    agent_policy_text: d.agent_policy_text ?? "",
-  });
+  return JSON.stringify(d);
 }
 
 // ─── Component ───────────────────────────────────────────────────────
@@ -67,9 +70,12 @@ function draftSnapshot(d: EditorDraft): string {
 export default function InlineSkillEditor({
   skillId,
   refreshTrigger,
+  fullEditorHref,
+  onDirtyChange,
 }: InlineSkillEditorProps) {
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [selectedVersion, setSelectedVersion] = useState<SkillVersion | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -80,6 +86,9 @@ export default function InlineSkillEditor({
     type: "success" | "error";
     text: string;
   } | null>(null);
+  const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState<string | null>(null);
 
   const lastLoadedSnapshotRef = useRef<string>("");
   const [pendingRefresh, setPendingRefresh] = useState(false);
@@ -93,6 +102,7 @@ export default function InlineSkillEditor({
   const { draft, dispatch } = useSkillEditorState();
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const isDirty = !loading && Boolean(skill) && draftSnapshot(draft) !== lastLoadedSnapshotRef.current;
 
   const showToast = useCallback(
     (type: "success" | "error", text: string) => {
@@ -109,10 +119,14 @@ export default function InlineSkillEditor({
       setSkill(skillData);
       setError(null);
 
-      if (!targetVersion) return;
+      if (!targetVersion) {
+        setSelectedVersion(null);
+        return;
+      }
 
       const nextDraft = versionToEditorDraft(targetVersion);
       setSelectedVersionId(targetVersion.skill_version_id);
+      setSelectedVersion(targetVersion);
       dispatch({ type: "LOAD_FROM_VERSION", payload: targetVersion });
       lastLoadedSnapshotRef.current = draftSnapshot(nextDraft);
       setVersionMeta({
@@ -200,7 +214,19 @@ export default function InlineSkillEditor({
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      const payload = editorDraftToPayload(draft);
+      const payload = {
+        ...editorDraftToPayload(draft),
+        ...buildCanonicalVersionFields({
+          executionProfile:
+            skill?.execution_profile === "general_flexible"
+              ? "general_flexible"
+              : "medical_strict",
+          runtimeMode: draft.runtime_mode,
+          runContract: draft.run_contract,
+          entryShellPolicy: draft.entry_shell_policy,
+          launchContract: draft.launch_contract,
+        }),
+      };
       const result = await createSkillVersion(skillId, payload);
       showToast("success", `已保存草稿: ${result.version_id.slice(0, 8)}`);
       await loadData({ nextVersionId: result.version_id });
@@ -209,7 +235,7 @@ export default function InlineSkillEditor({
     } finally {
       setSaving(false);
     }
-  }, [draft, skillId, showToast, loadData]);
+  }, [draft, loadData, showToast, skill, skillId]);
 
   // ─── Publish ──────────────────────────────────────────────────
 
@@ -221,7 +247,12 @@ export default function InlineSkillEditor({
       showToast("success", "已发布");
       await loadData({ nextVersionId: selectedVersionId });
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "发布失败");
+      const msg = err instanceof Error ? err.message : "发布失败";
+      if (msg.includes("sandbox") && msg.includes("pass")) {
+        showToast("error", "发布被拒绝：当前版本尚未通过 Sandbox 验证。请先运行 Sandbox 测试。");
+      } else {
+        showToast("error", msg);
+      }
     } finally {
       setPublishing(false);
     }
@@ -256,6 +287,49 @@ export default function InlineSkillEditor({
   }));
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
+  const isMedicalStrict = skill?.execution_profile === "medical_strict";
+
+  useEffect(() => {
+    const packageId = selectedVersion?.package_id;
+    if (!packageId) {
+      setSelectedPackage(null);
+      setPackageError(null);
+      setPackageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setSelectedPackage(null);
+    setPackageError(null);
+    setPackageLoading(true);
+    void getSkillPackage(packageId)
+      .then((pkg) => {
+        if (cancelled) return;
+        setSelectedPackage(pkg);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectedPackage(null);
+        setPackageError(err instanceof Error ? err.message : "加载 package 详情失败");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPackageLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.package_id]);
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
 
   // ─── Loading / Error States ────────────────────────────────────
 
@@ -326,7 +400,7 @@ export default function InlineSkillEditor({
         </Badge>
         <div className="ml-auto flex items-center gap-2">
           <a
-            href={`/skill-studio/prompt/${skillId}`}
+            href={fullEditorHref ?? `/skill-studio/prompt/${skillId}`}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"
@@ -339,14 +413,21 @@ export default function InlineSkillEditor({
             size="sm"
             onClick={handleSave}
             disabled={saving || publishing}
-            className="h-7 text-xs"
+            className={`h-7 text-xs ${
+              isDirty && !saving
+                ? "border-warning-border text-warning-fg hover:bg-warning-bg"
+                : ""
+            }`}
+            title={isDirty ? "有未保存的修改" : "所有修改已同步"}
           >
             {saving ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            ) : (
+            ) : isDirty ? (
               <Save className="h-3 w-3 mr-1" />
+            ) : (
+              <Check className="h-3 w-3 mr-1 text-success-fg" />
             )}
-            保存
+            {isDirty ? "保存" : "已同步"}
           </Button>
           <Button
             variant="outline"
@@ -354,6 +435,15 @@ export default function InlineSkillEditor({
             onClick={handlePublish}
             disabled={publishing || saving || !selectedVersionId}
             className="h-7 text-xs"
+            title={
+              !selectedVersionId
+                ? "请先选择一个版本"
+                : isMedicalStrict
+                  ? "医学模式需先通过 Sandbox 验证才能发布"
+                  : isDirty
+                    ? "建议先保存再发布"
+                    : "发布当前版本"
+            }
           >
             {publishing ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
@@ -368,9 +458,18 @@ export default function InlineSkillEditor({
       {/* Tabbed content */}
       <div className="flex-1 overflow-y-auto">
         <div className="p-3">
+          <div className="mb-3">
+            <SkillPackageInfoCard
+              packageId={selectedVersion?.package_id}
+              packageData={selectedPackage}
+              loading={packageLoading}
+              error={packageError}
+            />
+          </div>
           <Tabs defaultValue="prompt" className="w-full">
             <TabsList className="w-full justify-start">
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
+              <TabsTrigger value="authoring" className="text-xs">平台草稿</TabsTrigger>
               <TabsTrigger value="fields" className="text-xs">字段</TabsTrigger>
               <TabsTrigger value="model" className="text-xs">模型</TabsTrigger>
               {isGeneralFlexible && (
@@ -423,6 +522,33 @@ export default function InlineSkillEditor({
               />
             </TabsContent>
 
+            <TabsContent value="authoring" className="mt-3">
+              <PlatformAuthoringPanel
+                sectionSchema={draft.section_schema}
+                factsContract={draft.facts_contract}
+                reportTemplate={draft.report_template}
+                authoringMeta={draft.authoring_meta}
+                inheritedValues={{
+                  sectionSchema: selectedVersion?.section_schema,
+                  factsContract: selectedVersion?.facts_contract,
+                  reportTemplate: selectedVersion?.report_template,
+                  authoringMeta: selectedVersion?.authoring_meta,
+                }}
+                onSectionSchemaChange={(value) =>
+                  dispatch({ type: "SET_SECTION_SCHEMA", payload: value })
+                }
+                onFactsContractChange={(value) =>
+                  dispatch({ type: "SET_FACTS_CONTRACT", payload: value })
+                }
+                onReportTemplateChange={(value) =>
+                  dispatch({ type: "SET_REPORT_TEMPLATE", payload: value })
+                }
+                onAuthoringMetaChange={(value) =>
+                  dispatch({ type: "SET_AUTHORING_META", payload: value })
+                }
+              />
+            </TabsContent>
+
             {/* Model Config Tab */}
             <TabsContent value="model" className="mt-3">
               <ModelConfigPanel
@@ -450,7 +576,7 @@ export default function InlineSkillEditor({
                         onValueChange={(val) =>
                           dispatch({
                             type: "SET_RUNTIME_MODE",
-                            payload: val as "default" | "deep_agent",
+                            payload: val as "default" | "deep_agent" | "workflow",
                           })
                         }
                       >
@@ -507,6 +633,42 @@ export default function InlineSkillEditor({
                         </CardContent>
                       </Card>
                     )}
+
+                    <Separator />
+
+                    <RunContractPanel
+                      value={draft.run_contract}
+                      skillScope={skill.skill_scope ?? "case"}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_RUN_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
+
+                    <Separator />
+
+                    <LaunchContractPanel
+                      value={draft.launch_contract}
+                      skillScope={skill.skill_scope ?? "case"}
+                      runtimeMode={draft.runtime_mode}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
+
+                    <Separator />
+
+                    <EntryShellPolicyPanel
+                      value={draft.entry_shell_policy}
+                      skillScope={skill.skill_scope ?? "case"}
+                      runtimeMode={draft.runtime_mode}
+                      launchContract={draft.launch_contract}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_ENTRY_SHELL_POLICY", payload: updated })
+                      }
+                      saving={saving}
+                    />
 
                     {/* Runtime status */}
                     {draft.runtime_mode === "deep_agent" && (
@@ -577,6 +739,16 @@ export default function InlineSkillEditor({
                   </CardContent>
                 </Card>
 
+                {isMedicalStrict && selectedVersionId && (
+                  <>
+                    <Separator />
+                    <SandboxGatePanel
+                      skillVersionId={selectedVersionId}
+                      showToast={showToast}
+                    />
+                  </>
+                )}
+
                 <Separator />
 
                 <Card>
@@ -591,7 +763,17 @@ export default function InlineSkillEditor({
                       skillId={skillId}
                       skillVersionId={selectedVersionId}
                       runtimeMode={draft.runtime_mode ?? "default"}
+                      executionProtocol={
+                        (draft.execution_protocol === "tool_runtime_v1"
+                          ? "tool_runtime_v1"
+                          : "code_block_v1")
+                      }
                       agentPolicyText={draft.agent_policy_text}
+                      capabilityType={skill?.capability_type ?? undefined}
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
                       runtimeStatus={versionMeta.runtime_status}
                       runtimeErrorText={versionMeta.runtime_error_text}
                       inlineArtifacts

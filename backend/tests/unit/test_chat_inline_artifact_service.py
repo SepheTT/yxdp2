@@ -156,6 +156,39 @@ class TestChatInlineArtifactService(unittest.TestCase):
         self.assertEqual(result["output"], "执行中\n\n执行完成")
         self.assertNotIn("functions.ReadFile", result["output"])
 
+    def test_bridge_run_artifacts_to_session_marks_pptx_as_download_only(self):
+        from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
+
+        created_row = {
+            "artifact_id": "art_1",
+            "title": "deck.pptx",
+            "content_type": "code",
+            "current_version": 1,
+            "editable": False,
+            "previewable": False,
+            "source_artifact_path": "deck.pptx",
+        }
+        with patch("app.services.session_artifact_service.create_artifact", return_value=created_row) as mock_create, \
+             patch("app.services.chat_artifact_metrics.emit_artifact_metric"), \
+             patch("app.services.session_artifact_service.append_artifact_id_to_message"):
+            metas = bridge_run_artifacts_to_session(
+                MagicMock(),
+                session_id="sess-1",
+                user_id="user-1",
+                run_id="run-1",
+                skill_name="PPTX Skill",
+                tool_result_payload={
+                    "artifacts": [
+                        {"name": "deck.pptx", "path": "deck.pptx", "size_bytes": 123},
+                    ],
+                },
+            )
+
+        self.assertEqual(len(metas), 1)
+        self.assertFalse(metas[0]["editable"])
+        self.assertFalse(mock_create.call_args.kwargs["previewable"])
+        self.assertFalse(mock_create.call_args.kwargs["editable"])
+
 
 class TestChatArtifactDownloadEndpoint(unittest.TestCase):
     def _make_user(self, user_id: str, role: str = "member") -> CurrentUser:
@@ -191,6 +224,7 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
                  patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.run_artifact_service.resolve_accessible_artifact_path", return_value=artifact_dir / "slides.html"), \
                  patch("app.services.object_access_policy.check_object_read_access", return_value=None):
                 from app.api.v1.chat import download_artifact
 
@@ -198,6 +232,7 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
                 download_resp = download_artifact("run-5", "slides.html", download=1, current_user=self._make_user("owner-2"))
 
         self.assertIsNone(inline_resp.headers.get("content-disposition"))
+        self.assertIn("ok", inline_resp.body.decode("utf-8"))
         self.assertIn("attachment", download_resp.headers.get("content-disposition", ""))
 
     def test_download_artifact_allows_admin(self):
@@ -212,12 +247,53 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
             mock_conn.__exit__ = MagicMock(return_value=False)
             with patch("app.api.v1.chat.get_settings", return_value=settings), \
                  patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.run_artifact_service.resolve_accessible_artifact_path", return_value=artifact_dir / "nested" / "slides.html"), \
                  patch("app.services.object_access_policy.check_object_read_access", return_value=None):
                 from app.api.v1.chat import download_artifact
 
                 resp = download_artifact("run-6", "nested/slides.html", download=0, current_user=self._make_user("admin-1", role="admin"))
 
-        self.assertTrue(resp.path.endswith("nested/slides.html"))
+        self.assertIn("ok", resp.body.decode("utf-8"))
+
+    def test_download_artifact_inlines_local_styles_for_html_preview(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-7" / "bmw-xhs"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            bundle_root = Path(tmpdir) / "bundles" / "skill-1" / "ver-1"
+            (bundle_root / "assets").mkdir(parents=True, exist_ok=True)
+
+            (artifact_dir / "index.html").write_text(
+                """<!DOCTYPE html>
+<html>
+<head>
+  <link rel="stylesheet" href="../../../assets/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="tpl-demo"><div class="deck"><section class="slide">A</section><section class="slide">B</section></div></body>
+</html>""",
+                encoding="utf-8",
+            )
+            (artifact_dir / "style.css").write_text("/* local-style */ .tpl-demo .slide{color:red}", encoding="utf-8")
+            (bundle_root / "assets" / "base.css").write_text("/* shared-base */ .deck{position:relative}", encoding="utf-8")
+
+            settings = MagicMock(storage_root=tmpdir)
+            mock_conn = MagicMock()
+            mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+            mock_conn.__exit__ = MagicMock(return_value=False)
+            with patch("app.api.v1.chat.get_settings", return_value=settings), \
+                 patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.run_artifact_service.get_settings", return_value=settings), \
+                 patch("app.services.run_artifact_service.resolve_accessible_artifact_path", return_value=artifact_dir / "index.html"), \
+                 patch("app.services.run_artifact_service._resolve_run_skill_bundle_root", return_value=bundle_root), \
+                 patch("app.services.object_access_policy.check_object_read_access", return_value=None):
+                from app.api.v1.chat import download_artifact
+
+                resp = download_artifact("run-7", "bmw-xhs/index.html", download=0, current_user=self._make_user("owner-7"))
+
+        preview_html = resp.body.decode("utf-8")
+        self.assertIn("local-style", preview_html)
+        self.assertIn("shared-base", preview_html)
+        self.assertNotIn('href="style.css"', preview_html)
 
 
 if __name__ == "__main__":

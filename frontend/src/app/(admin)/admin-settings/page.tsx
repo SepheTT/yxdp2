@@ -99,7 +99,7 @@ export default function AdminSettingsPage() {
                     className={`flex w-full items-center justify-between rounded-xl border px-5 py-4 text-left transition-all ${
                       isActive
                         ? "border-primary/50 bg-primary/5 shadow-sm"
-                        : "border-border/70 bg-card hover:border-primary/30 hover:bg-muted/30"
+                        : "border-border-faint bg-card hover:border-primary/30 hover:bg-secondary"
                     }`}
                   >
                     <div className="flex items-center gap-3">
@@ -170,7 +170,7 @@ export default function AdminSettingsPage() {
                   className={`flex w-full items-center justify-between rounded-xl border px-5 py-4 text-left transition-all ${
                     isActive
                       ? "border-primary/50 bg-primary/5 shadow-sm"
-                      : "border-border/70 bg-card hover:border-primary/30 hover:bg-muted/30"
+                      : "border-border-faint bg-card hover:border-primary/30 hover:bg-secondary"
                   }`}
                 >
                   <div className="flex items-center gap-3">

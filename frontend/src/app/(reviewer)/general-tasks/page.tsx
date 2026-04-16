@@ -24,6 +24,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 
 const STATUS_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "danger"> = {
   queued: "secondary",
@@ -49,12 +50,12 @@ function MetricCard({
         "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
-          : "border-border/70 bg-background/80",
+          : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
     </div>
   );
 }
@@ -152,17 +153,17 @@ export default function GeneralTasksPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "通用任务" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(2,132,199,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">General Task</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">通用任务面板</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <h1 className="text-section-heading text-foreground">通用任务面板</h1>
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   适合发起轻量技能任务，并在同一页面查看执行进度、产出文件和运行轨迹。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">可用通用技能 {installs.length} 个</Badge>
                 {taskDetail ? (
                   <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"} className="bg-background/80">
@@ -186,7 +187,7 @@ export default function GeneralTasksPage(): JSX.Element {
         >
           <div className="space-y-5 px-6 py-5">
             <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">选择技能</div>
+              <div className="text-caption font-medium text-foreground">选择技能</div>
               <Select value={selectedSkillId} onValueChange={setSelectedSkillId}>
                 <SelectTrigger className="w-full">
                   <SelectValue placeholder="选择一个已安装的通用技能" />
@@ -208,7 +209,7 @@ export default function GeneralTasksPage(): JSX.Element {
             </div>
 
             <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">输入文本</div>
+              <div className="text-caption font-medium text-foreground">输入文本</div>
               <Textarea
                 rows={8}
                 value={inputText}
@@ -236,21 +237,22 @@ export default function GeneralTasksPage(): JSX.Element {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}>{taskDetail.status}</Badge>
                 {taskDetail.runtime_mode === "deep_agent" ? <Badge variant="info">Deep Agent</Badge> : null}
+                {taskDetail.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
                 {taskDetail.runtime_mode === "deep_agent" ? (
                   <Badge variant="outline">{taskDetail.execution_protocol || "code_block_v1"}</Badge>
                 ) : null}
                 {(taskDetail.status === "queued" || taskDetail.status === "running") ? (
-                  <span className="text-xs text-muted-foreground">自动刷新中...</span>
+                  <span className="text-badge text-muted-foreground">自动刷新中...</span>
                 ) : null}
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
-                  <div className="text-xs font-medium text-muted-foreground">Run ID</div>
-                  <code className="mt-2 block text-sm text-foreground">{taskDetail.run_id}</code>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                  <div className="text-badge text-muted-foreground">Run ID</div>
+                  <code className="mt-2 block text-caption-light text-foreground">{taskDetail.run_id}</code>
                 </div>
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
-                  <div className="text-xs font-medium text-muted-foreground">耗时</div>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                  <div className="text-badge text-muted-foreground">耗时</div>
                   <div className="mt-2 font-medium text-foreground">
                     {taskDetail.duration_ms != null ? `${(taskDetail.duration_ms / 1000).toFixed(1)}s` : "进行中"}
                   </div>
@@ -259,8 +261,8 @@ export default function GeneralTasksPage(): JSX.Element {
 
               {taskDetail.warnings.length > 0 ? (
                 <div>
-                  <div className="text-sm font-medium text-foreground">警告</div>
-                  <ul className="mt-2 space-y-2 rounded-2xl border border-warning-border/60 bg-warning-bg/50 px-4 py-4 text-sm text-warning-fg">
+                  <div className="text-caption font-medium text-foreground">警告</div>
+                  <ul className="mt-2 space-y-2 rounded-2xl border border-warning-border/60 bg-warning-bg/50 px-4 py-4 text-caption-light text-warning-fg">
                     {taskDetail.warnings.map((warning, index) => (
                       <li key={index}>{warning}</li>
                     ))}
@@ -270,8 +272,8 @@ export default function GeneralTasksPage(): JSX.Element {
 
               {taskDetail.output ? (
                 <div>
-                  <div className="text-sm font-medium text-foreground">输出</div>
-                  <pre className="mt-2 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl bg-muted px-4 py-4 text-sm leading-6">
+                  <div className="text-caption font-medium text-foreground">输出</div>
+                  <pre className="mt-2 max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl bg-secondary px-4 py-4 text-caption-light leading-6">
                     {taskDetail.output}
                   </pre>
                 </div>
@@ -279,12 +281,12 @@ export default function GeneralTasksPage(): JSX.Element {
 
               {taskDetail.artifacts.length > 0 ? (
                 <div>
-                  <div className="text-sm font-medium text-foreground">产出文件</div>
-                  <ul className="mt-2 space-y-2 rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm text-foreground">
+                  <div className="text-caption font-medium text-foreground">产出文件</div>
+                  <ul className="mt-2 space-y-2 rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light text-foreground">
                     {taskDetail.artifacts.map((artifact, index) => (
                       <li key={index}>
                         {artifact.name}{" "}
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-badge text-muted-foreground">
                           ({(artifact.size_bytes / 1024).toFixed(1)} KB)
                         </span>
                       </li>
@@ -295,22 +297,26 @@ export default function GeneralTasksPage(): JSX.Element {
 
               {taskDetail.error ? (
                 <div>
-                  <div className="text-sm font-medium text-foreground">
+                  <div className="text-caption font-medium text-foreground">
                     错误{taskDetail.error_stage ? ` (${taskDetail.error_stage})` : ""}
                   </div>
-                  <pre className="mt-2 whitespace-pre-wrap rounded-2xl bg-destructive/10 px-4 py-4 text-sm text-danger-fg">
+                  <pre className="mt-2 whitespace-pre-wrap rounded-2xl bg-destructive/10 px-4 py-4 text-caption-light text-danger-fg">
                     {taskDetail.error}
                   </pre>
                 </div>
               ) : null}
 
+              {taskDetail.workflow_trace && taskDetail.workflow_trace.length > 0 ? (
+                <WorkflowTracePanel trace={taskDetail.workflow_trace} mode="detail" defaultOpen />
+              ) : null}
+
               {taskDetail.trace ? (
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm">
-                  <div className="flex items-center gap-2 font-medium text-foreground">
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4">
+                  <div className="flex items-center gap-2 text-caption font-medium text-foreground">
                     <Orbit className="h-4 w-4 text-muted-foreground" />
                     执行轨迹
                   </div>
-                  <p className="mt-2 text-muted-foreground">
+                  <p className="mt-2 text-caption-light text-muted-foreground">
                     {taskDetail.trace.total_llm_calls} 次 LLM 调用，{taskDetail.trace.steps.length} 步代码执行，
                     总耗时 {(taskDetail.trace.total_duration_ms / 1000).toFixed(1)}s
                   </p>

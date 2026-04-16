@@ -2,6 +2,7 @@ from __future__ import annotations
 import uuid
 
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.core.storage import require_local_path
 from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
 from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
@@ -15,15 +16,22 @@ from app.skills_runtime.validator import validate_compiled_skill
 
 
 def _build_sandbox_state(*, test_file: dict, review_type: str, skill_meta: dict, compiled_dsl: dict, run_mode: str, parse_strategy: str = "legacy") -> GraphState:
+    from app.core.config import get_settings
+
+    settings = get_settings()
     return GraphState(
         run_id=f"sandbox::{uuid.uuid4()}",
         case_id=f"sandbox_case::{uuid.uuid4()}",
         review_types=[review_type],
         runtime_options={
             "strict_mode": True,
+            "allow_case_only": bool(getattr(settings, "llm_mock_mode", False)),
             "evidence_detail_level": "brief" if run_mode == "quick" else "full",
             "allow_insufficient_judgement": True,
             "_parse_strategy": parse_strategy,
+            # Reuse the existing mock case retrieval fast path during local/mock sandbox
+            # validation so editor publish-gate E2E stays deterministic.
+            "skill_run_context": {"source": "sandbox"},
         },
         patient_context={},
         files=[test_file],
@@ -132,11 +140,13 @@ def run_sandbox(conn, payload: dict) -> dict:
 
     file_row = fetch_one(
         conn,
-        "SELECT file_id, original_name, stored_path FROM files WHERE file_id = %s",
+        "SELECT file_id, original_name, stored_path, storage_backend, storage_key FROM files WHERE file_id = %s",
         (payload["test_file_id"],),
     )
     if not file_row:
         raise ValueError("test_file_id not found")
+    file_row = dict(file_row)
+    file_row["stored_path"] = str(require_local_path(file_row))
 
     compiled_dsl = loads_json(version.get("compiled_dsl_json"), {})
     result, messages = validate_compiled_skill(

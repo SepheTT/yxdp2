@@ -18,6 +18,7 @@ from arq.connections import RedisSettings
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, get_conn
+from app.core.storage import require_local_path
 
 logger = logging.getLogger(__name__)
 
@@ -41,8 +42,6 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
     logger.info("KB index starting for doc_id=%s", doc_id)
 
     def _execute_sync(did: str) -> dict[str, Any]:
-        from pathlib import Path
-        from app.core.config import normalize_stored_path
         from app.parsing.kb_pdf_parser import parse_kb_document
         from app.services.kb_service import _build_document_chunks, _replace_kb_chunk_rows
 
@@ -52,7 +51,8 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 SELECT d.doc_id, d.doc_title, d.parse_strategy,
                        COALESCE(d.version_label, 'uploaded') AS doc_version,
                        d.visibility_scope, d.owner_user_id, d.source_file_id,
-                       d.doc_type, f.stored_path, f.folder_id
+                       d.source_channel,
+                       d.doc_type, f.storage_backend, f.storage_key, f.stored_path, f.folder_id
                 FROM kb_documents d
                 JOIN files f ON f.file_id = d.source_file_id
                 WHERE d.doc_id = %s
@@ -60,7 +60,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             if not row:
                 raise ValueError(f"doc_id {did} not found")
 
-            stored_path = normalize_stored_path(row["stored_path"])
+            file_path = require_local_path(row)
             parse_strategy = row.get("parse_strategy")
 
             # ── Phase 1: Parse ──
@@ -69,7 +69,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
             conn.commit()
 
             try:
-                parsed = parse_kb_document(Path(stored_path), parse_strategy=parse_strategy)
+                parsed = parse_kb_document(file_path, parse_strategy=parse_strategy)
             except Exception as exc:
                 # Parse raised: clear queued index_status for new uploads so the doc
                 # isn't stuck as locked; for reparses index_status was never changed
@@ -207,6 +207,7 @@ async def index_kb_document(ctx: dict[str, Any], doc_id: str) -> dict[str, Any]:
                 doc_type=doc_type,
                 chunk_count=len(chunks),
                 is_skill_bound=bool(bound_row),
+                source_channel=row.get("source_channel"),
             )
 
             # ── All success (or partial success) ──

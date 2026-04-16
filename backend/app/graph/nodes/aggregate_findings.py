@@ -12,7 +12,7 @@ import logging
 from typing import Any
 
 from app.graph.evidence_utils import has_valid_case_and_kb, is_valid_evidence_item
-from app.graph.nodes.finding_postprocess import _sanitize_strong_issue_wording
+from app.graph.nodes.finding_postprocess import _sanitize_strong_issue_wording, sync_finding_surface_with_type
 from app.graph.state import GraphState
 from app.schemas.reviews import AggregatedFindingItem
 
@@ -45,7 +45,30 @@ def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
     validated = []
     for f in findings:
         try:
-            item = AggregatedFindingItem.model_validate(f)
+            normalized = dict(f)
+            if not normalized.get("source_unit") and normalized.get("_source_unit"):
+                normalized["source_unit"] = normalized.get("_source_unit")
+            if normalized.get("source_unit_idx") is None and normalized.get("_source_unit_idx") is not None:
+                normalized["source_unit_idx"] = normalized.get("_source_unit_idx")
+            if not normalized.get("checkpoint_id") and normalized.get("_checkpoint_id"):
+                normalized["checkpoint_id"] = normalized.get("_checkpoint_id")
+            if not normalized.get("checkpoint_severity") and normalized.get("_checkpoint_severity"):
+                normalized["checkpoint_severity"] = normalized.get("_checkpoint_severity")
+            if not str(normalized.get("rule_id") or "").strip() and normalized.get("checkpoint_id"):
+                normalized["rule_id"] = str(normalized.get("checkpoint_id") or "").strip()
+            if not str(normalized.get("title") or "").strip():
+                source_unit = str(normalized.get("source_unit") or "").strip()
+                checkpoint_id = str(normalized.get("checkpoint_id") or "").strip()
+                trigger = normalized.get("trigger_conditions")
+                if source_unit and checkpoint_id and trigger:
+                    normalized["title"] = f"{source_unit} / {checkpoint_id}"
+                elif source_unit and checkpoint_id:
+                    normalized["title"] = f"{source_unit} / {checkpoint_id}"
+                elif source_unit:
+                    normalized["title"] = source_unit
+                elif checkpoint_id:
+                    normalized["title"] = checkpoint_id
+            item = AggregatedFindingItem.model_validate(normalized)
             validated.append(item.model_dump())
         except Exception as e:
             logger.warning("Aggregated finding validation failed for %s: %s", f.get("finding_id"), e)
@@ -323,10 +346,15 @@ def aggregate_findings(state: GraphState) -> GraphState:
     }
 
     def _get_dedupe_key(f: dict[str, Any]) -> str:
-        """Extract dedupe_key from structured trigger or fallback to rule_id."""
+        """Extract dedupe_key: top-level > trigger dict > list[dict] checkpoint_id > rule_id."""
+        dk = f.get("dedupe_key", "")
+        if dk:
+            return dk
         trigger = f.get("trigger_conditions")
         if isinstance(trigger, dict):
             return trigger.get("dedupe_key", "") or f.get("rule_id", "")
+        if isinstance(trigger, list) and trigger and isinstance(trigger[0], dict):
+            return str(trigger[0].get("checkpoint_id") or "")
         return f.get("rule_id", "")
 
     def _merge_into(existing: dict[str, Any], incoming: dict[str, Any]) -> None:
@@ -392,10 +420,13 @@ def aggregate_findings(state: GraphState) -> GraphState:
             _add_missing_fact(sections["insufficient"], finding)
 
     # Step 1b: Post-dedupe evidence check — demote without evidence to insufficient
+    # Platform reasoning_units findings: checkpoints ARE the rule basis, skip evidence gate
     for bucket_name in ("issue", "needs_plan"):
         kept: list[dict[str, Any]] = []
         for finding in sections[bucket_name]:
-            if _has_evidence(finding):
+            if finding.get("_source_unit"):
+                kept.append(finding)  # platform findings: checkpoint = evidence basis
+            elif _has_evidence(finding):
                 kept.append(finding)
             else:
                 _add_missing_fact(sections["insufficient"], finding)
@@ -405,6 +436,9 @@ def aggregate_findings(state: GraphState) -> GraphState:
     for bucket_name in ("issue", "needs_plan"):
         kept2: list[dict[str, Any]] = []
         for finding in sections[bucket_name]:
+            if finding.get("_source_unit"):
+                kept2.append(finding)  # platform findings bypass postprocess tags
+                continue
             if finding.get("_no_target_med") and not _has_evidence(finding):
                 _add_missing_fact(sections["insufficient"], finding)
                 continue
@@ -424,6 +458,9 @@ def aggregate_findings(state: GraphState) -> GraphState:
     if _env_gate:
         kept3b: list[dict[str, Any]] = []
         for finding in sections["needs_plan"]:
+            if finding.get("_source_unit"):
+                kept3b.append(finding)  # platform findings bypass evidence gate
+                continue
             reason = _apply_evidence_gate(finding)
             if reason:
                 sections["insufficient"].append(finding)
@@ -453,6 +490,10 @@ def aggregate_findings(state: GraphState) -> GraphState:
     # Phase 1d-b: issue findings — per-tier switch, chain downgrade before dedupe
     kept3: list[dict[str, Any]] = []
     for finding in sections["issue"]:
+        if finding.get("_source_unit"):
+            kept3.append(finding)  # platform findings bypass evidence gate
+            continue
+
         rl = str(finding.get("risk_level") or "").lower()
         tier_enabled = strict_high_risk_gate if rl == "high" else _env_gate
 
@@ -563,6 +604,10 @@ def aggregate_findings(state: GraphState) -> GraphState:
     sections["needs_plan"] = sections["needs_plan"][:7]
     sections["insufficient"] = sections["insufficient"][:8]
     # ok: no cap needed (only counted)
+
+    for bucket_name in ("issue", "needs_plan", "insufficient", "ok"):
+        for finding in sections[bucket_name]:
+            sync_finding_surface_with_type(finding)
 
     state["report_sections"] = sections
     state["aggregator_version"] = AGGREGATOR_VERSION

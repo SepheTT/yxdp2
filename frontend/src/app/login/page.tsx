@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   Activity,
   BookOpen,
@@ -42,6 +42,7 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
   const auth = useAuth();
 
   async function handleSubmit(event: FormEvent) {
@@ -66,7 +67,9 @@ export default function LoginPage() {
         display_name: data.display_name,
         role: data.role,
       });
-      router.replace("/");
+      const next = searchParams.get("next");
+      const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+      router.replace(safeNext);
     } catch {
       setError("网络错误，请稍后重试");
     } finally {
@@ -77,13 +80,13 @@ export default function LoginPage() {
   return (
     <div className="grid min-h-[100dvh] grid-cols-1 bg-background lg:grid-cols-[1.05fr_0.95fr]">
       <section className="relative hidden overflow-hidden border-r border-border bg-[#111315] lg:flex">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(45,212,191,0.18),transparent_34%),radial-gradient(circle_at_bottom_right,rgba(59,130,246,0.12),transparent_28%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.12),transparent_40%),radial-gradient(circle_at_bottom_right,rgba(6,182,212,0.08),transparent_32%)]" />
         <div className="absolute left-10 top-10 size-48 rounded-full border border-white/10 bg-white/5 blur-3xl" />
         <div className="absolute bottom-[-72px] right-[-32px] size-72 rounded-full border border-primary/15 bg-primary/10 blur-3xl" />
 
         <div className="relative z-10 flex w-full flex-col justify-center gap-10 px-12 py-12 xl:px-20 xl:py-16 -mt-16">
           <div className="flex items-center gap-3">
-            <div className="flex size-11 items-center justify-center rounded-[8px] bg-primary text-primary-foreground shadow-sm">
+            <div className="flex size-11 items-center justify-center rounded-md bg-primary text-primary-foreground shadow-sm">
               <Activity className="size-5" />
             </div>
             <div>
@@ -113,9 +116,9 @@ export default function LoginPage() {
               {FEATURE_POINTS.map((item) => (
                 <div
                   key={item.title}
-                  className="flex items-start gap-3 rounded-[10px] border border-white/10 bg-white/[0.03] px-4 py-4 backdrop-blur"
+                  className="flex items-start gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-4 py-4 backdrop-blur"
                 >
-                  <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[8px] border border-white/10 bg-white/5 text-white/80">
+                  <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/5 text-white/80">
                     <item.icon className="size-4" />
                   </div>
                   <div className="space-y-1">
@@ -134,7 +137,7 @@ export default function LoginPage() {
       <section className="flex items-center justify-center px-6 py-10 sm:px-10 lg:px-14">
         <div className="w-full max-w-[440px]">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex size-10 items-center justify-center rounded-[8px] bg-primary text-primary-foreground">
+            <div className="flex size-10 items-center justify-center rounded-md bg-primary text-primary-foreground">
               <Activity className="size-5" />
             </div>
             <div>
@@ -143,7 +146,7 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="rounded-[12px] border border-border bg-card p-6 shadow-sm sm:p-8">
+          <div className="rounded-lg border border-border bg-card p-6 shadow-lg sm:p-8">
             <div className="space-y-2">
               <h2 className="text-2xl font-semibold tracking-tight text-foreground">
                 登录工作台
@@ -182,7 +185,7 @@ export default function LoginPage() {
               </div>
 
               {error ? (
-                <div className="rounded-[8px] border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg">
+                <div className="rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-sm text-danger-fg">
                   {error}
                 </div>
               ) : null}

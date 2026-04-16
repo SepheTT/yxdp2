@@ -1,0 +1,85 @@
+{
+  "patient_facts": {
+    "patient_id": "case_b",
+    "clinical_typing": {
+      "stroke_type": "ischemic"
+    },
+    "medications": [
+      {
+        "name": "阿司匹林"
+      },
+      {
+        "name": "氯吡格雷"
+      },
+      {
+        "name": "艾司奥美拉唑"
+      }
+    ],
+    "clinical_flags": {
+      "has_gi_bleed_signal": false,
+      "has_ppi_therapy": false
+    },
+    "followup_plan": {
+      "restart_strategy": "resume_dual_antiplatelet",
+      "trigger_or_timing": "症状稳定后恢复双抗"
+    }
+  },
+  "event_graph": {
+    "events": [
+      {
+        "event_id": "pred_b_q_01",
+        "event_type": "large_vessel_occlusion"
+      }
+    ],
+    "episodes": [
+      {
+        "episode_id": "dual_antiplatelet_regimen"
+      }
+    ]
+  },
+  "verdicts": {
+    "STROKE-DAPT-01": "pass",
+    "STROKE-BLEED-02": "pass"
+  },
+  "hybrid_signal_runs": [
+    {
+      "run_id": "run_1",
+      "hybrid_signals": {
+        "dapt_bleed_review": {
+          "label": "unsupported",
+          "confidence_bucket": "medium"
+        },
+        "restart_plan_missing": {
+          "label": "unsupported",
+          "confidence_bucket": "medium"
+        }
+      }
+    },
+    {
+      "run_id": "run_2",
+      "hybrid_signals": {
+        "dapt_bleed_review": {
+          "label": "unsupported",
+          "confidence_bucket": "high"
+        },
+        "restart_plan_missing": {
+          "label": "unsupported",
+          "confidence_bucket": "medium"
+        }
+      }
+    },
+    {
+      "run_id": "run_3",
+      "hybrid_signals": {
+        "dapt_bleed_review": {
+          "label": "unsupported",
+          "confidence_bucket": "high"
+        },
+        "restart_plan_missing": {
+          "label": "unsupported",
+          "confidence_bucket": "high"
+        }
+      }
+    }
+  ]
+}

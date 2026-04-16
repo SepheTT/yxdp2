@@ -1,0 +1,52 @@
+{
+  "case_id": "case_b_0447210",
+  "merge_status": "provisional_seed_pending_clinician_signoff",
+  "merged_at": "2026-04-12",
+  "agreed_annotations": [
+    {
+      "check_id": "STROKE-TYPE-01",
+      "expected_result": "pass",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-DAPT-01",
+      "expected_result": "needs_review",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-LVO-01",
+      "expected_result": "pass",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-GP-01",
+      "expected_result": "pass",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-GP-02",
+      "expected_result": "pass",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-BLEED-01",
+      "expected_result": "pass",
+      "confidence": "high"
+    },
+    {
+      "check_id": "STROKE-BLEED-02",
+      "expected_result": "issue",
+      "confidence": "medium"
+    },
+    {
+      "check_id": "STROKE-LIPID-01",
+      "expected_result": "pass",
+      "confidence": "high"
+    }
+  ],
+  "disagreements": [],
+  "notes": [
+    "当前 agreed.json 仍是 Phase 0 种子草案，不代表临床专家最终一致意见。",
+    "Case B 中 STROKE-DAPT-01 与 STROKE-BLEED-02 预计是最需要专家复核的边界项。"
+  ]
+}

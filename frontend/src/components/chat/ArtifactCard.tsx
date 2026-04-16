@@ -9,6 +9,8 @@ import { wrapHtmlArtifact } from "./wrapHtmlArtifact";
 import { hasExternalResources } from "./detectExternalResources";
 import { useArtifactMessaging } from "./useArtifactMessaging";
 import type { ArtifactPanelData } from "./ArtifactPanel";
+import type { ArtifactMeta } from "@/lib/api";
+import { emitChatArtifactMetric } from "@/lib/chat-artifact-metrics";
 
 type ArtifactCardProps = {
   segment: Extract<MessageSegment, { type: "artifact" }>;
@@ -17,6 +19,9 @@ type ArtifactCardProps = {
   onOpenPanel?: (data: ArtifactPanelData) => void;
   /** When false (kill switch), render as static code block instead of iframe */
   interactiveEnabled?: boolean;
+  /** v5: persisted artifact meta — when present, overrides the temporary artifactId and
+   *  enables versioned editing in ArtifactPanel. */
+  meta?: ArtifactMeta | null;
 };
 
 const IFRAME_LOAD_TIMEOUT_MS = 10_000;
@@ -27,10 +32,12 @@ export default function ArtifactCard({
   isLatestAssistantMessage,
   onOpenPanel,
   interactiveEnabled = true,
+  meta = null,
 }: ArtifactCardProps) {
   const [isExpanded, setIsExpanded] = useState(isLatestAssistantMessage);
   const [renderError, setRenderError] = useState<string | null>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const metricSentRef = useRef(false);
 
   // External resource detection — block interactive rendering if non-inline deps found
   const hasExternal = segment.artifactType === "html" && hasExternalResources(segment.content);
@@ -45,6 +52,18 @@ export default function ArtifactCard({
       setIsExpanded(false);
     }
   }, [isLatestAssistantMessage]);
+
+  useEffect(() => {
+    if (metricSentRef.current) return;
+    metricSentRef.current = true;
+    emitChatArtifactMetric({
+      name: "ai_artifact_ui_rendered_total",
+      tags: {
+        source: meta?.source_type ?? (artifactId.startsWith("live-") ? "live" : "unknown"),
+        content_type: segment.artifactType,
+      },
+    });
+  }, [artifactId, meta?.source_type, segment.artifactType]);
 
   // iframe load timeout — use callback ref pattern to avoid race with sandbox iframes
   // (contentDocument is inaccessible with sandbox="allow-scripts" without allow-same-origin)
@@ -75,12 +94,19 @@ export default function ArtifactCard({
 
   function handleOpenPanel() {
     const isHtml = segment.artifactType === "html";
+    const isMarkdown = segment.artifactType === "markdown";
+    const isText = segment.artifactType === "text";
+    const panelType: "html" | "markdown" | "text" | "code" =
+      isHtml ? "html" : isMarkdown ? "markdown" : isText ? "text" : "code";
     onOpenPanel?.({
-      id: artifactId,
-      type: isHtml ? "html" : "code",
+      id: meta?.artifact_id || artifactId,
+      artifactId: meta?.artifact_id || artifactId,
+      currentVersion: meta?.current_version,
+      editable: meta?.editable ?? false,
+      type: panelType,
       code: segment.content,
       language: segment.artifactType,
-      title: segment.title || "Artifact",
+      title: segment.title || meta?.title || "Artifact",
       interactive: isHtml && interactiveEnabled && !hasExternal,
     });
   }
@@ -88,10 +114,10 @@ export default function ArtifactCard({
   const isEmpty = !segment.content.trim();
 
   return (
-    <div className="my-3 rounded-lg border border-border bg-card overflow-hidden shadow-sm">
+    <div className="my-3 rounded-[12px] border border-border bg-white overflow-hidden shadow-sm">
       {/* Header */}
       <div
-        className="flex items-center justify-between px-3 py-2 bg-muted border-b border-border cursor-pointer select-none"
+        className="flex items-center justify-between px-3 py-2 bg-secondary border-b border-border cursor-pointer select-none"
         onClick={() => setIsExpanded(!isExpanded)}
       >
         <div className="flex items-center gap-2 text-sm font-medium text-foreground">
@@ -142,17 +168,17 @@ export default function ArtifactCard({
           ) : renderError ? (
             <div className="p-4 space-y-2">
               <p className="text-sm text-warning-fg">{renderError}</p>
-              <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-[300px] whitespace-pre-wrap font-mono">
+              <pre className="text-xs bg-secondary p-3 rounded-md overflow-auto max-h-[300px] whitespace-pre-wrap font-mono">
                 {segment.content}
               </pre>
             </div>
           ) : hasExternal ? (
             <div className="p-4 space-y-2">
-              <div className="flex items-center gap-2 text-sm text-yellow-700 dark:text-yellow-400">
+              <div className="flex items-center gap-2 text-sm text-warning-fg">
                 <AlertTriangle className="h-4 w-4 flex-shrink-0" />
                 <span>此内容引用了外部资源，无法交互预览</span>
               </div>
-              <pre className="text-xs bg-muted p-3 rounded overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
+              <pre className="text-xs bg-secondary p-3 rounded-md overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
                 {segment.content}
               </pre>
             </div>
@@ -167,7 +193,7 @@ export default function ArtifactCard({
               onLoad={handleIframeLoad}
             />
           ) : (
-            <pre className="text-xs bg-muted p-3 overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
+            <pre className="text-xs bg-secondary p-3 rounded-md overflow-auto max-h-[400px] whitespace-pre-wrap font-mono">
               {segment.content}
             </pre>
           )}

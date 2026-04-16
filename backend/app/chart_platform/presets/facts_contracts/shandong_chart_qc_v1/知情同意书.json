@@ -1,0 +1,91 @@
+{
+  "section_type": "知情同意书",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 知情同意书 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0061",
+      "group": "时限性",
+      "field": "【单项否决】手术知情同意书·签署时间 vs 手术时间",
+      "check": "手术知情同意书须在实施手术前签署，否则判乙级病历；触发条件：手术知情同意书签署时间晚于手术开始时间",
+      "rule_ref": "规则0061",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "手术知情同意书须在手术实施前完成签署",
+      "single_reject": true,
+      "source_heading": "五、知情同意书"
+    },
+    {
+      "id": "SD-0062",
+      "group": "时限性",
+      "field": "【单项否决】麻醉知情同意书·签署时间 vs 麻醉时间",
+      "check": "麻醉知情同意书须在麻醉实施前签署，否则判乙级病历；触发条件：麻醉知情同意书签署时间晚于麻醉开始时间",
+      "rule_ref": "规则0062",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "麻醉知情同意书须在麻醉实施前完成签署",
+      "single_reject": true,
+      "source_heading": "五、知情同意书"
+    },
+    {
+      "id": "SD-0063",
+      "group": "时限性",
+      "field": "【单项否决】输血治疗知情同意书·签署时间 vs 首次输血时间",
+      "check": "输血治疗知情同意书须在输血前签署，否则判乙级病历；触发条件：输血知情同意书签署时间晚于首次输血时间",
+      "rule_ref": "规则0063",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "输血知情同意书须在首次输血前完成签署",
+      "single_reject": true,
+      "source_heading": "五、知情同意书"
+    },
+    {
+      "id": "SD-0064",
+      "group": "时限性",
+      "field": "【单项否决】特殊检查/特殊治疗知情同意书·签署时间 vs 实施时间",
+      "check": "特殊检查/特殊治疗知情同意书须在实施前签署，否则判乙级病历；触发条件：签署时间晚于实施时间，或缺知情同意书",
+      "rule_ref": "规则0064",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "特殊检查/特殊治疗须在实施前完成知情同意书签署",
+      "single_reject": true,
+      "source_heading": "五、知情同意书"
+    },
+    {
+      "id": "SD-0065",
+      "group": "完整性",
+      "field": "【单项否决】知情同意书·医方签名、患方签名",
+      "check": "知情同意书须有医方签名和患方明确意见并签名，签名人员须符合国家法律法规要求，否则判乙级病历；触发条件：缺医方或患方签名，或签名人员不符合法定要求（如未成年人自签）",
+      "rule_ref": "规则0065",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充缺失签名；患方签名须符合民事行为能力要求，无行为能力者须由监护人签署",
+      "single_reject": true,
+      "source_heading": "五、知情同意书"
+    },
+    {
+      "id": "SD-0066",
+      "group": "完整性",
+      "field": "知情同意书",
+      "check": "手术、麻醉、输血、特殊检查（治疗）等知情同意书须包含项目名称、可能出现的并发症与风险、医方签名、患方明确意见及签名、签署时间；触发条件：上述要素存在缺项",
+      "rule_ref": "规则0066",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充缺失的知情同意书内容要素",
+      "single_reject": false,
+      "source_heading": "五、知情同意书"
+    }
+  ]
+}

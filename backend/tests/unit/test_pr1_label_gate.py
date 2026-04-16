@@ -88,6 +88,77 @@ class TestLabelTextConsistencyGate(unittest.TestCase):
         self.assertEqual(results[0].get("_reclassified_from"), "issue")
         self.assertEqual(results[0]["risk_level"], "medium")
 
+    def test_issue_to_needs_plan_rewrites_visible_labels(self):
+        """Visible labels must follow the final bucket after reclassification."""
+        f = self._make_finding(
+            "issue",
+            "结论：[issue] 当前信息不足无法判定，需进一步核实",
+            trigger_conditions={
+                "rule_id": "test_rule", "rule_type": "medication_review",
+                "title": "测试", "dedupe_key": "test_rule",
+                "target_medications": ["aspirin"], "evidence_spans": ["ev"],
+            },
+            risk_level="high",
+        )
+        results = self._postprocess([f])
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["finding_type"], "needs_plan")
+        self.assertIn("结论：[needs_plan]", results[0]["reasoning_path"])
+        self.assertNotIn("结论：[issue]", results[0]["reasoning_path"])
+        self.assertTrue(str(results[0].get("conclusion") or "").startswith("[needs_plan]"))
+
+    def test_insufficient_recovers_to_needs_plan_when_raw_reasoning_says_plan_exists(self):
+        """Plan exists but is not concrete enough should surface as needs_plan, not insufficient."""
+        f = self._make_finding(
+            "insufficient",
+            "结论：[insufficient] 缺失关键信息：信息不足",
+            recommendation="建议在出院小结中明确消化道出血稳定后的抗血小板恢复时间窗口。",
+            raw_recommendation="建议在出院小结中明确消化道出血稳定后的抗血小板恢复时间窗口。",
+            raw_reasoning_path=(
+                "结论：[insufficient] 出院计划已给出二级预防闭环的基本方向，但缺少具体恢复时间窗口和量化门槛\n"
+                "判定依据：根据补充规则2，闭环方向已存在应判needs_plan；"
+                "本例虽有随访安排和恢复意向，但时间窗口不具体，属于信息不够充分但非完全缺失"
+            ),
+            trigger_conditions={
+                "rule_id": "dc_rule",
+                "rule_type": "medication_review",
+                "title": "出院闭环",
+                "dedupe_key": "dc_rule",
+                "target_medications": ["阿司匹林"],
+                "evidence_spans": ["待消化道出血稳定后，择期加用抗血小板药物"],
+            },
+            risk_level="low",
+            confidence_score=0.0,
+        )
+        results = self._postprocess([f])
+        self.assertEqual(len(results), 1)
+        result = results[0]
+        self.assertEqual(result["finding_type"], "needs_plan")
+        self.assertEqual(result.get("_reclassified_from"), "insufficient")
+        self.assertEqual(result["risk_level"], "medium")
+        self.assertGreaterEqual(float(result.get("confidence_score") or 0.0), 0.45)
+        self.assertIn("结论：[needs_plan]", result["reasoning_path"])
+        self.assertIsNone(result.get("missing_fact"))
+        self.assertTrue(str(result.get("action_item") or "").startswith("建议在出院小结中明确"))
+
+    def test_generic_insufficient_without_plan_direction_stays_insufficient(self):
+        f = self._make_finding(
+            "insufficient",
+            "结论：[insufficient] 缺失关键信息：信息不足",
+            recommendation="请补充完整病历关键信息后重新运行分析。",
+            raw_reasoning_path="结论：[insufficient] 缺少关键化验结果，当前信息不足，无法判定。",
+            trigger_conditions={
+                "rule_id": "lab_rule",
+                "rule_type": "medication_review",
+                "title": "实验室检查",
+                "dedupe_key": "lab_rule",
+                "target_medications": ["阿司匹林"],
+                "evidence_spans": ["缺少血红蛋白结果"],
+            },
+        )
+        results = self._postprocess([f])
+        self.assertEqual(results[0]["finding_type"], "insufficient")
+
 
 class TestPlaceholderInterception(unittest.TestCase):
     """PR1-B: placeholder checkpoint detection and replacement."""

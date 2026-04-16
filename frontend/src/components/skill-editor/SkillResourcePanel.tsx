@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,6 +55,7 @@ import FileBindingPicker from "./FileBindingPicker";
 type SkillResourcePanelProps = {
   skillId: string;
   executionProfile: string | undefined;
+  dataSourceActive?: boolean;
   showToast: (type: "success" | "error", text: string) => void;
 };
 
@@ -105,6 +107,7 @@ function parseColumnNames(raw: string[] | string): string[] {
 export default function SkillResourcePanel({
   skillId,
   executionProfile,
+  dataSourceActive = false,
   showToast,
 }: SkillResourcePanelProps) {
   const isGeneralFlexible = executionProfile === "general_flexible";
@@ -233,8 +236,8 @@ export default function SkillResourcePanel({
 
   useEffect(() => {
     void loadBindings();
+    void loadTables();
     if (isGeneralFlexible) {
-      void loadTables();
       void loadScripts();
       void loadBundleFiles();
     }
@@ -269,6 +272,7 @@ export default function SkillResourcePanel({
   }
 
   async function handleUnbind(bindingId: string) {
+    if (!window.confirm("确定解绑此资源吗？")) return;
     try {
       await deleteFileBinding(skillId, bindingId);
       showToast("success", "已解绑");
@@ -314,6 +318,7 @@ export default function SkillResourcePanel({
   }
 
   async function handleDeleteScript(filename: string) {
+    if (!window.confirm(`确定删除脚本「${filename}」吗？此操作不可撤销。`)) return;
     try {
       await deleteSkillScript(skillId, filename);
       showToast("success", `已删除 ${filename}`);
@@ -328,7 +333,7 @@ export default function SkillResourcePanel({
   function renderLoading() {
     return (
       <div className="flex items-center justify-center py-6">
-        <Loader2 className="h-4 w-4 animate-spin text-zinc-400" />
+        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
       </div>
     );
   }
@@ -336,7 +341,7 @@ export default function SkillResourcePanel({
   function renderError(message: string, onRetry: () => void) {
     return (
       <div className="text-center py-4 space-y-2">
-        <p className="text-sm text-red-500">{message}</p>
+        <p className="text-sm text-danger-fg">{message}</p>
         <Button size="sm" variant="outline" onClick={onRetry}>
           <RefreshCw className="h-3 w-3 mr-1" />
           重试
@@ -347,7 +352,7 @@ export default function SkillResourcePanel({
 
   function renderEmpty(text: string) {
     return (
-      <p className="text-sm text-zinc-400 py-3 px-2">{text}</p>
+      <p className="text-sm text-muted-foreground py-3 px-2">{text}</p>
     );
   }
 
@@ -359,7 +364,7 @@ export default function SkillResourcePanel({
     return (
       <div
         key={binding.binding_id}
-        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+        className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
       >
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm truncate">{name}</span>
@@ -384,7 +389,7 @@ export default function SkillResourcePanel({
           className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100"
           onClick={() => handleUnbind(binding.binding_id)}
         >
-          <Trash2 className="h-3 w-3 text-zinc-400" />
+          <Trash2 className="h-3 w-3 text-muted-foreground" />
         </Button>
       </div>
     );
@@ -414,13 +419,13 @@ export default function SkillResourcePanel({
     return (
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex items-center justify-between py-1.5">
-          <CollapsibleTrigger className="flex items-center gap-1.5 text-sm font-medium hover:text-zinc-900">
+          <CollapsibleTrigger className="flex items-center gap-1.5 text-sm font-medium hover:text-foreground">
             {open ? (
-              <ChevronDown className="h-3.5 w-3.5 text-zinc-400" />
+              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
             ) : (
-              <ChevronRight className="h-3.5 w-3.5 text-zinc-400" />
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
             )}
-            <Icon className="h-4 w-4 text-zinc-500" />
+            <Icon className="h-4 w-4 text-muted-foreground" />
             <span>{title}</span>
             <Badge variant="secondary" className="text-[10px] px-1.5 py-0 ml-1">
               {count}
@@ -475,18 +480,18 @@ export default function SkillResourcePanel({
                   {bundleRefFiles.map((file) => (
                     <div
                       key={`bundle-ref-${file.filename}`}
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
                     >
                       <div className="flex items-center gap-2">
-                        <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                        <FileText className="h-3.5 w-3.5 text-muted-foreground" />
                         <span className="text-sm">{file.filename}</span>
-                        <span className="text-xs text-zinc-400">({formatSize(file.size_bytes)})</span>
+                        <span className="text-xs text-muted-foreground">({formatSize(file.size_bytes)})</span>
                         <Badge variant="outline" className="text-[10px] px-1 py-0">bundle</Badge>
                       </div>
                       <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
                         <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
                           onClick={() => handleViewBundleFile(file.directory, file.filename)}>
-                          <Eye className="h-3 w-3 text-zinc-400" />
+                          <Eye className="h-3 w-3 text-muted-foreground" />
                         </Button>
                       </div>
                     </div>
@@ -495,46 +500,90 @@ export default function SkillResourcePanel({
         }
       </ResourceSection>
 
-      {/* 数据表 — general_flexible only */}
-      {isGeneralFlexible && (
-        <ResourceSection
-          icon={Table2}
-          title="数据表"
-          count={tablesQ.data?.length ?? 0}
-        >
-          {tablesQ.loading
-            ? renderLoading()
-            : tablesQ.error
-              ? renderError(tablesQ.error, loadTables)
-              : !tablesQ.data || tablesQ.data.length === 0
-                ? renderEmpty("暂无数据表")
-                : tablesQ.data.map((table) => {
-                    const cols = parseColumnNames(table.column_names);
-                    return (
-                      <div
-                        key={table.table_id}
-                        className="flex items-center gap-2 px-2 py-1.5 text-sm"
+      {/* 数据表 */}
+      <ResourceSection
+        icon={Table2}
+        title="数据表"
+        count={tablesQ.data?.length ?? 0}
+        badge={
+          dataSourceActive ? (
+            <Badge variant="outline" className="text-[10px] px-1.5 py-0 ml-1">
+              当前草稿声明需要 data_source
+            </Badge>
+          ) : null
+        }
+        action={
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs"
+              onClick={() => void loadTables()}
+            >
+              <RefreshCw className="h-3 w-3 mr-1" />
+              刷新
+            </Button>
+            <Link
+              href="/library"
+              className="inline-flex h-7 items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              去资料库
+            </Link>
+          </div>
+        }
+      >
+        {tablesQ.loading ? (
+          renderLoading()
+        ) : tablesQ.error ? (
+          renderError(tablesQ.error, loadTables)
+        ) : !tablesQ.data || tablesQ.data.length === 0 ? (
+          <div className="space-y-3 py-2">
+            {dataSourceActive ? (
+              <div className="rounded-xl border border-warning-border bg-warning-bg px-3 py-3 text-xs leading-5 text-warning-fg">
+                当前草稿已经声明需要 `data_source`，但这个 Skill 还没有可用的数据表。
+                普通编辑器目前只展示已导入结果，不直接负责 CSV/XLSX 的建表导入；请先通过专用导入流程准备数据源，再回到这里确认表已生成。
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-border px-3 py-3 text-xs leading-5 text-muted-foreground">
+                当前没有已导入的数据表。普通编辑器会展示 Skill 现有的 `data_source` 建表结果；如果后续启用数据表依赖，可以先在资料库准备文件，再走专用导入流程。
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3 py-2">
+            <div className="rounded-xl border border-border-faint bg-secondary px-3 py-3 text-xs leading-5 text-muted-foreground">
+              这些数据表会在运行时作为 `data_source` 提供给当前 Skill。病例与通用运行路径都会消费 Skill 已绑定的数据表；当前编辑器仍以查看和确认导入结果为主。
+            </div>
+            <div className="space-y-1">
+              {tablesQ.data.map((table) => {
+                const cols = parseColumnNames(table.column_names);
+                return (
+                  <div
+                    key={table.table_id}
+                    className="flex items-center gap-2 px-2 py-1.5 text-sm"
+                  >
+                    <span className="truncate">
+                      {table.original_name}
+                    </span>
+                    {table.sheet_name && (
+                      <Badge
+                        variant="outline"
+                        className="text-[10px] px-1.5 py-0 flex-shrink-0"
                       >
-                        <span className="truncate">
-                          {table.original_name}
-                        </span>
-                        {table.sheet_name && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] px-1.5 py-0 flex-shrink-0"
-                          >
-                            Sheet: {table.sheet_name}
-                          </Badge>
-                        )}
-                        <span className="text-zinc-400 text-xs flex-shrink-0">
-                          → {table.pg_table_name} ({table.row_count}行,{" "}
-                          {cols.length}列)
-                        </span>
-                      </div>
-                    );
-                  })}
-        </ResourceSection>
-      )}
+                        Sheet: {table.sheet_name}
+                      </Badge>
+                    )}
+                    <span className="text-muted-foreground text-xs flex-shrink-0">
+                      → {table.pg_table_name} ({table.row_count}行,{" "}
+                      {cols.length}列)
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </ResourceSection>
 
       {/* 样例文件 (KB bindings + bundle assets) */}
       <ResourceSection
@@ -564,18 +613,18 @@ export default function SkillResourcePanel({
                   {bundleAssetFiles.map((file) => (
                     <div
                       key={`bundle-asset-${file.filename}`}
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
                     >
                       <div className="flex items-center gap-2">
-                        <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                        <FileText className="h-3.5 w-3.5 text-muted-foreground" />
                         <span className="text-sm">{file.filename}</span>
-                        <span className="text-xs text-zinc-400">({formatSize(file.size_bytes)})</span>
+                        <span className="text-xs text-muted-foreground">({formatSize(file.size_bytes)})</span>
                         <Badge variant="outline" className="text-[10px] px-1 py-0">bundle</Badge>
                       </div>
                       <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
                         <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
                           onClick={() => handleViewBundleFile(file.directory, file.filename)}>
-                          <Eye className="h-3 w-3 text-zinc-400" />
+                          <Eye className="h-3 w-3 text-muted-foreground" />
                         </Button>
                       </div>
                     </div>
@@ -595,17 +644,17 @@ export default function SkillResourcePanel({
           {bundleRootFiles.map((file) => (
             <div
               key={`bundle-root-${file.filename}`}
-              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+              className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
             >
               <div className="flex items-center gap-2">
-                <FileText className="h-3.5 w-3.5 text-zinc-400" />
+                <FileText className="h-3.5 w-3.5 text-muted-foreground" />
                 <span className="text-sm">{file.filename}</span>
-                <span className="text-xs text-zinc-400">({formatSize(file.size_bytes)})</span>
+                <span className="text-xs text-muted-foreground">({formatSize(file.size_bytes)})</span>
               </div>
               <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
                 <Button size="sm" variant="ghost" className="h-6 w-6 p-0"
                   onClick={() => handleViewBundleFile(file.directory, file.filename)}>
-                  <Eye className="h-3 w-3 text-zinc-400" />
+                  <Eye className="h-3 w-3 text-muted-foreground" />
                 </Button>
               </div>
             </div>
@@ -658,7 +707,7 @@ export default function SkillResourcePanel({
           {scriptsQ.loading ? (
             renderLoading()
           ) : scriptsQ.error === "NO_PUBLISHED_VERSION" ? (
-            <p className="text-sm text-zinc-400 py-3 px-2">
+            <p className="text-sm text-muted-foreground py-3 px-2">
               暂无已发布版本，请先发布后再管理脚本
             </p>
           ) : scriptsQ.error ? (
@@ -669,11 +718,11 @@ export default function SkillResourcePanel({
             scriptsQ.data.scripts.map((script) => (
               <div
                 key={script.filename}
-                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-zinc-50 group"
+                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
               >
                 <div className="flex items-center gap-2">
                   <span className="text-sm">{script.filename}</span>
-                  <span className="text-xs text-zinc-400">
+                  <span className="text-xs text-muted-foreground">
                     ({formatSize(script.size_bytes)}, {script.extension})
                   </span>
                 </div>
@@ -684,7 +733,7 @@ export default function SkillResourcePanel({
                     className="h-6 w-6 p-0"
                     onClick={() => handleViewScript(script.filename)}
                   >
-                    <Eye className="h-3 w-3 text-zinc-400" />
+                    <Eye className="h-3 w-3 text-muted-foreground" />
                   </Button>
                   <Button
                     size="sm"
@@ -692,7 +741,7 @@ export default function SkillResourcePanel({
                     className="h-6 w-6 p-0"
                     onClick={() => handleDeleteScript(script.filename)}
                   >
-                    <Trash2 className="h-3 w-3 text-zinc-400" />
+                    <Trash2 className="h-3 w-3 text-muted-foreground" />
                   </Button>
                 </div>
               </div>
@@ -719,7 +768,7 @@ export default function SkillResourcePanel({
           <DialogHeader>
             <DialogTitle>{viewScript?.filename}</DialogTitle>
           </DialogHeader>
-          <pre className="bg-zinc-50 rounded-md p-4 text-sm overflow-auto max-h-[60vh] whitespace-pre-wrap font-mono">
+          <pre className="bg-secondary rounded-md p-4 text-sm overflow-auto max-h-[60vh] whitespace-pre-wrap font-mono">
             {viewScript?.content}
           </pre>
         </DialogContent>
@@ -733,7 +782,7 @@ export default function SkillResourcePanel({
           <DialogHeader>
             <DialogTitle>{viewBundleFile?.directory}/{viewBundleFile?.filename}</DialogTitle>
           </DialogHeader>
-          <pre className="bg-zinc-50 rounded-md p-4 text-sm overflow-auto max-h-[60vh] whitespace-pre-wrap font-mono">
+          <pre className="bg-secondary rounded-md p-4 text-sm overflow-auto max-h-[60vh] whitespace-pre-wrap font-mono">
             {viewBundleFile?.content}
           </pre>
         </DialogContent>

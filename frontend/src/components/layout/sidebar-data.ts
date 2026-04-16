@@ -19,6 +19,7 @@ import {
   Building2,
   ClipboardCheck,
   PenLine,
+  Search,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -29,24 +30,9 @@ import type { SidebarData } from './types'
 
 export const MEMBER_ITEMS = [
   {
-    title: '专项任务',
-    url: '/reviews/new',
-    icon: Plus,
-  },
-  {
     title: '任务看板',
-    url: '/reviews',
+    url: '/skill-runs',
     icon: FileText,
-  },
-  {
-    title: '我的技能',
-    url: '/my-skills',
-    icon: Component,
-  },
-  {
-    title: '技能市场',
-    url: '/market',
-    icon: ShoppingCart,
   },
   {
     title: '资料库',
@@ -60,7 +46,7 @@ export const MEMBER_ITEMS = [
 export const VIEWER_ITEMS = [
   {
     title: '任务看板',
-    url: '/reviews',
+    url: '/skill-runs',
     icon: FileText,
   },
   {
@@ -71,19 +57,38 @@ export const VIEWER_ITEMS = [
 ]
 
 export const CHAT_ITEM = {
-  title: 'AI 对话',
+  title: '新建对话',
   url: '/chat',
   icon: MessageSquare,
+  collapseSidebarOnClick: true,
+}
+
+export const SEARCH_ITEM = {
+  title: '搜索',
+  url: '/search',
+  icon: Search,
 }
 
 export const WRITING_ITEM = {
-  title: 'AI 创作',
+  title: 'AI 写作',
   url: '/writing',
   icon: PenLine,
 }
 
+export const MY_SKILLS_ITEM = {
+  title: '我的 Skills',
+  url: '/my-skills',
+  icon: Component,
+}
+
+export const MARKET_ITEM = {
+  title: 'Skills 广场',
+  url: '/market',
+  icon: ShoppingCart,
+}
+
 export const SKILL_STUDIO_ITEM = {
-  title: 'Skill Studio',
+  title: '创作中心',
   url: '/skill-studio',
   icon: Layers,
 }
@@ -172,7 +177,7 @@ export const REVIEWER_ITEMS = MEMBER_ITEMS
  * - admin: member + admin management items
  */
 export const SCHEDULED_TASKS_ITEM = {
-  title: '定时任务',
+  title: '计划执行',
   url: '/scheduled-tasks',
   icon: Clock,
 }
@@ -187,15 +192,13 @@ export function buildSidebarData(flags: {
   const isAdmin = role === 'admin'
   const isMember = role === 'member' || isAdmin
 
-  // Workspace items based on role
+  // ── 工作台 ──
   const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]
   const workspaceItems = [
-    ...(flags.chatEnabled ? [CHAT_ITEM] : []),
+    ...(flags.chatEnabled ? [CHAT_ITEM, SEARCH_ITEM] : []),
     ...(isMember ? [WRITING_ITEM] : []),
     ...workspaceBase,
     ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
-    ...(isMember && flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
-    SETTINGS_ITEM,
   ]
 
   const groups = [
@@ -205,24 +208,23 @@ export function buildSidebarData(flags: {
     },
   ]
 
-  // Member+ management items (visible to member and admin)
-  if (isMember && MEMBER_MGMT_ITEMS.length > 0) {
+  // ── 实验室 ──
+  if (isMember) {
+    const labItems = [
+      MY_SKILLS_ITEM,
+      MARKET_ITEM,
+      ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+    ]
     groups.push({
-      title: '审批',
-      items: [...MEMBER_MGMT_ITEMS],
+      title: '实验室',
+      items: labItems,
     })
   }
 
-  // Admin management group (admin only)
-  if (isAdmin) {
-    groups.push({
-      title: '管理',
-      items: [
-        ...ADMIN_ITEMS,
-        ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
-      ],
-    })
-  }
+  // Approval sidebar group intentionally hidden — KB submissions can still be
+  // reached directly at /kb-submissions until the feature is re-enabled.
+
+  // Admin management — no longer a sidebar group; entered via user menu → /platform-config
 
   groups.push({
     title: '',

@@ -1,13 +1,31 @@
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
+
+
+class ArtifactMeta(BaseModel):
+    """Minimal artifact payload embedded in chat responses / tool_result JSON.
+
+    Shared shape across:
+    - UiChatMessageResponse.artifact_metas (assistant persisted path)
+    - toolInvocation.result JSON artifact_metas (run_skill path)
+    - GET /sessions/{id}/artifacts list items are a superset of this model
+    """
+
+    artifact_id: str
+    title: str
+    content_type: Literal["markdown", "html", "code", "text"]
+    current_version: int
+    editable: bool
+    source_type: Literal["ai_generated", "job_run"]
 
 
 class CreateSessionRequest(BaseModel):
     title: str = ""
     model_name: Optional[str] = None
+    default_skill_id: Optional[str] = None
 
 
 class UpdateSessionRequest(BaseModel):
@@ -49,6 +67,15 @@ class ChatSessionResponse(BaseModel):
     session_type: Optional[str] = None
     pinned_skill_id: Optional[str] = None
     pinned_inputs_json: Optional[str] = None
+    default_skill_id: Optional[str] = None
+    default_skill_name: Optional[str] = None
+    default_skill_status: Optional[Literal["active", "unavailable"]] = None
+
+
+class UpdateDefaultSkillRequest(BaseModel):
+    """PATCH /chat/sessions/{id}/default-skill — skill_id=None to clear."""
+
+    skill_id: Optional[str] = None
 
 
 class ToolInvocationData(BaseModel):
@@ -87,3 +114,4 @@ class UiChatMessageResponse(BaseModel):
     content: str
     parts: List[UiMessagePart] = []
     createdAt: Optional[str] = Field(None, alias="createdAt")
+    artifact_metas: Optional[List[ArtifactMeta]] = None

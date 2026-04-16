@@ -862,10 +862,15 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
     runtime_opts = state.get("runtime_options", {}) or {}
     strict_mode = bool(runtime_opts.get("strict_mode", True))
     document_profile = patient_facts.get("document_profile") or {}
+    diagnoses = patient_facts.get("diagnoses") or document_profile.get("diagnoses") or []
     remote_calls = 0
 
     for finding in state.get("findings", []):
         if finding.get("finding_type") == "insufficient_info":
+            continue
+        # Platform reasoning_units findings already have structured reasoning —
+        # skip LLM re-assessment to preserve the original reasoning_path
+        if finding.get("_source_unit"):
             continue
         evidence = finding.get("evidence") or []
         if not evidence:
@@ -881,7 +886,7 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
                 "chief_complaint": patient_facts.get("chief_complaint"),
                 "known_allergies": patient_facts.get("known_allergies"),
                 "comorbidities": patient_facts.get("comorbidities") or [],
-                "diagnoses": (document_profile.get("diagnoses") or [])[:12],
+                "diagnoses": diagnoses[:12],
             },
             "finding": {
                 "finding_id": finding.get("finding_id"),

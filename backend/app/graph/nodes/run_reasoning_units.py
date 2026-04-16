@@ -1,0 +1,1894 @@
+"""Platform reasoning node — drives LLM using reasoning_units from the workbench.
+
+Each reasoning_unit is executed independently with its own context slice:
+  1. Select relevant document sections (from section_files, not scan_summary)
+  2. Select relevant facts (by fact_path)
+  3. Pre-retrieve KB evidence (by evidence_intents) — TODO: wire to KB search
+  4. Assemble prompt: system_template + task_template + policy_notes + data + checkpoints
+  5. Call LLM
+  6. Validate output against completion_policy
+  7. Parse structured output into findings
+
+The node produces `state["findings"]` in the same format as `run_skill_reasoning`,
+so downstream nodes (retrieve_evidence, bind_evidence, etc.) work unchanged.
+
+For summary/education units, output is stored in `state["platform_document_outputs"]`
+instead of being wrapped as fake findings.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any
+
+from app.graph.state import GraphState
+from app.llm.model_router import resolve_task_model
+
+logger = logging.getLogger(__name__)
+
+_MAX_SECTION_CHARS_PER_UNIT = 6000
+_MAX_FACTS_CHARS = 2000
+_HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
+_HYBRID_FAIL_MIN_CONFIDENCE = "high"
+_HYBRID_PASS_MIN_CONFIDENCE = "medium"
+
+# ---------------------------------------------------------------------------
+# Phase A0: Unified checkpoint outcome schema + builder
+# ---------------------------------------------------------------------------
+
+_RAW_TO_STATUS = {
+    "pass": "pass",
+    "na": "na",
+    "fail": "issue",
+    "needs_plan": "needs_plan",
+    "insufficient_info": "insufficient",
+}
+
+_OUTCOME_STATUS_VALUES = frozenset(
+    ("pass", "na", "issue", "needs_plan", "insufficient", "skipped", "error")
+)
+
+
+def emit_outcome(
+    *,
+    unit: dict,
+    checkpoint: dict,
+    raw_result: str,
+    status: str,
+    source: str,
+    confidence: float | None = None,
+    rationale: str = "",
+    recommendation: str = "",
+    kb_query_hints: list[str] | None = None,
+    selected_section_ids: list[str] | None = None,
+    selected_fact_paths: list[str] | None = None,
+    missing_required_inputs: list[str] | None = None,
+    batch_id: str | None = None,
+    llm_event_id: str | None = None,
+) -> dict[str, Any]:
+    """Build a single checkpoint outcome dict with unified schema.
+
+    Every code path that produces a checkpoint result (LLM, completion_policy,
+    precondition, parser error, timeout) must call this function so that the
+    schema is guaranteed consistent.
+    """
+    # clinician_visible: error/timeout/exception outcomes don't project into findings
+    clinician_visible = source not in ("parser", "timeout", "exception") and status != "error"
+
+    return {
+        "unit_id": str(unit.get("unit_id", "")),
+        "unit_name": str(unit.get("unit_name", "")),
+        "checkpoint_id": str(checkpoint.get("id", checkpoint.get("checkpoint_id", ""))),
+        "checkpoint_text": str(checkpoint.get("check", ""))[:200],
+        "raw_result": str(raw_result),
+        "status": str(status) if status in _OUTCOME_STATUS_VALUES else "error",
+        "source": str(source),
+        "checkpoint_severity": str(checkpoint.get("severity", "")),
+        "confidence": confidence,
+        "clinician_visible": clinician_visible,
+        "rationale": str(rationale)[:500],
+        "recommendation": str(recommendation)[:300],
+        "kb_query_hints": (kb_query_hints or [])[:5],
+        "selected_section_ids": (selected_section_ids or [])[:20],
+        "selected_fact_paths": (selected_fact_paths or [])[:30],
+        "missing_required_inputs": (missing_required_inputs or [])[:20],
+        "batch_id": batch_id,
+        "llm_event_id": llm_event_id,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Phase C: Conservative precondition check
+# ---------------------------------------------------------------------------
+
+_VALID_FACT_ROOTS = {"patient_facts", "clinical_facts"}
+
+
+def _resolve_fact_path(path: str, patient_facts: dict, clinical_facts: dict) -> tuple[Any, str | None]:
+    """Resolve a dotted fact path like 'clinical_facts.clinical_typing.gi_bleeding_event'.
+
+    Returns (value, error).  error is None on success, or a diagnostic string
+    when the root is unrecognised (configuration bug, not extractor miss).
+    """
+    segments = path.split(".")
+    root = segments[0]
+    if root not in _VALID_FACT_ROOTS:
+        return None, f"unsupported fact root '{root}' (expected one of {_VALID_FACT_ROOTS})"
+    source = patient_facts if root == "patient_facts" else clinical_facts
+    value: Any = source
+    for seg in segments[1:]:
+        if isinstance(value, dict):
+            value = value.get(seg)
+        else:
+            return None, None
+    return value, None
+
+
+def _check_precondition(
+    pc: dict, patient_facts: dict, clinical_facts: dict,
+) -> tuple[bool, str]:
+    """Check a single precondition against extracted facts.
+
+    Returns (met, confidence_level).
+    confidence_level is 'high' when the fact path resolves to a definitive
+    value, 'low' when the path is missing or the value is ambiguous (e.g.
+    'unknown'), indicating the extractor may have missed it.
+    """
+    path = pc.get("path", "")
+    value, resolve_error = _resolve_fact_path(path, patient_facts, clinical_facts)
+
+    if resolve_error is not None:
+        # Configuration bug — treat as met so the LLM still runs, and log a warning
+        logger.warning("Precondition config error for path '%s': %s — skipping precondition", path, resolve_error)
+        return True, "high"
+
+    # Path not found or None → low confidence (extractor might have missed it)
+    if value is None:
+        return False, "low"
+
+    pc_type = pc.get("type", "fact_flag")
+
+    if pc_type == "fact_flag":
+        op = pc.get("operator", "contains")
+
+        if op == "contains":
+            target = pc.get("value", "")
+            if isinstance(value, list):
+                met = target in value
+            elif isinstance(value, str):
+                met = target in value
+            else:
+                met = str(target) == str(value)
+
+        elif op == "equals":
+            met = str(value) == str(pc.get("value", ""))
+
+        elif op == "not_equals":
+            met = str(value) != str(pc.get("value", ""))
+
+        elif op == "truthy":
+            met = bool(value) and str(value).lower() not in ("unknown", "false", "no", "0", "none", "")
+
+        else:
+            # Unknown operator → conservative, treat as met
+            return True, "high"
+
+        # Value exists but is "unknown" → low confidence even if check fails
+        if not met and str(value).lower() == "unknown":
+            return False, "low"
+
+        return met, "high" if not met else "high"
+
+    # Unknown precondition type → conservative, treat as met
+    return True, "high"
+
+
+def _check_preconditions(
+    unit: dict, patient_facts: dict, clinical_facts: dict,
+) -> tuple[list[dict], bool]:
+    """Check all preconditions for a unit.
+
+    Returns (outcomes, short_circuit).
+    If short_circuit is True, the caller should skip LLM and return outcomes.
+    """
+    preconditions = unit.get("preconditions") or []
+    if not preconditions:
+        return [], False
+
+    checkpoints = unit.get("checkpoints") or []
+
+    for pc in preconditions:
+        met, confidence_level = _check_precondition(pc, patient_facts, clinical_facts)
+        if not met:
+            skip_status = pc.get(f"on_{confidence_level}_confidence_fail", "skipped")
+            raw = "not_applicable" if skip_status == "na" else "signal_absent"
+            reason_code = pc.get("reason_code", "precondition_not_met")
+
+            outcomes = [
+                emit_outcome(
+                    unit=unit,
+                    checkpoint=cp,
+                    raw_result=raw,
+                    status=skip_status,
+                    source="precondition",
+                    rationale=f"Precondition '{pc.get('path')}' not met "
+                              f"({confidence_level} confidence): {reason_code}",
+                )
+                for cp in checkpoints
+            ]
+            logger.info(
+                "  Precondition short-circuit: %s → %s (%s confidence, %s)",
+                pc.get("path"), skip_status, confidence_level, reason_code,
+            )
+            return outcomes, True
+
+    return [], False
+
+
+def map_raw_result_to_status(raw_result: str) -> str:
+    """Map LLM raw_result to platform status enum."""
+    return _RAW_TO_STATUS.get(raw_result, "insufficient")
+
+
+def build_outcome_summary(outcomes: list[dict]) -> dict[str, Any]:
+    """Aggregate checkpoint outcomes into a summary dict."""
+    counter: dict[str, int] = {}
+    for o in outcomes:
+        s = str(o.get("status", "unknown"))
+        counter[s] = counter.get(s, 0) + 1
+    unit_ids = set(str(o.get("unit_id", "")) for o in outcomes)
+    return {
+        "total_units": len(unit_ids),
+        "total_checkpoints": len(outcomes),
+        **{k: counter.get(k, 0) for k in
+           ("pass", "na", "issue", "needs_plan", "insufficient", "skipped", "error")},
+    }
+
+
+def _hint_confidence_at_least(value: str, minimum: str) -> bool:
+    return _HINT_CONFIDENCE_ORDER.get(str(value or "").strip().lower(), 0) >= _HINT_CONFIDENCE_ORDER.get(minimum, 0)
+
+
+def _selected_section_indexes(section_ids: list[str]) -> set[int]:
+    indexes: set[int] = set()
+    for section_id in section_ids or []:
+        try:
+            indexes.add(int(str(section_id).rsplit("#", 1)[1]))
+        except (IndexError, TypeError, ValueError):
+            continue
+    return indexes
+
+
+def _supports_deterministic_hybrid(checkpoint: dict[str, Any]) -> bool:
+    return str(checkpoint.get("source") or "").strip() == "shandong_checklist"
+
+
+def _pick_deterministic_hint_for_checkpoint(
+    *,
+    checkpoint: dict[str, Any],
+    section_files: list[dict[str, Any]],
+    selected_section_ids: list[str],
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    checkpoint_id = str(checkpoint.get("id") or "").strip()
+    if not checkpoint_id:
+        return None, []
+
+    section_indexes = _selected_section_indexes(selected_section_ids)
+    candidates: list[dict[str, Any]] = []
+    for index, section in enumerate(section_files):
+        if section_indexes and index not in section_indexes:
+            continue
+        for hint in section.get("field_hints") or []:
+            if not isinstance(hint, dict):
+                continue
+            if str(hint.get("item_id") or "").strip() != checkpoint_id:
+                continue
+            candidate = dict(hint)
+            candidate["_section_index"] = index
+            candidate["_section_type"] = str(section.get("section_type") or "")
+            candidate["_instance_name"] = str(section.get("instance_name") or "")
+            candidates.append(candidate)
+
+    if not candidates:
+        return None, []
+
+    high_fails = [
+        hint
+        for hint in candidates
+        if str(hint.get("suggested_result") or "").strip() == "fail"
+        and _hint_confidence_at_least(str(hint.get("confidence") or ""), _HYBRID_FAIL_MIN_CONFIDENCE)
+    ]
+    if high_fails:
+        return high_fails[0], candidates
+
+    strong_passes = [
+        hint
+        for hint in candidates
+        if str(hint.get("suggested_result") or "").strip() == "pass"
+        and _hint_confidence_at_least(str(hint.get("confidence") or ""), _HYBRID_PASS_MIN_CONFIDENCE)
+    ]
+    if strong_passes and len(strong_passes) == len(candidates):
+        return strong_passes[0], candidates
+
+    return None, candidates
+
+
+def _hint_confidence_score(result: str, confidence: str, severity: str) -> float:
+    base = _default_platform_confidence(result, severity)
+    confidence_key = str(confidence or "").strip().lower()
+    if confidence_key == "high":
+        return min(0.95, base + 0.15)
+    if confidence_key == "medium":
+        return min(0.88, base + 0.05)
+    return base
+
+
+def _render_deterministic_hint_reasoning(
+    *,
+    checkpoint: dict[str, Any],
+    hint: dict[str, Any],
+    candidate_count: int,
+) -> str:
+    result = str(hint.get("suggested_result") or "").strip()
+    label = "issue" if result == "fail" else "pass"
+    field_name = str(checkpoint.get("field") or checkpoint.get("check") or checkpoint.get("id") or "").strip()
+    notes = [str(item).strip() for item in (hint.get("notes") or []) if str(item).strip()]
+    note_text = "；".join(notes[:2])
+    observed = [str(item).strip() for item in (hint.get("observed_labels") or []) if str(item).strip()]
+    observed_text = "、".join(observed[:3])
+    evidence = str(hint.get("evidence") or "").strip() or "字段提示器未返回可直接引用的原文片段。"
+    section_label = str(hint.get("_instance_name") or hint.get("_section_type") or "当前文书").strip()
+    confidence = str(hint.get("confidence") or "").strip() or "medium"
+    reason_code = str(hint.get("reason") or "").strip() or "heuristic_match"
+    if result == "fail":
+        headline = f"结构化字段提示已可直接判定「{field_name}」存在问题"
+        recommendation = "建议优先人工复核该字段及其对应文书。"
+    else:
+        headline = f"结构化字段提示显示「{field_name}」已满足要求"
+        recommendation = "当前字段提示未发现异常，可将模型资源留给未决检查点。"
+    basis_parts = [
+        f"字段提示结果={result}",
+        f"confidence={confidence}",
+        f"reason={reason_code}",
+        f"命中文书={section_label}",
+    ]
+    if candidate_count > 1:
+        basis_parts.append(f"命中 section={candidate_count}")
+    if observed_text:
+        basis_parts.append(f"标签={observed_text}")
+    if note_text:
+        basis_parts.append(note_text)
+    return (
+        f"结论：[{label}] {headline}\n"
+        f"人话解释：该检查点先走结构化字段提示，当前结果可直接复用，无需等待完整 LLM 推理。\n"
+        f"判定依据：{'；'.join(basis_parts)}\n"
+        f"病历具体情况：{evidence}\n"
+        f"建议：{recommendation}"
+    )
+
+
+def _build_platform_finding(
+    *,
+    cp_id: str,
+    result: str,
+    reasoning: str,
+    recommendation: str,
+    kb_query_hints: list[str],
+    cp_info: dict[str, Any],
+    review_type: str,
+    unit_name: str,
+    unit_idx: int,
+) -> dict[str, Any] | None:
+    if result in ("pass", "na"):
+        return None
+    cp_check = str(cp_info.get("check") or "").strip()
+    cp_severity = str(cp_info.get("severity") or "").strip()
+    cp_rule_ref = str(cp_info.get("rule_ref") or "")
+    cp_reference = str(cp_info.get("reference") or "")
+    cp_source = str(cp_info.get("source") or "inline")
+    finding_type = {
+        "fail": "issue",
+        "needs_plan": "needs_plan",
+    }.get(result, "insufficient_info")
+    title_text = cp_check or reasoning[:60] if reasoning else cp_id
+    return {
+        "finding_type": finding_type,
+        "risk_level": _severity_to_risk(cp_severity),
+        "confidence_score": _default_platform_confidence(result, cp_severity),
+        "title": f"[{unit_name}] {cp_id}: {title_text}",
+        "reasoning_path": reasoning,
+        "recommendation": recommendation,
+        "trigger_conditions": [{
+            "checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity,
+            "rule_ref": cp_rule_ref, "reference": cp_reference, "source": cp_source,
+        }],
+        "evidence_queries": [str(h) for h in kb_query_hints if str(h).strip()],
+        "dedupe_key": f"{unit_name}::{cp_id}",
+        "review_type": review_type,
+        "rule_ref": cp_rule_ref,
+        "reference": cp_reference,
+        "source": cp_source,
+        "_source_unit": unit_name,
+        "_source_unit_idx": unit_idx,
+        "_checkpoint_id": cp_id,
+        "_checkpoint_severity": cp_severity,
+        "_checkpoint_evidence": "",
+    }
+
+
+def _resolve_deterministic_checkpoint_results(
+    *,
+    checkpoints: list[dict[str, Any]],
+    section_files: list[dict[str, Any]],
+    selected_section_ids: list[str],
+    review_type: str,
+    unit_name: str,
+    unit_idx: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    normalized_results: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    hint_result_by_id: dict[str, str] = {}
+    for checkpoint in checkpoints:
+        if not _supports_deterministic_hybrid(checkpoint):
+            continue
+        chosen_hint, all_candidates = _pick_deterministic_hint_for_checkpoint(
+            checkpoint=checkpoint,
+            section_files=section_files,
+            selected_section_ids=selected_section_ids,
+        )
+        if chosen_hint is None:
+            continue
+        cp_id = str(checkpoint.get("id") or "").strip()
+        result = str(chosen_hint.get("suggested_result") or "").strip()
+        reasoning = _render_deterministic_hint_reasoning(
+            checkpoint=checkpoint,
+            hint=chosen_hint,
+            candidate_count=len(all_candidates),
+        )
+        recommendation = str(checkpoint.get("suggestion") or "").strip() if result == "fail" else ""
+        normalized = {
+            "id": cp_id,
+            "result": result,
+            "reasoning": reasoning,
+            "recommendation": recommendation,
+            "severity": str(checkpoint.get("severity") or "").strip(),
+            "source": "deterministic_hint",
+            "confidence": _hint_confidence_score(
+                result,
+                str(chosen_hint.get("confidence") or ""),
+                str(checkpoint.get("severity") or ""),
+            ),
+            "kb_query_hints": [],
+        }
+        normalized_results.append(normalized)
+        hint_result_by_id[cp_id] = result
+        finding = _build_platform_finding(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            kb_query_hints=[],
+            cp_info=checkpoint,
+            review_type=review_type,
+            unit_name=unit_name,
+            unit_idx=unit_idx,
+        )
+        if finding is not None:
+            findings.append(finding)
+    return normalized_results, findings, hint_result_by_id
+
+
+def execute_review_unit_standalone(
+    *,
+    unit: dict,
+    unit_idx: int,
+    section_files: list[dict],
+    role_map: dict[str, list[str]],
+    patient_facts: dict,
+    clinical_facts: dict,
+    clinical_intent: str,
+    logic_notes: str,
+    review_type: str,
+    state: dict,
+    settings: Any,
+    total_units: int = 1,
+    hybrid_deterministic_first: bool = False,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
+
+    Returns (findings, checkpoint_outcomes, unit_llm_events).
+    Does NOT handle document (summary/education) units.
+    """
+    unit_name = unit.get("unit_name", f"unit_{unit_idx}")
+    checkpoints = unit.get("checkpoints") or []
+    unit_llm_events: list[dict] = []
+
+    logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
+                unit_idx + 1, total_units, unit_name, len(checkpoints))
+
+    # --- Phase C: Precondition short-circuit ---
+    pc_outcomes, short_circuit = _check_preconditions(unit, patient_facts, clinical_facts)
+    if short_circuit:
+        return [], pc_outcomes, []
+
+    section_texts, section_ids, missing_required_roles = _select_sections(
+        unit, section_files, role_map,
+    )
+
+    # --- Phase E: required section roles must all be covered (role-wise AND) ---
+    # Configuration errors (unknown role) are caught at compile time by the
+    # validator; here we treat a missing role as "信息不足" — the doctor's
+    # blueprint asked for this material, but the uploaded chart doesn't have
+    # it. Emit insufficient outcomes for every checkpoint and skip the LLM.
+    if missing_required_roles:
+        insufficient_outcomes: list[dict] = []
+        missing_labels = [
+            f"{m['display_name']}({m['semantic_role']})"
+            for m in missing_required_roles
+        ]
+        rationale = "缺少必看病历类别，无法判断：" + "、".join(missing_labels)
+        missing_flat = [
+            f"section:{m['semantic_role']}:{m['display_name']}"
+            for m in missing_required_roles
+        ]
+        for cp in (checkpoints or [{"id": "", "check": ""}]):
+            insufficient_outcomes.append(emit_outcome(
+                unit=unit, checkpoint=cp,
+                raw_result="insufficient",
+                status="insufficient",
+                source="completion_policy",
+                rationale=rationale,
+                selected_section_ids=section_ids,
+                missing_required_inputs=missing_flat,
+            ))
+        logger.info(
+            "  [%s] skipped LLM: missing required section roles %s",
+            unit_name[:10], missing_labels,
+        )
+        return [], insufficient_outcomes, []
+
+    fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)
+    unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
+
+    _MAX_CPS_PER_BATCH = 3
+    all_cp = list(checkpoints)
+    merged_results: list[dict] = []
+    merged_findings: list[dict] = []
+    checkpoint_outcomes: list[dict] = []
+    batch_id_map: dict[str, str] = {}
+
+    llm_checkpoints = list(all_cp)
+    if hybrid_deterministic_first:
+        deterministic_results, deterministic_findings, deterministic_by_id = (
+            _resolve_deterministic_checkpoint_results(
+                checkpoints=all_cp,
+                section_files=section_files,
+                selected_section_ids=section_ids,
+                review_type=review_type,
+                unit_name=unit_name,
+                unit_idx=unit_idx,
+            )
+        )
+        if deterministic_results:
+            merged_results.extend(deterministic_results)
+            merged_findings.extend(deterministic_findings)
+            llm_checkpoints = [
+                cp for cp in all_cp
+                if str(cp.get("id") or "").strip() not in deterministic_by_id
+            ]
+            logger.info(
+                "  [%s] hybrid deterministic resolved %d/%d checkpoints before LLM",
+                unit_name[:10], len(deterministic_results), len(all_cp),
+            )
+
+    batch_list = [
+        llm_checkpoints[i:i + _MAX_CPS_PER_BATCH]
+        for i in range(0, len(llm_checkpoints), _MAX_CPS_PER_BATCH)
+    ] if llm_checkpoints else []
+
+    for batch_idx, batch_cps in enumerate(batch_list):
+        cp_ids = [cp.get("id", "") for cp in batch_cps]
+        bid = f"{batch_idx + 1}/{len(batch_list)}"
+        for cid in cp_ids:
+            batch_id_map[cid] = bid
+        logger.info("  [%s] batch %d/%d: %s", unit_name[:10], batch_idx + 1, len(batch_list), cp_ids)
+        batch_unit = dict(unit, checkpoints=batch_cps, _batch_id=bid)
+        prompt = _assemble_prompt(
+            unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
+            section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
+        )
+        llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
+        unit_llm_events.append(llm_event)
+        parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx, checkpoints=batch_cps)
+        if not parsed.get("parsed_ok", True):
+            llm_event["parse_ok"] = False
+        merged_results.extend(parsed.get("results") or [])
+        merged_findings.extend(parsed.get("findings") or [])
+
+    logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
+
+    # Build checkpoint outcomes from ALL results (including pass/na)
+    checkpoint_lookup_local = {str(cp.get("id", "")): cp for cp in all_cp}
+    for r in merged_results:
+        cp_id = str(r.get("id", ""))
+        raw_result = str(r.get("result", "unknown"))
+        cp_info = checkpoint_lookup_local.get(cp_id, {})
+        result_source = str(r.get("source") or "llm")
+        checkpoint_outcomes.append(emit_outcome(
+            unit=unit, checkpoint=cp_info if cp_info else {"id": cp_id},
+            raw_result=raw_result,
+            status=map_raw_result_to_status(raw_result),
+            source=result_source,
+            confidence=float(r.get("confidence")) if isinstance(r.get("confidence"), (int, float)) else _default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
+            rationale=str(r.get("reasoning", "")),
+            recommendation=str(r.get("recommendation", "")),
+            kb_query_hints=r.get("kb_query_hints") if isinstance(r.get("kb_query_hints"), list) else [],
+            selected_section_ids=section_ids,
+            selected_fact_paths=matched_fact_paths,
+            missing_required_inputs=missing_required_facts,
+            batch_id=batch_id_map.get(cp_id) if result_source == "llm" else None,
+        ))
+
+    # Also emit error outcomes for parse-failed batches where no results came back
+    result_cp_ids = {str(r.get("id", "")) for r in merged_results}
+    for ev in unit_llm_events:
+        if not ev.get("parse_ok", True):
+            # Find checkpoints from this batch that have no results
+            batch_cp_ids = ev.get("checkpoint_ids") or []
+            for cpid in batch_cp_ids:
+                if cpid and cpid not in result_cp_ids:
+                    cp_info = checkpoint_lookup_local.get(cpid, {"id": cpid})
+                    error_source = "timeout" if "timeout" in str(ev.get("validation_error", "")).lower() else "parser"
+                    checkpoint_outcomes.append(emit_outcome(
+                        unit=unit, checkpoint=cp_info,
+                        raw_result="parse_error" if error_source == "parser" else "timeout",
+                        status="error",
+                        source=error_source,
+                        rationale=str(ev.get("validation_error", "LLM response could not be parsed"))[:200],
+                        selected_section_ids=section_ids,
+                        selected_fact_paths=matched_fact_paths,
+                        missing_required_inputs=missing_required_facts,
+                        batch_id=ev.get("batch_id"),
+                    ))
+
+    merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
+    unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
+
+    # Completion policy outcomes for checkpoints missing from LLM response (and not already error)
+    outcome_cp_ids = {str(o.get("checkpoint_id", "")) for o in checkpoint_outcomes}
+    for cp in all_cp:
+        cp_id = str(cp.get("id", ""))
+        if cp_id and cp_id not in outcome_cp_ids:
+            checkpoint_outcomes.append(emit_outcome(
+                unit=unit, checkpoint=cp,
+                raw_result="missing",
+                status="insufficient",
+                source="completion_policy",
+                rationale="LLM 未返回该检查点的判定结果。",
+                selected_section_ids=section_ids,
+                selected_fact_paths=matched_fact_paths,
+                missing_required_inputs=missing_required_facts,
+            ))
+
+    return unit_findings, checkpoint_outcomes, unit_llm_events
+
+
+def run_reasoning_units(state: GraphState) -> GraphState:
+    """Execute reasoning_units from the platform workbench."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    skill_meta_bundle = state.get("skill_meta_bundle") or {}
+    skill_authoring_bundle = state.get("skill_authoring_bundle") or {}
+    document_sections_bundle = state.get("document_sections_bundle") or {}
+    patient_facts = state.get("patient_facts") or {}
+    clinical_facts = state.get("clinical_decision_facts") or {}
+    review_types = state.get("review_types") or []
+
+    all_findings: list[dict[str, Any]] = []
+    all_checkpoint_outcomes: list[dict[str, Any]] = []
+    all_unit_llm_events: list[dict[str, Any]] = []
+    report_sections: list[dict[str, Any]] = []
+    t0 = time.monotonic()
+    executed_platform_review = False
+
+    for review_type in review_types:
+        meta = skill_meta_bundle.get(review_type) or {}
+        if meta.get("reasoning_mode") != "platform_prompt":
+            continue
+        executed_platform_review = True
+
+        reasoning_schema = meta.get("reasoning_schema") or {}
+        units = reasoning_schema.get("reasoning_units") or []
+        hybrid_deterministic_first = (
+            str(reasoning_schema.get("execution_mode") or "").strip() == "hybrid_deterministic_first"
+            or str(reasoning_schema.get("source") or "").strip() == "shandong_chart_qc_generated"
+        )
+        clinical_intent = meta.get("clinical_intent", "")
+        logic_notes = meta.get("logic_notes", "")
+
+        # Get section_files (with text) from document_sections_bundle
+        doc_bundle = document_sections_bundle.get(review_type) or {}
+        section_files = doc_bundle.get("section_files") or []
+
+        # Build semantic_role lookup from section_schema
+        authoring = skill_authoring_bundle.get(review_type) or {}
+        section_schema = authoring.get("section_schema") or {}
+        role_map = _build_section_type_to_roles(section_schema)
+
+        def _execute_one_unit(unit_idx: int, unit: dict) -> tuple[list[dict], list[dict] | None, list[dict], list[dict]]:
+            """Execute a single reasoning unit.
+
+            Returns (findings, doc_output_or_None, checkpoint_outcomes, unit_llm_events).
+            """
+            unit_name = unit.get("unit_name", f"unit_{unit_idx}")
+            unit_type = unit.get("unit_type", "review")
+
+            if unit_type == "review":
+                # Delegate to shared helper (also used by dry-run)
+                unit_findings, checkpoint_outcomes, unit_llm_events = execute_review_unit_standalone(
+                    unit=unit, unit_idx=unit_idx,
+                    section_files=section_files, role_map=role_map,
+                    patient_facts=patient_facts, clinical_facts=clinical_facts,
+                    clinical_intent=clinical_intent, logic_notes=logic_notes,
+                    review_type=review_type, state=state, settings=settings,
+                    total_units=len(units),
+                    hybrid_deterministic_first=hybrid_deterministic_first,
+                )
+
+                # Note: High-severity pass gate for non-platform units is not applicable
+                # here — execute_review_unit_standalone only handles platform units.
+                # Legacy non-platform pass gates remain in run_skill_reasoning.
+
+                return unit_findings, None, checkpoint_outcomes, unit_llm_events
+            else:
+                # Summary/education units — compute section/fact data locally
+                # Summary/education units don't gate on missing required roles —
+                # they're generative and best-effort on whatever sections exist.
+                _sec_texts, _sec_ids, _ = _select_sections(unit, section_files, role_map)
+                _fact_data, _, _ = _select_facts(unit, patient_facts, clinical_facts)
+                _fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
+                unit_llm_events_local: list[dict] = []
+                prompt = _assemble_prompt(
+                    unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
+                    section_texts=_sec_texts, fact_data=_fact_data, unit_fact_pack=_fact_pack,
+                )
+                llm_response, llm_event = _call_llm(prompt, unit, settings)
+                unit_llm_events_local.append(llm_event)
+                doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
+                if doc_output:
+                    doc_output = _validate_document_completion(doc_output, unit, state)
+                return [], doc_output, [], unit_llm_events_local
+
+        # Execute all units in parallel (max 4 concurrent)
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+        # Clinical workbench units are doctor-facing and currently rely on
+        # remote structured LLM calls. Favor determinism over latency here:
+        # concurrent unit execution has proven much more likely to produce
+        # backend/provider instability than meaningful wall-clock savings.
+        max_parallel = 1
+        if max_parallel > 1:
+            logger.info("Executing %d units in parallel (max %d)", len(units), max_parallel)
+            with ThreadPoolExecutor(max_workers=max_parallel) as executor:
+                futures = {
+                    executor.submit(_execute_one_unit, idx, unit): idx
+                    for idx, unit in enumerate(units)
+                }
+                for future in as_completed(futures):
+                    idx = futures[future]
+                    try:
+                        unit_findings, doc_output, outcomes, events = future.result()
+                        all_findings.extend(unit_findings)
+                        all_checkpoint_outcomes.extend(outcomes)
+                        all_unit_llm_events.extend(events)
+                        if doc_output:
+                            report_sections.append(doc_output)
+                    except Exception as exc:
+                        logger.error("Unit %d execution failed: %s", idx, exc)
+                        _failed_unit = units[idx] if idx < len(units) else {}
+                        all_findings.extend(_make_unit_failure_findings(_failed_unit, review_type, idx, str(exc)))
+                        # Emit error outcomes for all checkpoints in failed unit
+                        for cp in (_failed_unit.get("checkpoints") or []):
+                            all_checkpoint_outcomes.append(emit_outcome(
+                                unit=_failed_unit, checkpoint=cp,
+                                raw_result="exception", status="error", source="exception",
+                                rationale=str(exc)[:200],
+                            ))
+                        state.setdefault("warnings", []).append({
+                            "node": "run_reasoning_units",
+                            "message": f"unit {_failed_unit.get('unit_name', idx)} execution failed: {exc}",
+                        })
+        else:
+            for idx, unit in enumerate(units):
+                try:
+                    unit_findings, doc_output, outcomes, events = _execute_one_unit(idx, unit)
+                    all_findings.extend(unit_findings)
+                    all_checkpoint_outcomes.extend(outcomes)
+                    all_unit_llm_events.extend(events)
+                    if doc_output:
+                        report_sections.append(doc_output)
+                except Exception as exc:
+                    logger.error("Unit %d execution failed: %s", idx, exc)
+                    all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc)))
+                    for cp in (unit.get("checkpoints") or []):
+                        all_checkpoint_outcomes.append(emit_outcome(
+                            unit=unit, checkpoint=cp,
+                            raw_result="exception", status="error", source="exception",
+                            rationale=str(exc)[:200],
+                        ))
+                    state.setdefault("warnings", []).append({
+                        "node": "run_reasoning_units",
+                        "message": f"unit {unit.get('unit_name', idx)} execution failed: {exc}",
+                    })
+
+    duration_ms = int((time.monotonic() - t0) * 1000)
+    logger.info("Platform reasoning completed: %d findings, %d report sections in %dms",
+                len(all_findings), len(report_sections), duration_ms)
+
+    if executed_platform_review:
+        state["platform_reasoning_executed"] = True
+
+    if all_findings:
+        existing = state.get("findings") or []
+        state["findings"] = existing + all_findings
+
+    if report_sections:
+        existing = state.get("platform_document_outputs") or []
+        state["platform_document_outputs"] = existing + report_sections
+
+    # Phase A: persist observation layer
+    if all_checkpoint_outcomes:
+        state["unit_outcomes"] = all_checkpoint_outcomes
+        state["outcome_summary"] = build_outcome_summary(all_checkpoint_outcomes)
+    if all_unit_llm_events:
+        existing_events = state.get("llm_events") or []
+        state["llm_events"] = existing_events + all_unit_llm_events
+
+    return state
+
+
+def _build_section_type_to_roles(section_schema: dict) -> dict[str, list[str]]:
+    """Build mapping from section_type to semantic_roles using section_schema."""
+    mapping: dict[str, list[str]] = {}
+    for sec in section_schema.get("sections") or []:
+        if not isinstance(sec, dict):
+            continue
+        sec_type = str(sec.get("section_type") or "")
+        roles = sec.get("semantic_roles") or []
+        if sec_type and roles:
+            mapping[sec_type] = [str(r) for r in roles]
+    return mapping
+
+
+def _select_sections(
+    unit: dict,
+    section_files: list[dict],
+    role_map: dict[str, list[str]],
+) -> tuple[str, list[str], list[dict]]:
+    """Select document section texts matching unit's section_selectors.
+
+    Each per-role selector with `required: true` is treated as an independent
+    must-have input (role-wise AND, Phase E). If no available section covers a
+    required role, it is reported in the third element of the return so the
+    caller can surface an `insufficient` outcome with both `semantic_role`
+    and the blueprint author's original `display_name`.
+
+    Returns:
+        (concatenated_text, section_ids, missing_required_roles)
+        where missing_required_roles is a list of
+        ``{"semantic_role": str, "display_name": str}`` dicts — empty when all
+        required roles were covered.
+    """
+    selectors = unit.get("section_selectors") or []
+    wanted_roles: set[str] = set()
+    wanted_types: set[str] = set()
+    # Track each required selector so we can report per-role misses back up.
+    required_descriptors: list[tuple[str, str]] = []  # (role, display_name)
+
+    for sel in selectors:
+        if not isinstance(sel, dict):
+            continue
+        by = sel.get("by", "")
+        values = sel.get("values") or []
+        if by == "semantic_role":
+            wanted_roles.update(str(v) for v in values)
+            if sel.get("required"):
+                display = str(sel.get("display_name") or (values[0] if values else ""))
+                for v in values:
+                    required_descriptors.append((str(v), display))
+        elif by == "section_type":
+            wanted_types.update(str(v) for v in values)
+
+    # Which section_types satisfy each required role? Compute once.
+    role_to_types: dict[str, set[str]] = {}
+    if wanted_roles:
+        for sec_type, roles in role_map.items():
+            for r in roles:
+                if r in wanted_roles:
+                    role_to_types.setdefault(r, set()).add(sec_type)
+                    wanted_types.add(sec_type)
+
+    present_types: set[str] = {
+        str(sec.get("section_type") or "")
+        for sec in section_files
+        if str(sec.get("text") or "").strip()
+    }
+
+    missing_required_roles: list[dict] = []
+    seen_missing: set[str] = set()
+    for role, display in required_descriptors:
+        if role in seen_missing:
+            continue
+        candidate_types = role_to_types.get(role, set())
+        if not candidate_types or not (candidate_types & present_types):
+            missing_required_roles.append({
+                "semantic_role": role,
+                "display_name": display,
+            })
+            seen_missing.add(role)
+
+    if not wanted_types:
+        # No selectors — use all sections (truncated)
+        parts = []
+        ids = []
+        total = 0
+        for idx, sec in enumerate(section_files):
+            text = str(sec.get("text") or "")
+            if not text:
+                continue
+            if total + len(text) > _MAX_SECTION_CHARS_PER_UNIT:
+                break
+            sec_type = sec.get("section_type") or sec.get("instance_name") or ""
+            parts.append(f"【{sec_type}】\n{text}")
+            ids.append(f"{sec_type}#{idx}")
+            total += len(text)
+        return "\n\n".join(parts), ids, missing_required_roles
+
+    matched_texts: list[str] = []
+    matched_ids: list[str] = []
+    total_chars = 0
+    for idx, sec in enumerate(section_files):
+        sec_type = str(sec.get("section_type") or "")
+        text = str(sec.get("text") or "")
+        if not text:
+            continue
+
+        if sec_type in wanted_types:
+            if total_chars + len(text) > _MAX_SECTION_CHARS_PER_UNIT:
+                remaining = _MAX_SECTION_CHARS_PER_UNIT - total_chars
+                if remaining > 200:
+                    instance = sec.get("instance_name") or sec_type
+                    matched_texts.append(f"【{instance}（截断）】\n{text[:remaining]}")
+                    matched_ids.append(f"{sec_type}#{idx}")
+                break
+            instance = sec.get("instance_name") or sec_type
+            matched_texts.append(f"【{instance}】\n{text}")
+            matched_ids.append(f"{sec_type}#{idx}")
+            total_chars += len(text)
+
+    return "\n\n".join(matched_texts), matched_ids, missing_required_roles
+
+
+def _select_facts(unit: dict, patient_facts: dict, clinical_facts: dict) -> tuple[str, list[str], list[str]]:
+    """Select facts matching unit's fact_selectors.
+
+    Returns (fact_text, matched_paths, missing_required_paths).
+    """
+    selectors = unit.get("fact_selectors") or []
+    if not selectors:
+        parts = []
+        matched = []
+        for key in ("diagnoses", "medications", "allergies"):
+            val = patient_facts.get(key)
+            if val:
+                parts.append(f"{key}: {json.dumps(val, ensure_ascii=False)[:500]}")
+                matched.append(key)
+        return "\n".join(parts), matched, []
+
+    parts = []
+    matched_paths: list[str] = []
+    missing_required: list[str] = []
+    for sel in selectors:
+        if not isinstance(sel, dict):
+            continue
+        path = str(sel.get("path", ""))
+        alias = str(sel.get("alias", path))
+        required = bool(sel.get("required", False))
+        segments = path.split(".")
+        source = patient_facts if segments[0] == "patient_facts" else clinical_facts
+        value = source
+        for seg in segments[1:]:
+            if isinstance(value, dict):
+                value = value.get(seg)
+            else:
+                value = None
+                break
+        if value is not None:
+            text = json.dumps(value, ensure_ascii=False) if not isinstance(value, str) else value
+            parts.append(f"{alias}: {text[:500]}")
+            matched_paths.append(alias)
+        elif required:
+            missing_required.append(alias)
+
+    return "\n".join(parts), matched_paths, missing_required
+
+
+def _extract_label_from_reasoning(reasoning: str) -> str:
+    """Extract inline label from reasoning.
+
+    Supports the platform's 5-value label set:
+    issue / needs_plan / pass / insufficient / na
+    """
+    import re
+    match = re.search(
+        r"结论[：:]\s*\[(issue|needs_plan|pass|insufficient|na)\]",
+        reasoning,
+        re.IGNORECASE,
+    )
+    if match:
+        label = match.group(1).lower()
+        if label == "issue":
+            return "fail"
+        if label == "needs_plan":
+            return "needs_plan"
+        if label == "insufficient":
+            return "insufficient_info"
+        return label  # pass or na
+    return ""
+
+
+def _keyword_fallback(reasoning: str) -> str:
+    """Last-resort: extract result from reasoning keywords."""
+    _na_kw = ("不适用", "不涉及", "非本患者")
+    _fail_kw = ("不合理", "存在问题", "未给予", "未进行",
+                "未启动", "未调整", "漏诊", "漏治", "已停用", "未开具",
+                "未包含", "中断", "不足",
+                "不规范", "不充分", "存在风险", "存在缺陷", "发现问题")
+    _insuf_kw = ("信息不足", "无法判定", "未找到相关信息", "病历中未提及", "完全没有",
+                 "未评估", "未记录", "缺失", "未明确", "未体现",
+                 "无法确认", "无法判断", "未提及")
+    _pass_kw = ("符合指南", "合理", "未发现问题", "符合要求")
+    if any(kw in reasoning for kw in _na_kw):
+        return "na"
+    # Check insufficient BEFORE fail — conservative bias reduces boundary fluctuation
+    if any(kw in reasoning for kw in _insuf_kw):
+        return "insufficient_info"
+    if any(kw in reasoning for kw in _fail_kw):
+        return "fail"
+    if any(kw in reasoning[:150] for kw in _pass_kw):
+        return "pass"
+    return "insufficient_info"
+
+
+def _build_unit_fact_pack(unit: dict, patient_facts: dict, clinical_facts: dict, state: dict) -> str:
+    """Build a stable, structured fact pack for this unit.
+
+    This combines:
+    1. Core timeline facts (medication_timeline, medication_changes, adverse_events)
+    2. Derived views (if available)
+    3. Key patient facts selected by unit's fact_selectors
+
+    The fact pack is shared across all batches within this unit,
+    ensuring consistent context for checkpoint evaluation.
+    """
+    parts: list[str] = []
+
+    # Medication timeline
+    timeline = patient_facts.get("medication_timeline") or []
+    if timeline:
+        tl_lines = []
+        for entry in timeline:
+            line = f"- {entry.get('time', '?')} {entry.get('drug_name', '?')}: {entry.get('action', '?')}"
+            if entry.get("dose"):
+                line += f" ({entry['dose']})"
+            if entry.get("reason"):
+                line += f" 原因：{entry['reason']}"
+            tl_lines.append(line)
+        parts.append("### 用药时间线\n" + "\n".join(tl_lines))
+
+    # Medication changes
+    changes = patient_facts.get("medication_changes") or []
+    if changes:
+        ch_lines = []
+        for mc in changes:
+            if isinstance(mc, dict):
+                line = f"- {mc.get('time', '?')} {mc.get('drug_name', '?')} → {mc.get('change_type', '?')}"
+                if mc.get("reason"):
+                    line += f"（{mc['reason']}）"
+                if mc.get("source_quote"):
+                    line += f" 「{mc['source_quote'][:50]}」"
+                ch_lines.append(line)
+        if ch_lines:
+            parts.append("### 用药变更事件\n" + "\n".join(ch_lines))
+
+    # Adverse events
+    ae = patient_facts.get("adverse_events") or []
+    if ae:
+        ae_lines = []
+        for event in ae:
+            if isinstance(event, dict):
+                line = f"- {event.get('time', '?')} {event.get('event', '?')}"
+                if event.get("related_drug"):
+                    line += f"（相关药物：{event['related_drug']}）"
+                if event.get("action_taken"):
+                    line += f" → {event['action_taken']}"
+                ae_lines.append(line)
+        if ae_lines:
+            parts.append("### 不良事件\n" + "\n".join(ae_lines))
+
+    # Discharge medications
+    discharge_meds = patient_facts.get("discharge_medications") or []
+    if discharge_meds:
+        dm_lines = [f"- {m.get('name', '?')} {m.get('dose', '')} {m.get('frequency', '')}" for m in discharge_meds if isinstance(m, dict)]
+        if dm_lines:
+            parts.append("### 出院带药\n" + "\n".join(dm_lines))
+
+    # Followup plan
+    fp = patient_facts.get("followup_plan")
+    if fp:
+        parts.append(f"### 随访计划\n{fp}")
+
+    # Core diagnoses
+    diagnoses = patient_facts.get("diagnoses") or []
+    if diagnoses:
+        parts.append("### 诊断\n" + "、".join(str(d) for d in diagnoses[:10]))
+
+    # Derived views (if available in state)
+    derived = state.get("derived_views") or {}
+    for view_key in ("medication_timeline_draft", "risk_event_draft", "clinical_phase_draft"):
+        view = derived.get(view_key)
+        if view and isinstance(view, str) and len(view) > 10:
+            parts.append(f"### {view_key}\n{view[:600]}")
+        elif view and isinstance(view, dict):
+            parts.append(f"### {view_key}\n{json.dumps(view, ensure_ascii=False)[:600]}")
+
+    return "\n\n".join(parts) if parts else ""
+
+
+def _assemble_prompt(
+    *,
+    unit: dict,
+    clinical_intent: str,
+    logic_notes: str,
+    section_texts: str,
+    fact_data: str,
+    unit_fact_pack: str = "",
+) -> str:
+    """Assemble the complete LLM prompt for one reasoning unit."""
+    unit_type = unit.get("unit_type", "review")
+    system_template = unit.get("system_template") or ""
+    task_template = unit.get("task_template") or ""
+    policy_notes = unit.get("policy_notes") or ""
+    checkpoints = unit.get("checkpoints") or []
+    completion_policy = unit.get("completion_policy") or {}
+    require_chart_quote = bool(completion_policy.get("all_checkpoints_required"))
+
+    parts: list[str] = []
+
+    if system_template:
+        parts.append(f"## 角色\n{system_template}")
+    else:
+        parts.append("## 角色\n你是一名资深临床药师，基于病历资料和参考文献进行专业的临床药学评价。")
+
+    if clinical_intent:
+        parts.append(f"## 技能目标\n{clinical_intent}")
+
+    if task_template:
+        parts.append(f"## 本次任务\n{task_template}")
+
+    if policy_notes:
+        parts.append(f"## 补充规则\n{policy_notes}")
+
+    if unit_type == "review" and checkpoints:
+        cp_lines = []
+        for cp in checkpoints:
+            severity = cp.get("severity", "")
+            cp_lines.append(f"- {cp.get('id', '')} [{severity}] {cp.get('check', '')}")
+        parts.append(f"## 检查点（必须逐项回答）\n" + "\n".join(cp_lines))
+
+    # Three-section input: stable facts → patient info → case text
+    if unit_fact_pack:
+        parts.append(f"## 已提取的稳定事实（优先参考）\n{unit_fact_pack}")
+
+    if fact_data:
+        parts.append(f"## 患者基本信息\n{fact_data}")
+
+    if section_texts:
+        parts.append(f"## 病历原文（用于补充验证）\n{section_texts}")
+
+    # Output format — analysis + inline label
+    if unit_type == "review":
+        parts.append(
+            "## 输出要求\n"
+            '返回 JSON 对象 {"results": [...]}\n'
+            "results 数组中每项包含：\n"
+            '- "id": 检查点编号（必须与上方检查点列表中的编号完全一致）\n'
+            '- "reasoning": 分析内容，格式须为：\n'
+            "  结论：[标签] 一句话结论\n"
+            "  人话解释：通俗解释原因\n"
+            "  判定依据：病历事实与指南/规范的对照分析\n"
+            "  病历具体情况：相关的病历原文摘录（尽量完整引用）\n"
+            '- "recommendation": 如果存在问题，给出处理建议（不超过100字），无问题写空字符串\n'
+            '- "severity": 严重程度\n'
+            '- "kb_query_hints": 用于检索指南的关键词（1-3个短语）\n\n'
+            "## 标签规则（必须严格遵守）\n"
+            "结论行必须以方括号标签开头，只能是以下四种之一：\n"
+            "- [issue] — 病历中有足够信息，且可以确定存在问题（如剂量明确但不达标、治疗方案与指南矛盾、病历明确记录了未执行某操作）\n"
+            "- [pass] — 病历中有足够信息，且可以确认符合指南要求\n"
+            "- [insufficient] — 病历中缺少做出判定所需的关键信息，无法确定是否存在问题\n"
+            "- [na] — 该检查点明确不适用于本患者（如患者无该诊断或该临床情况）\n\n"
+            "## 边界判定准则（优先于标签规则的细则）\n"
+            "1. 「病历未提及某项评估或治疗」≠「确认未执行」→ 标 [insufficient]，不得标 [issue]\n"
+            "2. 「有药物名称但缺少剂量/频次/疗程」→ 无法判定合理性 → 标 [insufficient]\n"
+            "3. 「病历有部分信息但关键判定数据缺失」→ 标 [insufficient]\n"
+            "4. 只有病历中存在明确的、可引用的事实依据时，才可标 [issue] 或 [pass]\n"
+            "5. 当犹豫 [issue] 还是 [insufficient] 时 → 选 [insufficient]\n\n"
+            "示例：\n"
+            "  结论：[issue] 病历记录瑞舒伐他汀10mg/日，属中等强度他汀，未达到卒中二级预防的强化标准\n"
+            "  结论：[insufficient] 医嘱中有瑞舒伐他汀但未记录具体剂量，无法判断是否达到强化标准\n"
+            "  结论：[insufficient] 病历中未找到抑郁筛查相关记录，无法判定是否进行了评估\n"
+            "  结论：[pass] 双联抗血小板方案（阿司匹林+氯吡格雷）使用21天后序贯单抗，符合指南\n"
+            "  结论：[na] 患者非房颤，抗凝检查点不适用\n\n"
+            "- 不得编造病历中不存在的信息\n"
+            "- 不得将「未提及」等同于「确认缺失」\n"
+            "- 只返回 JSON"
+        )
+    elif unit_type == "summary":
+        summary_requirement = (
+            '返回 JSON 对象 {"title": "...", "sections": [...], "summary": "..."}\n'
+            "sections 数组中每项有 heading 和 content。"
+        )
+        if require_chart_quote:
+            summary_requirement += '\nsections 每项还必须包含 "evidence_quote"，填写对应的病历原文短句。'
+        parts.append(
+            "## 输出要求\n"
+            f"{summary_requirement}\n"
+            "内容必须基于病历实际记录。只返回 JSON。"
+        )
+    else:
+        education_requirement = (
+            '返回 JSON 对象 {"title": "...", "body": "...", "key_points": [...], "safety_warnings": [...]}'
+        )
+        if require_chart_quote:
+            education_requirement = (
+                '返回 JSON 对象 {"title": "...", "body": "...", "key_points": [...], '
+                '"safety_warnings": [...], "source_quotes": [...]}'
+            )
+        parts.append(
+            "## 输出要求\n"
+            f"{education_requirement}\n"
+            "语言通俗易懂。只返回 JSON。"
+        )
+
+    return "\n\n".join(parts)
+
+
+def _call_llm(prompt: str, unit: dict, settings: Any) -> tuple[str, dict[str, Any]]:
+    """Call LLM with assembled prompt. Returns (raw_response_text, llm_event_dict)."""
+    import hashlib
+
+    checkpoint_ids = [str(cp.get("id", "")) for cp in (unit.get("checkpoints") or [])]
+    batch_id = str(unit.get("_batch_id", ""))
+    unit_id = str(unit.get("unit_id", ""))
+
+    # Template hash (unit config only, stable across cases)
+    template_payload = json.dumps({
+        "task_template": unit.get("task_template", ""),
+        "policy_notes": unit.get("policy_notes", ""),
+        "checkpoints": unit.get("checkpoints", []),
+    }, sort_keys=True, ensure_ascii=False)
+    template_hash = hashlib.sha256(template_payload.encode()).hexdigest()[:16]
+
+    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+        checkpoints = unit.get("checkpoints") or []
+        policy = unit.get("completion_policy") or {}
+        require_chart_quote = bool(policy.get("all_checkpoints_required"))
+        if checkpoints:
+            mock_results = [
+                {"id": cp.get("id", ""), "has_relevant_chart_info": True, "issue_detected": False, "not_applicable": False,
+                 "chart_quote": "mock", "reasoning": "结论：mock模式\n人话解释：mock模式", "recommendation": "", "severity": cp.get("severity", "")}
+                for cp in checkpoints
+            ]
+            content = json.dumps({"results": mock_results}, ensure_ascii=False)
+        elif unit.get("unit_type") == "education":
+            mock_doc: dict[str, Any] = {
+                "title": "Mock",
+                "body": "mock模式",
+                "key_points": ["按时服药"],
+                "safety_warnings": ["注意观察不良反应"],
+            }
+            if require_chart_quote:
+                mock_doc["source_quotes"] = ["病历原文示例"]
+            content = json.dumps(mock_doc, ensure_ascii=False)
+        else:
+            mock_sections = [{"heading": "用药概况", "content": "mock模式"}]
+            if require_chart_quote:
+                mock_sections[0]["evidence_quote"] = "病历原文示例"
+            content = json.dumps({"title": "Mock", "sections": mock_sections, "summary": "mock模式"}, ensure_ascii=False)
+        event = {
+            "task": "run_reasoning_units", "unit_id": unit_id,
+            "checkpoint_ids": checkpoint_ids, "batch_id": batch_id,
+            "model_name": "mock", "latency_ms": 0,
+            "prompt_chars": len(prompt), "response_chars": len(content),
+            "template_hash": template_hash,
+            "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
+            "parse_ok": True, "validation_error": None,
+        }
+        return content, event
+
+    import httpx
+    task_model = resolve_task_model("run_reasoning_units", settings=settings)
+    t0 = time.monotonic()
+    parse_ok = True
+    validation_error = None
+    content = ""
+    try:
+        response = httpx.post(
+            f"{settings.llm_api_base}/chat/completions",
+            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+            json={
+                "model": task_model,
+                "messages": [
+                    {"role": "user", "content": prompt},
+                ],
+                "temperature": 0.0,
+                "max_tokens": 4000,
+                "response_format": {"type": "json_object"},
+            },
+            timeout=120.0,
+        )
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
+        import re
+        content = content.strip()
+        if "```" in content:
+            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
+    except Exception as exc:
+        logger.error("Platform reasoning LLM call failed for unit '%s': %s",
+                     unit.get("unit_name", ""), exc)
+        content = json.dumps({"_error": str(exc)[:200]}, ensure_ascii=False)
+        parse_ok = False
+        validation_error = str(exc)[:200]
+
+    latency_ms = int((time.monotonic() - t0) * 1000)
+    event = {
+        "task": "run_reasoning_units", "unit_id": unit_id,
+        "checkpoint_ids": checkpoint_ids, "batch_id": batch_id,
+        "model_name": task_model, "latency_ms": latency_ms,
+        "prompt_chars": len(prompt), "response_chars": len(content),
+        "template_hash": template_hash,
+        "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
+        "parse_ok": parse_ok, "validation_error": validation_error,
+    }
+    return content, event
+
+
+def _build_normalized_result(
+    *,
+    cp_id: str,
+    result: str,
+    reasoning: str,
+    recommendation: str,
+    severity: str,
+    source: str,
+    confidence: float | None = None,
+    kb_query_hints: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": cp_id,
+        "result": result,
+        "reasoning": reasoning,
+        "recommendation": recommendation,
+        "severity": severity,
+        "source": source,
+        "confidence": confidence,
+        "kb_query_hints": list(kb_query_hints or []),
+    }
+
+
+def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int,
+                           checkpoints: list[dict] | None = None) -> dict[str, Any]:
+    """Parse LLM response into normalized review results and emitted findings."""
+    unit_name = unit.get("unit_name", "")
+    checkpoint_lookup = {
+        str(cp.get("id") or "").strip(): cp
+        for cp in (checkpoints or [])
+        if str(cp.get("id") or "").strip()
+    }
+
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning("Failed to parse LLM response for unit '%s'", unit_name)
+        return {
+            "parsed_ok": False,
+            "results": [],
+            "findings": [{
+                "finding_type": "issue",
+                "risk_level": "high",
+                "title": f"[{unit_name}] LLM 输出解析失败",
+                "reasoning_path": f"LLM 返回内容无法解析: {raw[:200]}",
+                "review_type": review_type,
+                "_source_unit": unit_name,
+            }],
+        }
+
+    if isinstance(data, dict) and "_error" in data:
+        return {
+            "parsed_ok": False,
+            "results": [],
+            "findings": [{
+                "finding_type": "issue",
+                "risk_level": "high",
+                "title": f"[{unit_name}] LLM 调用失败",
+                "reasoning_path": str(data["_error"]),
+                "review_type": review_type,
+                "_source_unit": unit_name,
+            }],
+        }
+
+    # Extract results array from JSON object
+    items = []
+    if isinstance(data, dict):
+        items = data.get("results") or data.get("checkpoints") or []
+    elif isinstance(data, list):
+        items = data
+
+    logger.info(
+        "Unit '%s' LLM response: %d items, ids=%s",
+        unit_name, len(items),
+        [str(item.get("id", "")) for item in items[:8] if isinstance(item, dict)],
+    )
+
+    normalized_results: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        cp_id = str(item.get("id", "")).strip()
+        cp_info = checkpoint_lookup.get(cp_id, {})
+        cp_check = str(cp_info.get("check") or "").strip()
+        # Prefer checkpoint-defined severity (authoritative); LLM-returned severity is unreliable
+        cp_severity = str(cp_info.get("severity") or item.get("severity") or "").strip()
+
+        # Extract fields
+        reasoning = str(item.get("reasoning") or item.get("detail") or "").strip()
+        recommendation = str(item.get("recommendation") or "").strip()
+
+        # Extract result from inline label: 结论：[issue] xxx
+        result = _extract_label_from_reasoning(reasoning)
+        if not result:
+            # Fallback: try legacy result field
+            result = str(item.get("result", "")).strip().lower() if item.get("result") else ""
+        if not result:
+            # Last resort: keyword fallback
+            result = _keyword_fallback(reasoning)
+
+        kb_query_hints = item.get("kb_query_hints") or []
+        if isinstance(kb_query_hints, str):
+            kb_query_hints = [kb_query_hints]
+
+        normalized = _build_normalized_result(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            severity=cp_severity,
+            source="llm",
+            confidence=_default_platform_confidence(result, cp_severity),
+            kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
+        )
+        normalized_results.append(normalized)
+        finding = _build_platform_finding(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
+            cp_info=cp_info,
+            review_type=review_type,
+            unit_name=unit_name,
+            unit_idx=unit_idx,
+        )
+        if finding is not None:
+            findings.append(finding)
+
+    return {
+        "parsed_ok": True,
+        "results": normalized_results,
+        "findings": findings,
+    }
+
+
+def _default_platform_confidence(result: str, severity: str) -> float:
+    """Provide a conservative confidence floor for platform-authored findings.
+
+    Reasoning-unit findings intentionally skip the generic second-pass LLM
+    assessor because the judgment already comes from a clinician-authored
+    structured prompt. Without a baseline confidence, the generic guardrail
+    layer treats every high-risk platform finding as 0%-confidence noise and
+    incorrectly degrades it to `insufficient`.
+    """
+    risk_level = _severity_to_risk(severity)
+    result_key = str(result or "").strip().lower()
+    if result_key == "pass":
+        return 0.82 if risk_level == "high" else 0.86
+    if result_key == "needs_plan":
+        return 0.72 if risk_level == "high" else 0.76
+    if result_key == "fail":
+        return 0.66 if risk_level == "high" else 0.72
+    if result_key in {"na", "insufficient_info"}:
+        return 0.45
+    return 0.65
+
+
+def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: int) -> dict[str, Any] | None:
+    """Parse LLM response for summary/education units into a report section."""
+    unit_name = unit.get("unit_name", "")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning("Failed to parse document response for unit '%s'", unit_name)
+        return None
+
+    if isinstance(data, dict) and "_error" in data:
+        logger.warning("LLM error for document unit '%s': %s", unit_name, data["_error"])
+        return {
+            "unit_name": unit_name,
+            "unit_type": unit.get("unit_type", "summary"),
+            "review_type": review_type,
+            "unit_idx": unit_idx,
+            "output": None,
+            "error": str(data["_error"]),
+        }
+
+    return {
+        "unit_name": unit_name,
+        "unit_type": unit.get("unit_type", "summary"),
+        "review_type": review_type,
+        "unit_idx": unit_idx,
+        "output": data,
+    }
+
+
+def _validate_document_completion(doc_output: dict[str, Any], unit: dict, state: GraphState) -> dict[str, Any]:
+    """Validate summary/education output against basic completion policy."""
+    policy = unit.get("completion_policy") or {}
+    min_sections = max(1, int(policy.get("min_output_sections") or 1))
+    require_chart_quote = bool(policy.get("all_checkpoints_required"))
+
+    if doc_output.get("error"):
+        return doc_output
+
+    output = doc_output.get("output")
+    if not isinstance(output, dict):
+        doc_output["error"] = "文档输出不是有效 JSON 对象"
+        return doc_output
+
+    sections = output.get("sections")
+    actual_sections = 0
+    if isinstance(sections, list):
+        actual_sections = sum(
+            1
+            for item in sections
+            if isinstance(item, dict) and (str(item.get("heading") or "").strip() or str(item.get("content") or "").strip())
+        )
+
+    if actual_sections < min_sections:
+        unit_name = str(unit.get("unit_name") or "")
+        doc_output["error"] = (
+            f"输出章节数不足：要求至少 {min_sections} 个章节，实际仅 {actual_sections} 个。"
+        )
+        state.setdefault("warnings", []).append({
+            "node": "run_reasoning_units",
+            "message": f"document unit {unit_name} produced only {actual_sections} sections (< {min_sections})",
+        })
+
+    if require_chart_quote and not _document_output_has_chart_quotes(output):
+        unit_name = str(unit.get("unit_name") or "")
+        error_text = '输出未包含病历原文引用，未满足「必须引用病历原文」策略。'
+        if doc_output.get("error"):
+            doc_output["error"] = f"{doc_output['error']} {error_text}".strip()
+        else:
+            doc_output["error"] = error_text
+        state.setdefault("warnings", []).append({
+            "node": "run_reasoning_units",
+            "message": f"document unit {unit_name} missing chart citations required by policy",
+        })
+
+    return doc_output
+
+
+def _document_output_has_chart_quotes(output: dict[str, Any]) -> bool:
+    """Check whether a document output contains explicit chart quote fields."""
+    if not isinstance(output, dict):
+        return False
+
+    direct_quote_keys = ("evidence_quote", "source_quote", "chart_quote")
+    for key in direct_quote_keys:
+        if str(output.get(key) or "").strip():
+            return True
+
+    source_quotes = output.get("source_quotes")
+    if isinstance(source_quotes, list) and any(str(item or "").strip() for item in source_quotes):
+        return True
+
+    sections = output.get("sections")
+    if isinstance(sections, list):
+        populated_sections = [
+            item
+            for item in sections
+            if isinstance(item, dict) and (str(item.get("heading") or "").strip() or str(item.get("content") or "").strip())
+        ]
+        if populated_sections and all(
+            any(str(item.get(key) or "").strip() for key in direct_quote_keys)
+            for item in populated_sections
+        ):
+            return True
+
+    return False
+
+
+def _validate_completion(
+    parsed_review: dict[str, Any],
+    unit: dict,
+    review_type: str,
+    unit_idx: int,
+    state: GraphState,
+) -> list[dict]:
+    """Validate review-unit output against completion_policy."""
+    policy = unit.get("completion_policy") or {}
+    checkpoints = unit.get("checkpoints") or []
+    unit_name = unit.get("unit_name", "")
+    findings = list(parsed_review.get("findings") or [])
+    raw_results = list(parsed_review.get("results") or [])
+
+    if not parsed_review.get("parsed_ok", False):
+        return findings
+
+    # Checkpoint metadata lookup for rule_ref/reference/source propagation (D7)
+    cp_meta_by_id: dict[str, dict] = {}
+    for cp in checkpoints:
+        cid = str(cp.get("id") or "").strip()
+        if cid:
+            cp_meta_by_id[cid] = cp
+
+    results_by_id = {
+        str(item.get("id") or "").strip(): item
+        for item in raw_results
+        if str(item.get("id") or "").strip()
+    }
+    findings_by_cp = {
+        str(item.get("_checkpoint_id") or "").strip(): item
+        for item in findings
+        if str(item.get("_checkpoint_id") or "").strip()
+    }
+
+    if policy.get("all_checkpoints_required") and checkpoints:
+        cp_ids = [str(cp.get("id") or "").strip() for cp in checkpoints]
+        matched = [cid for cid in cp_ids if cid in results_by_id]
+        missing = [cid for cid in cp_ids if cid and cid not in results_by_id]
+        logger.info(
+            "Unit '%s' completion check: %d checkpoints, %d matched, %d missing. "
+            "checkpoint_ids=%s, result_ids=%s",
+            unit_name, len(cp_ids), len(matched), len(missing),
+            cp_ids[:5], list(results_by_id.keys())[:5],
+        )
+        for cp in checkpoints:
+            cp_id = str(cp.get("id") or "").strip()
+            if not cp_id or cp_id in results_by_id:
+                continue
+            missing_finding = _make_completion_finding(
+                unit_name=unit_name,
+                review_type=review_type,
+                unit_idx=unit_idx,
+                checkpoint_id=cp_id,
+                checkpoint_text=str(cp.get("check") or ""),
+                severity=str(cp.get("severity") or ""),
+                finding_type="insufficient_info" if policy.get("allow_insufficient_info", True) else "issue",
+                reasoning_path="LLM 未返回该检查点的判定结果，未满足所有检查点必须回答策略。",
+                rule_ref=str(cp.get("rule_ref") or ""),
+                reference=str(cp.get("reference") or ""),
+                source=str(cp.get("source") or "inline"),
+            )
+            if not policy.get("allow_insufficient_info", True):
+                missing_finding["blocked"] = True
+                state.setdefault("flags", {})["blocked"] = True
+                state.setdefault("warnings", []).append({
+                    "node": "run_reasoning_units",
+                    "message": f"unit {unit_name} checkpoint {cp_id} missing and policy forbids insufficient_info",
+                })
+            findings.append(missing_finding)
+
+    if not policy.get("allow_insufficient_info", True):
+        for result in raw_results:
+            if str(result.get("result") or "").strip().lower() != "insufficient_info":
+                continue
+            cp_id = str(result.get("id") or "").strip()
+            finding = findings_by_cp.get(cp_id)
+            if finding is None:
+                _cp_meta = cp_meta_by_id.get(cp_id, {})
+                finding = _make_completion_finding(
+                    unit_name=unit_name,
+                    review_type=review_type,
+                    unit_idx=unit_idx,
+                    checkpoint_id=cp_id,
+                    checkpoint_text="",
+                    severity=str(result.get("severity") or ""),
+                    finding_type="issue",
+                    reasoning_path="该检查点被标记为信息不足，但当前单元策略不允许信息不足判定。",
+                    rule_ref=str(_cp_meta.get("rule_ref") or ""),
+                    reference=str(_cp_meta.get("reference") or ""),
+                    source=str(_cp_meta.get("source") or "inline"),
+                )
+                findings.append(finding)
+                findings_by_cp[cp_id] = finding
+            else:
+                finding["finding_type"] = "issue"
+                finding["reasoning_path"] = (
+                    f"{finding.get('reasoning_path') or ''} 当前单元策略不允许信息不足判定。"
+                ).strip()
+            finding["blocked"] = True
+            state.setdefault("flags", {})["blocked"] = True
+            state.setdefault("warnings", []).append({
+                "node": "run_reasoning_units",
+                "message": f"unit {unit_name} checkpoint {cp_id} returned insufficient_info but policy forbids it",
+            })
+
+    # Evidence-in-reasoning gate for non-platform findings only.
+    # Platform findings (from run_reasoning_units) already receive case text via
+    # section_texts + unit_fact_pack in the prompt. Their evidence constraint is
+    # handled downstream by bind_evidence / aggregate_findings, which both bypass
+    # platform findings via `_source_unit`. We do the same here for consistency.
+    allow_insufficient = bool(policy.get("allow_insufficient_info", True))
+    missing_evidence_action = str(policy.get("missing_evidence_action") or "block").strip().lower()
+    if missing_evidence_action == "downgrade_to_insufficient" and not allow_insufficient:
+        missing_evidence_action = "block"
+    for result in raw_results:
+        if str(result.get("result") or "").strip().lower() != "fail":
+            continue
+        cp_id = str(result.get("id") or "").strip()
+        finding = findings_by_cp.get(cp_id)
+
+        # Platform findings: trust the LLM judgment, skip heuristic evidence gate
+        if finding and finding.get("_source_unit"):
+            continue
+
+        evidence = str(result.get("evidence") or "").strip()
+        reasoning_text = str(result.get("reasoning") or "").strip()
+        has_chart_ref = bool(evidence) or "病历具体情况" in reasoning_text
+        if has_chart_ref:
+            continue
+
+        if finding is None:
+            _cp_meta2 = cp_meta_by_id.get(cp_id, {})
+            finding = _make_completion_finding(
+                unit_name=unit_name,
+                review_type=review_type,
+                unit_idx=unit_idx,
+                checkpoint_id=cp_id,
+                checkpoint_text="",
+                severity=str(result.get("severity") or ""),
+                finding_type="issue",
+                reasoning_path="该检查点判定为 fail，但未引用病历原文作为证据。",
+                rule_ref=str(_cp_meta2.get("rule_ref") or ""),
+                reference=str(_cp_meta2.get("reference") or ""),
+                source=str(_cp_meta2.get("source") or "inline"),
+            )
+            findings.append(finding)
+            findings_by_cp[cp_id] = finding
+        if missing_evidence_action == "downgrade_to_insufficient":
+            finding["finding_type"] = "insufficient_info"
+            finding["risk_level"] = "low"
+            finding["blocked"] = False
+            finding["evidence_queries"] = []
+            finding["reasoning_path"] = (
+                f"{finding.get('reasoning_path') or ''} 因缺少病历原文证据，已按策略降级为信息不足。"
+            ).strip()
+        else:
+            finding["blocked"] = True
+            state.setdefault("flags", {})["blocked"] = True
+            state.setdefault("warnings", []).append({
+                "node": "run_reasoning_units",
+                "message": f"unit {unit_name} checkpoint {cp_id} failed without chart evidence and was blocked by policy",
+            })
+            finding["reasoning_path"] = (
+                f"{finding.get('reasoning_path') or ''} 因缺少病历原文证据，已按策略标记为 blocked。"
+            ).strip()
+
+    return findings
+
+
+def _make_completion_finding(
+    *,
+    unit_name: str,
+    review_type: str,
+    unit_idx: int,
+    checkpoint_id: str,
+    checkpoint_text: str,
+    severity: str,
+    finding_type: str,
+    reasoning_path: str,
+    rule_ref: str = "",
+    reference: str = "",
+    source: str = "inline",
+) -> dict[str, Any]:
+    detail = checkpoint_text or "检查点执行不完整"
+    return {
+        "finding_type": finding_type,
+        "risk_level": _severity_to_risk(severity),
+        "title": f"[{unit_name}] {checkpoint_id}: {detail}",
+        "reasoning_path": reasoning_path,
+        "trigger_conditions": [{
+            "checkpoint_id": checkpoint_id, "check": checkpoint_text,
+            "rule_ref": rule_ref, "reference": reference, "source": source,
+        }],
+        "evidence_queries": [],
+        "review_type": review_type,
+        "rule_ref": rule_ref,
+        "reference": reference,
+        "source": source,
+        "_source_unit": unit_name,
+        "_source_unit_idx": unit_idx,
+        "_checkpoint_id": checkpoint_id,
+        "_checkpoint_severity": severity,
+        "_checkpoint_evidence": "",
+    }
+
+
+def _make_unit_failure_findings(
+    unit: dict[str, Any],
+    review_type: str,
+    unit_idx: int,
+    error_text: str,
+) -> list[dict[str, Any]]:
+    """Convert a unit execution failure into explicit insufficient findings.
+
+    Without this, provider/runtime exceptions can be silently misread as
+    "the skill produced no findings", which is far more misleading for
+    clinician-facing authoring and debugging.
+    """
+    unit_name = str(unit.get("unit_name") or f"unit_{unit_idx}")
+    checkpoints = list(unit.get("checkpoints") or [])
+    if checkpoints:
+        findings: list[dict[str, Any]] = []
+        for cp in checkpoints:
+            findings.append(
+                _make_completion_finding(
+                    unit_name=unit_name,
+                    review_type=review_type,
+                    unit_idx=unit_idx,
+                    checkpoint_id=str(cp.get("id") or "unit_error"),
+                    checkpoint_text=str(cp.get("check") or ""),
+                    severity=str(cp.get("severity") or ""),
+                    finding_type="insufficient_info",
+                    reasoning_path=f"推理单元执行失败：{error_text[:200]}",
+                    rule_ref=str(cp.get("rule_ref") or ""),
+                    reference=str(cp.get("reference") or ""),
+                    source=str(cp.get("source") or "inline"),
+                )
+            )
+        return findings
+
+    return [
+        {
+            "finding_type": "insufficient_info",
+            "risk_level": "low",
+            "title": f"[{unit_name}] 推理单元执行失败",
+            "reasoning_path": f"推理单元执行失败：{error_text[:200]}",
+            "review_type": review_type,
+            "_source_unit": unit_name,
+            "_source_unit_idx": unit_idx,
+        }
+    ]
+
+
+def _severity_to_risk(severity: str) -> str:
+    """Convert Chinese severity label to risk level."""
+    s = str(severity).strip()
+    if "严重" in s:
+        return "high"
+    if "不合理" in s:
+        return "medium"
+    return "low"

@@ -114,11 +114,24 @@ class TestCreateTaskSuccess(_GeneralTestBase):
 
         resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "hello"})
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers["deprecation"], "true")
+        self.assertEqual(resp.headers["link"], '</api/v1/skill-runs>; rel="successor-version"')
         data = resp.json()
         self.assertTrue(data["success"])
         self.assertEqual(data["data"]["run_id"], "run-1")
         self.assertEqual(data["data"]["status"], "queued")
         self.assertEqual(data["data"]["engine_profile"], "general_flexible")
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_returns_503_during_maintenance(self, mock_create, mock_settings):
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.side_effect = ValueError("SERVICE_UNAVAILABLE")
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "hello"})
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json()["detail"]["error"], "skill_runs_create_disabled")
 
 
 class TestGetTask(_GeneralTestBase):
@@ -157,6 +170,8 @@ class TestGetTask(_GeneralTestBase):
 
         resp = self.client.get("/api/v1/general-tasks/run-1")
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers["deprecation"], "true")
+        self.assertEqual(resp.headers["link"], '</api/v1/skill-runs>; rel="successor-version"')
         data = resp.json()["data"]
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["output"], "result text")
@@ -168,6 +183,21 @@ class TestGetTask(_GeneralTestBase):
 
 class TestBuildSystemPrompt(unittest.TestCase):
     """T-G9, T-G10: _build_system_prompt logic."""
+
+    @patch("app.services.general_task_service._read_skill_md_file_safe")
+    def test_build_system_prompt_prefers_skill_md_file_id(self, mock_read):
+        """Storage-backed markdown should beat clinical_intent fallback."""
+        from app.services.general_task_service import _build_system_prompt
+
+        mock_read.return_value = "# Prompt from file"
+        version = {
+            "clinical_intent": "You are a pharmacy assistant.",
+            "skill_md_file_id": "file-skill-md-1",
+            "skill_md_path": "/tmp/legacy.md",
+        }
+        result = _build_system_prompt(version, conn=MagicMock())
+        self.assertEqual(result, "# Prompt from file")
+        mock_read.assert_called_once()
 
     def test_build_system_prompt_from_clinical_intent(self):
         """T-G9: version has clinical_intent -> uses it."""
@@ -203,6 +233,37 @@ class TestCallLlmRaw(unittest.TestCase):
         self.assertIn("user question", result)
 
 
+class TestMaintenanceGate(unittest.TestCase):
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_create_general_task_rejects_when_maintenance_disabled(self, mock_settings):
+        from app.services.general_task_service import create_general_task
+
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        with self.assertRaises(ValueError) as ctx:
+            create_general_task(MagicMock(), {"skill_id": "sk-1", "input_text": "hello"})
+
+        self.assertEqual(str(ctx.exception), "SERVICE_UNAVAILABLE")
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_run_skill_sync_rejects_when_maintenance_disabled(self, mock_settings):
+        from app.services.general_task_service import run_skill_sync
+
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        with self.assertRaises(ValueError) as ctx:
+            run_skill_sync(
+                MagicMock(),
+                skill_id="skill-1",
+                version={"skill_version_id": "ver-1", "runtime_mode": "default"},
+                input_text="hello",
+                user_id="user-1",
+            )
+
+        self.assertEqual(str(ctx.exception), "SERVICE_UNAVAILABLE")
+
+
 class TestDefaultToolLoop(unittest.TestCase):
     def test_build_skill_runtime_tools_exposes_sql_and_kb_tools(self):
         from app.services.general_task_service import _build_skill_runtime_tools
@@ -221,6 +282,9 @@ class TestDefaultToolLoop(unittest.TestCase):
         ), patch(
             "app.services.kb_service.list_bound_doc_ids_for_skills",
             return_value=["doc-1"],
+        ), patch(
+            "app.services.library_access_service.resolve_readable_doc_ids_for_skill",
+            return_value=["doc-1"],
         ):
             tools, executors, lr_trace = _build_skill_runtime_tools(conn, "skill-1")
 
@@ -229,6 +293,80 @@ class TestDefaultToolLoop(unittest.TestCase):
         self.assertIn("query_data_table", executors)
         self.assertIn("search_skill_kb", executors)
         self.assertEqual(lr_trace, [])
+
+    @patch("app.services.general_task_service.require_local_path", return_value=Path("/resolved/case.pdf"))
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
+    @patch("app.services.kb_service.list_bound_doc_ids_for_skills", return_value=[])
+    def test_read_uploaded_file_treats_storage_key_pdf_as_pdf(
+        self,
+        _mock_bound,
+        _mock_tables,
+        mock_fetch_one,
+        mock_require_local_path,
+    ):
+        from app.services.general_task_service import _build_skill_runtime_tools
+
+        conn = MagicMock()
+        mock_fetch_one.side_effect = [
+            None,
+            {"inline_context": "cached pdf text"},
+        ]
+
+        with patch("app.services.ingest_service.extract_inline_context") as mock_extract:
+            _, executors, _ = _build_skill_runtime_tools(
+                conn,
+                "skill-1",
+                runtime_files=[{
+                    "file_id": "f1",
+                    "original_name": None,
+                    "storage_backend": "local",
+                    "storage_key": "uploads/case.pdf",
+                    "stored_path": None,
+                }],
+            )
+            result = json.loads(executors["read_uploaded_file"]({"file_id": "f1"}))
+
+        self.assertEqual(result["source"], "inline_stored")
+        self.assertEqual(result["content"], "cached pdf text")
+        mock_require_local_path.assert_not_called()
+        mock_extract.assert_not_called()
+
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.data_table_service.list_skill_data_tables", return_value=[])
+    @patch("app.services.kb_service.list_bound_doc_ids_for_skills", return_value=[])
+    def test_read_uploaded_file_returns_structured_error_when_non_pdf_is_strict_incompatible(
+        self,
+        _mock_bound,
+        _mock_tables,
+        mock_fetch_one,
+    ):
+        from app.core.storage import FileResolverError
+        from app.services.general_task_service import _build_skill_runtime_tools
+
+        conn = MagicMock()
+        mock_fetch_one.return_value = None
+
+        with patch(
+            "app.services.general_task_service.require_local_path",
+            side_effect=FileResolverError("STRICT_MODE_REQUIRES_STORAGE_KEY"),
+        ):
+            _, executors, _ = _build_skill_runtime_tools(
+                conn,
+                "skill-1",
+                runtime_files=[{
+                    "file_id": "f2",
+                    "original_name": "notes.txt",
+                    "storage_backend": "local",
+                    "storage_key": None,
+                    "stored_path": "/old/storage/uploads/notes.txt",
+                }],
+            )
+            result = json.loads(executors["read_uploaded_file"]({"file_id": "f2"}))
+
+        self.assertEqual(result["error"], "文件不可读")
+        self.assertEqual(result["code"], "STRICT_MODE_REQUIRES_STORAGE_KEY")
+        self.assertEqual(result["file_id"], "f2")
 
     def test_execute_default_tool_loop_preserves_tool_results_for_final_answer(self):
         from app.services.general_task_service import _execute_default
@@ -320,15 +458,21 @@ class TestDefaultToolLoop(unittest.TestCase):
 
 
 class TestMedicalReviewUnchanged(_GeneralTestBase):
-    """T-G12: POST /reviews behavior is unchanged."""
+    """T-G12: POST /reviews create path is explicitly deprecated."""
 
-    @patch("app.api.v1.reviews.get_settings")
-    def test_medical_review_unchanged(self, mock_settings):
-        """T-G12: POST /reviews still works (returns validation error, not 404)."""
-        mock_settings.return_value.feature_general_engine = True
-        # POST /reviews without required fields -> 422 (validation), NOT 404/500
+    def test_medical_review_create_returns_410(self):
+        """T-G12: POST /reviews now returns an explicit deprecation response."""
         resp = self.client.post("/api/v1/reviews", json={})
-        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.status_code, 410)
+        self.assertEqual(resp.headers.get("deprecation"), "true")
+        self.assertEqual(resp.json()["detail"]["error"], "reviews_create_deprecated")
+
+    def test_medical_review_batch_returns_410(self):
+        """T-G12: POST /reviews/batch now returns an explicit deprecation response."""
+        resp = self.client.post("/api/v1/reviews/batch", json={"file_ids": [], "skill_ids": []})
+        self.assertEqual(resp.status_code, 410)
+        self.assertEqual(resp.headers.get("deprecation"), "true")
+        self.assertEqual(resp.json()["detail"]["error"], "reviews_batch_deprecated")
 
 
 class TestGeneralBlockedViaReviews(unittest.TestCase):
@@ -351,7 +495,7 @@ class TestGeneralBlockedViaReviews(unittest.TestCase):
 
 
 class TestCommitBeforeThread(unittest.TestCase):
-    """T-G14: Verify INSERT commit happens before thread submission."""
+    """T-G14: Verify persisted queued state is committed before thread submission."""
 
     @patch("app.services.general_task_service._EXECUTOR")
     @patch("app.services.general_task_service.uuid.uuid4", return_value="run-test")
@@ -359,7 +503,7 @@ class TestCommitBeforeThread(unittest.TestCase):
     @patch("app.services.general_task_service.fetch_one")
     @patch("app.services.general_task_service.execute")
     def test_commit_before_thread(self, mock_execute, mock_fetch_one, mock_now, mock_uuid, mock_executor):
-        """T-G14: conn.commit() is called before _EXECUTOR.submit()."""
+        """T-G14: run row + queued event commits both happen before _EXECUTOR.submit()."""
         from app.services.general_task_service import create_general_task
 
         skill = {"skill_id": "sk-1", "execution_profile": "general_flexible", "status": "published", "skill_name": "Test"}
@@ -374,7 +518,52 @@ class TestCommitBeforeThread(unittest.TestCase):
 
         create_general_task(conn, {"skill_id": "sk-1", "input_text": "hello"})
 
-        self.assertEqual(call_order, ["commit", "submit"])
+        self.assertEqual(call_order, ["commit", "commit", "submit"])
+
+    @patch("app.services.general_task_service._build_file_role_context", return_value={"system": [], "data": [], "has_visible_samples": False})
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-event")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_clinical_event_runtime_adapter_is_accepted_by_general_engine(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        _mock_now,
+        _mock_uuid,
+        mock_executor,
+        _mock_context,
+    ):
+        from app.services.general_task_service import create_general_task
+
+        skill = {
+            "skill_id": "sk-event",
+            "execution_profile": "medical_strict",
+            "status": "published",
+            "skill_name": "Clinical Event",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+        version = {
+            "skill_version_id": "v-event",
+            "clinical_intent": "event intent",
+            "skill_md_path": None,
+            "created_at": "2026-03-01",
+            "runtime_mode": "default",
+            "runtime_adapter": "clinical_event",
+        }
+        mock_fetch_one.side_effect = [skill, None, version]
+
+        conn = MagicMock()
+        result = create_general_task(conn, {"skill_id": "sk-event", "input_text": "INR 升高"}, user_id="system")
+
+        self.assertEqual(result["run_id"], "run-event")
+        self.assertEqual(result["status"], "queued")
+        insert_args = mock_execute.call_args_list[0].args[2]
+        self.assertIn('"skill_version_id": "v-event"', insert_args[7])
+        mock_executor.submit.assert_called_once()
 
 
 class TestCallLlmRawUrlConstruction(unittest.TestCase):
@@ -423,7 +612,7 @@ class TestCallLlmRawUrlConstruction(unittest.TestCase):
 
         post_kwargs = mock_client.post.call_args.kwargs
         self.assertEqual(post_kwargs["json"]["top_p"], 0.8)
-        self.assertEqual(post_kwargs["json"]["enable_thinking"], False)
+        self.assertNotIn("enable_thinking", post_kwargs["json"])
         self.assertEqual(post_kwargs["json"]["extra_body"], {"reasoning_split": True})
 
 
@@ -519,6 +708,54 @@ class TestMultiplePublishedVersions(unittest.TestCase):
         self.assertIn("ORDER BY created_at DESC, skill_version_id DESC LIMIT 1", query)
 
 
+class TestSystemVisibleSkillWithoutInstall(unittest.TestCase):
+    """System-visible general skills should still create queued runs without install rows."""
+
+    @patch("app.services.general_task_service._EXECUTOR")
+    @patch("app.services.general_task_service.uuid.uuid4", return_value="run-system")
+    @patch("app.services.general_task_service.utc_now_iso", return_value="2026-03-01T00:00:00Z")
+    @patch("app.services.general_task_service.fetch_one")
+    @patch("app.services.general_task_service.execute")
+    def test_system_visible_skill_without_install_uses_latest_published_version(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        mock_now,
+        mock_uuid,
+        mock_executor,
+    ):
+        from app.services.general_task_service import create_general_task
+
+        skill = {
+            "skill_id": "sk-system",
+            "skill_name": "系统技能",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+        version = {
+            "skill_version_id": "v-system",
+            "skill_id": "sk-system",
+            "clinical_intent": "test",
+            "skill_md_path": None,
+            "created_at": "2026-03-01",
+            "runtime_mode": "default",
+        }
+        mock_fetch_one.side_effect = [skill, None, version]
+
+        conn = MagicMock()
+        result = create_general_task(conn, {"skill_id": "sk-system", "input_text": "hello"})
+
+        self.assertEqual(result["run_id"], "run-system")
+        self.assertEqual(result["status"], "queued")
+        version_query_call = mock_fetch_one.call_args_list[2]
+        self.assertEqual(version_query_call[0][2], ("sk-system",))
+        self.assertEqual(conn.commit.call_count, 2)
+        mock_executor.submit.assert_called_once()
+
+
 class TestSubmitFailureReturnsQueued(unittest.TestCase):
     """T-G18: Submit failure contract — POST still returns queued, DB shows failed."""
 
@@ -550,8 +787,8 @@ class TestSubmitFailureReturnsQueued(unittest.TestCase):
         failed_call = [c for c in mock_execute.call_args_list if "failed" in str(c)]
         self.assertTrue(len(failed_call) > 0, "Expected UPDATE to failed status")
 
-        # Verify second commit (after failure update)
-        self.assertEqual(conn.commit.call_count, 2)
+        # Commits happen for: persisted run row, queued event, failure update
+        self.assertEqual(conn.commit.call_count, 3)
 
 
 if __name__ == "__main__":

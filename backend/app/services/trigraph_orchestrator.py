@@ -108,6 +108,7 @@ def maybe_build_trigraph(
     doc_type: str,
     chunk_count: int,
     is_skill_bound: bool,
+    source_channel: str | None = None,
 ) -> dict | None:
     """Unified tri-graph build entry-point.
 
@@ -125,6 +126,7 @@ def maybe_build_trigraph(
         doc_type=doc_type,
         chunk_count=chunk_count,
         is_skill_bound=is_skill_bound,
+        source_channel=source_channel,
     ):
         _update_graph_status(conn, doc_id, "skipped")
         return None

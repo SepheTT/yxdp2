@@ -12,10 +12,15 @@ Covers:
 from __future__ import annotations
 
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
+from typing import Optional
 from unittest.mock import MagicMock, patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -31,7 +36,10 @@ if not hasattr(_arq_consts, "health_check_key_suffix"):
 from app.services.library_file_service import (
     _visibility_where,
     _check_write_permission,
+    _serialize_library_file_row,
+    archive_duplicate_file_groups,
     list_library_files,
+    list_duplicate_file_groups,
     get_file_or_raise,
     patch_library_file,
     soft_delete_file,
@@ -44,10 +52,14 @@ from app.services.library_folder_service import (
     rename_folder,
     delete_folder,
 )
+from app.api.deps import get_current_user, get_db
+from app.schemas.auth import CurrentUser
 
 
 _FILE_SVC = "app.services.library_file_service"
 _FOLDER_SVC = "app.services.library_folder_service"
+_ADMIN_USER = CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test")
+_MEMBER_USER = CurrentUser(user_id="member-1", role="member", display_name="Member", auth_method="test")
 
 
 def _mock_conn():
@@ -76,6 +88,18 @@ def _system_file(**overrides):
     return base
 
 
+def _make_library_app(*, user: Optional[CurrentUser] = None, conn=None) -> FastAPI:
+    import app.api.v1.library as lib_mod
+
+    app = FastAPI()
+    app.include_router(lib_mod.router, prefix="/api/v1")
+    if user is not None:
+        app.dependency_overrides[get_current_user] = lambda: user
+    if conn is not None:
+        app.dependency_overrides[get_db] = lambda: conn
+    return app
+
+
 # ─── Router import smoke test ────────────────────────────────────────
 
 
@@ -85,6 +109,143 @@ class TestRouterImport(unittest.TestCase):
     def test_import_library_router(self):
         import app.api.v1.library as lib_mod
         self.assertTrue(hasattr(lib_mod, "router"))
+
+
+class TestFilePreviewEndpoints(unittest.TestCase):
+    def test_download_file_inline_returns_file_response(self):
+        import app.api.v1.library as lib_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "病例.pdf"
+            file_path.write_bytes(b"%PDF-1.4")
+            with patch("app.api.v1.library.get_file_or_raise", return_value={
+                "file_id": "f1",
+                "stored_path": str(file_path),
+                "original_name": "病例.pdf",
+            }):
+                response = lib_mod.download_file(
+                    file_id="f1",
+                    inline=True,
+                    conn=_mock_conn(),
+                    user_id="u1",
+                    is_admin=False,
+                )
+
+        self.assertEqual(response.media_type, "application/pdf")
+        self.assertIn("inline;", response.headers.get("content-disposition", ""))
+        self.assertIn("filename*=", response.headers.get("content-disposition", ""))
+
+    def test_download_file_uses_storage_key_suffix_when_name_missing(self):
+        import app.api.v1.library as lib_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "fallback.pdf"
+            file_path.write_bytes(b"%PDF-1.4")
+            with patch("app.api.v1.library.get_file_or_raise", return_value={
+                "file_id": "f1",
+                "stored_path": None,
+                "storage_key": "uploads/fallback.pdf",
+                "original_name": None,
+            }), patch("app.api.v1.library.require_local_path", return_value=file_path):
+                response = lib_mod.download_file(
+                    file_id="f1",
+                    inline=False,
+                    conn=_mock_conn(),
+                    user_id="u1",
+                    is_admin=False,
+                )
+
+        self.assertEqual(response.media_type, "application/pdf")
+        self.assertIn('filename="fallback.pdf"', response.headers.get("content-disposition", ""))
+
+    def test_download_file_missing_on_disk_returns_file_missing(self):
+        import app.api.v1.library as lib_mod
+
+        with patch("app.api.v1.library.get_file_or_raise", return_value={
+            "file_id": "f1",
+            "stored_path": None,
+            "storage_key": "uploads/missing.pdf",
+            "original_name": None,
+        }), patch("app.api.v1.library.require_local_path", return_value=Path("/tmp/definitely-missing.pdf")):
+            with self.assertRaises(lib_mod.HTTPException) as ctx:
+                lib_mod.download_file(
+                    file_id="f1",
+                    inline=False,
+                    conn=_mock_conn(),
+                    user_id="u1",
+                    is_admin=False,
+                )
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(ctx.exception.detail, "FILE_MISSING")
+
+    def test_download_file_invalid_storage_key_returns_file_missing(self):
+        import app.api.v1.library as lib_mod
+        from app.core.storage import StorageKeyError
+
+        with patch("app.api.v1.library.get_file_or_raise", return_value={
+            "file_id": "f1",
+            "stored_path": None,
+            "storage_key": "../escape.pdf",
+            "original_name": None,
+        }), patch("app.api.v1.library.require_local_path", side_effect=StorageKeyError("STORAGE_KEY_PATH_TRAVERSAL")), patch("app.api.v1.library.logger") as mock_logger:
+            with self.assertRaises(lib_mod.HTTPException) as ctx:
+                lib_mod.download_file(
+                    file_id="f1",
+                    inline=False,
+                    conn=_mock_conn(),
+                    user_id="u1",
+                    is_admin=False,
+                )
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(ctx.exception.detail, "FILE_MISSING")
+        mock_logger.warning.assert_called_once()
+
+    def test_text_preview_returns_envelope(self):
+        import app.api.v1.library as lib_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "notes.md"
+            file_path.write_text("# 标题\n\n第二行", encoding="utf-8")
+            with patch("app.api.v1.library.get_file_or_raise", return_value={
+                "file_id": "f1",
+                "stored_path": str(file_path),
+                "original_name": "notes.md",
+            }):
+                payload = lib_mod.get_file_text_preview(
+                    file_id="f1",
+                    conn=_mock_conn(),
+                    user_id="u1",
+                    is_admin=False,
+                )
+
+        self.assertTrue(payload["success"])
+        self.assertEqual(payload["data"]["file_id"], "f1")
+        self.assertEqual(payload["data"]["content_type"], "text/markdown")
+        self.assertIn("标题", payload["data"]["content"])
+        self.assertFalse(payload["data"]["truncated"])
+
+    def test_text_preview_rejects_unsupported_binary_types(self):
+        import app.api.v1.library as lib_mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            file_path = Path(tmpdir) / "report.docx"
+            file_path.write_bytes(b"PK\x03\x04")
+            with patch("app.api.v1.library.get_file_or_raise", return_value={
+                "file_id": "f1",
+                "stored_path": str(file_path),
+                "original_name": "report.docx",
+            }):
+                with self.assertRaises(lib_mod.HTTPException) as ctx:
+                    lib_mod.get_file_text_preview(
+                        file_id="f1",
+                        conn=_mock_conn(),
+                        user_id="u1",
+                        is_admin=False,
+                    )
+
+        self.assertEqual(ctx.exception.status_code, 415)
 
 
 # ─── Visibility WHERE builder ────────────────────────────────────────
@@ -116,14 +277,15 @@ class TestVisibilityWhere(unittest.TestCase):
 class TestListLibraryFiles(unittest.TestCase):
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_default_excludes_deleted(self, mock_one, mock_all):
+    def test_default_shows_active_only(self, mock_one, mock_all):
         conn = _mock_conn()
         mock_one.return_value = {"total": 0}
         mock_all.return_value = []
 
         result = list_library_files(conn, user_id="u1")
         sql_call = mock_one.call_args[0][1]
-        self.assertIn("lifecycle_status != 'deleted'", sql_call)
+        self.assertIn("COALESCE(f.source_channel, '') <> 'sentinel'", sql_call)
+        self.assertIn("f.lifecycle_status = 'active'", sql_call)
         self.assertEqual(result["total"], 0)
         self.assertEqual(result["items"], [])
 
@@ -186,7 +348,19 @@ class TestListLibraryFiles(unittest.TestCase):
         list_library_files(conn, user_id="u1", lifecycle_status="archived")
         sql = mock_one.call_args[0][1]
         self.assertIn("f.lifecycle_status = %s", sql)
-        self.assertNotIn("lifecycle_status != 'deleted'", sql)
+        self.assertNotIn("f.lifecycle_status = 'active'", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_lifecycle_status_all_disables_default_filter(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", lifecycle_status="all")
+        sql = mock_one.call_args[0][1]
+        self.assertNotIn("f.lifecycle_status = 'active'", sql)
+        self.assertNotIn("f.lifecycle_status = %s", sql)
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
@@ -231,6 +405,34 @@ class TestListLibraryFiles(unittest.TestCase):
         self.assertEqual(item["file_id"], "f1")
         self.assertTrue(item["is_searchable"])
         self.assertIn("graph_status", item)
+        self.assertIn("stored_file_exists", item)
+        self.assertIn("storage_backend", item)
+        self.assertIn("storage_key", item)
+        self.assertIn("storage_status", item)
+        self.assertIsNone(item["stored_file_exists"])
+
+    @patch(f"{_FILE_SVC}._probe_stored_file")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_result_shape_does_not_probe_disk_in_list_view(self, mock_one, mock_all, mock_probe):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 1}
+        mock_all.return_value = [{
+            "file_id": "f1", "original_name": "test.pdf",
+            "file_size_bytes": 1024, "visibility_scope": "user",
+            "owner_user_id": "u1", "folder_id": None,
+            "source_channel": "library_upload",
+            "lifecycle_status": "active", "created_at": "2026-01-01",
+            "doc_id": "d1", "parse_status": "success",
+            "index_status": "success", "is_searchable": True,
+            "graph_status": None,
+        }]
+
+        result = list_library_files(conn, user_id="u1")
+
+        self.assertIsNone(result["items"][0]["stored_file_exists"])
+        self.assertIsNone(result["items"][0]["stored_file_error"])
+        mock_probe.assert_not_called()
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
@@ -269,6 +471,316 @@ class TestListLibraryFiles(unittest.TestCase):
         self.assertIn("f.source_channel = 'chat_artifact'", sql)
 
 
+class TestDuplicateFileGroups(unittest.TestCase):
+    @patch(f"{_FILE_SVC}._stored_file_exists")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    def test_list_duplicate_groups_recommends_best_keeper(self, mock_all, mock_exists):
+        conn = _mock_conn()
+        mock_all.return_value = [
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-searchable",
+                "original_name": "病例A.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T10:00:00Z",
+                "source_channel": "legacy",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/a.pdf",
+                "doc_id": "d1",
+                "index_status": "success",
+                "is_searchable": True,
+                "skill_count": 1,
+                "chat_count": 0,
+                "review_count": 0,
+            },
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-older",
+                "original_name": "病例A（旧）.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T09:00:00Z",
+                "source_channel": "legacy",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/b.pdf",
+                "doc_id": None,
+                "index_status": "pending",
+                "is_searchable": False,
+                "skill_count": 0,
+                "chat_count": 1,
+                "review_count": 0,
+            },
+        ]
+        mock_exists.side_effect = lambda row: row.get("stored_path") == "/uploads/a.pdf"
+
+        result = list_duplicate_file_groups(conn, user_id="u1")
+
+        self.assertEqual(result["total_groups"], 1)
+        self.assertEqual(result["total_duplicate_extras"], 1)
+        group = result["groups"][0]
+        self.assertEqual(group["keeper_file_id"], "f-searchable")
+        self.assertEqual(group["files"][0]["file_id"], "f-searchable")
+        self.assertTrue(group["files"][0]["recommended_keep"])
+        sql = mock_all.call_args[0][1]
+        self.assertIn("f.lifecycle_status = 'active'", sql)
+        self.assertIn("HAVING COUNT(1) > 1", sql)
+
+    @patch(f"{_FILE_SVC}._stored_file_exists", return_value=True)
+    @patch(f"{_FILE_SVC}.execute")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    def test_archive_duplicate_groups_archives_non_keeper(self, mock_all, mock_execute, _mock_exists):
+        conn = _mock_conn()
+        mock_all.return_value = [
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-keep",
+                "original_name": "病例A.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T10:00:00Z",
+                "source_channel": "library_upload",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/a.pdf",
+                "doc_id": "d1",
+                "index_status": "success",
+                "is_searchable": True,
+                "skill_count": 0,
+                "chat_count": 0,
+                "review_count": 0,
+            },
+            {
+                "file_sha256": "sha-1",
+                "file_id": "f-archive",
+                "original_name": "病例A-重复.pdf",
+                "file_size_bytes": 1024,
+                "created_at": "2026-04-14T09:00:00Z",
+                "source_channel": "legacy",
+                "visibility_scope": "user",
+                "owner_user_id": "u1",
+                "folder_id": None,
+                "folder_name": "根目录",
+                "stored_path": "/uploads/b.pdf",
+                "doc_id": None,
+                "index_status": "pending",
+                "is_searchable": False,
+                "skill_count": 0,
+                "chat_count": 0,
+                "review_count": 0,
+            },
+        ]
+
+        result = archive_duplicate_file_groups(conn, user_id="u1")
+
+        self.assertEqual(result["group_count"], 1)
+        self.assertEqual(result["archived_count"], 1)
+        self.assertEqual(result["archived_files"][0]["file_id"], "f-archive")
+        mock_execute.assert_called_once_with(
+            conn,
+            "UPDATE files SET lifecycle_status = 'archived' WHERE file_id = %s AND lifecycle_status = 'active'",
+            ("f-archive",),
+        )
+        conn.commit.assert_called_once()
+
+
+class TestStorageIntegrityAdminAPI(unittest.TestCase):
+    def test_member_cannot_access_storage_integrity_overview(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.get("/api/v1/library/storage-integrity")
+
+        self.assertEqual(resp.status_code, 403)
+
+    @patch("app.api.v1.library.get_storage_integrity_overview")
+    def test_admin_can_fetch_storage_integrity_overview(self, mock_overview):
+        mock_overview.return_value = {
+            "summary": {
+                "active_local_files": 10,
+                "available_files": 8,
+                "missing_files": 1,
+                "unknown_files": 1,
+                "virtual_files": 2,
+            },
+            "latest_scan": {"scan_run_id": "scan-1"},
+            "recent_runs": [],
+            "baseline_scan": None,
+        }
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.get("/api/v1/library/storage-integrity")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["data"]["summary"]["missing_files"], 1)
+        mock_overview.assert_called_once()
+
+    @patch("app.api.v1.library.scan_storage_integrity")
+    def test_admin_can_run_storage_integrity_scan(self, mock_scan):
+        mock_scan.return_value = {
+            "scan_mode": "pre_cutover",
+            "missing_count": 0,
+            "newly_missing_count": 0,
+            "notes": {"phase": "baseline", "allowed_residual_missing": 0},
+        }
+        conn = _mock_conn()
+        app = _make_library_app(user=_ADMIN_USER, conn=conn)
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={
+                "scan_mode": "pre_cutover",
+                "phase": "baseline",
+                "notes": {"ui_source": "library"},
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["data"]["notes"]["phase"], "baseline")
+        mock_scan.assert_called_once_with(
+            conn,
+            scan_mode="pre_cutover",
+            notes={
+                "ui_source": "library",
+                "phase": "baseline",
+            },
+            recent_grace_minutes=5,
+        )
+        conn.commit.assert_called_once()
+
+    @patch("app.api.v1.library.scan_storage_integrity")
+    def test_scan_returns_409_when_storage_maintenance_lock_is_busy(self, mock_scan):
+        from app.core.advisory_locks import StorageMaintenanceLocked
+
+        mock_scan.side_effect = StorageMaintenanceLocked("storage maintenance already running")
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={"scan_mode": "manual"},
+        )
+
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json()["detail"], "storage maintenance already running")
+
+    def test_scan_rejects_phase_without_pre_cutover(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={"scan_mode": "manual", "phase": "baseline"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "SCAN_PHASE_REQUIRES_PRE_CUTOVER_MODE")
+
+    def test_pre_cutover_scan_requires_phase(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={"scan_mode": "pre_cutover"},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "PRE_CUTOVER_SCAN_REQUIRES_PHASE")
+
+    def test_scan_rejects_unsupported_note_keys(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={"scan_mode": "manual", "notes": {"operator": "codex"}},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "UNSUPPORTED_SCAN_NOTE_KEYS")
+
+    def test_scan_rejects_invalid_recent_grace_minutes(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={"scan_mode": "manual", "recent_grace_minutes": -1},
+        )
+
+        self.assertEqual(resp.status_code, 422)
+
+    def test_scan_rejects_invalid_ui_source_note(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/scan",
+            json={"scan_mode": "manual", "notes": {"ui_source": ""}},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "INVALID_SCAN_UI_SOURCE")
+
+    @patch("app.api.v1.library.archive_strict_incompatible_files")
+    def test_admin_can_archive_strict_incompatible_rows(self, mock_archive):
+        mock_archive.return_value = {
+            "archived_count": 2,
+            "reason_counts": {"missing_storage_key": 1, "stale_storage_key": 1},
+            "archived_files_sample": [{"file_id": "f1", "reason": "missing_storage_key"}],
+            "archived_at": "2026-04-15T00:10:00+00:00",
+        }
+        conn = _mock_conn()
+        app = _make_library_app(user=_ADMIN_USER, conn=conn)
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/archive-strict-incompatible",
+            json={"confirm": True},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["data"]["archived_count"], 2)
+        mock_archive.assert_called_once_with(conn, sample_limit=20)
+        conn.commit.assert_called_once()
+
+    @patch("app.api.v1.library.archive_strict_incompatible_files")
+    def test_archive_strict_incompatible_returns_409_when_storage_maintenance_lock_is_busy(self, mock_archive):
+        from app.core.advisory_locks import StorageMaintenanceLocked
+
+        mock_archive.side_effect = StorageMaintenanceLocked("storage maintenance already running")
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/archive-strict-incompatible",
+            json={"confirm": True},
+        )
+
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.json()["detail"], "storage maintenance already running")
+
+    def test_archive_strict_incompatible_requires_confirm(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        resp = client.post(
+            "/api/v1/library/storage-integrity/archive-strict-incompatible",
+            json={"confirm": False},
+        )
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"], "ARCHIVE_STRICT_INCOMPATIBLE_REQUIRES_CONFIRM")
+
+
 # ─── Get file ────────────────────────────────────────────────────────
 
 
@@ -285,6 +797,21 @@ class TestGetFileOrRaise(unittest.TestCase):
         mock_one.return_value = {"file_id": "f1", "original_name": "test.pdf"}
         result = get_file_or_raise(_mock_conn(), file_id="f1", user_id="u1")
         self.assertEqual(result["file_id"], "f1")
+        self.assertIn("COALESCE(f.source_channel, '') <> 'sentinel'", mock_one.call_args[0][1])
+
+    @patch("app.services.library_file_service.resolve_file_reference_path", side_effect=OSError("probe failed"))
+    def test_serialize_library_file_row_marks_probe_failures_explicitly(self, mock_resolve):
+        row = _serialize_library_file_row(
+            _user_file(
+                original_name="a.pdf",
+                stored_path="/tmp/a.pdf",
+                storage_backend="local",
+                storage_key="uploads/a.pdf",
+                storage_status="unknown",
+            )
+        )
+        self.assertFalse(row["stored_file_exists"])
+        self.assertEqual(row["stored_file_error"], "FILE_PROBE_FAILED")
 
 
 # ─── Patch file ──────────────────────────────────────────────────────

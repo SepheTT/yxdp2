@@ -90,7 +90,8 @@ class TestRunSkillTool(unittest.TestCase):
     @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
-    def test_run_skill_by_name_success(self, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_run_skill_by_name_success(self, mock_run_skill_sync, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, mock_conn = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
@@ -107,8 +108,17 @@ class TestRunSkillTool(unittest.TestCase):
                 "runtime_mode": "default",
                 "bundle_root_path": None,
             },
-            None,  # bundle_root_path lookup in _build_file_role_context
+            None,  # auth_service.get_user_by_id
+            None,  # auth_service/review_access lookup
+            None,  # existing general_runs row lookup
         ]
+        mock_run_skill_sync.return_value = {
+            "output": "[mock] General task response for: hello world",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-1",
+        }
 
         result = json.loads(execute_run_skill(
             {"skill_name": "测试", "input_text": "hello world"},
@@ -151,7 +161,8 @@ class TestRunSkillTool(unittest.TestCase):
     @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
-    def test_auto_match(self, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_auto_match(self, mock_run_skill_sync, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, _ = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
@@ -170,8 +181,17 @@ class TestRunSkillTool(unittest.TestCase):
                     "runtime_mode": "default",
                     "bundle_root_path": None,
                 },
-                None,  # bundle_root_path lookup
+                None,  # auth_service.get_user_by_id
+                None,  # auth_service/review_access lookup
+                None,  # existing general_runs row lookup
             ]
+            mock_run_skill_sync.return_value = {
+                "output": "[mock] General task response for: 帮我总结一下",
+                "runtime_mode": "default",
+                "artifacts": [],
+                "warnings": [],
+                "run_id": "run-auto",
+            }
 
             result = json.loads(execute_run_skill(
                 {"input_text": "帮我总结一下"},
@@ -180,13 +200,116 @@ class TestRunSkillTool(unittest.TestCase):
             self.assertEqual(result["skill_name"], "自动匹配技能")
             mock_resolve.assert_called_once()
 
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
+    @patch(f"{_DB}.fetch_one")
+    @patch(f"{_DB}.execute")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_default_skill_id_is_used_deterministically(
+        self,
+        mock_run_skill_sync,
+        mock_execute,
+        mock_fetch_one,
+        mock_fetch_all,
+        mock_get_conn,
+    ):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"installed_version_id": None, "pin_version": False},
+            {
+                "skill_version_id": "sv-default",
+                "skill_id": "sk-default",
+                "logic_notes": "Default prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+                "runtime_mode": "default",
+                "bundle_root_path": None,
+            },
+            None,
+            None,
+            None,
+        ]
+        mock_run_skill_sync.return_value = {
+            "output": "[mock] default skill response",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-default",
+        }
+
+        with patch("app.llm.chat_tools._resolve_skill_by_id", return_value={"skill_id": "sk-default", "skill_name": "默认技能"}) as mock_resolve_by_id, \
+             patch("app.services.general_task_service.resolve_general_skill") as mock_auto_match:
+            result = json.loads(execute_run_skill(
+                {"input_text": "帮我处理这个请求"},
+                context={"user_id": "u3", "default_skill_id": "sk-default"},
+            ))
+
+        self.assertEqual(result["skill_name"], "默认技能")
+        mock_resolve_by_id.assert_called_once()
+        mock_auto_match.assert_not_called()
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
+    @patch(f"{_DB}.fetch_one")
+    @patch(f"{_DB}.execute")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_default_skill_falls_back_to_auto_match_when_unavailable(
+        self,
+        mock_run_skill_sync,
+        mock_execute,
+        mock_fetch_one,
+        mock_fetch_all,
+        mock_get_conn,
+    ):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-auto", "skill_name": "自动匹配技能"},
+            {"installed_version_id": None, "pin_version": False},
+            {
+                "skill_version_id": "sv-auto",
+                "skill_id": "sk-auto",
+                "logic_notes": "Auto prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+                "runtime_mode": "default",
+                "bundle_root_path": None,
+            },
+            None,
+            None,
+            None,
+        ]
+        mock_run_skill_sync.return_value = {
+            "output": "[mock] auto skill response",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-auto-fallback",
+        }
+
+        with patch("app.llm.chat_tools._resolve_skill_by_id", return_value=None) as mock_resolve_by_id, \
+             patch("app.services.general_task_service.resolve_general_skill", return_value=("sk-auto", "auto_keyword")) as mock_auto_match:
+            result = json.loads(execute_run_skill(
+                {"input_text": "帮我自动匹配"},
+                context={"user_id": "u4", "default_skill_id": "sk-missing"},
+            ))
+
+        self.assertEqual(result["skill_name"], "自动匹配技能")
+        mock_resolve_by_id.assert_called_once()
+        mock_auto_match.assert_called_once()
+
     # T5: output truncation
     @patch(f"{_DB}.get_conn")
     @patch(f"{_DB}.fetch_all", return_value=[])
     @patch(f"{_DB}.fetch_one")
     @patch(f"{_DB}.execute")
-    @patch("app.services.general_task_service._call_llm_raw")
-    def test_output_truncation(self, mock_llm, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_output_truncation(self, mock_run_skill_sync, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
         cm, mock_conn = _mock_conn_ctx()
         mock_get_conn.return_value = cm
 
@@ -203,9 +326,17 @@ class TestRunSkillTool(unittest.TestCase):
                 "runtime_mode": "default",
                 "bundle_root_path": None,
             },
-            None,  # bundle_root_path lookup
+            None,  # auth_service.get_user_by_id
+            None,  # auth_service/review_access lookup
+            None,  # existing general_runs row lookup
         ]
-        mock_llm.return_value = "A" * 20000
+        mock_run_skill_sync.return_value = {
+            "output": "A" * 16000 + "\n\n[输出已截断]",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-long",
+        }
 
         result = json.loads(execute_run_skill(
             {"skill_name": "长输出", "input_text": "test"},
@@ -255,7 +386,9 @@ class TestRunSkillTool(unittest.TestCase):
                 "runtime_mode": "default",
                 "bundle_root_path": None,
             },
-            None,  # bundle_root_path lookup
+            None,  # auth_service.get_user_by_id
+            None,  # auth_service/review_access lookup
+            None,  # existing general_runs row lookup
         ]
         mock_llm.side_effect = RuntimeError("Connection refused")
 
@@ -277,7 +410,7 @@ class TestRunSkillTool(unittest.TestCase):
             {"skill_name": "test", "input_text": "hello"},
             context={"user_id": "custom-user"},
         )
-        call_args = mock_fetch_one.call_args
+        call_args = mock_fetch_one.call_args_list[0]
         params = call_args[0][2]
         self.assertIn("custom-user", params)
 
@@ -290,9 +423,49 @@ class TestRunSkillTool(unittest.TestCase):
         mock_fetch_one.return_value = None
 
         execute_run_skill({"skill_name": "test", "input_text": "hello"})
-        call_args = mock_fetch_one.call_args
+        call_args = mock_fetch_one.call_args_list[0]
         params = call_args[0][2]
         self.assertIn("system", params)
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all", return_value=[])
+    @patch(f"{_DB}.fetch_one")
+    @patch(f"{_DB}.execute")
+    @patch("app.services.general_task_service.run_skill_sync")
+    def test_run_system_skill_without_install(self, mock_run_skill_sync, mock_execute, mock_fetch_one, mock_fetch_all, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+        mock_fetch_one.side_effect = [
+            {"skill_id": "sk-system", "skill_name": "系统技能"},
+            None,  # no install row needed for system skill
+            {
+                "skill_version_id": "sv-system",
+                "skill_id": "sk-system",
+                "logic_notes": "system prompt",
+                "output_schema_json": None,
+                "clinical_intent": None,
+                "skill_md_path": None,
+                "runtime_mode": "default",
+                "bundle_root_path": None,
+            },
+            None,  # auth_service.get_user_by_id
+            None,  # auth_service/review_access lookup
+            None,  # existing general_runs row lookup
+        ]
+        mock_run_skill_sync.return_value = {
+            "output": "[mock] General task response for: hello",
+            "runtime_mode": "default",
+            "artifacts": [],
+            "warnings": [],
+            "run_id": "run-system",
+        }
+
+        result = json.loads(execute_run_skill(
+            {"skill_name": "系统技能", "input_text": "hello"},
+            context={"user_id": "u1"},
+        ))
+        self.assertEqual(result["skill_name"], "系统技能")
+        self.assertIn("[mock]", result["output"])
 
     @patch(f"{_DB}.get_conn")
     @patch(f"{_DB}.fetch_one")
@@ -395,6 +568,30 @@ class TestListSkillsRunnable(unittest.TestCase):
         self.assertIn("skill_code", skill)
         self.assertIn("category", skill)
         self.assertIn("runnable", skill)
+
+    @patch(f"{_DB}.get_conn")
+    @patch(f"{_DB}.fetch_all")
+    @patch("app.services.skill_service.list_skills")
+    def test_system_skill_runnable_without_install(self, mock_list, mock_fetch_all, mock_get_conn):
+        cm, _ = _mock_conn_ctx()
+        mock_get_conn.return_value = cm
+
+        mock_list.return_value = [
+            {"skill_id": "sk-system", "skill_name": "系统技能", "skill_code": "SYS01",
+             "skill_category": "general", "applicable_review_type": "general",
+             "execution_profile": "general_flexible"},
+        ]
+        mock_fetch_all.return_value = [
+            {"skill_id": "sk-system", "runtime_mode": "default", "runtime_status": None},
+        ]
+
+        result = json.loads(execute_list_skills(
+            {"keyword": ""},
+            context={"user_id": "u1"},
+        ))
+
+        self.assertEqual(len(result["skills"]), 1)
+        self.assertTrue(result["skills"][0]["runnable"])
 
 
 class TestExecutorSignatureCompat(unittest.TestCase):

@@ -531,6 +531,7 @@ class TestPinnedSkillTurn(unittest.TestCase):
              patch("app.api.v1.chat.utc_now_iso", return_value="2026-03-23T00:00:00Z"), \
              patch("app.api.v1.chat.fetch_all", return_value=[]), \
              patch("app.api.v1.chat.fetch_one", return_value={"max_seq": 0}), \
+             patch("app.api.v1.chat.append_tool_result_if_absent", return_value=True), \
              patch("app.services.skill_run_service.resolve_public_run_target", return_value={
                  "skill": {"skill_id": "sk1", "skill_name": "BMI计算"},
                  "version": {"runtime_mode": "default"},
@@ -563,7 +564,119 @@ class TestPinnedSkillTurn(unittest.TestCase):
 
         self.assertTrue(mock_execute.called)
         self.assertTrue(mock_conn.commit.called)
-        self.assertGreaterEqual(mock_append.call_count, 3)
+        self.assertGreaterEqual(mock_append.call_count, 2)
+        self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
+
+    def test_pinned_skill_turn_surfaces_maintenance_message(self):
+        import asyncio
+        from app.api.v1.chat import _handle_pinned_skill_turn
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.services.skill_run_service.resolve_public_run_target", return_value={
+                 "skill": {"skill_id": "sk1", "skill_name": "BMI计算"},
+                 "version": {"runtime_mode": "default"},
+                 "can_run": True,
+             }), \
+             patch("app.services.skill_run_service.validate_inputs", return_value=[]), \
+             patch("app.services.skill_run_service.build_pinned_skill_input_text", return_value="[CURRENT_USER_MESSAGE]\n帮我算一下BMI\n[/CURRENT_USER_MESSAGE]"), \
+             patch("app.services.general_task_service.run_skill_sync", side_effect=ValueError("SERVICE_UNAVAILABLE")), \
+             patch("app.api.v1.chat.append_message") as mock_append:
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_pinned_skill_turn(
+                    session_id="s1",
+                    session={"pinned_skill_id": "sk1", "pinned_inputs_json": None},
+                    user_message="帮我算一下BMI",
+                    pinned_inputs={"user_input": "身高175cm，体重70kg"},
+                    user_id="u1",
+                    is_admin=False,
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        self.assertGreaterEqual(mock_append.call_count, 1)
+        self.assertTrue(
+            any(
+                call.args[3] == "⚠️ 技能执行失败: 技能运行入口正在维护中，请稍后重试。"
+                for call in mock_append.call_args_list
+            )
+        )
+        self.assertTrue(any('"finishReason": "error"' in chunk for chunk in chunks))
+
+    def test_pinned_skill_turn_bridges_artifacts_into_tool_result(self):
+        import asyncio
+        from app.api.v1.chat import _handle_pinned_skill_turn
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+        artifact_metas = [{
+            "artifact_id": "art-1",
+            "title": "BMI 报告",
+            "content_type": "markdown",
+            "current_version": 1,
+            "editable": True,
+            "source_type": "job_run",
+        }]
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.api.v1.chat.execute"), \
+             patch("app.api.v1.chat.fetch_all", return_value=[]), \
+             patch("app.api.v1.chat.fetch_one", return_value={"max_seq": 0}), \
+             patch("app.api.v1.chat.list_general_run_events", return_value=[]), \
+             patch("app.services.skill_run_service.resolve_public_run_target", return_value={
+                 "skill": {"skill_id": "sk1", "skill_name": "BMI计算"},
+                 "version": {"runtime_mode": "default"},
+                 "can_run": True,
+             }), \
+             patch("app.services.skill_run_service.validate_inputs", return_value=[]), \
+             patch("app.services.skill_run_service.build_pinned_skill_input_text", return_value="[CURRENT_USER_MESSAGE]\n帮我算一下BMI\n[/CURRENT_USER_MESSAGE]"), \
+             patch("app.services.general_task_service.run_skill_sync", return_value={
+                 "run_id": "run-1",
+                 "output": "BMI=22.9",
+             }), \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
+                 "skill_name": "BMI计算",
+                 "output": "BMI=22.9",
+                 "output_format": "markdown",
+                 "run_id": "run-1",
+             }), \
+             patch("app.services.chat_inline_artifact_service.bridge_run_artifacts_to_session", return_value=artifact_metas) as mock_bridge, \
+             patch("app.api.v1.chat.append_tool_result_if_absent") as mock_append_tool_result, \
+             patch("app.api.v1.chat.append_message"):
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_pinned_skill_turn(
+                    session_id="s1",
+                    session={"pinned_skill_id": "sk1", "pinned_inputs_json": None},
+                    user_message="帮我算一下BMI",
+                    pinned_inputs={"user_input": "身高175cm，体重70kg"},
+                    user_id="u1",
+                    is_admin=False,
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        mock_bridge.assert_called_once()
+        bridge_kwargs = mock_bridge.call_args.kwargs
+        self.assertEqual(bridge_kwargs["session_id"], "s1")
+        self.assertEqual(bridge_kwargs["user_id"], "u1")
+        self.assertEqual(bridge_kwargs["run_id"], "run-1")
+        self.assertEqual(bridge_kwargs["skill_name"], "BMI计算")
+
+        tool_result_json = mock_append_tool_result.call_args.args[3]
+        parsed = json.loads(tool_result_json)
+        self.assertEqual(parsed["artifact_metas"], artifact_metas)
         self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
 
 

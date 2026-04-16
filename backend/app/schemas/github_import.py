@@ -58,6 +58,7 @@ class GitHubImportResult(BaseModel):
     skill_id: str
     version_id: str
     listing_id: str
+    package_id: Optional[str] = None
     source_repo: str
     source_path: str
     source_ref: str

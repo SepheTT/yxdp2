@@ -302,14 +302,17 @@ class DockerSandboxSession(SandboxSession):
     ) -> tuple[bool, str]:
         import json as _json
         script = (
+            "import sys\n"
             "from pathlib import Path\n"
             f"path = Path({_json.dumps(runtime_path)})\n"
             f"limit = {int(max_chars)}\n"
             f"offset = {max(0, int(offset))}\n"
             "if not path.exists():\n"
-            "    raise FileNotFoundError(str(path))\n"
+            "    print('ERR:NOT_FOUND', end='', file=sys.stderr)\n"
+            "    sys.exit(2)\n"
             "if path.is_dir():\n"
-            "    raise IsADirectoryError(str(path))\n"
+            "    print('ERR:IS_A_DIR', end='', file=sys.stderr)\n"
+            "    sys.exit(3)\n"
             "data = path.read_text(encoding='utf-8', errors='replace')\n"
             "print(data[offset:offset + limit], end='')\n"
         )
@@ -317,7 +320,13 @@ class DockerSandboxSession(SandboxSession):
             f"python3 - <<'PY'\n{script}\nPY",
             timeout=10,
         )
-        return (code == 0, out if code == 0 else err[:500])
+        if code == 0:
+            return True, out
+        if "ERR:NOT_FOUND" in err:
+            return False, f"file not found: {runtime_path}"
+        if "ERR:IS_A_DIR" in err:
+            return False, f"is a directory: {runtime_path}"
+        return False, err[:500]
 
     def write_text_file(
         self,
@@ -384,14 +393,17 @@ class DockerSandboxSession(SandboxSession):
     def list_directory(self, runtime_path: str, *, recursive: bool = False, max_entries: int = 200) -> tuple[bool, list[dict], str]:
         import json as _json
         script = (
+            "import sys, json\n"
             "from pathlib import Path\n"
             f"path = Path({_json.dumps(runtime_path)})\n"
             f"recursive = {bool(recursive)!r}\n"
             f"max_entries = {int(max_entries)}\n"
             "if not path.exists():\n"
-            "    raise FileNotFoundError(str(path))\n"
+            "    print('ERR:NOT_FOUND', end='', file=sys.stderr)\n"
+            "    sys.exit(2)\n"
             "if not path.is_dir():\n"
-            "    raise NotADirectoryError(str(path))\n"
+            "    print('ERR:NOT_A_DIR', end='', file=sys.stderr)\n"
+            "    sys.exit(3)\n"
             "items = []\n"
             "iterator = path.rglob('*') if recursive else path.iterdir()\n"
             "for item in iterator:\n"
@@ -399,13 +411,17 @@ class DockerSandboxSession(SandboxSession):
             "    items.append({'path': str(rel) if str(rel) else '.', 'type': 'dir' if item.is_dir() else 'file'})\n"
             "    if len(items) >= max_entries:\n"
             "        break\n"
-            "print(__import__('json').dumps(items, ensure_ascii=False), end='')\n"
+            "print(json.dumps(items, ensure_ascii=False), end='')\n"
         )
         code, out, err = self.execute_command(
             f"python3 - <<'PY'\n{script}\nPY",
             timeout=10,
         )
         if code != 0:
+            if "ERR:NOT_FOUND" in err:
+                return False, [], f"path not found: {runtime_path}"
+            if "ERR:NOT_A_DIR" in err:
+                return False, [], f"not a directory: {runtime_path}"
             return False, [], err[:500]
         try:
             import json as _json2

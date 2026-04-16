@@ -13,14 +13,19 @@ from typing import Literal
 
 from langgraph.graph import END, StateGraph
 
-from app.core.database import execute, utc_now_iso
+from app.core.database import execute, fetch_one, utc_now_iso
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.audit_persist import audit_persist
 from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
 from app.graph.nodes.bind_evidence import bind_evidence_node
 from app.graph.nodes.chunk_and_index import chunk_and_index
+from app.graph.nodes.derive_skill_views import derive_skill_views
+from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
+from app.graph.nodes.build_document_sections import build_document_sections
+from app.graph.nodes.build_extension_facts import build_extension_facts
 from app.graph.nodes.finding_postprocess import postprocess_findings
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.ingest_case import ingest_case
@@ -29,8 +34,10 @@ from app.graph.nodes.parse_pdf import parse_pdf
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
 from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
+from app.graph.nodes.run_reasoning_units import run_reasoning_units
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
+from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
 
 
 # ─── Node wrappers ───────────────────────────────────────────────────
@@ -58,6 +65,12 @@ def _check_skills_blocked(state: GraphState) -> Literal["blocked", "continue"]:
     return "continue"
 
 
+def _check_structured_facts_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
 def _node_set_blocked_ingest(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("输入校验失败，任务阻断。")
     return state
@@ -65,6 +78,11 @@ def _node_set_blocked_ingest(state: GraphState) -> GraphState:
 
 def _node_set_blocked_skills(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("缺少已发布 skill，任务阻断。")
+    return state
+
+
+def _node_set_blocked_structured_facts(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("病例结构化事实构建失败，任务阻断。")
     return state
 
 
@@ -113,12 +131,44 @@ class ReviewWorkflow:
     def _build_graph(self) -> StateGraph:
         conn = self.conn
 
+        def _raise_if_cancel_requested(state: GraphState) -> None:
+            run_id = str(state.get("run_id") or "").strip()
+            if not run_id:
+                return
+            row = fetch_one(
+                conn,
+                "SELECT cancel_requested_at FROM review_runs WHERE run_id = %s",
+                (run_id,),
+            )
+            if row and str(row.get("cancel_requested_at") or "").strip():
+                raise ReviewRunCancelled(run_id)
+
         # Create node functions with conn closure
         def node_load_skill_version(state: GraphState) -> GraphState:
             return load_skill_version(state, conn)
 
         def node_retrieve_evidence(state: GraphState) -> GraphState:
             return retrieve_evidence(state, conn)
+
+        def node_extract_clinical_facts(state: GraphState) -> GraphState:
+            next_state = extract_clinical_facts_v1(state)
+            persist_case_structured_facts_snapshot(
+                conn,
+                case_id=next_state.get("case_id") or "",
+                case_version=int(next_state.get("case_version") or 1),
+                run_id=next_state.get("run_id"),
+                patient_facts=next_state.get("patient_facts") or {},
+                clinical_facts=next_state.get("clinical_decision_facts") or {},
+                structured_status=next_state.get("structured_facts_status") or "pending",
+                error_text=next_state.get("structured_facts_error_text"),
+            )
+            return next_state
+
+        def node_build_document_sections(state: GraphState) -> GraphState:
+            return build_document_sections(state, conn)
+
+        def node_build_extension_facts(state: GraphState) -> GraphState:
+            return build_extension_facts(state)
 
         def node_finalize(state: GraphState) -> GraphState:
             self._persist_findings(state)
@@ -132,7 +182,13 @@ class ReviewWorkflow:
         timer: dict = {}
 
         def _wrap(name: str, fn):
-            return make_node_wrapper(fn, name, cb, timer)
+            wrapped = make_node_wrapper(fn, name, cb, timer)
+
+            def _wrapped_with_cancel(state: GraphState) -> GraphState:
+                _raise_if_cancel_requested(state)
+                return wrapped(state)
+
+            return _wrapped_with_cancel
 
         # Add nodes (wrapped with progress callback)
         graph.add_node("ingest_case", _wrap("ingest_case", ingest_case))
@@ -140,10 +196,16 @@ class ReviewWorkflow:
         graph.add_node("parse_pdf", _wrap("parse_pdf", parse_pdf))
         graph.add_node("chunk_and_index", _wrap("chunk_and_index", chunk_and_index))
         graph.add_node("extract_patient_facts", _wrap("extract_patient_facts", extract_patient_facts))
+        graph.add_node("extract_clinical_facts_v1", _wrap("extract_clinical_facts_v1", node_extract_clinical_facts))
         graph.add_node("load_skill_version", _wrap("load_skill_version", node_load_skill_version))
+        graph.add_node("build_document_sections", _wrap("build_document_sections", node_build_document_sections))
+        graph.add_node("build_extension_facts", _wrap("build_extension_facts", node_build_extension_facts))
+        graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
+        graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
         graph.add_node("blocked_kb", _node_set_blocked_kb)
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
+        graph.add_node("run_reasoning_units", _wrap("run_reasoning_units", run_reasoning_units))
         graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
         graph.add_node("assess_findings", _wrap("assess_findings", assess_findings_with_llm))
@@ -165,15 +227,45 @@ class ReviewWorkflow:
 
         graph.add_edge("parse_pdf", "chunk_and_index")
         graph.add_edge("chunk_and_index", "extract_patient_facts")
-        graph.add_edge("extract_patient_facts", "load_skill_version")
+        graph.add_edge("extract_patient_facts", "extract_clinical_facts_v1")
+        graph.add_conditional_edges(
+            "extract_clinical_facts_v1",
+            _check_structured_facts_blocked,
+            {"blocked": "blocked_structured_facts", "continue": "load_skill_version"},
+        )
+        graph.add_edge("blocked_structured_facts", "finalize")
 
         graph.add_conditional_edges(
             "load_skill_version",
             _check_skills_blocked,
-            {"blocked": "blocked_skills", "continue": "run_skill_reasoning"},
+            {"blocked": "blocked_skills", "continue": "build_document_sections"},
         )
         graph.add_edge("blocked_skills", "finalize")
+        graph.add_edge("build_document_sections", "build_extension_facts")
+        graph.add_edge("build_extension_facts", "derive_skill_views")
+        def _select_reasoning_engine(state: GraphState) -> str:
+            """Route reasoning based on whether any review_type uses platform mode.
 
+            Both engines are safe to run sequentially:
+            - run_reasoning_units skips non-platform review_types
+            - run_skill_reasoning skips platform_prompt review_types and review_types with no rules
+            - run_skill_reasoning appends to (not replaces) existing findings
+            """
+            meta_bundle = state.get("skill_meta_bundle") or {}
+            for rt in state.get("review_types") or []:
+                mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
+                if mode == "platform_prompt":
+                    return "platform_then_rules"
+            return "rules_only"
+
+        graph.add_conditional_edges(
+            "derive_skill_views",
+            _select_reasoning_engine,
+            {"rules_only": "run_skill_reasoning", "platform_then_rules": "run_reasoning_units"},
+        )
+
+        # Platform path: units first, then rules (rules appends, skips platform_prompt review_types)
+        graph.add_edge("run_reasoning_units", "run_skill_reasoning")
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
         graph.add_conditional_edges(
             "retrieve_evidence",
@@ -192,11 +284,6 @@ class ReviewWorkflow:
 
     def run(self, state: GraphState) -> GraphState:
         self._started_at = datetime.now(timezone.utc)
-        execute(
-            self.conn,
-            "UPDATE review_runs SET status = %s, started_at = %s WHERE run_id = %s",
-            ("running", utc_now_iso(), state["run_id"]),
-        )
 
         try:
             compiled = self._graph.compile()
@@ -259,9 +346,10 @@ class ReviewWorkflow:
                     """
                     INSERT INTO evidence_links(
                       evidence_id, finding_id, doc_title, doc_version,
-                      page_no, paragraph_id, quote_text, source_scope, retrieval_score,
+                      page_no, paragraph_id, quote_text, source_scope,
+                      source_kind, source_id, source_chunk_id, retrieval_score,
                       is_cross_domain, created_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         evidence_id,
@@ -272,6 +360,9 @@ class ReviewWorkflow:
                         evidence.get("paragraph_id"),
                         evidence.get("quote_text"),
                         evidence.get("source_scope"),
+                        evidence.get("source_kind"),
+                        evidence.get("source_id"),
+                        evidence.get("source_chunk_id"),
                         evidence.get("retrieval_score"),
                         bool(evidence.get("_cross_domain")),
                         utc_now_iso(),

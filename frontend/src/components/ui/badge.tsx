@@ -4,28 +4,28 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
 const badgeVariants = cva(
-  'inline-flex items-center justify-center rounded-[4px] border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none transition-colors overflow-hidden',
+  'inline-flex items-center justify-center rounded-full border px-[8px] py-[2px] text-badge w-fit gap-1 transition-colors',
   {
     variants: {
       variant: {
         default:
-          'border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90',
+          'border-transparent bg-[rgba(8,145,178,0.1)] text-[#0891B2]',
         secondary:
-          'border-border bg-secondary text-foreground/70 [a&]:hover:bg-secondary/90',
+          'border-transparent bg-slate-100 text-slate-600',
         destructive:
-          'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 dark:bg-destructive/60',
+          'border-transparent bg-destructive text-white',
         outline:
-          'border-border text-foreground/70 [a&]:hover:bg-[rgba(0,0,0,0.02)]',
+          'border-border text-foreground',
         success:
-          'border-success-border bg-success-bg text-success-fg',
+          'border-emerald-100 bg-emerald-50 text-emerald-700',
         warning:
-          'border-warning-border bg-warning-bg text-warning-fg',
+          'border-amber-100 bg-amber-50 text-amber-700',
         danger:
-          'border-danger-border bg-danger-bg text-danger-fg',
+          'border-rose-100 bg-rose-50 text-rose-700',
         info:
-          'border-info-border bg-info-bg text-info-fg',
+          'border-blue-100 bg-blue-50 text-blue-700',
         accent:
-          'border-purple-border bg-purple-bg text-purple-fg',
+          'border-purple-100 bg-purple-50 text-purple-700',
       },
     },
     defaultVariants: {

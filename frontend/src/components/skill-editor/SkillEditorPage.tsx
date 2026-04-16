@@ -1,14 +1,27 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Select,
   SelectContent,
@@ -19,18 +32,30 @@ import {
 import { Separator } from "@/components/ui/separator";
 import {
   getSkillDetail,
+  getSkillPackage,
   listSkillVersions,
   createSkillVersion,
   publishSkillVersion,
   updateSkillMeta,
   revalidateSkillVersion,
 } from "@/lib/api";
-import type { SkillItem, SkillVersion } from "@/lib/api";
+import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
+  applySkillScopeToDraft,
   versionToEditorDraft,
   editorDraftToPayload,
+  createEmptyEditorDraft,
 } from "./useSkillEditorState";
+import {
+  buildCanonicalSkillFields,
+  buildCanonicalVersionFields,
+} from "./canonicalFields";
+import type { StructuredDraftObject } from "./types";
+import {
+  CAPABILITY_TYPE_SUGGESTIONS,
+  createDefaultRunContract,
+} from "./types";
 import EditorHeader from "./EditorHeader";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
@@ -38,6 +63,13 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
+import { RunContractPanel } from "./RunContractPanel";
+import { LaunchContractPanel } from "./LaunchContractPanel";
+import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
+import { SkillConfigPanel } from "./SkillConfigPanel";
+import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
+import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
+import { SandboxGatePanel } from "./SandboxGatePanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -47,9 +79,34 @@ type SkillEditorPageProps = {
   backHref?: string;
 };
 
+function formatStructuredDraftSummary(
+  value: Record<string, unknown> | null | undefined,
+  preferredArrayKeys: string[],
+): string {
+  if (!value) {
+    return "未配置";
+  }
+
+  for (const key of preferredArrayKeys) {
+    const candidate = value[key];
+    if (Array.isArray(candidate)) {
+      return `${candidate.length} 项`;
+    }
+  }
+
+  const topLevelKeys = Object.keys(value);
+  if (topLevelKeys.length === 0) {
+    return "空对象";
+  }
+  return `${topLevelKeys.length} 个顶层键`;
+}
+
 // ─── Component ───────────────────────────────────────────────────────
 
 export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
+  const leaveIntentRef = useRef<"back" | "history" | null>(null);
+  const suppressNextPopStateRef = useRef(false);
+  const allowHistoryLeaveRef = useRef(false);
   const [skill, setSkill] = useState<SkillItem | null>(null);
   const [versions, setVersions] = useState<SkillVersion[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState("");
@@ -57,13 +114,28 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [revalidating, setRevalidating] = useState(false);
+  const [versionSwitchConfirmOpen, setVersionSwitchConfirmOpen] = useState(false);
+  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [skillName, setSkillName] = useState("");
+  const [skillScope, setSkillScope] = useState<"case" | "general">("case");
+  const [capabilityType, setCapabilityType] = useState("");
   const [previewValues, setPreviewValues] = useState<Record<string, string>>(
     {}
   );
+  const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
+  const [packageLoading, setPackageLoading] = useState(false);
+  const [packageError, setPackageError] = useState<string | null>(null);
+  const selectedVersionIdRef = useRef("");
+  const pendingPublishVersionIdRef = useRef<string | null>(null);
 
   const { draft, dispatch } = useSkillEditorState();
+
+  useEffect(() => {
+    selectedVersionIdRef.current = selectedVersionId;
+  }, [selectedVersionId]);
 
   const showToast = useCallback(
     (type: "success" | "error", text: string) => {
@@ -88,6 +160,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
         setSkill(skillData);
         setVersions(versionList);
         setSkillName(skillData.skill_name);
+        setSkillScope(skillData.skill_scope === "general" ? "general" : "case");
+        setCapabilityType(skillData.capability_type ?? "");
 
         const targetVersion = nextVersionId
           ? versionList.find((v) => v.skill_version_id === nextVersionId)
@@ -98,6 +172,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           dispatch({
             type: "LOAD_FROM_VERSION",
             payload: targetVersion,
+          });
+        } else {
+          setSelectedVersionId("");
+          dispatch({
+            type: "RESET_EMPTY_DRAFT_FOR_SCOPE",
+            payload: skillData?.skill_scope ?? "case",
           });
         }
       } catch (err) {
@@ -113,19 +193,84 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     void loadData();
   }, [loadData]);
 
+  const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+
+  useEffect(() => {
+    const packageId = selectedVersion?.package_id;
+    if (!packageId) {
+      setSelectedPackage(null);
+      setPackageError(null);
+      setPackageLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPackageLoading(true);
+    setPackageError(null);
+    void getSkillPackage(packageId)
+      .then((pkg) => {
+        if (cancelled) return;
+        setSelectedPackage(pkg);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectedPackage(null);
+        setPackageError(err instanceof Error ? err.message : "加载 package 详情失败");
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setPackageLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.package_id]);
+  const baselineDraft = useMemo(() => {
+    if (selectedVersion) return versionToEditorDraft(selectedVersion);
+    // Zero-version skill: compare against scope-aware empty draft
+    const empty = createEmptyEditorDraft(skillScope);
+    return {
+      ...empty,
+      run_contract: createDefaultRunContract(skillScope),
+      _rawSkillConfig: {},
+    };
+  }, [selectedVersion, skillScope]);
+  const draftForPersistence = useMemo(
+    () => applySkillScopeToDraft(draft, skillScope),
+    [draft, skillScope],
+  );
+  const hasSkillNameChange = Boolean(skill && skillName.trim() !== skill.skill_name);
+  const hasSkillScopeChange = Boolean(skill && skillScope !== (skill.skill_scope === "general" ? "general" : "case"));
+  const hasCapabilityTypeChange = Boolean(
+    skill && capabilityType.trim() !== String(skill.capability_type ?? "").trim(),
+  );
+  const hasDraftChanges = Boolean(
+    JSON.stringify(draftForPersistence) !== JSON.stringify(baselineDraft),
+  );
+  const hasMetaChanges = hasSkillNameChange || hasSkillScopeChange || hasCapabilityTypeChange;
+  const hasUnsavedDraftChanges = hasMetaChanges || hasDraftChanges;
+
   // ─── Version Switch ──────────────────────────────────────────────
 
   const handleVersionChange = useCallback(
     (versionId: string) => {
-      setSelectedVersionId(versionId);
-      const version = versions.find(
-        (v) => v.skill_version_id === versionId
-      );
-      if (version) {
-        dispatch({ type: "LOAD_FROM_VERSION", payload: version });
+      if (versionId === selectedVersionId) {
+        return;
       }
+      const version = versions.find((v) => v.skill_version_id === versionId);
+      if (!version) {
+        return;
+      }
+      if (hasUnsavedDraftChanges) {
+        setPendingVersionId(versionId);
+        setVersionSwitchConfirmOpen(true);
+        return;
+      }
+      pendingPublishVersionIdRef.current = null;
+      setSelectedVersionId(versionId);
+      dispatch({ type: "LOAD_FROM_VERSION", payload: version });
     },
-    [versions, dispatch]
+    [dispatch, hasUnsavedDraftChanges, selectedVersionId, versions]
   );
 
   // ─── Save ────────────────────────────────────────────────────────
@@ -133,37 +278,116 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const handleSave = useCallback(async () => {
     setSaving(true);
     try {
-      // Persist name change if modified
-      if (skill && skillName.trim() && skillName.trim() !== skill.skill_name) {
-        await updateSkillMeta(skillId, { skill_name: skillName.trim() });
+      let updatedMeta = false;
+      if (skill && (hasMetaChanges || hasDraftChanges)) {
+        const metaPayload: {
+          skill_name?: string;
+          skill_scope?: "case" | "general";
+          capability_type?: string | null;
+          skill_kind?: "prompt" | "package" | "workflow";
+          domain_engine?: "general" | "clinical";
+          capability_family?: string | null;
+        } = {};
+        if (skillName.trim() && skillName.trim() !== skill.skill_name) {
+          metaPayload.skill_name = skillName.trim();
+        }
+        if (skillScope !== (skill.skill_scope === "general" ? "general" : "case")) {
+          metaPayload.skill_scope = skillScope;
+        }
+        if (capabilityType.trim() !== String(skill.capability_type ?? "").trim()) {
+          metaPayload.capability_type = capabilityType.trim() || null;
+        }
+        Object.assign(
+          metaPayload,
+          buildCanonicalSkillFields({
+            executionProfile:
+              skill.execution_profile === "general_flexible"
+                ? "general_flexible"
+                : "medical_strict",
+            skillKind: skill.skill_kind === "workflow" ? "workflow" : "prompt",
+            capabilityType,
+          }),
+        );
+        if (Object.keys(metaPayload).length > 0) {
+          await updateSkillMeta(skillId, metaPayload);
+          updatedMeta = true;
+        }
       }
-      const payload = editorDraftToPayload(draft);
-      const result = await createSkillVersion(skillId, payload);
-      showToast("success", `版本已保存: ${result.version_id.slice(0, 8)}`);
-      await loadData(result.version_id);
+      if (hasDraftChanges) {
+        const payload = {
+          ...editorDraftToPayload(draftForPersistence),
+          ...buildCanonicalVersionFields({
+            executionProfile:
+              skill?.execution_profile === "general_flexible"
+                ? "general_flexible"
+                : "medical_strict",
+            runtimeMode: draftForPersistence.runtime_mode,
+            runContract: draftForPersistence.run_contract,
+            entryShellPolicy: draftForPersistence.entry_shell_policy,
+            launchContract: draftForPersistence.launch_contract,
+          }),
+        };
+        const result = await createSkillVersion(skillId, payload);
+        // Optimistically pin the freshly created version so follow-up actions
+        // like publish won't race with the async reload and send an empty body.
+        selectedVersionIdRef.current = result.version_id;
+        pendingPublishVersionIdRef.current = result.version_id;
+        setSelectedVersionId(result.version_id);
+        showToast("success", `版本已保存: ${result.version_id.slice(0, 8)}`);
+        await loadData(result.version_id);
+      } else if (updatedMeta) {
+        showToast("success", "技能元数据已保存");
+        await loadData(selectedVersionId || undefined);
+      } else {
+        showToast("success", "当前没有需要保存的改动");
+      }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "保存失败");
     } finally {
       setSaving(false);
     }
-  }, [draft, skillId, skill, skillName, showToast, loadData]);
+  }, [
+    capabilityType,
+    draftForPersistence,
+    hasDraftChanges,
+    hasMetaChanges,
+    loadData,
+    selectedVersionId,
+    showToast,
+    skill,
+    skillId,
+    skillName,
+    skillScope,
+  ]);
 
   // ─── Publish ─────────────────────────────────────────────────────
 
-  const handlePublish = useCallback(async () => {
-    if (!selectedVersionId) return;
+  const handlePublish = useCallback(async (requestedVersionId?: string) => {
+    const targetVersionId = requestedVersionId
+      || pendingPublishVersionIdRef.current
+      || selectedVersionIdRef.current
+      || selectedVersionId;
+    if (!targetVersionId) return;
     setPublishing(true);
     try {
-      const result = await publishSkillVersion(skillId, selectedVersionId);
+      const result = await publishSkillVersion(skillId, targetVersionId);
       const warnings = result.warnings ?? [];
       if (warnings.length > 0) {
         showToast("error", `发布成功，但有警告: ${warnings.join("; ")}`);
       } else {
         showToast("success", "发布成功");
       }
-      await loadData(selectedVersionId);
+      if (pendingPublishVersionIdRef.current === targetVersionId) {
+        pendingPublishVersionIdRef.current = null;
+      }
+      await loadData(targetVersionId);
     } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "发布失败");
+      const msg = err instanceof Error ? err.message : "发布失败";
+      if (msg.includes("sandbox") && msg.includes("pass")) {
+        showToast("error", "发布被拒绝：当前版本尚未通过 Sandbox 验证。请先在右侧面板运行 Sandbox 测试。");
+      } else {
+        showToast("error", msg);
+      }
     } finally {
       setPublishing(false);
     }
@@ -172,17 +396,18 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   // ─── Revalidate Runtime ───────────────────────────────────────────
 
   const handleRevalidate = useCallback(async () => {
-    if (!selectedVersionId) return;
+    const targetVersionId = selectedVersionIdRef.current || selectedVersionId;
+    if (!targetVersionId) return;
     setRevalidating(true);
     try {
-      const result = await revalidateSkillVersion(skillId, selectedVersionId);
+      const result = await revalidateSkillVersion(skillId, targetVersionId);
       showToast(
         result.runtime_status === "ready" ? "success" : "error",
         result.runtime_status === "ready"
           ? "运行时验证通过"
           : `运行时验证失败: ${result.runtime_error_text || "unknown"}`
       );
-      await loadData(selectedVersionId);
+      await loadData(targetVersionId);
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "验证失败");
     } finally {
@@ -196,10 +421,163 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     key: f.key,
     label: f.label,
   }));
+  const platformDraftSummary = useMemo(
+    () => [
+      {
+        label: "文书切分方案",
+        value: formatStructuredDraftSummary(draft.section_schema, ["sections", "semantic_roles"]),
+      },
+      {
+        label: "事实契约",
+        value: formatStructuredDraftSummary(draft.facts_contract, ["required_facts", "fact_groups", "outputs"]),
+      },
+      {
+        label: "报告模板",
+        value: formatStructuredDraftSummary(draft.report_template, ["sections", "blocks"]),
+      },
+      {
+        label: "创作元信息",
+        value: formatStructuredDraftSummary(draft.authoring_meta, ["warnings", "todos", "checkpoints"]),
+      },
+    ],
+    [draft.authoring_meta, draft.facts_contract, draft.report_template, draft.section_schema],
+  );
+  const comparisonMetrics = useMemo(() => {
+    const countArray = (obj: StructuredDraftObject, field: string): number => {
+      if (!obj) return 0;
+      const arr = (obj as Record<string, unknown>)[field];
+      return Array.isArray(arr) ? arr.length : 0;
+    };
+
+    const metrics = [
+      {
+        label: "sections",
+        current: countArray(draft.section_schema, "sections"),
+        inherited: countArray(selectedVersion?.section_schema, "sections"),
+      },
+      {
+        label: "outputs",
+        current: countArray(draft.facts_contract, "outputs"),
+        inherited: countArray(selectedVersion?.facts_contract, "outputs"),
+      },
+      {
+        label: "report sections",
+        current: countArray(draft.report_template, "sections"),
+        inherited: countArray(selectedVersion?.report_template, "sections"),
+      },
+      {
+        label: "checkpoints",
+        current: countArray(draft.authoring_meta, "checkpoints"),
+        inherited: countArray(selectedVersion?.authoring_meta, "checkpoints"),
+      },
+    ];
+
+    return metrics.map((m) => {
+      const diff = m.current - m.inherited;
+      return {
+        label: m.label,
+        value: String(m.current),
+        diff: diff !== 0 ? (diff > 0 ? `+${diff}` : String(diff)) : null,
+        changed: diff !== 0,
+      };
+    });
+  }, [draft.section_schema, draft.facts_contract, draft.report_template, draft.authoring_meta, selectedVersion]);
+
+  const draftSemanticStatus = useMemo(() => {
+    const status = (label: string, value: StructuredDraftObject) => {
+      if (value === undefined) return { label, status: "继承", icon: "\u2192", colorClass: "text-muted-foreground" };
+      if (value === null) return { label, status: "清空", icon: "\u2715", colorClass: "text-amber-500" };
+      return { label, status: "覆盖", icon: "\u270E", colorClass: "text-info-fg" };
+    };
+    return [
+      status("文书切分", draft.section_schema),
+      status("事实契约", draft.facts_contract),
+      status("报告模板", draft.report_template),
+      status("创作元信息", draft.authoring_meta),
+    ];
+  }, [draft.section_schema, draft.facts_contract, draft.report_template, draft.authoring_meta]);
 
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
-  const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+
+  function confirmVersionSwitch() {
+    if (!pendingVersionId) {
+      setVersionSwitchConfirmOpen(false);
+      return;
+    }
+    const nextVersion = versions.find((version) => version.skill_version_id === pendingVersionId);
+    setVersionSwitchConfirmOpen(false);
+    setPendingVersionId(null);
+    if (!nextVersion) {
+      return;
+    }
+    pendingPublishVersionIdRef.current = null;
+    setSelectedVersionId(nextVersion.skill_version_id);
+    dispatch({ type: "LOAD_FROM_VERSION", payload: nextVersion });
+  }
+
+  function requestLeaveEditor() {
+    if (hasUnsavedDraftChanges) {
+      leaveIntentRef.current = "back";
+      setLeaveConfirmOpen(true);
+      return;
+    }
+    leaveIntentRef.current = null;
+    window.location.href = backHref;
+  }
+
+  function confirmLeaveEditor() {
+    setLeaveConfirmOpen(false);
+    if (leaveIntentRef.current === "history") {
+      allowHistoryLeaveRef.current = true;
+      window.history.back();
+      leaveIntentRef.current = null;
+      return;
+    }
+    leaveIntentRef.current = null;
+    window.location.href = backHref;
+  }
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+    };
+  }, [hasUnsavedDraftChanges]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      if (allowHistoryLeaveRef.current) {
+        allowHistoryLeaveRef.current = false;
+        return;
+      }
+      if (suppressNextPopStateRef.current) {
+        suppressNextPopStateRef.current = false;
+        return;
+      }
+      if (!hasUnsavedDraftChanges) {
+        return;
+      }
+
+      leaveIntentRef.current = "history";
+      setLeaveConfirmOpen(true);
+      suppressNextPopStateRef.current = true;
+      window.history.go(1);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => {
+      window.removeEventListener("popstate", handlePopState);
+    };
+  }, [hasUnsavedDraftChanges]);
 
   // ─── Loading / Error States ──────────────────────────────────────
 
@@ -208,8 +586,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
-            { label: "Prompt 编辑" },
+            { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
+            { label: "提示词编辑器" },
           ]}
         />
         <Main className="flex min-h-[40vh] items-center justify-center">
@@ -224,16 +602,16 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       <>
         <Header
           breadcrumbs={[
-            { label: "Skill Studio", href: "/skill-studio" },
-            { label: "Prompt 编辑" },
+            { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
+            { label: "提示词编辑器" },
           ]}
         />
         <Main className="flex min-h-[40vh] items-center justify-center">
           <div className="space-y-2 text-center">
-            <p className="text-lg text-foreground">{error || "Skill 不存在"}</p>
-            <a href="/skills" className="text-sm text-info-fg hover:underline">
-              返回 Skill 列表
-            </a>
+            <p className="text-lg text-foreground">{error || "技能不存在"}</p>
+            <Link href={backHref} className="text-sm text-info-fg hover:underline">
+              返回上一级
+            </Link>
           </div>
         </Main>
       </>
@@ -246,32 +624,35 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
     <>
       <Header
         breadcrumbs={[
-          { label: "Skill Studio", href: "/skill-studio" },
-          { label: "Prompt 编辑" },
+          { label: "创作中心", href: hasUnsavedDraftChanges ? undefined : backHref },
+          { label: "提示词编辑器" },
         ]}
       />
       <Main fixed className="gap-6">
-        <section className="shrink-0 rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(59,130,246,0.12),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="shrink-0 rounded-[12px] border border-border-faint bg-white px-6 py-6 shadow-sm">
           <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr] xl:items-end">
             <div className="space-y-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="bg-background/70">
-                  Prompt Studio
+                <Badge variant="outline" className="bg-background">
+                  提示词编辑器
                 </Badge>
                 <Badge
                   variant={skill.execution_profile === "medical_strict" ? "destructive" : "secondary"}
-                  className="bg-background/80"
+                  className="bg-background"
                 >
                   {skill.execution_profile === "medical_strict" ? "医学" : "通用"}
                 </Badge>
-                <Badge variant="secondary" className="bg-background/80">
+                <Badge variant="secondary" className="bg-background">
                   版本 {versions.length} 个
                 </Badge>
                 {selectedVersion ? (
-                  <Badge variant="secondary" className="bg-background/80">
+                  <Badge variant="secondary" className="bg-background">
                     当前 {selectedVersion.version_label}
                   </Badge>
                 ) : null}
+                <Badge variant={hasUnsavedDraftChanges ? "warning" : "secondary"} className="bg-background">
+                  {hasUnsavedDraftChanges ? "有未保存修改 — 请先保存再发布" : "已同步"}
+                </Badge>
               </div>
 
               <div className="space-y-2">
@@ -279,13 +660,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   {skill.skill_name}
                 </h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  聚合 Prompt、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。
+                  聚合提示词、输入字段、运行时和测试预览，方便在同一个工作台里完成配置、预览和试跑。
                 </p>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   输入字段
                 </div>
@@ -296,7 +677,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   表单预览会同步读取当前 schema。
                 </div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/85 px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-border-faint bg-background px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   测试模式
                 </div>
@@ -308,7 +689,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   右侧面板可以直接试跑当前草稿。
                 </div>
               </div>
-              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
+              <div className="rounded-lg border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">
                   发布状态
                 </div>
@@ -324,7 +705,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           </div>
         </section>
 
-        <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-card shadow-sm">
+        <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-[12px] border border-border-faint bg-card shadow-sm">
           <EditorHeader
             skill={skill}
             versions={versions}
@@ -338,6 +719,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             skillName={skillName}
             onNameChange={setSkillName}
             backHref={backHref}
+            onBackClick={requestLeaveEditor}
+            hasUnsavedChanges={hasUnsavedDraftChanges}
+            isMedicalStrict={isMedicalStrict}
           />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -345,7 +729,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
               <div className="p-4">
                 <Tabs defaultValue="prompt" className="w-full">
                   <TabsList className="w-full justify-start">
-                    <TabsTrigger value="prompt">Prompt</TabsTrigger>
+                    <TabsTrigger value="prompt">提示词</TabsTrigger>
+                    <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
                     <TabsTrigger value="resources">资源</TabsTrigger>
@@ -366,7 +751,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         <Textarea
                           className="resize-none text-sm"
                           rows={2}
-                          placeholder="描述此 Skill 的临床用途..."
+                          placeholder="描述此技能的临床用途..."
                           value={draft.clinical_intent ?? ""}
                           onChange={(e) =>
                             dispatch({
@@ -376,6 +761,26 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           }
                         />
                       </div>
+                      <Card className="border-dashed">
+                        <CardHeader className="py-3">
+                          <CardTitle className="text-sm">病历平台草稿摘要</CardTitle>
+                        </CardHeader>
+                        <CardContent className="grid gap-3 md:grid-cols-2">
+                          {platformDraftSummary.map((item) => (
+                            <div
+                              key={item.label}
+                              className="rounded-xl border border-border-faint bg-secondary px-3 py-3"
+                            >
+                              <div className="text-xs font-medium text-muted-foreground">
+                                {item.label}
+                              </div>
+                              <div className="mt-1 text-sm font-medium text-foreground">
+                                {item.value}
+                              </div>
+                            </div>
+                          ))}
+                        </CardContent>
+                      </Card>
                       <Separator />
                       <PromptEditor
                         value={draft.prompt_template}
@@ -392,6 +797,33 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       fields={draft.input_schema}
                       onChange={(fields) =>
                         dispatch({ type: "SET_SCHEMA", payload: fields })
+                      }
+                    />
+                  </TabsContent>
+
+                  <TabsContent value="authoring" className="mt-4">
+                    <PlatformAuthoringPanel
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
+                      inheritedValues={{
+                        sectionSchema: selectedVersion?.section_schema,
+                        factsContract: selectedVersion?.facts_contract,
+                        reportTemplate: selectedVersion?.report_template,
+                        authoringMeta: selectedVersion?.authoring_meta,
+                      }}
+                      onSectionSchemaChange={(value) =>
+                        dispatch({ type: "SET_SECTION_SCHEMA", payload: value })
+                      }
+                      onFactsContractChange={(value) =>
+                        dispatch({ type: "SET_FACTS_CONTRACT", payload: value })
+                      }
+                      onReportTemplateChange={(value) =>
+                        dispatch({ type: "SET_REPORT_TEMPLATE", payload: value })
+                      }
+                      onAuthoringMetaChange={(value) =>
+                        dispatch({ type: "SET_AUTHORING_META", payload: value })
                       }
                     />
                   </TabsContent>
@@ -421,7 +853,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                               onValueChange={(val) =>
                                 dispatch({
                                   type: "SET_RUNTIME_MODE",
-                                  payload: val as "default" | "deep_agent",
+                                  payload: val as "default" | "deep_agent" | "workflow",
                                 })
                               }
                             >
@@ -591,6 +1023,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <SkillResourcePanel
                       skillId={skillId}
                       executionProfile={skill?.execution_profile}
+                      dataSourceActive={
+                        draft.required_assets.includes("data_source")
+                        || draft.run_contract.needs_data_source
+                      }
                       showToast={showToast}
                     />
                   </TabsContent>
@@ -617,6 +1053,194 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
                 <Card>
                   <CardHeader className="py-3">
+                    <CardTitle className="text-sm">技能基础信息</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="editor-skill-scope" className="text-xs font-medium text-muted-foreground">
+                        技能范围
+                      </Label>
+                      <Select
+                        value={skillScope}
+                        onValueChange={(value) => {
+                          const nextScope = value as "case" | "general";
+                          setSkillScope(nextScope);
+                          dispatch({ type: "APPLY_SKILL_SCOPE_RULES", payload: nextScope });
+                        }}
+                      >
+                        <SelectTrigger id="editor-skill-scope" className="text-sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="case">病例</SelectItem>
+                          <SelectItem value="general">通用</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="editor-capability-type" className="text-xs font-medium text-muted-foreground">
+                        能力类型
+                      </Label>
+                      <Input
+                        id="editor-capability-type"
+                        value={capabilityType}
+                        onChange={(e) => setCapabilityType(e.target.value)}
+                        list="editor-capability-type-options"
+                        placeholder="例如 chart_qc"
+                      />
+                      <datalist id="editor-capability-type-options">
+                        {CAPABILITY_TYPE_SUGGESTIONS.map((item) => (
+                          <option key={item} value={item} />
+                        ))}
+                      </datalist>
+                      <p className="text-xs text-muted-foreground">
+                        可自由输入，建议优先复用现有能力类型：`chart_qc`、`medication_analysis`、`directory_query`。
+                      </p>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">运行配置</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <RunContractPanel
+                      value={draft.run_contract}
+                      skillScope={skillScope}
+                      onChange={(updated) => dispatch({ type: "SET_RUN_CONTRACT", payload: updated })}
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">启动入口</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <LaunchContractPanel
+                      value={draft.launch_contract}
+                      skillScope={skillScope}
+                      runtimeMode={draft.runtime_mode}
+                      onChange={(updated) => dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })}
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">入口壳策略</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <EntryShellPolicyPanel
+                      value={draft.entry_shell_policy}
+                      skillScope={skillScope}
+                      runtimeMode={draft.runtime_mode}
+                      launchContract={draft.launch_contract}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_ENTRY_SHELL_POLICY", payload: updated })
+                      }
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <CardTitle className="text-sm">技能配置</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <SkillConfigPanel
+                      skillScope={skillScope}
+                      requiredCaseViews={draft.required_case_views}
+                      requiredAssets={draft.required_assets}
+                      derivedViews={draft.derived_views}
+                      onRequiredCaseViewsChange={(value) =>
+                        dispatch({ type: "SET_REQUIRED_CASE_VIEWS", payload: value })
+                      }
+                      onRequiredAssetsChange={(value) =>
+                        dispatch({ type: "SET_REQUIRED_ASSETS", payload: value })
+                      }
+                      onDerivedViewsChange={(value) =>
+                        dispatch({ type: "SET_DERIVED_VIEWS", payload: value })
+                      }
+                      saving={saving}
+                    />
+                  </CardContent>
+                </Card>
+
+                <SkillPackageInfoCard
+                  packageId={selectedVersion?.package_id}
+                  packageData={selectedPackage}
+                  loading={packageLoading}
+                  error={packageError}
+                />
+
+                <Card>
+                  <CardHeader className="py-3">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-sm">版本对比</CardTitle>
+                      <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => setComparisonOpen(!comparisonOpen)}>
+                        {comparisonOpen ? "收起" : "展开"}
+                      </Button>
+                    </div>
+                  </CardHeader>
+                  {comparisonOpen && (
+                    <CardContent className="space-y-2 text-xs">
+                      <div className="text-muted-foreground">
+                        对比基线: {selectedVersion?.version_label ?? "无"}
+                        {selectedVersion?.is_published && <Badge variant="default" className="ml-1 text-[9px]">published</Badge>}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {comparisonMetrics.map((m) => (
+                          <div key={m.label} className="rounded border px-2 py-1.5">
+                            <div className="text-muted-foreground">{m.label}</div>
+                            <div className={`font-medium ${m.changed ? "text-info-fg" : ""}`}>
+                              {m.value}
+                              {m.diff && <span className="ml-1 text-[10px]">({m.diff})</span>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="space-y-1">
+                        {draftSemanticStatus.map((s) => (
+                          <div key={s.label} className="flex items-center gap-2 text-[11px]">
+                            <span className={s.colorClass}>{s.icon}</span>
+                            <span>{s.label}: {s.status}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </CardContent>
+                  )}
+                </Card>
+
+                {isMedicalStrict && selectedVersionId && (
+                  <>
+                    <Separator />
+                    <SandboxGatePanel
+                      skillVersionId={selectedVersionId}
+                      showToast={showToast}
+                    />
+                  </>
+                )}
+
+                <Separator />
+
+                <Card>
+                  <CardHeader className="py-3">
                     <CardTitle className="text-sm">测试运行</CardTitle>
                   </CardHeader>
                   <CardContent>
@@ -627,7 +1251,17 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       skillId={skillId}
                       skillVersionId={selectedVersionId}
                       runtimeMode={draft.runtime_mode ?? "default"}
+                      executionProtocol={
+                        (draft.execution_protocol === "tool_runtime_v1"
+                          ? "tool_runtime_v1"
+                          : "code_block_v1")
+                      }
                       agentPolicyText={draft.agent_policy_text}
+                      capabilityType={capabilityType}
+                      sectionSchema={draft.section_schema}
+                      factsContract={draft.facts_contract}
+                      reportTemplate={draft.report_template}
+                      authoringMeta={draft.authoring_meta}
                       runtimeStatus={selectedVersion?.runtime_status}
                       runtimeErrorText={selectedVersion?.runtime_error_text}
                     />
@@ -660,6 +1294,50 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           </div>
         </section>
       </Main>
+      <AlertDialog
+        open={versionSwitchConfirmOpen}
+        onOpenChange={(open) => {
+          setVersionSwitchConfirmOpen(open);
+          if (!open) {
+            setPendingVersionId(null);
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>切换版本会丢失当前未保存的提示词修改</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前编辑区里还有未保存的提示词、字段或运行时修改。继续切换版本后，这些改动会被放弃。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在当前版本</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmVersionSwitch}>放弃修改并切换</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={leaveConfirmOpen}
+        onOpenChange={(open) => {
+          setLeaveConfirmOpen(open);
+          if (!open) {
+            leaveIntentRef.current = null;
+          }
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>离开编辑器会丢失当前未保存的提示词修改</AlertDialogTitle>
+            <AlertDialogDescription>
+              当前编辑区里还有未保存的提示词、字段或运行时修改。如果现在离开，这些内容不会自动保留。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>继续留在这里</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmLeaveEditor}>放弃修改并离开</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

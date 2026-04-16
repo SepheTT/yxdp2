@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   Globe,
@@ -23,12 +24,14 @@ import {
   updateMarketListing,
 } from "@/lib/api";
 import { publishStatusBadgeVariant, trustBadgeVariant } from "@/lib/badge-styles";
+import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
   DialogContent,
@@ -72,20 +75,64 @@ function MetricCard({
         "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
-          : "border-border/70 bg-background/80",
+          : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-xs font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="text-badge font-medium tracking-wide text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-xs leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
     </div>
   );
+}
+
+function canonicalBadges(item: {
+  skill_kind?: string | null;
+  domain_engine?: string | null;
+  runtime_adapter?: string | null;
+  capability_family?: string | null;
+}): string[] {
+  return [
+    item.skill_kind ? `kind:${item.skill_kind}` : null,
+    item.domain_engine ? `domain:${item.domain_engine}` : null,
+    item.runtime_adapter ? `runtime:${item.runtime_adapter}` : null,
+    item.capability_family ? `family:${item.capability_family}` : null,
+  ].filter((value): value is string => Boolean(value));
+}
+
+function packageSourceLabel(sourceType?: string | null): string | null {
+  const value = String(sourceType ?? "").trim().toLowerCase();
+  if (!value) {
+    return null;
+  }
+  switch (value) {
+    case "github":
+      return "GitHub";
+    case "upload_file":
+      return "上传文件";
+    case "studio":
+      return "Studio";
+    case "api":
+      return "API";
+    default:
+      return sourceType ?? null;
+  }
 }
 
 export default function AdminMarketPage(): JSX.Element {
   const [listings, setListings] = useState<MarketListing[]>([]);
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [lastRefreshResult, setLastRefreshResult] = useState<{
+    listingId: string;
+    listingName: string;
+    skillId: string;
+    sourceRef?: string;
+    packageId?: string | null;
+    runtimeMode?: string;
+    executionProtocol?: string;
+    postCommitError?: string;
+    missingDependencies?: string[];
+  } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -195,6 +242,9 @@ export default function AdminMarketPage(): JSX.Element {
 
   function showRefreshMessage(result: {
     source_ref?: string;
+    package_id?: string | null;
+    runtime_mode?: string;
+    execution_protocol?: string;
     post_commit_error?: string;
     missing_dependencies?: string[];
   }): void {
@@ -211,9 +261,20 @@ export default function AdminMarketPage(): JSX.Element {
     }
   }
 
-  async function handleRefresh(listingId: string): Promise<void> {
+  async function handleRefresh(record: MarketListing): Promise<void> {
     try {
-      const result = await refreshListing(listingId);
+      const result = await refreshListing(record.listing_id);
+      setLastRefreshResult({
+        listingId: record.listing_id,
+        listingName: record.display_name || record.skill_name || record.skill_id,
+        skillId: record.skill_id,
+        sourceRef: result.source_ref,
+        packageId: result.package_id,
+        runtimeMode: result.runtime_mode,
+        executionProtocol: result.execution_protocol,
+        postCommitError: result.post_commit_error,
+        missingDependencies: result.missing_dependencies,
+      });
       showRefreshMessage(result);
       await loadListings();
     } catch (error) {
@@ -223,7 +284,18 @@ export default function AdminMarketPage(): JSX.Element {
         );
         if (confirmed) {
           try {
-            const result = await refreshListing(listingId, { runtime_mode: "deep_agent" });
+            const result = await refreshListing(record.listing_id, { runtime_mode: "deep_agent" });
+            setLastRefreshResult({
+              listingId: record.listing_id,
+              listingName: record.display_name || record.skill_name || record.skill_id,
+              skillId: record.skill_id,
+              sourceRef: result.source_ref,
+              packageId: result.package_id,
+              runtimeMode: result.runtime_mode,
+              executionProtocol: result.execution_protocol,
+              postCommitError: result.post_commit_error,
+              missingDependencies: result.missing_dependencies,
+            });
             showRefreshMessage(result);
             await loadListings();
           } catch (innerError) {
@@ -263,17 +335,17 @@ export default function AdminMarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Listing 管理" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(22,163,74,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Admin Marketplace</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">Listing 管理</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   管理市场展示项、GitHub 候选版本和发布状态。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
                 <Badge variant="secondary" className="bg-background/80">Listing 总数 {listings.length}</Badge>
                 <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount}</Badge>
                 <Badge variant="secondary" className="bg-background/80">GitHub 来源 {githubCount}</Badge>
@@ -320,6 +392,62 @@ export default function AdminMarketPage(): JSX.Element {
             </div>
           ) : (
             <div className="overflow-x-auto px-6 py-5">
+              {lastRefreshResult ? (
+                <Alert className="mb-4 border-success-border bg-success-bg/60 text-foreground">
+                  <AlertDescription className="space-y-2">
+                    <div className="font-medium">
+                      最近一次刷新：{lastRefreshResult.listingName}
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-badge">
+                      {lastRefreshResult.runtimeMode ? (
+                        <Badge variant="secondary">{lastRefreshResult.runtimeMode}</Badge>
+                      ) : null}
+                      {lastRefreshResult.executionProtocol ? (
+                        <Badge variant="outline">{lastRefreshResult.executionProtocol}</Badge>
+                      ) : null}
+                      {lastRefreshResult.packageId ? (
+                        <Badge variant="outline" className="font-mono">
+                          {lastRefreshResult.packageId}
+                        </Badge>
+                      ) : null}
+                      {lastRefreshResult.sourceRef ? (
+                        <Badge variant="outline">
+                          ref:{lastRefreshResult.sourceRef.slice(0, 7)}
+                        </Badge>
+                      ) : null}
+                    </div>
+                    <div className="text-badge text-muted-foreground">
+                      {lastRefreshResult.postCommitError
+                        ? `候选版本已落库，但 bundle/runtime 尚未就绪：${lastRefreshResult.postCommitError}`
+                        : "候选版本已写入 latest_imported_version_id，发布候选后才会正式生效。"}
+                    </div>
+                    {lastRefreshResult.missingDependencies?.length ? (
+                      <div className="text-badge text-warning-fg">
+                        沙箱缺失依赖：{lastRefreshResult.missingDependencies.join(", ")}
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap gap-3 text-badge">
+                      {lastRefreshResult.packageId ? (
+                        <Link
+                          href={`/skill-packages/${lastRefreshResult.packageId}`}
+                          className="text-info-fg hover:underline"
+                        >
+                          查看 Package
+                        </Link>
+                      ) : null}
+                      <Link href="/admin-market" className="text-info-fg hover:underline">
+                        查看 Listing
+                      </Link>
+                      <Link
+                        href={`/skills/${lastRefreshResult.skillId}/edit`}
+                        className="text-info-fg hover:underline"
+                      >
+                        打开 Skill
+                      </Link>
+                    </div>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -340,14 +468,27 @@ export default function AdminMarketPage(): JSX.Element {
                       record.latest_imported_version_id &&
                       record.latest_imported_version_id !== record.version_id,
                     );
+                    const metadataBadges = canonicalBadges(record);
                     return (
                       <TableRow key={record.listing_id}>
                         <TableCell>
                           <div className="space-y-1">
-                            <div className="font-medium text-foreground">
+                            <div className="text-caption font-medium text-foreground">
                               {record.display_name || record.skill_name || record.skill_id}
                             </div>
-                            <div className="text-xs text-muted-foreground">{record.skill_id}</div>
+                            <div className="text-badge text-muted-foreground">{record.skill_id}</div>
+                            {metadataBadges.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {metadataBadges.map((badge) => (
+                                  <Badge key={badge} variant="outline">{badge}</Badge>
+                                ))}
+                                {getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract) ? (
+                                  <Badge variant="outline">
+                                    entry:{getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract)}
+                                  </Badge>
+                                ) : null}
+                              </div>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell>
@@ -368,9 +509,36 @@ export default function AdminMarketPage(): JSX.Element {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
-                            {record.source_type}
-                          </Badge>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap gap-1">
+                              <Badge variant={record.source_type === "github" ? "accent" : "secondary"}>
+                                {record.source_type}
+                              </Badge>
+                              {record.package_pack_format ? (
+                                <Badge variant="outline">{record.package_pack_format}</Badge>
+                              ) : null}
+                              {packageSourceLabel(record.package_source_type) ? (
+                                <Badge variant="outline">
+                                  {packageSourceLabel(record.package_source_type)}
+                                </Badge>
+                              ) : null}
+                            </div>
+                            {(record.source_repo || record.source_path) ? (
+                              <div className="text-badge text-muted-foreground">
+                                {[record.source_repo, record.source_path]
+                                  .filter((value): value is string => Boolean(String(value ?? "").trim()))
+                                  .join(" / ")}
+                              </div>
+                            ) : null}
+                            {record.package_id ? (
+                              <Link
+                                href={`/skill-packages/${record.package_id}`}
+                                className="inline-flex text-badge text-info-fg hover:underline"
+                              >
+                                Package {record.package_id.slice(0, 8)}…
+                              </Link>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell>{record.install_count}</TableCell>
                         <TableCell>
@@ -415,7 +583,7 @@ export default function AdminMarketPage(): JSX.Element {
                             ) : null}
                             {isGitHub ? (
                               <>
-                                <Button size="sm" variant="outline" onClick={() => void handleRefresh(record.listing_id)}>
+                                <Button size="sm" variant="outline" onClick={() => void handleRefresh(record)}>
                                   刷新
                                 </Button>
                                 <Button size="sm" variant="outline" onClick={() => void handleRevalidate(record.listing_id)}>
@@ -432,7 +600,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </TableBody>
               </Table>
 
-                <div className="border-t border-border/80 px-3">
+                <div className="border-t border-faint px-3">
                   <DataTablePagination
                     page={currentPage}
                     pageSize={pageSize}
@@ -455,7 +623,7 @@ export default function AdminMarketPage(): JSX.Element {
             </DialogHeader>
             <form onSubmit={handleCreate} className="flex flex-col gap-4">
               <div>
-                <label className="mb-1.5 block text-sm font-medium">选择 Skill</label>
+                <label className="mb-1.5 block text-caption font-medium">选择 Skill</label>
                 <Select value={formSkillId} onValueChange={setFormSkillId}>
                   <SelectTrigger>
                     <SelectValue placeholder="选择一个 Skill" />
@@ -470,7 +638,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </Select>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">展示名称</label>
+                <label className="mb-1.5 block text-caption font-medium">展示名称</label>
                 <Input
                   placeholder="留空则使用 Skill 名称"
                   value={formDisplayName}
@@ -478,11 +646,11 @@ export default function AdminMarketPage(): JSX.Element {
                 />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">描述</label>
+                <label className="mb-1.5 block text-caption font-medium">描述</label>
                 <Textarea rows={3} value={formDescription} onChange={(e) => setFormDescription(e.target.value)} />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">信任级别</label>
+                <label className="mb-1.5 block text-caption font-medium">信任级别</label>
                 <Select value={formTrustLevel} onValueChange={setFormTrustLevel}>
                   <SelectTrigger>
                     <SelectValue />
@@ -495,7 +663,7 @@ export default function AdminMarketPage(): JSX.Element {
                 </Select>
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium">标签（逗号分隔）</label>
+                <label className="mb-1.5 block text-caption font-medium">标签（逗号分隔）</label>
                 <Input
                   placeholder="如：文本分析,数据处理"
                   value={formTags}

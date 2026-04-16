@@ -142,6 +142,7 @@ def list_general_task_audits(
     *,
     status: Optional[str] = None,
     skill_id: Optional[str] = None,
+    skill_version_id: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     page: int = 1,
@@ -149,36 +150,136 @@ def list_general_task_audits(
 ) -> dict:
     """List general task runs for audit purposes."""
     query = """
-    SELECT gr.run_id, gr.skill_id, gr.user_id, gr.status, gr.runtime_mode,
-           gr.error_text, gr.error_stage, gr.duration_ms,
-           gr.started_at, gr.ended_at, gr.created_at,
+    SELECT srv.run_id, srv.skill_id, srv.skill_version_id, srv.user_id, srv.status, gr.runtime_mode,
+           gr.error_text, gr.error_stage, srv.duration_ms,
+           srv.started_at, srv.ended_at, srv.created_at,
            s.skill_name, s.skill_code
-    FROM general_runs gr
-    LEFT JOIN skills s ON s.skill_id = gr.skill_id
+    FROM skill_runs_view srv
+    LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+    LEFT JOIN skills s ON s.skill_id = srv.skill_id
     """
     where_parts: list[str] = []
     params: list[str | int] = []
 
+    where_parts.append("srv.runner_scope = 'general'")
+
     if status:
-        where_parts.append("gr.status = %s")
+        where_parts.append("srv.status = %s")
         params.append(status)
     if skill_id:
-        where_parts.append("gr.skill_id = %s")
+        where_parts.append("srv.skill_id = %s")
         params.append(skill_id)
+    if skill_version_id:
+        where_parts.append("srv.skill_version_id = %s")
+        params.append(skill_version_id)
     if date_from:
-        where_parts.append("gr.created_at >= %s")
+        where_parts.append("srv.created_at >= %s")
         params.append(_normalize_date_filter(date_from, is_end=False) or date_from)
     if date_to:
-        where_parts.append("gr.created_at <= %s")
+        where_parts.append("srv.created_at <= %s")
         params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
+    where_parts.append("gr.parent_run_id IS NULL")
 
     where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
-    count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt FROM general_runs{where_clause}", tuple(params))
+    count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt FROM skill_runs_view srv LEFT JOIN general_runs gr ON gr.run_id = srv.run_id{where_clause}", tuple(params))
     total = count_row["cnt"] if count_row else 0
 
-    query += where_clause + " ORDER BY gr.created_at DESC LIMIT %s OFFSET %s"
+    query += where_clause + " ORDER BY srv.created_at DESC LIMIT %s OFFSET %s"
     params.extend([page_size, (page - 1) * page_size])
     rows = fetch_all(conn, query, tuple(params))
 
     return {"items": [dict(r) for r in rows], "total": total, "page": page, "page_size": page_size}
+
+
+# ─── Review Document Access Audit ───────────────────────────────────
+
+
+def list_review_document_access_audits(
+    conn: Any,
+    *,
+    run_id: Optional[str] = None,
+    user_id: Optional[str] = None,
+    source_kind: Optional[str] = None,
+    source_id: Optional[str] = None,
+    access_type: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    page: int = 1,
+    page_size: int = 50,
+) -> dict:
+    query = """
+    FROM review_document_access_log rdal
+    LEFT JOIN review_runs rr ON rr.run_id = rdal.run_id
+    LEFT JOIN users u ON u.user_id = rdal.user_id
+    LEFT JOIN files case_file
+      ON rdal.source_kind = 'case' AND case_file.file_id = rdal.source_id
+    LEFT JOIN kb_documents kd
+      ON rdal.source_kind = 'kb' AND kd.doc_id = rdal.source_id
+    LEFT JOIN files kb_file
+      ON kb_file.file_id = kd.source_file_id
+    """
+    where_parts: list[str] = []
+    params: list[str | int] = []
+
+    if run_id:
+        where_parts.append("rdal.run_id = %s")
+        params.append(run_id)
+    if user_id:
+        where_parts.append("rdal.user_id = %s")
+        params.append(user_id)
+    if source_kind:
+        where_parts.append("rdal.source_kind = %s")
+        params.append(source_kind)
+    if source_id:
+        where_parts.append("rdal.source_id = %s")
+        params.append(source_id)
+    if access_type:
+        where_parts.append("rdal.access_type = %s")
+        params.append(access_type)
+    if date_from:
+        where_parts.append("rdal.created_at >= %s")
+        params.append(_normalize_date_filter(date_from, is_end=False) or date_from)
+    if date_to:
+        where_parts.append("rdal.created_at <= %s")
+        params.append(_normalize_date_filter(date_to, is_end=True) or date_to)
+
+    where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
+
+    count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt {query}{where_clause}", tuple(params))
+    total = count_row["cnt"] if count_row else 0
+
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT
+          rdal.access_id,
+          rdal.run_id,
+          rdal.user_id,
+          u.display_name AS user_display_name,
+          rdal.client_ip,
+          rdal.user_agent,
+          rdal.evidence_id,
+          rdal.source_kind,
+          rdal.source_id,
+          rdal.source_chunk_id,
+          rdal.requested_page_no,
+          rdal.access_type,
+          rdal.created_at,
+          rr.status AS run_status,
+          rr.case_id,
+          COALESCE(case_file.original_name, kb_file.original_name, kd.doc_title) AS source_name,
+          COALESCE(case_file.file_size_bytes, kb_file.file_size_bytes) AS source_file_size_bytes
+        {query}{where_clause}
+        ORDER BY rdal.created_at DESC
+        LIMIT %s OFFSET %s
+        """,
+        tuple(params + [page_size, (page - 1) * page_size]),
+    )
+
+    return {
+        "items": [dict(row) for row in rows],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }

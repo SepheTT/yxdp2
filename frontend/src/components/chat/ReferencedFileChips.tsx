@@ -43,7 +43,7 @@ export const ReferencedFileChips = React.memo(function ReferencedFileChips({
           <Button
             variant="ghost"
             size="sm"
-            className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-muted text-xs"
+            className="ml-1 h-4 w-4 p-0 rounded-full hover:bg-secondary text-xs"
             onClick={() => onRemove(f.file_id)}
             title="移除引用"
           >

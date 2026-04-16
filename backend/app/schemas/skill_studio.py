@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, Field
 
@@ -8,9 +8,9 @@ from pydantic import BaseModel, Field
 class StudioToolInvocation(BaseModel):
     toolCallId: str
     toolName: str
-    args: dict[str, Any] = Field(default_factory=dict)
+    args: Dict[str, Any] = Field(default_factory=dict)
     state: str
-    result: Any | None = None
+    result: Optional[Any] = None
 
 
 class StudioTextPart(BaseModel):
@@ -24,7 +24,7 @@ class StudioToolInvocationPart(BaseModel):
 
 
 StudioPart = Annotated[
-    StudioTextPart | StudioToolInvocationPart,
+    Union[StudioTextPart, StudioToolInvocationPart],
     Field(discriminator="type"),
 ]
 
@@ -32,10 +32,10 @@ StudioPart = Annotated[
 class StudioMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str = ""
-    parts: list[StudioPart] = Field(default_factory=list)
+    parts: List[StudioPart] = Field(default_factory=list)
 
 
 class StudioAICreateRequest(BaseModel):
-    messages: list[StudioMessage]
-    creation_token: str | None = None
-    file_ids: list[str] = Field(default_factory=list)
+    messages: List[StudioMessage]
+    creation_token: Optional[str] = None
+    file_ids: List[str] = Field(default_factory=list)

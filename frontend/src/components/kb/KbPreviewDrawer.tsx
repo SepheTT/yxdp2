@@ -29,13 +29,34 @@ import { classifyChunkContent } from "./classifyChunkContent";
 
 // ─── Chunk renderer ──────────────────────────────────────────────────
 
+const IMAGE_PLACEHOLDER_TEXT = "[图片片段，当前未识别出文本]";
+
+function sanitizeChunkPreviewText(text: string): string {
+  if (!text) return "";
+
+  const sanitized = text
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, IMAGE_PLACEHOLDER_TEXT)
+    .replace(/\[(?:image|Image)\s*\d+\]\([^)]+\)/g, IMAGE_PLACEHOLDER_TEXT)
+    .replace(/\[(?:image|Image)\s*\d+\]/g, IMAGE_PLACEHOLDER_TEXT)
+    .replace(
+      new RegExp(`${IMAGE_PLACEHOLDER_TEXT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s*${IMAGE_PLACEHOLDER_TEXT.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})+`, "g"),
+      IMAGE_PLACEHOLDER_TEXT,
+    );
+
+  return sanitized;
+}
+
 function ChunkRenderer({ chunk }: { chunk: KbChunkItem }) {
   const contentType = classifyChunkContent(chunk.chunk_text);
+  const displayText =
+    contentType === "html"
+      ? chunk.chunk_text
+      : sanitizeChunkPreviewText(chunk.chunk_text);
 
   if (contentType === "mixed") {
     return (
-      <pre className="whitespace-pre-wrap break-words rounded bg-muted/40 p-3 text-xs leading-relaxed font-mono">
-        {chunk.chunk_text}
+      <pre className="whitespace-pre-wrap break-words rounded bg-secondary p-3 text-xs leading-relaxed font-mono">
+        {displayText}
       </pre>
     );
   }
@@ -47,7 +68,7 @@ function ChunkRenderer({ chunk }: { chunk: KbChunkItem }) {
   // markdown or text → MarkdownRenderer
   return (
     <MarkdownRenderer
-      content={chunk.chunk_text}
+      content={displayText}
       className="prose prose-sm max-w-none text-sm"
     />
   );
@@ -66,7 +87,7 @@ table{border-collapse:collapse;width:100%} td,th{border:1px solid #ddd;padding:4
 
   if (error) {
     return (
-      <pre className="whitespace-pre-wrap break-words rounded bg-muted/40 p-3 text-xs leading-relaxed font-mono">
+      <pre className="whitespace-pre-wrap break-words rounded bg-secondary p-3 text-xs leading-relaxed font-mono">
         {html}
       </pre>
     );
@@ -77,7 +98,7 @@ table{border-collapse:collapse;width:100%} td,th{border:1px solid #ddd;padding:4
       ref={iframeRef}
       sandbox=""
       srcDoc={srcdoc}
-      className="w-full rounded border border-border/50"
+      className="w-full rounded border border-border-faint"
       style={{ height: "200px", overflow: "auto" }}
       title="HTML chunk preview"
       onError={() => setError(true)}
@@ -93,36 +114,36 @@ function StatusBanner({ data }: { data: KbChunksResponse }) {
   return (
     <div className="space-y-2">
       {parse_status === "running" && (
-        <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-700 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
+        <div className="flex items-center gap-2 rounded-lg border border-info-border bg-info-bg px-3 py-2 text-xs text-info-fg">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           正在解析中...
         </div>
       )}
       {parse_status === "pending" && (
-        <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
+        <div className="flex items-center gap-2 rounded-lg border border-border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground">
           <FileText className="h-3.5 w-3.5" />
           等待解析
         </div>
       )}
       {parse_status === "failed" && (
-        <div className="space-y-1 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300">
+        <div className="space-y-1 rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
           <div className="flex items-center gap-2 font-medium">
             <AlertTriangle className="h-3.5 w-3.5" />
             解析失败
           </div>
           {last_parse_error_text ? (
-            <p className="pl-5 text-red-600 dark:text-red-400">{last_parse_error_text}</p>
+            <p className="pl-5 text-danger-fg">{last_parse_error_text}</p>
           ) : null}
         </div>
       )}
       {stale && (
-        <div className="flex items-center gap-2 rounded-lg border border-yellow-200 bg-yellow-50 px-3 py-2 text-xs text-yellow-700 dark:border-yellow-800 dark:bg-yellow-950/40 dark:text-yellow-300">
+        <div className="flex items-center gap-2 rounded-lg border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
           <AlertTriangle className="h-3.5 w-3.5" />
           当前显示的内容可能不是最新解析结果
         </div>
       )}
       {parse_status === "success" && index_status !== "success" && (
-        <div className="flex items-center gap-2 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900/40 dark:text-gray-400">
+        <div className="flex items-center gap-2 rounded-lg border border-border-faint bg-secondary px-3 py-2 text-xs text-muted-foreground">
           索引未完成，不影响预览
         </div>
       )}
@@ -135,11 +156,11 @@ function StatusBanner({ data }: { data: KbChunksResponse }) {
 function PageSeparator({ pageNo }: { pageNo: number }) {
   return (
     <div className="flex items-center gap-3 py-1">
-      <div className="h-px flex-1 bg-border/60" />
+      <div className="h-px flex-1 bg-border-faint" />
       <span className="text-[10px] font-medium tracking-wider text-muted-foreground">
         Page {pageNo}
       </span>
-      <div className="h-px flex-1 bg-border/60" />
+      <div className="h-px flex-1 bg-border-faint" />
     </div>
   );
 }
@@ -295,7 +316,7 @@ function KbPreviewDrawerInner({ docId }: { docId: string }) {
               return (
                 <div key={`${chunk.chunk_order}-${idx}`}>
                   {showPageSep && <PageSeparator pageNo={chunk.page_no!} />}
-                  <div className="rounded-lg border border-border/40 bg-card/50 p-3">
+                  <div className="rounded-lg border border-border-faint bg-card p-3">
                     <ChunkRenderer chunk={chunk} />
                   </div>
                 </div>

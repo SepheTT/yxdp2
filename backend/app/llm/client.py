@@ -77,6 +77,7 @@ class LLMClient:
         context: Dict[str, Any],
         output_model: Type[BaseModel],
         allowed_tools: Optional[List[str]] = None,
+        model_override: Optional[str] = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         allowed_tools = allowed_tools or []
         system_prompt = load_prompt("system", "base")
@@ -91,6 +92,7 @@ class LLMClient:
             "allowed_tools": allowed_tools,
         }
         prompt_hash = hashlib.sha256(json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+        effective_model_name = model_override or self.settings.llm_model_name
 
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
@@ -115,6 +117,7 @@ class LLMClient:
                     task_prompt=task_prompt,
                     template_prompt=template_prompt,
                     allowed_tools=allowed_tools,
+                    model_override=model_override,
                 )
                 llm_mode = "remote"
             except Exception as exc:  # noqa: BLE001
@@ -129,6 +132,12 @@ class LLMClient:
             parsed = output_model.model_validate(raw).model_dump()
         except (ValidationError, TypeError, ValueError) as exc:
             validation_error = f"{type(exc).__name__}: {str(exc)[:280]}"
+            import logging
+            logging.getLogger(__name__).warning(
+                "Pydantic validation failed for %s: %s. Raw keys: %s",
+                task_name, validation_error[:100],
+                list(raw.keys()) if isinstance(raw, dict) else type(raw).__name__,
+            )
             fallback = self._mock_response(task_name, context)
             try:
                 parsed = output_model.model_validate(fallback).model_dump()
@@ -139,7 +148,7 @@ class LLMClient:
 
         meta = {
             "task": task_name,
-            "model_name": self.settings.llm_model_name,
+            "model_name": effective_model_name,
             "model_version": self.settings.default_model_version,
             "prompt_hash": prompt_hash,
             "tool_calls": tool_calls,
@@ -162,6 +171,7 @@ class LLMClient:
         task_prompt: str,
         template_prompt: str,
         allowed_tools: List[str],
+        model_override: Optional[str] = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -176,7 +186,7 @@ class LLMClient:
         ]
 
         payload: Dict[str, Any] = {
-            "model": self.settings.llm_model_name,
+            "model": model_override or self.settings.llm_model_name,
             "messages": [
                 {
                     "role": "system",
@@ -187,10 +197,10 @@ class LLMClient:
             "temperature": self.settings.llm_temperature,
             "top_p": self.settings.llm_top_p,
             "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
-            # DMX/OpenAI-compatible gateways for qwen3.5-27b honor top-level enable_thinking.
-            "enable_thinking": bool(getattr(self.settings, "llm_enable_thinking", False)),
             "response_format": {"type": "json_object"},
         }
+        if getattr(self.settings, "llm_enable_thinking", False):
+            payload["enable_thinking"] = True
         if self.settings.llm_reasoning_split:
             payload["extra_body"] = {"reasoning_split": True}
         if tools:

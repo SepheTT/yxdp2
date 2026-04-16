@@ -94,18 +94,48 @@ const config: Config = {
           bg: "var(--content-bg)",
         },
       },
+      boxShadow: {
+        sm: "var(--shadow-sm)",
+        DEFAULT: "var(--shadow)",
+        lg: "var(--shadow-lg)",
+      },
       borderColor: {
         faint: "var(--border-faint)",
         loud: "var(--border-loud)",
       },
       borderRadius: {
-        lg: "var(--radius)",
-        md: "calc(var(--radius) - 2px)",
-        sm: "calc(var(--radius) - 4px)",
-        "6": "6px",
+        lg: "var(--radius-lg)",    // 16px — large containers
+        md: "var(--radius-md)",    // 12px — cards
+        sm: "var(--radius-sm)",    // 8px — buttons, inputs
+        DEFAULT: "var(--radius)",  // 12px
+        "6": "6px",                // backward compat
+      },
+      fontSize: {
+        "page-title": ["24px", { lineHeight: "1.2", fontWeight: "700", letterSpacing: "-0.02em" }],
+        "section-heading": ["20px", { lineHeight: "1.3", fontWeight: "600", letterSpacing: "-0.01em" }],
+        "card-title": ["16px", { lineHeight: "1.4", fontWeight: "600" }],
+        "body": ["14px", { lineHeight: "1.5", fontWeight: "500" }],
+        "body-lg": ["16px", { lineHeight: "1.5", fontWeight: "500" }],
+        "body-medium": ["14px", { lineHeight: "1.5", fontWeight: "500" }],
+        "nav": ["14px", { lineHeight: "1.3", fontWeight: "500" }],
+        "caption": ["12px", { lineHeight: "1.4", fontWeight: "400", letterSpacing: "0.01em" }],
+        "caption-light": ["12px", { lineHeight: "1.4", fontWeight: "400", letterSpacing: "0.01em" }],
+        "badge": ["11px", { lineHeight: "1.3", fontWeight: "700", letterSpacing: "0.05em" }],
       },
       fontFamily: {
-        sans: ["var(--font-geist-sans)", "Noto Sans SC", "system-ui", "sans-serif"],
+        sans: [
+          "var(--font-space-grotesk)",
+          "Noto Sans SC",
+          "-apple-system",
+          "system-ui",
+          "Segoe UI",
+          "Helvetica",
+          "Apple Color Emoji",
+          "Arial",
+          "Segoe UI Emoji",
+          "Segoe UI Symbol",
+          "sans-serif",
+        ],
         mono: ["var(--font-geist-mono)", "SF Mono", "Fira Code", "monospace"],
       },
       transitionTimingFunction: {

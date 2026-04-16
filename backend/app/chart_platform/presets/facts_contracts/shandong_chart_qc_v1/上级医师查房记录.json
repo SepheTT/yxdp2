@@ -1,0 +1,35 @@
+{
+  "section_type": "上级医师查房记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 上级医师查房记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0033",
+      "group": "时限性",
+      "field": "【单项否决】上级医师首次查房记录·查房时间 vs 入院时间",
+      "check": "上级医师（主治医师）首次查房记录须在患者入院48小时内完成，否则判乙级病历；触发条件：主治医师首次查房记录时间距入院时间超过48小时",
+      "rule_ref": "规则0033",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "患者入院后48小时内须完成上级医师首次查房并记录",
+      "single_reject": true,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0034",
+      "group": "完整性",
+      "field": "上级医师首次查房记录",
+      "check": "须记录查房医师姓名、专业技术职务、补充的病史和体征、诊断依据与鉴别诊断分析及诊疗计划；触发条件：缺查房医师姓名/职务，或缺诊断分析内容（仅记录无分析）",
+      "rule_ref": "规则0034",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "查房记录须体现上级医师的诊断分析意见，不能仅记录同意下级医师意见",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

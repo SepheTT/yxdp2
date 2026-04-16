@@ -21,7 +21,15 @@ from typing import Any, Optional
 from fastapi import UploadFile
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.storage import (
+    STORAGE_BACKEND_LOCAL,
+    STORAGE_STATUS_AVAILABLE,
+    StorageKeyError,
+    build_file_storage_key,
+    get_storage,
+    require_local_path,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +81,7 @@ def save_uploaded_files(
     Returns UploadBatchResult with uploaded/skipped/failed lists.
     """
     effective_owner = owner_user_id or user_id
-    settings = get_settings()
+    storage = get_storage()
     result = UploadBatchResult()
 
     # Track SHA256 seen in this batch (for intra-batch dedup when skip_dedup=True)
@@ -101,16 +109,16 @@ def save_uploaded_files(
 
         # Stream to .part temp file, computing SHA256 and size on the fly
         file_id = str(uuid.uuid4())
+        storage_key = build_file_storage_key("uploads", file_id, original_name)
+        final_path = storage.local_path(storage_key)
         part_name = f".upload_{file_id}{suffix}.part"
-        part_path = settings.uploads_dir / part_name
-        final_name = f"{file_id}{suffix}"
-        final_path = settings.uploads_dir / final_name
+        part_path = final_path.parent / part_name
 
         sha256_hash = hashlib.sha256()
         total_size = 0
 
         try:
-            settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+            final_path.parent.mkdir(parents=True, exist_ok=True)
             with open(part_path, "wb") as f:
                 while True:
                     chunk = file.file.read(UPLOAD_CHUNK_SIZE)
@@ -203,9 +211,10 @@ def save_uploaded_files(
                 """
                 INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
                                   uploaded_by, created_at,
+                                  storage_backend, storage_key, storage_status, storage_last_checked_at,
                                   visibility_scope, owner_user_id, folder_id,
                                   source_channel, lifecycle_status)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     file_id,
@@ -214,6 +223,10 @@ def save_uploaded_files(
                     sha256,
                     total_size,
                     user_id,
+                    now,
+                    STORAGE_BACKEND_LOCAL,
+                    storage_key,
+                    STORAGE_STATUS_AVAILABLE,
                     now,
                     visibility_scope,
                     effective_owner,
@@ -231,6 +244,10 @@ def save_uploaded_files(
             "file_id": file_id,
             "original_name": original_name,
             "stored_path": str(final_path),
+            "storage_backend": STORAGE_BACKEND_LOCAL,
+            "storage_key": storage_key,
+            "storage_status": STORAGE_STATUS_AVAILABLE,
+            "storage_last_checked_at": now,
             "file_sha256": sha256,
             "file_size_bytes": total_size,
             "visibility_scope": visibility_scope,
@@ -265,17 +282,26 @@ def _find_existing_file(
     if visibility_scope != "system":
         params.append(owner_user_id)
 
-    row = fetch_one(
+    rows = fetch_all(
         conn,
-        f"""SELECT f.file_id FROM files f
+        f"""SELECT f.file_id, f.storage_backend, f.storage_key, f.stored_path FROM files f
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_sha256 = %s AND {scope_filter}
               AND f.lifecycle_status = 'active'
-            ORDER BY (d.is_searchable IS TRUE) DESC, f.created_at DESC
-            LIMIT 1""",
+            ORDER BY (d.is_searchable IS TRUE) DESC, f.created_at DESC""",
         tuple(params),
     )
-    return dict(row) if row else None
+    # Prefer files whose physical file actually exists on disk
+    for row in rows:
+        try:
+            path = require_local_path(row)
+        except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+            logger.warning("Failed to resolve candidate duplicate file", exc_info=exc)
+            path = None
+        if path is not None and path.is_file():
+            return dict(row)
+    # Fallback: return first match even if file missing (preserves KB metadata)
+    return dict(rows[0]) if rows else None
 
 
 def _cleanup_file(path: Path) -> None:
@@ -311,16 +337,16 @@ def register_copied_file(
 
     effective_owner = owner_user_id or user_id
     suffix = source.suffix.lower() or Path(original_name).suffix.lower() or ".bin"
-    settings = get_settings()
+    storage = get_storage()
     file_id = str(uuid.uuid4())
+    storage_key = build_file_storage_key("uploads", file_id, original_name or source.name)
+    final_path = storage.local_path(storage_key)
     part_name = f".upload_{file_id}{suffix}.part"
-    part_path = settings.uploads_dir / part_name
-    final_name = f"{file_id}{suffix}"
-    final_path = settings.uploads_dir / final_name
+    part_path = final_path.parent / part_name
     sha256_hash = hashlib.sha256()
     total_size = 0
 
-    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+    final_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with source.open("rb") as src, part_path.open("wb") as dst:
             while True:
@@ -348,9 +374,10 @@ def register_copied_file(
             """
             INSERT INTO files(file_id, original_name, stored_path, file_sha256, file_size_bytes,
                               uploaded_by, created_at,
+                              storage_backend, storage_key, storage_status, storage_last_checked_at,
                               visibility_scope, owner_user_id, folder_id,
                               source_channel, lifecycle_status)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 file_id,
@@ -359,6 +386,10 @@ def register_copied_file(
                 sha256,
                 total_size,
                 user_id,
+                now,
+                STORAGE_BACKEND_LOCAL,
+                storage_key,
+                STORAGE_STATUS_AVAILABLE,
                 now,
                 visibility_scope,
                 effective_owner,
@@ -375,6 +406,10 @@ def register_copied_file(
         "file_id": file_id,
         "original_name": original_name,
         "stored_path": str(final_path),
+        "storage_backend": STORAGE_BACKEND_LOCAL,
+        "storage_key": storage_key,
+        "storage_status": STORAGE_STATUS_AVAILABLE,
+        "storage_last_checked_at": now,
         "file_sha256": sha256,
         "file_size_bytes": total_size,
         "visibility_scope": visibility_scope,
@@ -409,8 +444,13 @@ def create_pending_kb_document(
 
     # Determine parse_strategy for PDF files
     parse_strategy = None
-    stored_path = file_record.get("stored_path") or ""
-    if stored_path.lower().endswith(".pdf"):
+    storage_ref = str(
+        file_record.get("storage_key")
+        or file_record.get("stored_path")
+        or file_record.get("original_name")
+        or ""
+    ).lower()
+    if storage_ref.endswith(".pdf"):
         if parse_strategy_override:
             parse_strategy = parse_strategy_override
         else:
@@ -545,21 +585,28 @@ def cleanup_stale_uploads() -> None:
     if not candidates:
         return
 
-    # Batch check which stored_paths exist in the DB
+    # Batch check which storage references exist in the DB.
+    # Prefer storage_key, but keep stored_path fallback during shadow-write.
     from app.core.database import fetch_all, get_conn
     try:
         with get_conn() as conn:
             path_strs = [str(p) for p in candidates]
-            # Use ANY() for efficient batch lookup
+            storage_keys = [f"uploads/{p.name}" for p in candidates]
             rows = fetch_all(
                 conn,
-                "SELECT stored_path FROM files WHERE stored_path = ANY(%s)",
-                (path_strs,),
+                """
+                SELECT storage_key, stored_path
+                FROM files
+                WHERE storage_key = ANY(%s) OR stored_path = ANY(%s)
+                """,
+                (storage_keys, path_strs),
             )
-            known_paths = {r["stored_path"] for r in rows}
+            known_keys = {str(r.get("storage_key") or "") for r in rows if r.get("storage_key")}
+            known_paths = {str(r.get("stored_path") or "") for r in rows if r.get("stored_path")}
 
         for p in candidates:
-            if str(p) not in known_paths:
+            storage_key = f"uploads/{p.name}"
+            if storage_key not in known_keys and str(p) not in known_paths:
                 try:
                     p.unlink()
                     logger.info("Cleaned up orphaned upload file: %s", p.name)

@@ -1,0 +1,126 @@
+{
+  "section_type": "首次病程记录",
+  "description": "首次病程记录检查表，检查病例特点、诊断依据、鉴别诊断、诊疗计划等",
+  "items": [
+    {
+      "id": "PR-01",
+      "group": "基本要素",
+      "field": "病程记录标题与时间",
+      "check": "每条病程记录是否有明确标题（如'首次病程记录'、'主治医师查房记录'、'日常病程记录'等）和记录时间（精确到分钟）",
+      "rule_ref": "规则0035",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-02",
+      "group": "基本要素",
+      "field": "病程记录频次",
+      "check": "病危患者是否每天至少1次病程记录；病重患者是否至少2天1次；病情稳定患者是否至少3天1次；术后连续3天是否均有病程记录",
+      "rule_ref": "规则0035",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-03",
+      "group": "基本要素",
+      "field": "病程记录拷贝问题",
+      "check": "是否存在两次及以上病程记录内容完全相同或高度雷同的情况，若存在即为缺陷",
+      "rule_ref": "规则0036",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-10",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】及时性",
+      "check": "首次病程记录应在入院后8小时内完成（记录时间-入院时间≤8小时）",
+      "rule_ref": "规则0013",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-11",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】内容完整性",
+      "check": "应包含病例特点、拟诊讨论（诊断依据及鉴别诊断）、诊疗计划三个部分，缺少任一即为缺陷",
+      "rule_ref": "规则0014",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-12",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】病例特点拷贝问题",
+      "check": "病例特点不得照搬入院记录，与入院记录相似度超过90%即为缺陷；应提炼归纳而非原文复制",
+      "rule_ref": "规则0015",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-13",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】诊断依据充分性",
+      "check": "拟诊讨论中诊断依据是否充分，应有具体分析讨论过程，不得仅罗列检查结果而无分析",
+      "rule_ref": "规则0016",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-14",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】诊断依据拷贝问题",
+      "check": "诊断依据不得照搬病例特点，应有独立的分析推理过程",
+      "rule_ref": "规则0017",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-15",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】鉴别诊断充分性",
+      "check": "鉴别诊断是否充分，应列出主要鉴别疾病并逐一分析排除或支持依据，仅列疾病名称不分析为缺陷",
+      "rule_ref": "规则0019",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-16",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】诊疗计划针对性",
+      "check": "诊疗计划是否有针对性，应针对初步诊断制定具体的检查和治疗措施，套话空话（如'完善检查，对症治疗'）为缺陷",
+      "rule_ref": "规则0018",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-17",
+      "group": "首次病程专项",
+      "field": "【仅首次病程】诊疗方案决策权审核",
+      "check": "诊疗方案制定后，是否由具有诊疗方案决策权的医师（科主任或医疗团队负责人）审核签字或在首次查房中审核",
+      "rule_ref": "指标10",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    },
+    {
+      "id": "PR-50",
+      "group": "签名",
+      "field": "病程记录医师签名",
+      "check": "每条病程记录是否有记录医师签名，签名应清晰可辨（参考《病历书写基本规范》通用要求）",
+      "rule_ref": "规则0013",
+      "result": null,
+      "evidence": null,
+      "detail": null
+    }
+  ]
+}

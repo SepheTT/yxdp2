@@ -1,0 +1,49 @@
+{
+  "section_type": "医嘱单",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 医嘱单 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0067",
+      "group": "规范性",
+      "field": "医嘱单",
+      "check": "医嘱内容须准确、清楚、规范；每项医嘱只包含一个内容；须有明确的开具、停止、执行时间及医师、护士签名；取消、补录等须规范标注；触发条件：医嘱内容不清楚、一项医嘱含多个内容、缺时间或签名、取消标注不规范",
+      "rule_ref": "规则0067",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "规范书写医嘱，每项医嘱须单独成行，时间精确，签名完整",
+      "single_reject": false,
+      "source_heading": "六、医嘱与辅助检查报告单"
+    },
+    {
+      "id": "SD-0068",
+      "group": "规范性",
+      "field": "医嘱单·下达时间",
+      "check": "医嘱下达时间须精确到分钟；触发条件：医嘱时间未精确到分钟",
+      "rule_ref": "规则0068",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "医嘱时间须精确记录到分钟级别",
+      "single_reject": false,
+      "source_heading": "六、医嘱与辅助检查报告单"
+    },
+    {
+      "id": "SD-0069",
+      "group": "规范性",
+      "field": "医嘱单",
+      "check": "医嘱不得涂改；需取消时须使用红色墨水标注\"取消\"字样并签名；触发条件：医嘱存在涂改，或取消医嘱未用红色标注\"取消\"及签名",
+      "rule_ref": "规则0069",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "取消医嘱须用红色墨水写明\"取消\"并签名，不得直接涂改",
+      "single_reject": false,
+      "source_heading": "六、医嘱与辅助检查报告单"
+    }
+  ]
+}

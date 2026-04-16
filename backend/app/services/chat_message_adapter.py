@@ -19,8 +19,72 @@ def _sanitize_tool_payload_text(content: str) -> str:
     return strip_internal_tool_markup(content)
 
 
-def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enabled: bool = False) -> list[dict[str, Any]]:
+def _merge_artifact_metas(
+    ui_msg: dict[str, Any], new_metas: list[dict[str, Any]]
+) -> None:
+    """Union-merge new_metas into ui_msg['artifact_metas'] by artifact_id."""
+    if not new_metas:
+        return
+    existing = ui_msg.get("artifact_metas") or []
+    seen = {m.get("artifact_id") for m in existing if m.get("artifact_id")}
+    for m in new_metas:
+        aid = m.get("artifact_id")
+        if aid and aid not in seen:
+            existing.append(m)
+            seen.add(aid)
+    ui_msg["artifact_metas"] = existing
+
+
+def _maybe_inject_run_skill_metas(
+    part: dict[str, Any],
+    by_run: dict[str, list[dict[str, Any]]],
+    artifacts_enabled: bool,
+) -> None:
+    """Inject run_skill artifact_metas into the toolInvocation.result JSON string.
+
+    Rules:
+    - Only applies to tool-invocation parts where toolName == 'run_skill'
+    - If the existing result JSON already has a non-empty artifact_metas, do not overwrite
+    - Else, look up by run_id from by_run and inject, re-serializing the result
+    """
+    if not artifacts_enabled:
+        return
+    if part.get("type") != "tool-invocation":
+        return
+    inv = part.get("toolInvocation") or {}
+    if inv.get("toolName") != "run_skill":
+        return
+    raw = inv.get("result")
+    if raw is None:
+        return
+    try:
+        result_obj = json.loads(raw) if isinstance(raw, str) else raw
+    except (json.JSONDecodeError, TypeError):
+        return
+    if not isinstance(result_obj, dict):
+        return
+    if result_obj.get("artifact_metas"):
+        return  # already populated by the stream path — don't overwrite
+    run_id = result_obj.get("run_id")
+    if not run_id:
+        return
+    metas = by_run.get(str(run_id))
+    if not metas:
+        return
+    result_obj["artifact_metas"] = metas
+    inv["result"] = json.dumps(result_obj, ensure_ascii=False)
+
+
+def core_to_ui_messages(
+    core_messages: list[dict[str, Any]],
+    *,
+    artifacts_enabled: bool = False,
+    artifact_lookup: Optional[dict[str, dict[str, list[dict[str, Any]]]]] = None,
+) -> list[dict[str, Any]]:
     """Convert CoreMessage DB rows to UiChatMessageResponse dicts.
+
+    Pure function: does NOT touch the DB. The caller (service layer) must pre-fetch
+    artifact_lookup = {"by_msg": {...}, "by_run": {...}} and pass it in.
 
     Merging rules:
     - tool_call + tool_result are matched by tool_call_id (not by adjacency)
@@ -28,7 +92,17 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
     - Unmatched tool_calls become pending tool-invocation with state="call"
     - Unmatched tool_results are rendered as text (graceful degradation)
     - Consecutive same-role text messages merge into one UiChatMessageResponse
+
+    Artifact injection (v5):
+    - AI-generated metas are injected at row level by row['message_id'] lookup,
+      avoiding the merge-id-collision bug where merged rows would lose their source ids.
+    - run_skill tool_result metas are injected INSIDE toolInvocation.result JSON,
+      so the frontend's parseRunSkillResult() sees them without any extra code path.
     """
+    lookup = artifact_lookup or {}
+    by_msg: dict[str, list[dict[str, Any]]] = lookup.get("by_msg") or {}
+    by_run: dict[str, list[dict[str, Any]]] = lookup.get("by_run") or {}
+
     # Build lookup: tool_call_id → tool_result row (for non-adjacent matching)
     result_by_tcid: dict[str, dict] = {}
     matched_result_ids: set[str] = set()
@@ -49,6 +123,12 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
     for idx, row in enumerate(core_messages):
         role = row["role"]
         msg_type = row.get("message_type", "text")
+        row_msg_id = row.get("message_id") or ""
+
+        # Row-level metas (applies to assistant text rows; tool_call/result use by_run)
+        row_metas: list[dict[str, Any]] = []
+        if artifacts_enabled and row_msg_id and row_msg_id in by_msg:
+            row_metas = by_msg[row_msg_id]
 
         if msg_type == "tool_call":
             tool_call_id = row.get("tool_call_id") or row.get("message_id", str(uuid.uuid4()))
@@ -80,6 +160,8 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
                         "result": result_content,
                     },
                 }
+                # Inject artifact_metas into the tool_result JSON (run_skill only)
+                _maybe_inject_run_skill_metas(part, by_run, artifacts_enabled)
             else:
                 # No result yet — pending
                 part = {
@@ -126,22 +208,28 @@ def core_to_ui_messages(core_messages: list[dict[str, Any]], *, artifacts_enable
         has_artifact = bool(artifact_raw) and artifacts_enabled
         text_part = {"type": "text", "text": content}
 
-        if ui_messages and ui_messages[-1]["role"] == role:
+        if ui_messages and ui_messages[-1]["role"] == row["role"]:
             # Merge into existing message
             ui_messages[-1]["parts"].append(text_part)
             ui_messages[-1]["content"] += content
             if has_artifact:
                 ui_messages[-1]["hasArtifact"] = True
+            # v5: row-level merge metas (existing ui_msg['id'] may differ from row_msg_id
+            # because of adjacency merge — so we merge row_metas, not by ui_msg['id'])
+            if row_metas:
+                _merge_artifact_metas(ui_messages[-1], row_metas)
         else:
             msg: dict[str, Any] = {
-                "id": row.get("message_id", str(uuid.uuid4())),
-                "role": role,
+                "id": row_msg_id or str(uuid.uuid4()),
+                "role": row["role"],
                 "content": content,
                 "parts": [text_part],
                 "createdAt": row.get("created_at"),
             }
             if has_artifact:
                 msg["hasArtifact"] = True
+            if row_metas:
+                msg["artifact_metas"] = list(row_metas)
             ui_messages.append(msg)
 
     return ui_messages

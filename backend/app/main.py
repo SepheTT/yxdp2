@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.auth import router as auth_router
@@ -17,8 +17,10 @@ from app.api.v1.market import router as market_router
 from app.api.v1.files import router as files_router
 from app.api.v1.kb import router as kb_router
 from app.api.v1.reviews import router as reviews_router
+from app.api.v1.rule_assets import router as rule_assets_router
 from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
+from app.api.v1.skill_runs import router as skill_runs_router
 from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
@@ -28,12 +30,20 @@ from app.services.bootstrap import ensure_seed_data
 from app.services.kb_service import ensure_kb_chunk_index
 
 logger = logging.getLogger(__name__)
+STARTUP_BOOTSTRAP_LOCK_ID = 2026040502
+
+try:  # Optional until dependency is installed in every environment.
+    from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+except Exception:  # pragma: no cover - metrics fallback
+    CONTENT_TYPE_LATEST = None  # type: ignore[assignment]
+    generate_latest = None  # type: ignore[assignment]
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allow_origins,
+    allow_origin_regex=settings.cors_allow_origin_regex or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -101,18 +111,29 @@ def _sync_kb_background() -> None:
 @app.on_event("startup")
 async def startup() -> None:
     init_pool()
-    init_db()
-    require_stack_or_raise()
     with get_conn() as conn:
-        ensure_seed_data(conn)
-        ensure_kb_chunk_index(conn, force=False)
-        conn.commit()
+        logger.info("Waiting for startup bootstrap lock")
+        conn.execute("SELECT pg_advisory_lock(%s)", (STARTUP_BOOTSTRAP_LOCK_ID,)).fetchone()
+        logger.info("Startup bootstrap lock acquired")
+        try:
+            init_db()
+            require_stack_or_raise()
+            ensure_seed_data(conn, ensure_retrieval_schema=False)
+            ensure_kb_chunk_index(conn, force=False)
+            conn.commit()
+            logger.info("Seed data initialized successfully")
+        finally:
+            conn.rollback()
+            conn.execute("SELECT pg_advisory_unlock(%s)", (STARTUP_BOOTSTRAP_LOCK_ID,)).fetchone()
+            conn.commit()
     from app.services.upload_service import cleanup_stale_uploads
     cleanup_stale_uploads()
     from app.services.general_agent_runtime_service import janitor_cleanup_stale
     janitor_cleanup_stale()
     from app.services.general_task_service import janitor_cleanup_stale_general_runs
     janitor_cleanup_stale_general_runs()
+    from app.services.review_service import janitor_cleanup_stale_review_runs
+    janitor_cleanup_stale_review_runs()
     # Sandbox backend readiness check
     if settings.sandbox_backend == "nsjail":
         from app.services.sandbox_backend_adapter import resolve_effective_backend
@@ -152,11 +173,18 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+if generate_latest is not None and CONTENT_TYPE_LATEST is not None:
+    @app.get("/metrics")
+    def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 app.include_router(auth_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
+app.include_router(rule_assets_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
@@ -168,6 +196,7 @@ app.include_router(sandbox_router, prefix=settings.api_prefix)
 app.include_router(audits_router, prefix=settings.api_prefix)
 app.include_router(market_router, prefix=settings.api_prefix)
 app.include_router(general_tasks_router, prefix=settings.api_prefix)
+app.include_router(skill_runs_router, prefix=settings.api_prefix)
 if settings.feature_scheduler:
     app.include_router(scheduled_tasks_router, prefix=settings.api_prefix)
 app.include_router(skill_test_router, prefix=settings.api_prefix)
@@ -185,6 +214,10 @@ app.include_router(features_router, prefix=settings.api_prefix)
 if settings.feature_chat:
     from app.api.v1.chat import router as chat_router
     app.include_router(chat_router, prefix=settings.api_prefix)
+    # Unified chat artifacts v1 — JOB-path indexing常开; UI consumption may still be
+    # gated by settings.feature_chat_artifacts at the view layer.
+    from app.api.v1.artifacts import router as artifacts_router
+    app.include_router(artifacts_router, prefix=settings.api_prefix)
 
 if settings.feature_skill_studio:
     if not settings.studio_token_secret:
@@ -193,8 +226,10 @@ if settings.feature_skill_studio:
         )
     from app.api.v1.skill_studio import router as skill_studio_router
     from app.api.v1.skill_eval import router as skill_eval_router
+    from app.api.v1.chart_studio import router as chart_studio_router
     app.include_router(skill_studio_router, prefix=settings.api_prefix)
     app.include_router(skill_eval_router, prefix=settings.api_prefix)
+    app.include_router(chart_studio_router, prefix=settings.api_prefix)
 
 if settings.feature_mcp:
     from app.api.v1.nanobot_admin import router as nanobot_router

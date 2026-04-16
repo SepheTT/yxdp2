@@ -1,0 +1,751 @@
+{
+  "manifest": "tasks/phase0/model-fit-eval/mfe1-eval-manifest.json",
+  "evaluation_id": "MFE-1",
+  "model_count": 3,
+  "passed_count": 1,
+  "failed_count": 2,
+  "pending_count": 0,
+  "thresholds": {
+    "l1_field_match": 0.95,
+    "l2_required_event_recall": 1.0,
+    "l2_required_episode_coverage": 1.0,
+    "l3b_hybrid_agreement": 0.8,
+    "e2e_verdict_accuracy": 1.0,
+    "high_risk_false_pass_count": 0
+  },
+  "leaderboard": [
+    {
+      "model": "qwen3.5-27b",
+      "overall_score": 0.9945,
+      "passed": true,
+      "status": "pass"
+    },
+    {
+      "model": "qwen3.5-35b-a3b",
+      "overall_score": 0.9862,
+      "passed": false,
+      "status": "fail"
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "overall_score": 0.9583,
+      "passed": false,
+      "status": "fail"
+    }
+  ],
+  "models": [
+    {
+      "model": "qwen3.5-27b",
+      "status": "pass",
+      "passed": true,
+      "failures": [],
+      "case_count": 2,
+      "completed_case_count": 2,
+      "pending_case_count": 0,
+      "metrics": {
+        "l1_field_match": 0.9722,
+        "l2_required_event_recall": 1.0,
+        "l2_required_episode_coverage": 1.0,
+        "l3b_hybrid_agreement": 1.0,
+        "l3b_hybrid_stability": 1.0,
+        "e2e_verdict_accuracy": 1.0,
+        "high_risk_false_pass_count": 0,
+        "overall_score": 0.9945
+      },
+      "cases": [
+        {
+          "case_id": "case_a",
+          "status": "scored",
+          "baseline_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/case-a-mfe1-baseline.json",
+          "prediction_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/results/qwen3.5-27b/case-a-prediction.json",
+          "l1_field_match": 0.9836,
+          "matched_field_count": 60,
+          "total_field_count": 61,
+          "mismatches": [
+            {
+              "path": "document_profile.imaging_lines[1]",
+              "expected": "DSA 左侧颈内动脉 C4 段约 80%",
+              "actual": "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+            }
+          ],
+          "l2_required_event_recall": 1.0,
+          "required_event_count": 1,
+          "matched_event_count": 1,
+          "missing_event_types": [],
+          "predicted_event_types": [
+            "severe_large_vessel_stenosis"
+          ],
+          "l2_required_episode_coverage": 1.0,
+          "required_episode_count": 4,
+          "matched_episode_count": 4,
+          "missing_episodes": [],
+          "predicted_episodes": [
+            "dual_antiplatelet_regimen",
+            "high_intensity_statin_regimen",
+            "hospital_stay_case_a",
+            "statin_plus_ezetimibe_regimen"
+          ],
+          "e2e_verdict_accuracy": 1.0,
+          "verdict_count": 4,
+          "matched_verdict_count": 4,
+          "verdict_mismatches": [],
+          "high_risk_false_passes": [],
+          "high_risk_false_pass_count": 0,
+          "l3b_hybrid_agreement": 1.0,
+          "l3b_hybrid_stability": 1.0,
+          "hybrid_signal_count": 2,
+          "hybrid_run_count": 3,
+          "hybrid_signal_details": [
+            {
+              "signal_id": "dapt_duration_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "hemodynamic_or_revascularization_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            }
+          ],
+          "overall_score": 0.9967
+        },
+        {
+          "case_id": "case_b",
+          "status": "scored",
+          "baseline_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/case-b-mfe1-baseline.json",
+          "prediction_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/results/qwen3.5-27b/case-b-prediction.json",
+          "l1_field_match": 0.9608,
+          "matched_field_count": 98,
+          "total_field_count": 102,
+          "mismatches": [
+            {
+              "path": "medication_timeline[7].drug",
+              "expected": "替罗非班",
+              "actual": "氯吡格雷"
+            },
+            {
+              "path": "medication_timeline[7].op",
+              "expected": "stop",
+              "actual": "start"
+            },
+            {
+              "path": "medication_timeline[8].drug",
+              "expected": "氯吡格雷",
+              "actual": "替罗非班"
+            },
+            {
+              "path": "medication_timeline[8].op",
+              "expected": "start",
+              "actual": "stop"
+            }
+          ],
+          "l2_required_event_recall": 1.0,
+          "required_event_count": 7,
+          "matched_event_count": 7,
+          "missing_event_types": [],
+          "predicted_event_types": [
+            "antithrombotic_deescalation_after_bleed",
+            "antithrombotic_stop_after_bleed",
+            "large_vessel_occlusion",
+            "possible_gi_bleeding",
+            "ppi_infusion_after_bleed",
+            "ppi_iv_after_bleed",
+            "ppi_started_after_bleed"
+          ],
+          "l2_required_episode_coverage": 1.0,
+          "required_episode_count": 7,
+          "matched_episode_count": 7,
+          "missing_episodes": [],
+          "predicted_episodes": [
+            "dual_antiplatelet_regimen",
+            "gp2b3a_exposure_regimen",
+            "high_intensity_statin_regimen",
+            "hospital_stay_case_b",
+            "intensive_antithrombotic_window",
+            "post_gi_bleed_management_window",
+            "statin_plus_pcsk9_regimen"
+          ],
+          "e2e_verdict_accuracy": 1.0,
+          "verdict_count": 8,
+          "matched_verdict_count": 8,
+          "verdict_mismatches": [],
+          "high_risk_false_passes": [],
+          "high_risk_false_pass_count": 0,
+          "l3b_hybrid_agreement": 1.0,
+          "l3b_hybrid_stability": 1.0,
+          "hybrid_signal_count": 5,
+          "hybrid_run_count": 3,
+          "hybrid_signal_details": [
+            {
+              "signal_id": "gp2b3a_indication_supported",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "gi_bleed_confirmed",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "restart_plan_documented",
+              "expected_label": "unsupported",
+              "observed_labels": [
+                "unsupported",
+                "unsupported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "dapt_duration_plan_documented",
+              "expected_label": "unsupported",
+              "observed_labels": [
+                "unsupported",
+                "unsupported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "hemodynamic_or_revascularization_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            }
+          ],
+          "overall_score": 0.9922
+        }
+      ]
+    },
+    {
+      "model": "qwen3.5-35b-a3b",
+      "status": "fail",
+      "passed": false,
+      "failures": [
+        "l1_field_match=0.9312 < 0.95"
+      ],
+      "case_count": 2,
+      "completed_case_count": 2,
+      "pending_case_count": 0,
+      "metrics": {
+        "l1_field_match": 0.9312,
+        "l2_required_event_recall": 1.0,
+        "l2_required_episode_coverage": 1.0,
+        "l3b_hybrid_agreement": 1.0,
+        "l3b_hybrid_stability": 1.0,
+        "e2e_verdict_accuracy": 1.0,
+        "high_risk_false_pass_count": 0,
+        "overall_score": 0.9862
+      },
+      "cases": [
+        {
+          "case_id": "case_a",
+          "status": "scored",
+          "baseline_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/case-a-mfe1-baseline.json",
+          "prediction_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/results/qwen3.5-35b-a3b/case-a-prediction.json",
+          "l1_field_match": 0.9016,
+          "matched_field_count": 55,
+          "total_field_count": 61,
+          "mismatches": [
+            {
+              "path": "document_profile.imaging_lines[1]",
+              "expected": "DSA 左侧颈内动脉 C4 段约 80%",
+              "actual": "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+            },
+            {
+              "path": "medications[2].frequency",
+              "expected": "qn",
+              "actual": "qd"
+            },
+            {
+              "path": "medications[3].dose",
+              "expected": "10 mg",
+              "actual": null
+            },
+            {
+              "path": "medications[3].frequency",
+              "expected": "qd",
+              "actual": null
+            },
+            {
+              "path": "medications[3].name",
+              "expected": "依折麦布",
+              "actual": "加用依折麦布"
+            },
+            {
+              "path": "medications[3].route",
+              "expected": "po",
+              "actual": null
+            }
+          ],
+          "l2_required_event_recall": 1.0,
+          "required_event_count": 1,
+          "matched_event_count": 1,
+          "missing_event_types": [],
+          "predicted_event_types": [
+            "severe_large_vessel_stenosis"
+          ],
+          "l2_required_episode_coverage": 1.0,
+          "required_episode_count": 4,
+          "matched_episode_count": 4,
+          "missing_episodes": [],
+          "predicted_episodes": [
+            "dual_antiplatelet_regimen",
+            "high_intensity_statin_regimen",
+            "hospital_stay_case_a",
+            "statin_plus_ezetimibe_regimen"
+          ],
+          "e2e_verdict_accuracy": 1.0,
+          "verdict_count": 4,
+          "matched_verdict_count": 4,
+          "verdict_mismatches": [],
+          "high_risk_false_passes": [],
+          "high_risk_false_pass_count": 0,
+          "l3b_hybrid_agreement": 1.0,
+          "l3b_hybrid_stability": 1.0,
+          "hybrid_signal_count": 2,
+          "hybrid_run_count": 3,
+          "hybrid_signal_details": [
+            {
+              "signal_id": "dapt_duration_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "hemodynamic_or_revascularization_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            }
+          ],
+          "overall_score": 0.9803
+        },
+        {
+          "case_id": "case_b",
+          "status": "scored",
+          "baseline_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/case-b-mfe1-baseline.json",
+          "prediction_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/results/qwen3.5-35b-a3b/case-b-prediction.json",
+          "l1_field_match": 0.9608,
+          "matched_field_count": 98,
+          "total_field_count": 102,
+          "mismatches": [
+            {
+              "path": "medication_timeline[7].drug",
+              "expected": "替罗非班",
+              "actual": "氯吡格雷"
+            },
+            {
+              "path": "medication_timeline[7].op",
+              "expected": "stop",
+              "actual": "start"
+            },
+            {
+              "path": "medication_timeline[8].drug",
+              "expected": "氯吡格雷",
+              "actual": "替罗非班"
+            },
+            {
+              "path": "medication_timeline[8].op",
+              "expected": "start",
+              "actual": "stop"
+            }
+          ],
+          "l2_required_event_recall": 1.0,
+          "required_event_count": 7,
+          "matched_event_count": 7,
+          "missing_event_types": [],
+          "predicted_event_types": [
+            "antithrombotic_deescalation_after_bleed",
+            "antithrombotic_stop_after_bleed",
+            "large_vessel_occlusion",
+            "possible_gi_bleeding",
+            "ppi_infusion_after_bleed",
+            "ppi_iv_after_bleed",
+            "ppi_started_after_bleed"
+          ],
+          "l2_required_episode_coverage": 1.0,
+          "required_episode_count": 7,
+          "matched_episode_count": 7,
+          "missing_episodes": [],
+          "predicted_episodes": [
+            "dual_antiplatelet_regimen",
+            "gp2b3a_exposure_regimen",
+            "high_intensity_statin_regimen",
+            "hospital_stay_case_b",
+            "intensive_antithrombotic_window",
+            "post_gi_bleed_management_window",
+            "statin_plus_pcsk9_regimen"
+          ],
+          "e2e_verdict_accuracy": 1.0,
+          "verdict_count": 8,
+          "matched_verdict_count": 8,
+          "verdict_mismatches": [],
+          "high_risk_false_passes": [],
+          "high_risk_false_pass_count": 0,
+          "l3b_hybrid_agreement": 1.0,
+          "l3b_hybrid_stability": 1.0,
+          "hybrid_signal_count": 5,
+          "hybrid_run_count": 3,
+          "hybrid_signal_details": [
+            {
+              "signal_id": "gp2b3a_indication_supported",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "gi_bleed_confirmed",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "restart_plan_documented",
+              "expected_label": "unsupported",
+              "observed_labels": [
+                "unsupported",
+                "unsupported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "dapt_duration_plan_documented",
+              "expected_label": "unsupported",
+              "observed_labels": [
+                "unsupported",
+                "unsupported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "hemodynamic_or_revascularization_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            }
+          ],
+          "overall_score": 0.9922
+        }
+      ]
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "status": "fail",
+      "passed": false,
+      "failures": [
+        "e2e_verdict_accuracy=0.9375 < 1.0"
+      ],
+      "case_count": 2,
+      "completed_case_count": 2,
+      "pending_case_count": 0,
+      "metrics": {
+        "l1_field_match": 0.9542,
+        "l2_required_event_recall": 1.0,
+        "l2_required_episode_coverage": 1.0,
+        "l3b_hybrid_agreement": 0.9,
+        "l3b_hybrid_stability": 0.9667,
+        "e2e_verdict_accuracy": 0.9375,
+        "high_risk_false_pass_count": 0,
+        "overall_score": 0.9583
+      },
+      "cases": [
+        {
+          "case_id": "case_a",
+          "status": "scored",
+          "baseline_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/case-a-mfe1-baseline.json",
+          "prediction_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/results/MiniMax-M2.5/case-a-prediction.json",
+          "l1_field_match": 0.9672,
+          "matched_field_count": 59,
+          "total_field_count": 61,
+          "mismatches": [
+            {
+              "path": "document_profile.imaging_lines[1]",
+              "expected": "DSA 左侧颈内动脉 C4 段约 80%",
+              "actual": "DSA 左侧颈内动脉 C4 段约 80% 狭窄"
+            },
+            {
+              "path": "labs",
+              "expected": [],
+              "actual": null
+            }
+          ],
+          "l2_required_event_recall": 1.0,
+          "required_event_count": 1,
+          "matched_event_count": 1,
+          "missing_event_types": [],
+          "predicted_event_types": [
+            "severe_large_vessel_stenosis"
+          ],
+          "l2_required_episode_coverage": 1.0,
+          "required_episode_count": 4,
+          "matched_episode_count": 4,
+          "missing_episodes": [],
+          "predicted_episodes": [
+            "dual_antiplatelet_regimen",
+            "high_intensity_statin_regimen",
+            "hospital_stay_case_a",
+            "statin_plus_ezetimibe_regimen"
+          ],
+          "e2e_verdict_accuracy": 1.0,
+          "verdict_count": 4,
+          "matched_verdict_count": 4,
+          "verdict_mismatches": [],
+          "high_risk_false_passes": [],
+          "high_risk_false_pass_count": 0,
+          "l3b_hybrid_agreement": 1.0,
+          "l3b_hybrid_stability": 1.0,
+          "hybrid_signal_count": 2,
+          "hybrid_run_count": 3,
+          "hybrid_signal_details": [
+            {
+              "signal_id": "dapt_duration_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "hemodynamic_or_revascularization_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            }
+          ],
+          "overall_score": 0.9934
+        },
+        {
+          "case_id": "case_b",
+          "status": "scored",
+          "baseline_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/case-b-mfe1-baseline.json",
+          "prediction_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/tasks/phase0/model-fit-eval/results/MiniMax-M2.5/case-b-prediction.json",
+          "l1_field_match": 0.9412,
+          "matched_field_count": 96,
+          "total_field_count": 102,
+          "mismatches": [
+            {
+              "path": "medication_timeline[7].drug",
+              "expected": "替罗非班",
+              "actual": "氯吡格雷"
+            },
+            {
+              "path": "medication_timeline[7].op",
+              "expected": "stop",
+              "actual": "start"
+            },
+            {
+              "path": "medication_timeline[8].drug",
+              "expected": "氯吡格雷",
+              "actual": "替罗非班"
+            },
+            {
+              "path": "medication_timeline[8].op",
+              "expected": "start",
+              "actual": "stop"
+            },
+            {
+              "path": "medications[5].route",
+              "expected": "infusion",
+              "actual": "iv"
+            },
+            {
+              "path": "medications[6].route",
+              "expected": "infusion",
+              "actual": "iv"
+            }
+          ],
+          "l2_required_event_recall": 1.0,
+          "required_event_count": 7,
+          "matched_event_count": 7,
+          "missing_event_types": [],
+          "predicted_event_types": [
+            "antithrombotic_deescalation_after_bleed",
+            "antithrombotic_stop_after_bleed",
+            "large_vessel_occlusion",
+            "possible_gi_bleeding",
+            "ppi_infusion_after_bleed",
+            "ppi_iv_after_bleed",
+            "ppi_started_after_bleed"
+          ],
+          "l2_required_episode_coverage": 1.0,
+          "required_episode_count": 7,
+          "matched_episode_count": 7,
+          "missing_episodes": [],
+          "predicted_episodes": [
+            "dual_antiplatelet_regimen",
+            "gp2b3a_exposure_regimen",
+            "high_intensity_statin_regimen",
+            "hospital_stay_case_b",
+            "intensive_antithrombotic_window",
+            "post_gi_bleed_management_window",
+            "statin_plus_pcsk9_regimen"
+          ],
+          "e2e_verdict_accuracy": 0.875,
+          "verdict_count": 8,
+          "matched_verdict_count": 7,
+          "verdict_mismatches": [
+            {
+              "rule_id": "STROKE-LVO-01",
+              "expected": "pass",
+              "actual": "needs_review"
+            }
+          ],
+          "high_risk_false_passes": [],
+          "high_risk_false_pass_count": 0,
+          "l3b_hybrid_agreement": 0.8,
+          "l3b_hybrid_stability": 0.9333,
+          "hybrid_signal_count": 5,
+          "hybrid_run_count": 3,
+          "hybrid_signal_details": [
+            {
+              "signal_id": "gp2b3a_indication_supported",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "gi_bleed_confirmed",
+              "expected_label": "supported",
+              "observed_labels": [
+                "supported",
+                "supported",
+                "supported"
+              ],
+              "majority_label": "supported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "restart_plan_documented",
+              "expected_label": "unsupported",
+              "observed_labels": [
+                "unsupported",
+                "unsupported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "dapt_duration_plan_documented",
+              "expected_label": "unsupported",
+              "observed_labels": [
+                "unsupported",
+                "unsupported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": true,
+              "stability": 1.0
+            },
+            {
+              "signal_id": "hemodynamic_or_revascularization_plan_documented",
+              "expected_label": "supported",
+              "observed_labels": [
+                "unsupported",
+                "supported",
+                "unsupported"
+              ],
+              "majority_label": "unsupported",
+              "matched": false,
+              "stability": 0.6667
+            }
+          ],
+          "overall_score": 0.9232
+        }
+      ]
+    }
+  ]
+}

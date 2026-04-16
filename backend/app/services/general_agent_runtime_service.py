@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json as _json
 import logging
+import re
 import shutil
 import time
 import uuid
@@ -14,8 +15,11 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+from app.core.storage import FILE_RESOLVER_MODE_STRICT, FileResolverError, require_local_path, resolver_error_code
 
 logger = logging.getLogger(__name__)
+_LEGACY_ASSEMBLE_REPORT_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?assemble_report\.py(?:\s|$)")
+_LEGACY_SCAN_STRUCTURE_RE = re.compile(r"(?:^|[\s;&|])(?:python(?:3)?\s+)?(?:/skill/scripts/)?scan_structure\.py(?:\s|$)")
 
 
 class DeepAgentError(RuntimeError):
@@ -24,6 +28,297 @@ class DeepAgentError(RuntimeError):
     def __init__(self, message: str, partial_trace: dict | None = None):
         super().__init__(message)
         self.partial_trace = partial_trace
+
+
+def _runtime_input_display_name(file_row: dict[str, Any]) -> str:
+    legacy_name = str(file_row.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
+    raw_name = (
+        file_row.get("_staged_name")
+        or file_row.get("original_name")
+        or Path(str(file_row.get("storage_key") or "")).name
+        or legacy_name
+    )
+    return str(raw_name or "file")
+
+
+def _collect_stage_file_warnings(files: list[dict[str, Any]], *, label: str) -> list[str]:
+    warnings: list[str] = []
+    for file_row in files:
+        error = str(file_row.get("_stage_error") or "").strip()
+        if not error:
+            continue
+        file_id = str(file_row.get("file_id") or "").strip() or "unknown-file"
+        warnings.append(f"{label}_file_skipped:{file_id}({error})")
+    return warnings
+
+
+def _iter_promptable_files(files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [file_row for file_row in files if not str(file_row.get("_stage_error") or "").strip()]
+
+
+def _load_version_meta_object(version_meta: dict[str, Any], field_name: str) -> dict[str, Any] | None:
+    value = version_meta.get(field_name)
+    if isinstance(value, dict):
+        return value
+    raw = version_meta.get(f"{field_name}_json")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = _json.loads(raw)
+        except (ValueError, TypeError):
+            return None
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _resolve_runtime_authoring_bundle(version_meta: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(version_meta, dict):
+        return None
+    existing = version_meta.get("authoring_bundle")
+    if isinstance(existing, dict):
+        return existing
+
+    from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+
+    explicit_fields = {
+        field_name
+        for field_name in ("section_schema", "facts_contract", "report_template", "authoring_meta")
+        if version_meta.get(field_name) is not None or version_meta.get(f"{field_name}_json") is not None
+    }
+    bundle = resolve_skill_authoring_bundle(
+        review_type=str(
+            version_meta.get("applicable_review_type")
+            or version_meta.get("review_type")
+            or ""
+        ),
+        capability_type=str(version_meta.get("capability_type") or ""),
+        section_schema=_load_version_meta_object(version_meta, "section_schema"),
+        facts_contract=_load_version_meta_object(version_meta, "facts_contract"),
+        report_template=_load_version_meta_object(version_meta, "report_template"),
+        authoring_meta=_load_version_meta_object(version_meta, "authoring_meta"),
+        fill_missing=True,
+        explicit_fields=explicit_fields,
+    )
+    if any(isinstance(bundle.get(key), dict) for key in ("section_schema", "facts_contract", "report_template", "authoring_meta")):
+        version_meta["authoring_bundle"] = bundle
+        return bundle
+    return None
+
+
+def _document_runtime_contract_active(version_meta: dict[str, Any] | None) -> bool:
+    if not isinstance(version_meta, dict):
+        return False
+    work_files = [str(item).strip() for item in (version_meta.get("prewarmed_work_files") or []) if str(item).strip()]
+    return any(item.endswith("/facts_contract_summary.json") for item in work_files)
+
+
+def _code_block_uses_legacy_assemble_report(code_block: str, lang: str, version_meta: dict[str, Any] | None) -> bool:
+    if not _document_runtime_contract_active(version_meta):
+        return False
+    normalized = " ".join(str(code_block or "").split()).strip()
+    if not normalized:
+        return False
+    if lang == "bash":
+        return bool(_LEGACY_ASSEMBLE_REPORT_RE.search(normalized))
+    return "assemble_report.py" in normalized
+
+
+def _code_block_uses_legacy_scan_structure(code_block: str, lang: str, version_meta: dict[str, Any] | None) -> bool:
+    if not _document_runtime_contract_active(version_meta):
+        return False
+    normalized = " ".join(str(code_block or "").split()).strip()
+    if not normalized:
+        return False
+    if lang == "bash":
+        return bool(_LEGACY_SCAN_STRUCTURE_RE.search(normalized))
+    return "scan_structure.py" in normalized
+
+
+def _find_document_runtime_source_file(input_dir: Path) -> tuple[str, str] | None:
+    if not input_dir.is_dir():
+        return None
+
+    parsed_candidates = sorted(path for path in input_dir.iterdir() if path.is_file() and path.name.endswith(".parsed.txt"))
+    for candidate in parsed_candidates:
+        try:
+            content = candidate.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if content.strip():
+            return candidate.name, content
+
+    text_candidates = sorted(path for path in input_dir.iterdir() if path.is_file() and path.suffix.lower() == ".txt")
+    for candidate in text_candidates:
+        try:
+            content = candidate.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if "<<<PAGE " in content and content.strip():
+            return candidate.name, content
+    return None
+
+
+def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Path) -> dict[str, Any] | None:
+    from app.services.document_runtime_service import build_document_scan_bundle
+    from app.services.document_rule_citation_service import (
+        build_rule_citation_registry_from_directory,
+        merge_rule_citation_registries,
+    )
+
+    authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
+    if not isinstance(authoring_bundle, dict):
+        return None
+    section_schema = authoring_bundle.get("section_schema")
+    facts_contract = authoring_bundle.get("facts_contract")
+    if not isinstance(section_schema, dict) or not isinstance(facts_contract, dict):
+        return None
+
+    source = _find_document_runtime_source_file(input_dir)
+    if not source:
+        return None
+    source_file, parsed_text = source
+    scan_bundle = build_document_scan_bundle(
+        parsed_text=parsed_text,
+        section_schema=section_schema,
+        facts_contract=facts_contract,
+        source_file=source_file,
+    )
+    existing_registry = version_meta.get("rule_citation_registry") if isinstance(version_meta, dict) else None
+    scanned_registry = build_rule_citation_registry_from_directory(input_dir)
+    rule_citation_registry = merge_rule_citation_registries(existing_registry, scanned_registry)
+
+    work_files: list[tuple[str, str]] = [
+        (
+            "/work/scan_summary.json",
+            _json.dumps(scan_bundle.get("scan_summary") or {}, ensure_ascii=False, indent=2),
+        )
+    ]
+    contract_summary = scan_bundle.get("contract_summary") or {}
+    if contract_summary:
+        work_files.append(
+            (
+                "/work/facts_contract_summary.json",
+                _json.dumps(contract_summary, ensure_ascii=False, indent=2),
+            )
+        )
+    field_check_summary = scan_bundle.get("field_check_summary") or {}
+    if field_check_summary:
+        work_files.append(
+            (
+                "/work/field_check_summary.json",
+                _json.dumps(field_check_summary, ensure_ascii=False, indent=2),
+            )
+        )
+    if rule_citation_registry:
+        work_files.append(
+            (
+                "/work/rule_citation_registry.json",
+                _json.dumps(rule_citation_registry, ensure_ascii=False, indent=2),
+            )
+        )
+    for section in scan_bundle.get("section_files") or []:
+        index = int(section.get("index") or 0)
+        work_files.append(
+            (
+                f"/work/section_{index}.json",
+                _json.dumps(section, ensure_ascii=False, indent=2),
+            )
+        )
+    for batch in scan_bundle.get("batch_files") or []:
+        batch_file = str(batch.get("batch_file") or "").strip()
+        if not batch_file:
+            continue
+        work_files.append(
+            (
+                f"/work/{batch_file}",
+                _json.dumps(batch, ensure_ascii=False, indent=2),
+            )
+        )
+    for template in scan_bundle.get("result_template_files") or []:
+        template_file = str(template.get("template_file") or "").strip()
+        payload = template.get("payload")
+        if not template_file or not isinstance(payload, dict):
+            continue
+        work_files.append(
+            (
+                f"/work/{template_file}",
+                _json.dumps(payload, ensure_ascii=False, indent=2),
+            )
+        )
+
+    return {
+        "source_file": source_file,
+        "scan_bundle": scan_bundle,
+        "field_check_summary": scan_bundle.get("field_check_summary") or {},
+        "rule_citation_registry": rule_citation_registry,
+        "work_files": work_files,
+        "paths": [path for path, _content in work_files],
+    }
+
+
+def _build_prewarmed_work_file_section(version_meta: dict[str, Any] | None) -> str:
+    if not isinstance(version_meta, dict):
+        return ""
+    work_files = [str(item).strip() for item in (version_meta.get("prewarmed_work_files") or []) if str(item).strip()]
+    if not work_files:
+        return ""
+
+    source_file = str(version_meta.get("document_runtime_source_file") or "").strip()
+    intro = "- 以下 /work 文件已依据当前版本真源预生成，优先复用，不要重新扫描原文覆盖它们。\n"
+    intro += "- 这些文件已完全替代 legacy `scan_structure.py`；`scan_structure.py` 仅作为平台预热文件缺失时的安全兜底，当预热文件存在时绝对禁止执行。\n"
+    if source_file:
+        intro += f"- 源文件：`{source_file}`\n"
+    if any(item.endswith("/facts_contract_summary.json") for item in work_files):
+        intro += "- `facts_contract_summary.json` 描述了必须产出的 `result_*.json`、字段契约与对应模板。\n"
+    if any(item.endswith("/field_check_summary.json") for item in work_files):
+        intro += "- `field_check_summary.json` 提供字段级确定性提示；高置信度 fail/review 项应优先参考，避免遗漏显式空值或占位符。\n"
+    if any(item.endswith("/rule_citation_registry.json") for item in work_files):
+        intro += "- `rule_citation_registry.json` 提供规则编号到真实参考文档摘录的映射；生成报告或说明依据时优先复用它。\n"
+    if any("/result_template_" in item for item in work_files):
+        intro += "- `result_template_*.json` 是结果骨架示例；请参照它们生成对应的 `result_*.json`，不要把模板文件当成最终结果。\n"
+        intro += "- 当契约要求的 `result_*.json` 已写完整后，系统会自动校验并补全 `/output/report.md`；legacy `assemble_report.py` 仅用于平台预热文件缺失时的安全兜底，预热存在时绝对禁止执行。\n"
+    lines = "\n".join(f"- {path}" for path in work_files[:12])
+    if len(work_files) > 12:
+        lines += f"\n- 以及其余 {len(work_files) - 12} 个同类文件"
+    return f"\n## 已预热运行文件\n{intro}{lines}\n"
+
+
+def _load_document_result_files(session: Any) -> list[dict[str, Any]]:
+    ok, entries, _err = session.list_directory("/work", recursive=False, max_entries=400)
+    if not ok:
+        return []
+
+    result_files: list[dict[str, Any]] = []
+    for entry in entries:
+        if entry.get("type") != "file":
+            continue
+        rel_path = str(entry.get("path") or "").strip()
+        name = Path(rel_path).name
+        if not name.startswith("result_") or not name.endswith(".json"):
+            continue
+        runtime_path = f"/work/{rel_path}" if rel_path else f"/work/{name}"
+        ok_read, payload = session.read_text_file(runtime_path, max_chars=256 * 1024, offset=0)
+        if not ok_read:
+            continue
+        try:
+            parsed = _json.loads(payload)
+        except (ValueError, TypeError):
+            continue
+        if isinstance(parsed, dict):
+            result_files.append(parsed)
+    return result_files
+
+
+def _output_has_report_artifact(session: Any) -> bool:
+    ok, entries, _err = session.list_directory("/output", recursive=True, max_entries=200)
+    if not ok:
+        return False
+    return any(
+        entry.get("type") == "file" and Path(str(entry.get("path") or "")).name == "report.md"
+        for entry in entries
+    )
 
 
 # ─── Context compression helpers ─────────────────────────────────────
@@ -71,7 +366,15 @@ def _maybe_trim_history(messages: list[dict], trace_steps: list[dict]) -> None:
 
 # ─── Bound file resolution ──────────────────────────────────────────
 
-def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is_admin: bool = False) -> list[dict]:
+def resolve_bound_files(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str = "system",
+    is_admin: bool = False,
+    selected_doc_ids: list[str] | None = None,
+    selected_collection_ids: list[str] | None = None,
+) -> list[dict]:
     """Resolve bound files for a skill: skill_kb_bindings → kb_documents → files.
 
     Returns list of dicts with file_id, stored_path, file_sha256, original_name.
@@ -83,12 +386,26 @@ def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is
     readable_doc_ids = resolve_readable_doc_ids_for_skill(
         conn, user_id=user_id, is_admin=is_admin, skill_id=skill_id,
     )
+    selected_doc_id_set = {
+        str(item or "").strip()
+        for item in (selected_doc_ids or [])
+        if str(item or "").strip()
+    }
+    selected_collection_id_set = {
+        str(item or "").strip()
+        for item in (selected_collection_ids or [])
+        if str(item or "").strip()
+    }
+
+    if selected_doc_id_set:
+        readable_doc_ids = [doc_id for doc_id in readable_doc_ids if doc_id in selected_doc_id_set]
     if not readable_doc_ids:
         return []
 
     placeholders = ", ".join(["%s"] * len(readable_doc_ids))
     rows = fetch_all(conn, f"""
-        SELECT f.file_id, f.stored_path, f.file_sha256, f.original_name
+        SELECT f.file_id, f.stored_path, f.storage_backend, f.storage_key,
+               f.file_sha256, f.original_name, kd.doc_id, f.folder_id
         FROM kb_documents kd
         JOIN files f ON f.file_id = kd.source_file_id
         WHERE kd.doc_id IN ({placeholders})
@@ -97,21 +414,24 @@ def resolve_bound_files(conn: Any, skill_id: str, *, user_id: str = "system", is
         ORDER BY f.original_name
     """, tuple(readable_doc_ids))
 
-    from app.core.config import normalize_stored_path
     result = []
     for r in rows:
         d = dict(r)
-        d["stored_path"] = normalize_stored_path(d.get("stored_path", ""))
+        if selected_collection_id_set and not selected_doc_id_set and str(d.get("folder_id") or "") not in selected_collection_id_set:
+            continue
+        d["stored_path"] = str(require_local_path(d))
         result.append(d)
     return result
 
 
 def freeze_bound_files_snapshot(files: list[dict]) -> str:
-    """Create a JSON snapshot of bound files for immutable audit."""
+    """Create a storage-aware JSON snapshot of bound files for immutable audit."""
     snapshot = [
         {
             "file_id": f["file_id"],
             "stored_path": f["stored_path"],
+            "storage_backend": f.get("storage_backend"),
+            "storage_key": f.get("storage_key"),
             "file_sha256": f["file_sha256"],
             "original_name": f.get("original_name"),
         }
@@ -132,8 +452,40 @@ def _get_staged_dir() -> Path:
 
 def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
     """Copy a list of file dicts into staged_dir with dedup and path-traversal protection."""
+    from app.core.config import normalize_stored_path
+
+    strict_mode = get_settings().file_resolver_mode == FILE_RESOLVER_MODE_STRICT
     for bf in files:
-        src = Path(bf["stored_path"])
+        raw_path = str(bf.get("stored_path") or "")
+        src = Path("")
+        if bf.get("storage_key") or bf.get("storage_backend"):
+            try:
+                src = require_local_path(bf)
+            except FileResolverError as exc:
+                if strict_mode:
+                    bf["_stage_error"] = resolver_error_code(exc) or "FILE_RESOLUTION_FAILED"
+                    logger.warning(
+                        "Skipping runtime file staging in strict mode for file_id=%s: %s",
+                        bf.get("file_id"),
+                        bf["_stage_error"],
+                    )
+                    continue
+                src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
+            except Exception as exc:
+                if strict_mode:
+                    bf["_stage_error"] = "FILE_RESOLUTION_FAILED"
+                    logger.warning(
+                        "Skipping runtime file staging in strict mode for file_id=%s after unexpected resolver failure",
+                        bf.get("file_id"),
+                        exc_info=exc,
+                    )
+                    continue
+                src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
+        else:
+            src = Path(raw_path)
+            if not src.is_file():
+                # Rebase path for cross-environment compatibility (Docker ↔ local)
+                src = Path(normalize_stored_path(raw_path)) if raw_path else Path("")
         if src.is_file():
             raw_name = bf.get("original_name") or src.name
             dest_name = Path(raw_name).name  # strips directory components
@@ -147,7 +499,7 @@ def _stage_file_list(staged_dir: Path, files: list[dict]) -> None:
             shutil.copy2(str(src), str(dest))
             bf["_staged_name"] = dest.name
         else:
-            logger.warning("File not found on disk: %s", bf["stored_path"])
+            logger.warning("File not found on disk: %s (also tried: %s)", raw_path, normalize_stored_path(raw_path))
 
 
 def stage_input_files(run_id: str, bound_files: list[dict], *, runtime_files: list[dict] | None = None) -> Path:
@@ -175,8 +527,8 @@ def _export_parsed_text_for_pdfs(staged_dir: Path, runtime_files: list[dict]) ->
     from app.core.database import fetch_all, fetch_one, get_conn
 
     for rf in runtime_files:
-        stored = rf.get("stored_path", "")
-        if not stored.lower().endswith(".pdf"):
+        file_name = str(rf.get("original_name") or rf.get("storage_key") or rf.get("stored_path") or "")
+        if not file_name.lower().endswith(".pdf"):
             continue
         file_id = rf.get("file_id")
         if not file_id:
@@ -307,15 +659,18 @@ def run_deep_agent(
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     max_steps = agent_policy.get("max_steps", 12)
     timeout = settings.sandbox_timeout_seconds
+    warnings: list[str] = []
 
     # Stage input files
     input_dir = stage_input_files(run_id, bound_files, runtime_files=runtime_files)
+    warnings.extend(_collect_stage_file_warnings(bound_files, label="bound"))
+    if runtime_files:
+        warnings.extend(_collect_stage_file_warnings(runtime_files, label="runtime"))
     run_staged_dir = _get_staged_dir() / run_id
     output_dir = run_staged_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     sandbox_session_id = str(uuid.uuid4())
-    warnings: list[str] = []
     artifacts: list[dict] = []
     output_text = ""
     last_stderr = ""  # for classify_exit disambiguation
@@ -325,6 +680,7 @@ def run_deep_agent(
     llm_call_count = 0
     total_start = time.monotonic()
     last_success_output = ""
+    prewarmed_scan_bundle: dict[str, Any] | None = None
 
     # Planning mode vs single-step mode (mutually exclusive)
     planning_enabled = settings.deep_agent_planning
@@ -383,15 +739,66 @@ def run_deep_agent(
                 detail=f"backend={session.backend_name}",
                 payload={"backend": session.backend_name, "start_ms": session.start_ms},
             )
+            prewarm = _build_document_runtime_prewarm(version_meta, input_dir)
+            if prewarm:
+                _emit_progress(
+                    event_type="document_runtime_prewarm_started",
+                    label="预热文书运行文件",
+                    detail=prewarm["source_file"],
+                    payload={"source_file": prewarm["source_file"]},
+                )
+                failed_path = ""
+                failed_error = ""
+                for runtime_path, content in prewarm["work_files"]:
+                    ok, err = session.write_text_file(runtime_path, content, append=False)
+                    if not ok:
+                        failed_path = runtime_path
+                        failed_error = err or "unknown error"
+                        break
+                if failed_path:
+                    warnings.append("document_runtime_prewarm_failed")
+                    trace_steps.append(
+                        {
+                            "step": 0,
+                            "tool": "document_runtime_prewarm",
+                            "error": failed_error,
+                            "path": failed_path,
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                else:
+                    version_meta["prewarmed_work_files"] = list(prewarm["paths"])
+                    version_meta["document_runtime_source_file"] = prewarm["source_file"]
+                    version_meta["rule_citation_registry"] = prewarm.get("rule_citation_registry") or {}
+                    prewarmed_scan_bundle = prewarm["scan_bundle"]
+                    trace_steps.append(
+                        {
+                            "step": 0,
+                            "tool": "document_runtime_prewarm",
+                            "source_file": prewarm["source_file"],
+                            "sections_found": int(
+                                (prewarm["scan_bundle"].get("scan_summary") or {}).get("sections_found") or 0
+                            ),
+                            "batch_count": len(prewarm["scan_bundle"].get("batch_files") or []),
+                            "rule_citation_count": len(prewarm.get("rule_citation_registry") or {}),
+                            "timestamp": utc_now_iso(),
+                        }
+                    )
+                    _emit_progress(
+                        event_type="document_runtime_prewarm_finished",
+                        label="文书运行文件已预热",
+                        detail=prewarm["source_file"],
+                        payload={"file_count": len(prewarm["paths"])},
+                    )
             # Build agent instructions
             file_lines = [
-                f"- /input/{bf.get('_staged_name') or bf.get('original_name', Path(bf['stored_path']).name)}"
-                for bf in bound_files
+                f"- /input/{_runtime_input_display_name(bf)}"
+                for bf in _iter_promptable_files(bound_files)
             ]
             if runtime_files:
                 file_lines.extend(
-                    f"- /input/{rf.get('_staged_name') or rf.get('original_name', Path(rf['stored_path']).name)}  [用户上传]"
-                    for rf in runtime_files
+                    f"- /input/{_runtime_input_display_name(rf)}  [用户上传]"
+                    for rf in _iter_promptable_files(runtime_files)
                 )
             file_listing = "\n".join(file_lines)
             skill_section = ""
@@ -399,6 +806,7 @@ def run_deep_agent(
                 skill_section = (
                     f"- 技能资源在 /skill 目录下（只读），包含脚本、参考文件和资源\n"
                 )
+            prewarmed_work_section = _build_prewarmed_work_file_section(version_meta)
 
             # Advertise Node.js only when the skill actually requires it
             capabilities = (version_meta.get("required_capabilities") or []) if version_meta else []
@@ -440,6 +848,7 @@ def run_deep_agent(
                 f"{npm_pkg_line}"
                 f"- /input — 绑定文件（只读）\n"
                 f"{skill_section}"
+                f"{prewarmed_work_section}"
                 f"- /work — 工作目录\n"
                 f"- /output — 结果文件写到此处\n"
                 f"{'- 已启用联网，可进行 HTTP 请求' if agent_policy.get('network_enabled') else '- 不能联网，不能额外安装包'}\n"
@@ -652,6 +1061,38 @@ def run_deep_agent(
                         output_text = llm_response
                         break
 
+                    if _code_block_uses_legacy_assemble_report(code_block, lang, version_meta):
+                        warnings.append("code_block_legacy_assemble_report_blocked")
+                        observation = (
+                            "[系统] 平台预热文件已存在，legacy assemble_report.py 被禁止执行。"
+                            "assemble_report.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
+                            "请写入契约要求的 `result_*.json`，系统会自动校验并补全 `/output/report.md`。"
+                        )
+                        trace_steps.append({
+                            "step": iteration,
+                            "tool": "blocked_legacy_assemble_report",
+                            "language": lang,
+                            "timestamp": utc_now_iso(),
+                        })
+                        messages.append({"role": "user", "content": observation})
+                        continue
+
+                    if _code_block_uses_legacy_scan_structure(code_block, lang, version_meta):
+                        warnings.append("code_block_legacy_scan_structure_blocked")
+                        observation = (
+                            "[系统] 平台预热文件已存在，legacy scan_structure.py 被禁止执行。"
+                            "scan_structure.py 仅用于平台预热文件缺失时的安全兜底，不是主路径。"
+                            "请直接读取 `/work/scan_summary.json`、`/work/batch_*.json` 和 `/work/result_template_*.json`。"
+                        )
+                        trace_steps.append({
+                            "step": iteration,
+                            "tool": "blocked_legacy_scan_structure",
+                            "language": lang,
+                            "timestamp": utc_now_iso(),
+                        })
+                        messages.append({"role": "user", "content": observation})
+                        continue
+
                     # Build command based on language
                     # For Python/JS: write to temp file to avoid shell quoting issues with large code
                     if lang == "javascript":
@@ -799,6 +1240,81 @@ def run_deep_agent(
                     "Agent loop exhausted without producing output",
                     partial_trace=_build_partial_trace(),
                 )
+
+            authoring_bundle = _resolve_runtime_authoring_bundle(version_meta)
+            report_template = (
+                authoring_bundle.get("report_template")
+                if isinstance(authoring_bundle, dict)
+                else None
+            )
+            if (
+                prewarmed_scan_bundle
+                and isinstance(report_template, dict)
+                and not _output_has_report_artifact(session)
+            ):
+                result_files = _load_document_result_files(session)
+                if result_files:
+                    from app.services.document_report_service import assemble_document_report
+
+                    try:
+                        assembled = assemble_document_report(
+                            scan_bundle=prewarmed_scan_bundle,
+                            result_files=result_files,
+                            report_template=report_template,
+                            citation_registry=version_meta.get("rule_citation_registry"),
+                        )
+                        contract_validation = assembled.get("contract_validation") or {}
+                        contract_error_count = len(contract_validation.get("errors") or [])
+                        contract_warning_count = len(contract_validation.get("warnings") or [])
+                        ok, err = session.write_text_file(
+                            "/output/report.md",
+                            assembled["report_markdown"],
+                            append=False,
+                        )
+                        if ok:
+                            if contract_error_count > 0:
+                                warnings.append("document_result_contract_invalid")
+                            trace_steps.append(
+                                {
+                                    "step": iteration + 1,
+                                    "tool": "document_report_autofill",
+                                    "result_file_count": len(result_files),
+                                    "warning_count": len(assembled.get("warnings") or []),
+                                    "contract_warning_count": contract_warning_count,
+                                    "contract_error_count": contract_error_count,
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            _emit_progress(
+                                event_type="document_report_autofill_finished",
+                                label="已自动补全报告",
+                                payload={
+                                    "result_file_count": len(result_files),
+                                    "warning_count": len(assembled.get("warnings") or []),
+                                    "contract_warning_count": contract_warning_count,
+                                    "contract_error_count": contract_error_count,
+                                },
+                            )
+                        else:
+                            warnings.append("document_report_autofill_failed")
+                            trace_steps.append(
+                                {
+                                    "step": iteration + 1,
+                                    "tool": "document_report_autofill",
+                                    "error": err or "unknown error",
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                    except Exception as exc:
+                        warnings.append("document_report_autofill_failed")
+                        trace_steps.append(
+                            {
+                                "step": iteration + 1,
+                                "tool": "document_report_autofill",
+                                "error": str(exc),
+                                "timestamp": utc_now_iso(),
+                            }
+                        )
 
             # Collect output artifacts
             artifacts = session.collect_output_artifacts(str(output_dir))

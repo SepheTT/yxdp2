@@ -115,7 +115,7 @@ export default function SandboxPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "沙箱测试" }]} />
       <Main className="space-y-6">
-        <section className="rounded-[28px] border border-border/70 bg-[radial-gradient(circle_at_top_left,rgba(168,85,247,0.14),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
+        <section className="rounded-lg border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
               <Badge variant="outline" className="bg-background/70">Sandbox</Badge>
@@ -133,12 +133,12 @@ export default function SandboxPage(): JSX.Element {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+              <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">技能池</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{skills.length}</div>
                 <div className="mt-1 text-xs text-muted-foreground">从已存在 Skill 列表中选择。</div>
               </div>
-              <div className="rounded-2xl border border-border/70 bg-background/80 px-4 py-4 shadow-sm">
+              <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">版本池</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{versions.length}</div>
                 <div className="mt-1 text-xs text-muted-foreground">切换 Skill 后会同步刷新版本。</div>
@@ -290,7 +290,7 @@ export default function SandboxPage(): JSX.Element {
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4 text-sm text-muted-foreground">
+                <div className="rounded-2xl border border-border bg-secondary px-4 py-4 text-sm text-muted-foreground">
                   <div className="flex items-center gap-2 font-medium text-foreground">
                     <ShieldCheck className="h-4 w-4 text-muted-foreground" />
                     结果概览

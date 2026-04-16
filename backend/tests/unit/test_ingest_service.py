@@ -1,10 +1,13 @@
 """Tests for ingest_service — async ingest enqueue + trigraph gating."""
 from __future__ import annotations
 
+import os
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from app.services.ingest_service import (
+    TRIGRAPH_ACTIVE_UPLOAD_CHANNELS,
     TRIGRAPH_ELIGIBLE_DOC_TYPES,
     TRIGRAPH_MIN_CHUNKS,
     enqueue_library_ingest,
@@ -42,6 +45,24 @@ class TestShouldBuildTrigraph(unittest.TestCase):
             should_build_trigraph(doc_type="unknown", chunk_count=10, is_skill_bound=True)
         )
 
+    def test_active_library_upload_overrides_type(self):
+        self.assertTrue(
+            should_build_trigraph(
+                doc_type="unknown",
+                chunk_count=10,
+                source_channel="library_upload",
+            )
+        )
+
+    def test_chat_upload_does_not_override_type(self):
+        self.assertFalse(
+            should_build_trigraph(
+                doc_type="unknown",
+                chunk_count=10,
+                source_channel="chat_upload",
+            )
+        )
+
     def test_skill_bound_but_too_few_chunks(self):
         self.assertFalse(
             should_build_trigraph(doc_type="unknown", chunk_count=1, is_skill_bound=True)
@@ -64,6 +85,12 @@ class TestShouldBuildTrigraph(unittest.TestCase):
     def test_all_eligible_types_present(self):
         self.assertEqual(TRIGRAPH_ELIGIBLE_DOC_TYPES, {"guideline", "paper", "consensus"})
 
+    def test_all_active_upload_channels_present(self):
+        self.assertEqual(
+            TRIGRAPH_ACTIVE_UPLOAD_CHANNELS,
+            frozenset({"library_upload", "kb_upload", "kb_submission"}),
+        )
+
 
 class TestEnqueueLibraryIngest(unittest.TestCase):
     """Tests for enqueue_library_ingest."""
@@ -73,7 +100,7 @@ class TestEnqueueLibraryIngest(unittest.TestCase):
     @patch("app.services.kb_service._sync_enqueue")
     def test_enqueue_success(self, mock_sync_enqueue, _mock_job_id, mock_execute):
         conn = MagicMock()
-        result = enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+        result = enqueue_library_ingest(conn, doc_id="doc-1")
 
         self.assertEqual(result, "pending")
         conn.commit.assert_called_once()
@@ -95,7 +122,7 @@ class TestEnqueueLibraryIngest(unittest.TestCase):
 
         conn = MagicMock()
         with self.assertRaises(IngestEnqueueError):
-            enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+            enqueue_library_ingest(conn, doc_id="doc-1")
 
         self.assertEqual(mock_execute.call_count, 2)
         failure_sql = mock_execute.call_args_list[-1][0][1]
@@ -109,7 +136,7 @@ class TestEnqueueLibraryIngest(unittest.TestCase):
     @patch("app.services.kb_service._sync_enqueue")
     def test_records_active_job_id_while_doc_is_pending(self, mock_sync_enqueue, _mock_job_id, mock_execute):
         conn = MagicMock()
-        enqueue_library_ingest(conn, doc_id="doc-1", stored_path="/tmp/test.pdf")
+        enqueue_library_ingest(conn, doc_id="doc-1")
 
         mock_execute.assert_called_once()
         sql = mock_execute.call_args[0][1]
@@ -121,6 +148,7 @@ class TestEnqueueLibraryIngest(unittest.TestCase):
 class TestLibraryUploadTriggersIngest(unittest.TestCase):
     """Integration test: library upload endpoint triggers ingest."""
 
+    @patch("app.services.ingest_service._is_worker_alive", return_value=True)
     @patch("app.api.v1.library.store_inline_context")
     @patch("app.api.v1.library.extract_inline_context", return_value="fast path text")
     @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
@@ -139,27 +167,27 @@ class TestLibraryUploadTriggersIngest(unittest.TestCase):
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_upload_triggers_ingest(self, mock_save, mock_placeholder, mock_response, mock_ingest, mock_extract, mock_store):
+    def test_upload_triggers_ingest(self, mock_save, mock_placeholder, mock_response, mock_ingest, mock_extract, mock_store, _mock_worker_alive):
         from fastapi.testclient import TestClient
-        from app.main import app
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
+        with patch.dict(os.environ, {"FEATURE_MCP": "false"}):
+            from app.main import app
+            app.dependency_overrides[get_db] = lambda: MagicMock()
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
+            try:
+                client = TestClient(app)
+                import io
+                files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+                resp = client.post("/api/v1/library/files/upload", files=files)
 
-        try:
-            client = TestClient(app)
-            import io
-            files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
-            resp = client.post("/api/v1/library/files/upload", files=files)
-
-            self.assertEqual(resp.status_code, 200)
-            mock_ingest.assert_called_once_with(
-                unittest.mock.ANY, doc_id="d1", stored_path="/tmp/test.pdf",
-            )
-        finally:
-            app.dependency_overrides.clear()
+                self.assertEqual(resp.status_code, 200)
+                mock_ingest.assert_called_once_with(
+                    unittest.mock.ANY, doc_id="d1",
+                )
+            finally:
+                app.dependency_overrides.clear()
 
 
 class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
@@ -220,6 +248,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
                     doc_type="unknown",
                     chunk_count=4,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
     @patch("app.core.config.get_settings")
@@ -273,6 +302,7 @@ class TestTrigraphGatingInIndexPipeline(unittest.TestCase):
                     doc_type="guideline",
                     chunk_count=5,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
 
@@ -335,6 +365,8 @@ class TestStoreInlineContext(unittest.TestCase):
 class TestUploadFastPathFlow(unittest.TestCase):
     """Test that upload triggers inline context extraction + storage."""
 
+    @patch("app.services.ingest_service._is_worker_alive", return_value=True)
+    @patch("app.api.v1.library.require_local_path", return_value=Path("/resolved/test.pdf"))
     @patch("app.api.v1.library.store_inline_context")
     @patch("app.api.v1.library.extract_inline_context", return_value="inline text")
     @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
@@ -343,36 +375,39 @@ class TestUploadFastPathFlow(unittest.TestCase):
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
     @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
-        "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
+        "file_id": "f1", "original_name": "test.pdf", "stored_path": None,
+        "storage_backend": "local", "storage_key": "uploads/test.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_fast_path_extracts_and_stores(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
+    def test_fast_path_extracts_and_stores(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
         from fastapi.testclient import TestClient
-        from app.main import app
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
+        with patch.dict(os.environ, {"FEATURE_MCP": "false"}):
+            from app.main import app
+            app.dependency_overrides[get_db] = lambda: MagicMock()
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
+            try:
+                client = TestClient(app)
+                import io
+                files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+                resp = client.post("/api/v1/library/files/upload", files=files)
 
-        try:
-            client = TestClient(app)
-            import io
-            files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
-            resp = client.post("/api/v1/library/files/upload", files=files)
+                self.assertEqual(resp.status_code, 200)
+                mock_require_path.assert_called_once()
+                mock_extract.assert_called_once_with(Path("/resolved/test.pdf"), pdf_mode="legacy")
+                # Verify store was called with file_id and extracted content
+                mock_store.assert_called_once_with(
+                    unittest.mock.ANY, file_id="f1", inline_context="inline text",
+                )
+            finally:
+                app.dependency_overrides.clear()
 
-            self.assertEqual(resp.status_code, 200)
-            # Verify extract was called with stored_path
-            mock_extract.assert_called_once_with("/tmp/test.pdf")
-            # Verify store was called with file_id and extracted content
-            mock_store.assert_called_once_with(
-                unittest.mock.ANY, file_id="f1", inline_context="inline text",
-            )
-        finally:
-            app.dependency_overrides.clear()
-
+    @patch("app.services.ingest_service._is_worker_alive", return_value=True)
+    @patch("app.api.v1.library.require_local_path", return_value=Path("/resolved/test.pdf"))
     @patch("app.api.v1.library.store_inline_context")
     @patch("app.api.v1.library.extract_inline_context", return_value="")
     @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
@@ -381,32 +416,34 @@ class TestUploadFastPathFlow(unittest.TestCase):
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
     @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
-        "file_id": "f1", "original_name": "test.pdf", "stored_path": "/tmp/test.pdf",
+        "file_id": "f1", "original_name": "test.pdf", "stored_path": None,
+        "storage_backend": "local", "storage_key": "uploads/test.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_empty_context_not_stored(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
+    def test_empty_context_not_stored(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
         from fastapi.testclient import TestClient
-        from app.main import app
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
+        with patch.dict(os.environ, {"FEATURE_MCP": "false"}):
+            from app.main import app
+            app.dependency_overrides[get_db] = lambda: MagicMock()
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
+            try:
+                client = TestClient(app)
+                import io
+                files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
+                resp = client.post("/api/v1/library/files/upload", files=files)
 
-        try:
-            client = TestClient(app)
-            import io
-            files = [("files", ("test.pdf", io.BytesIO(b"fake pdf"), "application/pdf"))]
-            resp = client.post("/api/v1/library/files/upload", files=files)
-
-            self.assertEqual(resp.status_code, 200)
-            mock_extract.assert_called_once()
-            # store should NOT be called when extract returns empty
-            mock_store.assert_not_called()
-        finally:
-            app.dependency_overrides.clear()
+                self.assertEqual(resp.status_code, 200)
+                mock_require_path.assert_called_once()
+                mock_extract.assert_called_once()
+                # store should NOT be called when extract returns empty
+                mock_store.assert_not_called()
+            finally:
+                app.dependency_overrides.clear()
 
 
 class TestGraphStatusWriteback(unittest.TestCase):
@@ -452,6 +489,7 @@ class TestGraphStatusWriteback(unittest.TestCase):
                     doc_type="unknown",
                     chunk_count=5,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
     @patch("app.core.config.get_settings")
@@ -493,6 +531,7 @@ class TestGraphStatusWriteback(unittest.TestCase):
                     doc_type="guideline",
                     chunk_count=5,
                     is_skill_bound=False,
+                    source_channel=None,
                 )
 
 
@@ -517,7 +556,7 @@ class TestChatFastPathConsumption(unittest.TestCase):
             result = _load_attachment_contents(conn, ["f1"], user_id="u1")
 
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]["content_truncated"], "pre-extracted text from library upload")
+        self.assertEqual(result[0]["content_truncated"], "[PDF 正在后台解析中，暂不可用于问答]")
 
     def test_inline_context_ignored_when_searchable(self):
         """After ingest succeeds (is_searchable=true), inline_context must NOT be used
@@ -538,7 +577,7 @@ class TestChatFastPathConsumption(unittest.TestCase):
                 result = _load_attachment_contents(conn, ["f1"], user_id="u1")
 
         self.assertEqual(result[0]["content_truncated"], "full disk content")
-        mock_read.assert_called_once_with("/tmp/test.pdf", file_id="f1")
+        mock_read.assert_called_once_with(mock_rows[0], file_id="f1")
 
     def test_fallback_to_disk_when_no_inline_context(self):
         from app.api.v1.chat import _load_attachment_contents
@@ -558,7 +597,7 @@ class TestChatFastPathConsumption(unittest.TestCase):
 
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["content_truncated"], "disk content")
-        mock_read.assert_called_once_with("/tmp/test.txt", file_id="f1")
+        mock_read.assert_called_once_with(mock_rows[0], file_id="f1")
 
     def test_empty_string_inline_context_falls_back_to_disk(self):
         """Empty string inline_context should be treated same as None."""
@@ -593,34 +632,37 @@ class TestLegacyFilesEndpointNoIngest(unittest.TestCase):
     def test_legacy_upload_does_not_create_kb_doc(self, mock_save):
         """Review/sandbox files should not enter the library ingest pipeline."""
         from fastapi.testclient import TestClient
-        from app.main import app
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
+        with patch.dict(os.environ, {"FEATURE_MCP": "false"}):
+            from app.main import app
+            app.dependency_overrides[get_db] = lambda: MagicMock()
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
+            try:
+                client = TestClient(app)
+                import io
+                files = [("files", ("case.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
+                resp = client.post("/api/v1/files", files=files)
 
-        try:
-            client = TestClient(app)
-            import io
-            files = [("files", ("case.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
-            resp = client.post("/api/v1/files", files=files)
+                self.assertEqual(resp.status_code, 200)
+                self.assertEqual(resp.json()["data"]["file_ids"], ["f1"])
 
-            self.assertEqual(resp.status_code, 200)
-            self.assertEqual(resp.json()["data"]["file_ids"], ["f1"])
-
-            # Verify ingest-related modules are NOT imported by the endpoint
-            import app.api.v1.files as files_mod
-            source = open(files_mod.__file__).read()
-            self.assertNotIn("create_pending_kb_document", source)
-            self.assertNotIn("enqueue_library_ingest", source)
-        finally:
-            app.dependency_overrides.clear()
+                # Verify ingest-related modules are NOT imported by the endpoint
+                import app.api.v1.files as files_mod
+                with open(files_mod.__file__, "r", encoding="utf-8") as fh:
+                    source = fh.read()
+                self.assertNotIn("create_pending_kb_document", source)
+                self.assertNotIn("enqueue_library_ingest", source)
+            finally:
+                app.dependency_overrides.clear()
 
 
 class TestChatUsesLibraryUpload(unittest.TestCase):
     """Chat uploads should go through /library/files/upload, not /files."""
 
+    @patch("app.services.ingest_service._is_worker_alive", return_value=True)
+    @patch("app.api.v1.library.require_local_path", return_value=Path("/resolved/doc.pdf"))
     @patch("app.api.v1.library.store_inline_context")
     @patch("app.api.v1.library.extract_inline_context", return_value="chat fast text")
     @patch("app.api.v1.library.enqueue_library_ingest", return_value="queued")
@@ -634,36 +676,38 @@ class TestChatUsesLibraryUpload(unittest.TestCase):
         "doc_id": "d1", "parse_status": "pending", "index_status": "pending", "is_searchable": False,
     })
     @patch("app.api.v1.library.save_uploaded_files", return_value=_mock_batch_result([{
-        "file_id": "f1", "original_name": "doc.pdf", "stored_path": "/tmp/doc.pdf",
+        "file_id": "f1", "original_name": "doc.pdf", "stored_path": None,
+        "storage_backend": "local", "storage_key": "uploads/doc.pdf",
         "file_sha256": "abc", "file_size_bytes": 1000,
         "visibility_scope": "user", "owner_user_id": "u1",
         "folder_id": None, "source_channel": "library_upload", "lifecycle_status": "active",
     }]))
-    def test_library_upload_has_full_pipeline(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store):
+    def test_library_upload_has_full_pipeline(self, mock_save, mock_pending, mock_response, mock_ingest, mock_extract, mock_store, mock_require_path, _mock_worker_alive):
         """Library upload (used by chat) creates placeholder + ingest + inline_context."""
         from fastapi.testclient import TestClient
-        from app.main import app
         from app.api.deps import get_db, get_current_user
         from app.schemas.auth import CurrentUser
+        with patch.dict(os.environ, {"FEATURE_MCP": "false"}):
+            from app.main import app
+            app.dependency_overrides[get_db] = lambda: MagicMock()
+            app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
 
-        app.dependency_overrides[get_db] = lambda: MagicMock()
-        app.dependency_overrides[get_current_user] = lambda: CurrentUser(user_id="u1", role="member", display_name="Test", auth_method="test")
+            try:
+                client = TestClient(app)
+                import io
+                files = [("files", ("doc.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
+                resp = client.post("/api/v1/library/files/upload", files=files)
 
-        try:
-            client = TestClient(app)
-            import io
-            files = [("files", ("doc.pdf", io.BytesIO(b"pdf"), "application/pdf"))]
-            resp = client.post("/api/v1/library/files/upload", files=files)
-
-            self.assertEqual(resp.status_code, 200)
-            mock_extract.assert_called_once_with("/tmp/doc.pdf")
-            mock_store.assert_called_once()
-            mock_pending.assert_called_once()
-            mock_ingest.assert_called_once_with(
-                unittest.mock.ANY, doc_id="d1", stored_path="/tmp/doc.pdf",
-            )
-        finally:
-            app.dependency_overrides.clear()
+                self.assertEqual(resp.status_code, 200)
+                mock_require_path.assert_called_once()
+                mock_extract.assert_called_once_with(Path("/resolved/doc.pdf"), pdf_mode="legacy")
+                mock_store.assert_called_once()
+                mock_pending.assert_called_once()
+                mock_ingest.assert_called_once_with(
+                    unittest.mock.ANY, doc_id="d1",
+                )
+            finally:
+                app.dependency_overrides.clear()
 
 
 class TestInlineContextCleanupAfterIngest(unittest.TestCase):
@@ -750,6 +794,47 @@ class TestInlineContextCleanupAfterIngest(unittest.TestCase):
                     if "inline_context" in str(c[0][1])
                 ]
                 self.assertEqual(len(cleanup_calls), 0, "Should NOT clear inline_context when no source_file_id")
+
+    @patch("app.core.config.get_settings")
+    @patch("app.services.kb_service.index_kb_chunks", return_value=5)
+    @patch("app.services.kb_service.parse_document")
+    @patch("app.services.kb_service.resolve_file_reference_path")
+    def test_stored_path_fallback_uses_unified_resolver(
+        self,
+        mock_resolve_file_reference_path,
+        mock_parse,
+        mock_idx,
+        mock_settings,
+    ):
+        from app.services.kb_service import _index_document_chunks
+        from app.parsing.docling_parser import ParseResult
+
+        mock_settings.return_value = MagicMock(feature_linearrag=False)
+        mock_parse.return_value = ParseResult(
+            text="content", pages=[{"page_no": 1, "text": "t"}],
+            total_pages=1, ocr_pages=0, parse_status="success",
+        )
+        mock_resolve_file_reference_path.return_value = Path("/tmp/resolved.pdf")
+
+        conn_fetch_results = [
+            {"doc_title": "t", "doc_version": "uploaded",
+             "visibility_scope": "user", "owner_user_id": "u1",
+             "source_file_id": None, "doc_type": "unknown"},
+        ]
+        call_idx = {"i": 0}
+
+        def mock_fetch_one(c, sql, params=None):
+            idx = call_idx["i"]
+            call_idx["i"] += 1
+            return conn_fetch_results[idx] if idx < len(conn_fetch_results) else None
+
+        with patch("app.services.kb_service.fetch_one", side_effect=mock_fetch_one):
+            with patch("app.services.kb_service._build_document_chunks", return_value=[
+                {"text": f"c{i}", "page_no": 1, "paragraph_id": f"p{i}"} for i in range(3)
+            ]):
+                _index_document_chunks(MagicMock(), doc_id="d1", stored_path="/tmp/t.pdf")
+
+        mock_resolve_file_reference_path.assert_called_once_with("/tmp/t.pdf")
 
 
 if __name__ == "__main__":

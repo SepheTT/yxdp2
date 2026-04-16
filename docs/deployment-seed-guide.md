@@ -13,18 +13,25 @@
 
 ### 导出步骤
 
+在项目根目录执行：
+
 ```bash
-# 1. 进入项目根目录
 cd /path/to/yxdp2
 
-# 2. 激活 Python 环境
-cd backend && source .venv/bin/activate
+# 1. 复制导出脚本到 backend 容器并运行
+docker cp scripts/export_seed.py yxdp2-backend-1:/app/export_seed.py && \
+docker exec yxdp2-backend-1 python /app/export_seed.py
 
-# 3. 运行导出脚本
-python ../scripts/export_seed.py
+# 2. 查看输出的包文件名（注意日期时间）
+docker exec yxdp2-backend-1 ls /deploy-seed/
+
+# 3. 把包从容器复制到本地
+mkdir -p deploy-seed
+docker cp yxdp2-backend-1:/deploy-seed/seed-package-XXXX.tar.gz ./deploy-seed/
+#                                       ^^^^^^^^^^^^ 替换为实际文件名
 ```
 
-脚本会输出一个 tar.gz 包到 `deploy-seed/` 目录，例如：
+输出示例：
 ```
 deploy-seed/seed-package-20260329-1430.tar.gz
 ```
@@ -181,7 +188,25 @@ Next steps:
   3. Verify: bash scripts/healthcheck.sh
 ```
 
-### 步骤 6：构建 Sandbox 镜像
+### 步骤 6：初始化 Qdrant 向量数据库
+
+Qdrant 需要创建 collection 并匹配正确的 embedding 维度。脚本会自动探测实际维度：
+
+```bash
+# 将脚本复制到容器并执行
+docker cp scripts/init_qdrant.py <backend-container>:/tmp/init_qdrant.py
+docker exec <backend-container> python /tmp/init_qdrant.py
+```
+
+脚本会自动：
+- 连接 embedding API 探测实际向量维度
+- 如果 collection 不存在则创建
+- 如果 collection 维度不匹配则重建（并提示更新 EMBEDDING_DIM 配置）
+- 清理可能损坏的 ARQ 队列 key
+
+> 如果 EMBEDDING_DIM 配置与实际模型维度不一致，脚本会打印警告，请按提示更新 `.env` 文件并重启服务。
+
+### 步骤 7：构建 Sandbox 镜像
 
 技能执行需要 sandbox Docker 镜像：
 
@@ -190,7 +215,7 @@ cd /opt/yxdp2
 docker build -f Dockerfile.sandbox -t skill-runtime:latest .
 ```
 
-### 步骤 7：启动所有服务
+### 步骤 8：启动所有服务
 
 ```bash
 docker-compose up -d
@@ -212,7 +237,7 @@ docker-compose ps
 - scheduled-worker
 - scheduler
 
-### 步骤 8：触发 KB 重建索引
+### 步骤 9：触发 KB 重建索引
 
 ```bash
 cd /opt/yxdp2/backend
@@ -229,7 +254,7 @@ docker-compose logs -f kb-worker
 
 > KB 文档较多时，索引可能需要 5-30 分钟。在索引完成前，知识库检索功能可能返回不完整的结果。
 
-### 步骤 9：健康检查
+### 步骤 10：健康检查
 
 ```bash
 cd /opt/yxdp2
@@ -238,7 +263,7 @@ bash scripts/healthcheck.sh
 
 检查所有项均为 `[PASS]` 或可接受的 `[WARN]`。如果有 `[FAIL]`，按提示修复。
 
-### 步骤 10：验证功能
+### 步骤 11：验证功能
 
 1. 访问前端页面（`https://your-domain.com`）
 2. 使用 admin 账户登录（默认：admin / admin123，如果你导出了自定义密码则使用自定义密码）

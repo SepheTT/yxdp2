@@ -103,8 +103,12 @@ def chunk_pages(
     for page_idx, page in enumerate(pages, start=1):
         page_no = page.get("page_no") if isinstance(page, dict) else None
         page_no = page_no if isinstance(page_no, int) and page_no > 0 else page_idx
+        global_page_no = page.get("global_page_no") if isinstance(page, dict) else None
+        global_page_no = global_page_no if isinstance(global_page_no, int) and global_page_no > 0 else None
         page_text = page.get("text", "") if isinstance(page, dict) else ""
         source_file_name = page.get("file_name") if isinstance(page, dict) else None
+        source_file_id = page.get("file_id") if isinstance(page, dict) else None
+        source_file_order = page.get("file_order") if isinstance(page, dict) else None
 
         paragraphs = _split_paragraphs(page_text)
         paragraphs = _merge_short_paragraphs(paragraphs, max_merged=chunk_size)
@@ -120,7 +124,11 @@ def chunk_pages(
                 chunks.append(
                     {
                         "chunk_id": f"{chunk_prefix}_{chunk_index}",
+                        "file_id": source_file_id,
+                        "file_name": source_file_name,
+                        "file_order": source_file_order,
                         "page_no": page_no,
+                        "global_page_no": global_page_no,
                         "paragraph_id": paragraph_id,
                         "text": unit,
                         "doc_title": source_file_name if source_file_name else None,

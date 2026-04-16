@@ -15,8 +15,11 @@ import uuid
 from typing import Any, AsyncGenerator, Optional
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.llm.data_stream_format import format_finish, format_text_delta
+from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
+from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +29,10 @@ logger = logging.getLogger(__name__)
 
 def _resolve_skill_owner_id(skill: dict) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
+
+
+def _is_clinical_event_version(version: dict | None) -> bool:
+    return str((version or {}).get("runtime_adapter") or "").strip() == CLINICAL_EVENT_RUNTIME_ADAPTER
 
 
 def _is_skill_visible_to_user(skill: dict, *, user_id: str, is_admin: bool) -> bool:
@@ -76,8 +83,17 @@ def resolve_public_run_target(
     owner_id = _resolve_skill_owner_id(skill)
     result["is_owner"] = (owner_id == user_id) or is_admin
 
+    preview_version = fetch_one(
+        conn,
+        """SELECT runtime_adapter
+           FROM skill_versions
+           WHERE skill_id = %s AND is_published = 1
+           ORDER BY created_at DESC, skill_version_id DESC LIMIT 1""",
+        (skill_id,),
+    )
+
     # Gate 2: execution_profile
-    if skill.get("execution_profile") != "general_flexible":
+    if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(preview_version):
         result["block_reason"] = "medical_strict"
         result["block_message"] = "该技能属于循证医学点评，需要进入点评流程执行"
         return result
@@ -92,7 +108,7 @@ def resolve_public_run_target(
         result["block_message"] = "该技能尚未发布"
         return result
 
-    # Gate 4: install check (owner/admin bypass)
+    # Gate 4: install check (owner/admin/system scope bypass, but still honor installs if present)
     if not result["is_owner"]:
         install = fetch_one(
             conn,
@@ -105,19 +121,19 @@ def resolve_public_run_target(
                ORDER BY (user_id = %s) DESC LIMIT 1""",
             (skill_id, user_id, user_id),
         )
-        if not install:
+        if install:
+            result["is_installed"] = True
+            install_uid = install.get("install_user_id", "")
+            if install_uid == user_id:
+                result["effective_install_source"] = "user"
+            elif install_uid == "system":
+                result["effective_install_source"] = "system"
+            else:
+                result["effective_install_source"] = "default"
+        elif str(skill.get("visibility_scope") or "user") != "system":
             result["block_reason"] = "install_required"
             result["block_message"] = "请先安装该技能后再运行"
             return result
-        result["is_installed"] = True
-        # Determine install source
-        install_uid = install.get("install_user_id", "")
-        if install_uid == user_id:
-            result["effective_install_source"] = "user"
-        elif install_uid == "system":
-            result["effective_install_source"] = "system"
-        else:
-            result["effective_install_source"] = "default"
     else:
         result["effective_install_source"] = "owner"
 
@@ -205,6 +221,54 @@ def _has_deep_agent_resources(
     return has_data_tables
 
 
+def _load_package_summary(conn: Any, package_id: str | None) -> dict[str, Any]:
+    package_key = str(package_id or "").strip()
+    if not package_key:
+        return {
+            "package_id": None,
+            "package_source_type": None,
+            "package_source_ref": None,
+            "package_source_repo": None,
+            "package_source_path": None,
+            "package_source_branch": None,
+            "package_import_status": None,
+            "package_pack_format": None,
+        }
+
+    row = fetch_one(
+        conn,
+        """
+        SELECT package_id, source_type, source_ref, source_repo, source_path,
+               source_branch, import_status, pack_format
+        FROM skill_packages
+        WHERE package_id = %s
+        """,
+        (package_key,),
+    )
+    if not row:
+        return {
+            "package_id": package_key,
+            "package_source_type": None,
+            "package_source_ref": None,
+            "package_source_repo": None,
+            "package_source_path": None,
+            "package_source_branch": None,
+            "package_import_status": None,
+            "package_pack_format": None,
+        }
+
+    return {
+        "package_id": row.get("package_id"),
+        "package_source_type": row.get("source_type"),
+        "package_source_ref": row.get("source_ref"),
+        "package_source_repo": row.get("source_repo"),
+        "package_source_path": row.get("source_path"),
+        "package_source_branch": row.get("source_branch"),
+        "package_import_status": row.get("import_status"),
+        "package_pack_format": row.get("pack_format"),
+    }
+
+
 # ─── Run config builder ───────────────────────────────────────────────
 
 
@@ -212,6 +276,8 @@ def build_run_config(target: dict) -> dict:
     """Build the run-config response from a resolved target."""
     skill = target["skill"]
     version = target.get("version")
+    if skill:
+        skill = _apply_skill_canonical_fields(skill, version=version)
 
     config: dict[str, Any] = {
         "skill_id": skill["skill_id"] if skill else None,
@@ -219,11 +285,17 @@ def build_run_config(target: dict) -> dict:
         "skill_code": skill.get("skill_code") if skill else None,
         "skill_category": skill.get("skill_category") if skill else None,
         "execution_profile": skill.get("execution_profile") if skill else None,
+        "skill_kind": skill.get("skill_kind") if skill else None,
+        "domain_engine": skill.get("domain_engine") if skill else None,
+        "capability_family": skill.get("capability_family") if skill else None,
+        "domain_profile": skill.get("domain_profile") if skill else None,
         "clinical_intent": version.get("clinical_intent") if version else None,
         "selected_version_id": version.get("skill_version_id") if version else None,
         "selected_version_label": version.get("version_label") if version else None,
         "runtime_mode": (version.get("runtime_mode") or "default") if version else None,
+        "runtime_adapter": skill.get("runtime_adapter") if skill else None,
         "runtime_status": version.get("runtime_status") if version else None,
+        "output_object_types": skill.get("output_object_types") if skill else None,
         "input_schema": _parse_input_schema(version) if version else None,
         "can_run": target["can_run"],
         "block_reason": target["block_reason"],
@@ -233,6 +305,92 @@ def build_run_config(target: dict) -> dict:
         "effective_install_source": target["effective_install_source"],
     }
     return config
+
+
+def get_run_config_v2(
+    conn: Any,
+    skill_id: str,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+) -> Optional[dict]:
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        return None
+    if not _is_skill_visible_to_user(skill, user_id=user_id, is_admin=is_admin):
+        return None
+
+    owner_id = _resolve_skill_owner_id(skill)
+    is_owner = (owner_id == user_id) or is_admin
+
+    version = fetch_one(
+        conn,
+        """
+        SELECT *
+        FROM skill_versions
+        WHERE skill_id = %s
+        ORDER BY (CASE WHEN is_published = 1 THEN 1 ELSE 0 END) DESC, created_at DESC, skill_version_id DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
+    if version and not is_owner and not version.get("is_published"):
+        version = fetch_one(
+            conn,
+            """
+            SELECT *
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC
+            LIMIT 1
+            """,
+            (skill_id,),
+        )
+
+    skill_scope = infer_skill_scope(
+        skill.get("skill_scope"),
+        execution_profile=str(skill.get("execution_profile") or ""),
+    )
+    skill = _apply_skill_canonical_fields(skill, version=version)
+
+    from app.services.launch_contract_service import infer_launch_contract
+    from app.services.skill_service import resolve_preferred_entry_shell
+
+    launch_contract = infer_launch_contract(skill=skill, version=version)
+    preferred_entry_shell = resolve_preferred_entry_shell(
+        skill,
+        version,
+        launch_contract=launch_contract,
+    )
+    package_summary = _load_package_summary(conn, version.get("package_id") if version else None)
+
+    return {
+        "skill_id": skill["skill_id"],
+        "skill_name": skill.get("skill_name"),
+        "skill_code": skill.get("skill_code"),
+        "skill_category": skill.get("skill_category"),
+        "execution_profile": skill.get("execution_profile"),
+        "skill_scope": skill_scope,
+        "capability_type": normalize_capability_type(skill.get("capability_type")),
+        "skill_kind": skill.get("skill_kind"),
+        "domain_engine": skill.get("domain_engine"),
+        "capability_family": skill.get("capability_family"),
+        "domain_profile": skill.get("domain_profile"),
+        "selected_version_id": version.get("skill_version_id") if version else None,
+        "selected_version_label": version.get("version_label") if version else None,
+        "clinical_intent": version.get("clinical_intent") if version else None,
+        "runtime_adapter": skill.get("runtime_adapter"),
+        "output_object_types": skill.get("output_object_types"),
+        "input_schema": _parse_input_schema(version) if version else None,
+        "skill_config_json": normalize_skill_config(
+            skill_scope,
+            loads_json(version.get("skill_config_json"), {}) if version else {},
+        ),
+        "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
+        "preferred_entry_shell": preferred_entry_shell,
+        "launch_contract": launch_contract,
+        **package_summary,
+    }
 
 
 def _parse_input_schema(version: dict) -> Optional[dict]:
@@ -279,6 +437,10 @@ async def stream_skill_run(
     user_id: str,
     is_admin: bool,
     inputs: dict[str, str],
+    input_files: list[str] | None = None,
+    source: str = "public_run",
+    safe_mode: bool = False,
+    runtime_options: dict[str, Any] | None = None,
 ) -> tuple[str, AsyncGenerator[str, None]]:
     """Execute a formal skill run with audit trail, returning (run_id, stream).
 
@@ -288,10 +450,9 @@ async def stream_skill_run(
     from app.services.general_task_service import (
         _build_file_role_context,
         _build_skill_runtime_tools,
-        _build_system_prompt,
         _execute_deep_agent,
         _execute_default,
-        _extract_model_config,
+        _resolve_runtime_files,
     )
     from app.services.general_agent_runtime_service import (
         freeze_bound_files_snapshot,
@@ -300,21 +461,70 @@ async def stream_skill_run(
 
     skill_id = skill["skill_id"]
     runtime_mode = version.get("runtime_mode") or "default"
+    runtime_file_ids = list(input_files or [])
+    runtime_payload = runtime_options if isinstance(runtime_options, dict) else {}
+    skill_run_context = runtime_payload.get("skill_run_context") if isinstance(runtime_payload.get("skill_run_context"), dict) else {}
+    kb_scope = skill_run_context.get("kb_scope") if isinstance(skill_run_context.get("kb_scope"), dict) else {}
+    data_source_scope = skill_run_context.get("data_source_scope") if isinstance(skill_run_context.get("data_source_scope"), dict) else {}
+    selected_doc_ids = [
+        str(item or "").strip()
+        for item in (kb_scope.get("doc_ids") or [])
+        if str(item or "").strip()
+    ]
+    selected_doc_collection_ids = [
+        str(item or "").strip()
+        for item in (kb_scope.get("collection_ids") or [])
+        if str(item or "").strip()
+    ]
+    selected_table_ids = [
+        str(item or "").strip()
+        for item in (data_source_scope.get("table_ids") or [])
+        if str(item or "").strip()
+    ]
 
     # Build input_text from user inputs (concatenate all values)
     input_text = _build_input_text(version, inputs)
+
+    if runtime_mode == "deep_agent" and safe_mode:
+        raise ValueError("DEEP_AGENT_DISABLED")
+
+    runtime_files: list[dict] = []
+    if runtime_file_ids:
+        runtime_files = _resolve_runtime_files(conn, runtime_file_ids, user_id, is_admin=is_admin)
 
     # Freeze file-role context
     frc = _build_file_role_context(
         conn, skill_id, user_id=user_id, is_admin=is_admin,
         include_data_tables=(runtime_mode != "deep_agent"),
+        selected_doc_ids=selected_doc_ids,
+        selected_doc_collection_ids=selected_doc_collection_ids,
+        selected_table_ids=selected_table_ids,
     )
     file_role_context_snapshot = json.dumps(frc, ensure_ascii=False) if (frc.get("system") or frc.get("data")) else None
 
     # Resolve bound files for deep_agent
     bound_files_snapshot = None
+    has_bundle = bool(version.get("bundle_root_path"))
     if runtime_mode == "deep_agent":
-        bound_files = resolve_bound_files(conn, skill_id, user_id=user_id, is_admin=is_admin)
+        bound_files = resolve_bound_files(
+            conn,
+            skill_id,
+            user_id=user_id,
+            is_admin=is_admin,
+            selected_doc_ids=selected_doc_ids,
+            selected_collection_ids=selected_doc_collection_ids,
+        )
+        has_data_tables = bool(fetch_one(
+            conn,
+            (
+                "SELECT 1 FROM skill_data_tables WHERE skill_id = %s AND enabled = TRUE"
+                + (" AND table_id = ANY(%s)" if selected_table_ids else "")
+                + " LIMIT 1"
+            ),
+            (skill_id, selected_table_ids) if selected_table_ids else (skill_id,),
+        ))
+        if not bound_files and not runtime_files and not has_bundle and not frc.get("has_visible_samples") and not has_data_tables:
+            raise ValueError("NO_BOUND_FILES")
         if bound_files:
             bound_files_snapshot = freeze_bound_files_snapshot(bound_files)
 
@@ -344,14 +554,15 @@ async def stream_skill_run(
             bound_files_snapshot_json, caller_is_admin,
             file_role_context_snapshot, department_id, visibility_scope, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, '[]', %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
             version.get("skill_version_id"),
             user_id,
             input_text[:2000],
-            json.dumps({"_source": "public_run"}, ensure_ascii=False),
+            json.dumps(runtime_file_ids, ensure_ascii=False),
+            json.dumps({"_source": source, **runtime_payload}, ensure_ascii=False),
             json.dumps(skill_snapshot, ensure_ascii=False),
             runtime_mode,
             bound_files_snapshot,
@@ -366,6 +577,33 @@ async def stream_skill_run(
 
     async def generate() -> AsyncGenerator[str, None]:
         try:
+            if runtime_mode == "workflow":
+                from app.services.general_task_service import run_skill_sync
+
+                def _run_workflow_sync() -> dict:
+                    with get_conn() as workflow_conn:
+                        return run_skill_sync(
+                            workflow_conn,
+                            skill_id=skill_id,
+                            version=version,
+                            input_text=input_text,
+                            user_id=user_id,
+                            is_admin=is_admin,
+                            safe_mode=safe_mode,
+                            runtime_file_ids=runtime_file_ids,
+                            run_id_override=run_id,
+                            options_override={"_source": source},
+                        )
+
+                result = await asyncio.to_thread(
+                    _run_workflow_sync,
+                )
+                output = result.get("output", "")
+                if output:
+                    yield format_text_delta(output)
+                _update_run_success(run_id)
+                yield format_finish(finish_reason="stop")
+                return
             if runtime_mode == "deep_agent":
                 result = await asyncio.to_thread(
                     _execute_deep_agent,
@@ -373,15 +611,24 @@ async def stream_skill_run(
                     version,
                     input_text,
                     bound_files_snapshot,
+                    runtime_files=runtime_files,
                     file_role_context=frc.get("system", ""),
                     sample_data_context=frc.get("data", ""),
+                    runtime_options=runtime_payload,
                 )
                 formatted = _format_result(result)
                 if formatted:
                     yield format_text_delta(formatted)
             else:
                 # Default mode: build tools and run
-                tools, executors, linearrag_trace = _build_skill_runtime_tools(conn, skill_id)
+                tools, executors, linearrag_trace = _build_skill_runtime_tools(
+                    conn,
+                    skill_id,
+                    runtime_files=runtime_files,
+                    user_id=user_id,
+                    is_admin=is_admin,
+                    runtime_options=runtime_payload,
+                )
                 if not tools:
                     # No tools: stream token-by-token
                     async for line in _stream_default_no_tools(
@@ -625,7 +872,7 @@ def batch_run_summary(
     # Batch: all skills
     skill_rows = fetch_all(
         conn,
-        "SELECT skill_id, status, execution_profile, owner_user_id, updated_by FROM skills WHERE skill_id = ANY(%s)",
+        "SELECT skill_id, status, execution_profile, owner_user_id, updated_by, visibility_scope FROM skills WHERE skill_id = ANY(%s)",
         (skill_ids,),
     )
     skill_map = {r["skill_id"]: r for r in skill_rows}
@@ -652,7 +899,7 @@ def batch_run_summary(
     latest_pub_rows = fetch_all(
         conn,
         """SELECT DISTINCT ON (skill_id)
-                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path
+                  skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
            FROM skill_versions
            WHERE skill_id = ANY(%s) AND is_published = 1
            ORDER BY skill_id, created_at DESC, skill_version_id DESC""",
@@ -670,7 +917,7 @@ def batch_run_summary(
     if pinned_version_ids:
         pinned_rows = fetch_all(
             conn,
-            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path
+            """SELECT skill_id, skill_version_id, runtime_mode, runtime_status, bundle_root_path, runtime_adapter
                FROM skill_versions
                WHERE skill_version_id = ANY(%s)
                  AND (bundle_status IS NULL OR bundle_status = 'ready')""",
@@ -688,17 +935,14 @@ def batch_run_summary(
         owner_uid = skill.get("owner_user_id") or skill.get("updated_by")
         is_owner = (owner_uid == user_id) or is_admin
 
-        # Quick checks
-        if skill.get("execution_profile") != "general_flexible":
-            results[sid] = {"can_run": False, "run_block_reason": "medical_strict", "effective_install_source": None}
-            continue
         if skill.get("status") != "published":
             results[sid] = {"can_run": False, "run_block_reason": "not_published", "effective_install_source": None}
             continue
 
         # Install check
         install = install_map.get(sid)
-        if not is_owner and not install:
+        is_system_visible = str(skill.get("visibility_scope") or "user") == "system"
+        if not is_owner and not install and not is_system_visible:
             results[sid] = {"can_run": False, "run_block_reason": "install_required", "effective_install_source": None}
             continue
 
@@ -719,6 +963,10 @@ def batch_run_summary(
 
         if not version:
             results[sid] = {"can_run": False, "run_block_reason": "no_published_version", "effective_install_source": eis}
+            continue
+
+        if skill.get("execution_profile") != "general_flexible" and not _is_clinical_event_version(version):
+            results[sid] = {"can_run": True, "run_block_reason": None, "effective_install_source": "case_workflow"}
             continue
 
         rm = version.get("runtime_mode") or "default"
