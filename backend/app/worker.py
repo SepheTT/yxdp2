@@ -106,5 +106,5 @@ class WorkerSettings:
     # Keep the health key fresh enough that ingest fallback can treat it as
     # near-real-time worker liveness instead of a stale hourly heartbeat.
     health_check_interval = 10
-    job_timeout = 600  # 10 minutes max per review
+    job_timeout = 1800  # 30 minutes max per review
     retry_jobs = False  # Don't auto-retry failed reviews
