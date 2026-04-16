@@ -45,5 +45,23 @@ test("height-only mode omits slide runtime", () => {
   assert(html.includes("artifact:ready"));
 });
 
+test("full HTML documents preserve head styles and body deck classes", () => {
+  const html = wrapHtmlArtifact(`<!DOCTYPE html>
+<html>
+<head>
+  <style>.tpl-demo .slide{color:red}</style>
+</head>
+<body class="tpl-demo">
+  <div class="deck">
+    <section class="slide">A</section>
+    <section class="slide">B</section>
+  </div>
+</body>
+</html>`);
+  assert(html.includes(".tpl-demo .slide{color:red}"));
+  assert(html.includes('<div id="artifact-fit-root" class="tpl-demo" data-artifact-mode="slides">'));
+  assert(!html.includes("<body class=\"tpl-demo\"><body"));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

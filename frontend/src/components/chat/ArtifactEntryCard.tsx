@@ -66,6 +66,7 @@ export function ArtifactEntryCard({
       code: "", // ArtifactPanel will fetch latest content via fetchArtifactContent
       language: meta.content_type,
       title: meta.title,
+      interactive: meta.content_type === "html",
     });
   }
 

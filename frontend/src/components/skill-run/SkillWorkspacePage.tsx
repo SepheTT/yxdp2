@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
+import { ChatSessionSidebarNav } from "@/components/chat/ChatSessionSidebarNav";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { ArrowRight, FolderOpen, PanelRightOpen } from "lucide-react";
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
@@ -123,65 +124,73 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
         ]}
       />
       <Main className="gap-5">
-        <SkillRunsMaintenanceNotice status={maintenanceStatus} />
-        <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="success">Workspace</Badge>
-                <Badge variant="outline">{workspaceBadgeLabel(config)}</Badge>
-                {config.runtime_adapter ? <Badge variant="outline">{config.runtime_adapter}</Badge> : null}
-                {config.capability_family ? <Badge variant="outline">{config.capability_family}</Badge> : null}
-              </div>
-              <div>
-                <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
-                <p className="mt-1 text-caption-light text-muted-foreground">
-                  基于 pinned session 保留连续上下文，并使用 ChatView + ArtifactPanel 承载可编辑产物。
-                </p>
-              </div>
-            </div>
+        <div className="relative flex min-h-[calc(100vh-8rem)] overflow-hidden rounded-[12px] border border-border-faint bg-background">
+          <ChatSessionSidebarNav
+            activeSessionId={session.session_id}
+            activeSessionFallbackHref={`/skills/${skillId}/chat`}
+          />
+          <div className="flex min-w-0 flex-1 flex-col gap-5 overflow-auto p-5">
+            <SkillRunsMaintenanceNotice status={maintenanceStatus} />
+            <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="success">Workspace</Badge>
+                    <Badge variant="outline">{workspaceBadgeLabel(config)}</Badge>
+                    {config.runtime_adapter ? <Badge variant="outline">{config.runtime_adapter}</Badge> : null}
+                    {config.capability_family ? <Badge variant="outline">{config.capability_family}</Badge> : null}
+                  </div>
+                  <div>
+                    <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
+                    <p className="mt-1 text-caption-light text-muted-foreground">
+                      基于 pinned session 保留连续上下文，并使用 ChatView + ArtifactPanel 承载可编辑产物。
+                    </p>
+                  </div>
+                </div>
 
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => setRunHistoryOpen(true)}>
-                <PanelRightOpen className="mr-2 h-4 w-4" />
-                打开运行历史
-              </Button>
-              <Link href={`/skills/${skillId}/run`}>
-                <Button variant="outline">
-                  <ArrowRight className="mr-2 h-4 w-4" />
-                  切到统一运行页
-                </Button>
-              </Link>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" onClick={() => setRunHistoryOpen(true)}>
+                    <PanelRightOpen className="mr-2 h-4 w-4" />
+                    打开运行历史
+                  </Button>
+                  <Link href={`/skills/${skillId}/run`}>
+                    <Button variant="outline">
+                      <ArrowRight className="mr-2 h-4 w-4" />
+                      切到统一运行页
+                    </Button>
+                  </Link>
+                </div>
+              </div>
+
+              {!isChatShell ? (
+                <Alert className="mt-4">
+                  <FolderOpen className="h-4 w-4" />
+                  <AlertDescription>
+                    当前 skill 的正式入口不是对话壳，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+            </section>
+
+            <div className="min-h-0 overflow-hidden rounded-[12px] border border-border-faint bg-card">
+              <ChatView
+                ref={chatViewRef}
+                key={session.session_id}
+                sessionId={session.session_id}
+                session={session}
+                initialMessages={initialMessages}
+                initialRunProgressByToolCall={initialRunProgressByToolCall}
+                models={models}
+                skills={skills}
+                onSessionUpdate={setSession}
+                onRunHistoryOpen={() => {
+                  chatViewRef.current?.closeArtifact();
+                  setRunHistoryOpen(true);
+                }}
+                onArtifactOpen={() => setRunHistoryOpen(false)}
+              />
             </div>
           </div>
-
-          {!isChatShell ? (
-            <Alert className="mt-4">
-              <FolderOpen className="h-4 w-4" />
-              <AlertDescription>
-                当前 skill 的正式入口不是对话壳，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
-              </AlertDescription>
-            </Alert>
-          ) : null}
-        </section>
-
-        <div className="overflow-hidden rounded-[12px] border border-border-faint bg-card">
-          <ChatView
-            ref={chatViewRef}
-            key={session.session_id}
-            sessionId={session.session_id}
-            session={session}
-            initialMessages={initialMessages}
-            initialRunProgressByToolCall={initialRunProgressByToolCall}
-            models={models}
-            skills={skills}
-            onSessionUpdate={setSession}
-            onRunHistoryOpen={() => {
-              chatViewRef.current?.closeArtifact();
-              setRunHistoryOpen(true);
-            }}
-            onArtifactOpen={() => setRunHistoryOpen(false)}
-          />
         </div>
       </Main>
 

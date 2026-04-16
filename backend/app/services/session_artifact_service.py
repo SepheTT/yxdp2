@@ -640,12 +640,21 @@ def _resolve_run_content(conn, content_ref: str) -> str:
         return (row or {}).get("output") or ""
     if kind == "path" and len(parts) == 4:
         relative = parts[3]
-        return _read_run_artifact_file(run_id, relative)
+        return _read_run_artifact_file(run_id, relative, conn=conn)
     return ""
 
 
-def _read_run_artifact_file(run_id: str, relative_path: str) -> str:
+def _read_run_artifact_file(run_id: str, relative_path: str, conn=None) -> str:
+    from app.services.run_artifact_service import load_previewable_artifact_text
+
     try:
+        if conn is not None:
+            return load_previewable_artifact_text(
+                conn,
+                run_id=run_id,
+                artifact_path=relative_path,
+            )
+
         root = (Path(get_settings().storage_root) / "artifacts" / run_id).resolve()
         candidate = (root / relative_path).resolve()
         if root != candidate and not str(candidate).startswith(str(root) + "/"):

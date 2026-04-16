@@ -2316,7 +2316,12 @@ def download_artifact(
 ):
     """Download an artifact file produced by a skill run."""
     import mimetypes
-    from app.services.run_artifact_service import resolve_accessible_artifact_path
+    from fastapi.responses import FileResponse, Response
+    from app.services.run_artifact_service import (
+        load_previewable_artifact_text,
+        resolve_accessible_artifact_path,
+    )
+    preview_text = None
     try:
         with get_conn() as conn:
             file_path = resolve_accessible_artifact_path(
@@ -2326,6 +2331,13 @@ def download_artifact(
                 user_id=current_user.user_id,
                 role=current_user.role,
             )
+            if not download and file_path.suffix.lower() in {".html", ".htm"}:
+                preview_text = load_previewable_artifact_text(
+                    conn,
+                    run_id=run_id,
+                    artifact_path=filename,
+                    file_path=file_path,
+                )
     except ValueError as exc:
         msg = str(exc)
         if msg == "INVALID_ARTIFACT_PATH":
@@ -2340,7 +2352,8 @@ def download_artifact(
 
     content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
 
-    from fastapi.responses import FileResponse
+    if preview_text is not None:
+        return Response(content=preview_text, media_type=content_type)
     if download:
         return FileResponse(
             path=str(file_path),

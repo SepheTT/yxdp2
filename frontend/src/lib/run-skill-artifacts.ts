@@ -25,6 +25,7 @@ export type RunSkillPanelData = {
   code: string;
   language: string;
   title?: string;
+  interactive?: boolean;
   artifactId?: string;
   currentVersion?: number;
   editable?: boolean;
@@ -78,6 +79,7 @@ export function buildRunSkillPanelData(
       code: "",
       language: "html",
       title: parsedResult.inline_artifact.title || parsedResult.skill_name || "技能输出",
+      interactive: true,
       artifactId: meta?.artifact_id,
       currentVersion: meta?.current_version,
       editable: meta?.editable,
@@ -103,6 +105,7 @@ export function buildRunSkillPanelData(
       code: parsedResult.output,
       language: "html",
       title: parsedResult.skill_name || "技能输出",
+      interactive: true,
       artifactId: meta?.artifact_id,
       currentVersion: meta?.current_version,
       editable: meta?.editable,

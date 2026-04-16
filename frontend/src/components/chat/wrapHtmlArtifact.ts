@@ -10,12 +10,85 @@ export interface WrapHtmlOptions {
   slidesEnabled?: boolean;
 }
 
+type ExtractedArtifactDocument = {
+  headHtml: string;
+  bodyHtml: string;
+  rootAttrs: string;
+};
+
+const FULL_HTML_RE = /<(?:!doctype\s+html|html\b|head\b|body\b)/i;
+
+function _normalizeRootAttrs(rawAttrs: string): string {
+  if (!rawAttrs) return "";
+  const kept: string[] = [];
+  for (const match of rawAttrs.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+    const name = (match[1] || "").toLowerCase();
+    if (!name) continue;
+    if (
+      name === "class"
+      || name === "style"
+      || name === "lang"
+      || name === "dir"
+      || name === "role"
+      || name.startsWith("data-")
+      || name.startsWith("aria-")
+    ) {
+      const rawValue = match[2] ?? match[3] ?? match[4];
+      kept.push(rawValue == null ? name : `${name}="${rawValue.replace(/"/g, "&quot;")}"`);
+    }
+  }
+  return kept.join(" ");
+}
+
+function _looksLikeDeck(bodyHtml: string): boolean {
+  const hasDeckRoot = /\bclass\s*=\s*["'][^"']*\bdeck\b[^"']*["']/i.test(bodyHtml);
+  const slideCount = (bodyHtml.match(/\bclass\s*=\s*["'][^"']*\bslide\b[^"']*["']/gi) || []).length;
+  return hasDeckRoot && slideCount >= 2;
+}
+
+function _extractArtifactDocument(source: string): ExtractedArtifactDocument {
+  if (!FULL_HTML_RE.test(source)) {
+    const shouldEnableSlides = _looksLikeDeck(source);
+    return {
+      headHtml: "",
+      bodyHtml: source,
+      rootAttrs: shouldEnableSlides ? ' data-artifact-mode="slides"' : "",
+    };
+  }
+
+  const headMatch = source.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
+  const bodyMatch = source.match(/<body\b([^>]*)>([\s\S]*?)<\/body>/i);
+  const headHtml = headMatch?.[1] || "";
+  const bodyHtml = bodyMatch?.[2]
+    || source
+      .replace(/<!doctype[^>]*>/i, "")
+      .replace(/<html\b[^>]*>/i, "")
+      .replace(/<\/html>/i, "")
+      .replace(/<head\b[\s\S]*?<\/head>/i, "")
+      .replace(/<\/?body\b[^>]*>/gi, "");
+
+  let attrs = _normalizeRootAttrs(bodyMatch?.[1] || "");
+  const alreadyMarkedSlides = /\bdata-artifact-mode\s*=\s*["']slides["']/i.test(attrs)
+    || /\bdata-artifact-slides\b/i.test(attrs)
+    || /\bdata-artifact-mode\s*=\s*["']slides["']/i.test(bodyHtml)
+    || /\bdata-artifact-slides\b/i.test(bodyHtml);
+  if (!alreadyMarkedSlides && _looksLikeDeck(bodyHtml)) {
+    attrs = `${attrs}${attrs ? " " : ""}data-artifact-mode="slides"`;
+  }
+
+  return {
+    headHtml,
+    bodyHtml,
+    rootAttrs: attrs ? ` ${attrs}` : "",
+  };
+}
+
 export function wrapHtmlArtifact(
   bodyFragment: string,
   opts?: WrapHtmlOptions,
 ): string {
   const slidesEnabled = opts?.slidesEnabled !== false;
-
+  const { headHtml, bodyHtml, rootAttrs } = _extractArtifactDocument(bodyFragment);
   const runtimeScript = slidesEnabled ? SLIDE_RUNTIME_SCRIPT : HEIGHT_ONLY_SCRIPT;
 
   return `<!DOCTYPE html>
@@ -24,6 +97,7 @@ export function wrapHtmlArtifact(
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:;">
+${headHtml}
 <style>
 html, body {
   margin: 0;
@@ -76,13 +150,20 @@ document.addEventListener('click', function(e) {
   var a = e.target.closest ? e.target.closest('a[href]') : null;
   if (a && a.href) { e.preventDefault(); }
 });
-Object.defineProperty(window, 'location', {
-  set: function() { /* blocked */ },
-  get: function() { return document.location; }
-});
+try {
+  var locationDesc = Object.getOwnPropertyDescriptor(window, 'location');
+  if (locationDesc && locationDesc.configurable) {
+    Object.defineProperty(window, 'location', {
+      set: function() { /* blocked */ },
+      get: function() { return document.location; }
+    });
+  }
+} catch (err) {
+  /* ignore non-configurable location */
+}
 </script>
 </head>
-<body><div id="artifact-fit-root">${bodyFragment}</div>${runtimeScript}</body>
+<body><div id="artifact-fit-root"${rootAttrs}>${bodyHtml}</div>${runtimeScript}</body>
 </html>`;
 }
 
@@ -208,7 +289,9 @@ const SLIDE_RUNTIME_SCRIPT = `
   var hasOwnNavigation = false;
   if (isSlideMode) {
     var existingScripts = document.querySelectorAll('script');
+    var currentScript = document.currentScript;
     for (var si = 0; si < existingScripts.length; si++) {
+      if (currentScript && existingScripts[si] === currentScript) continue;
       var scriptText = existingScripts[si].textContent || '';
       if (/\bshowSlide\b|\bnextSlide\b|\bprevSlide\b|\bcurrentSlide\b/.test(scriptText)) {
         hasOwnNavigation = true;
@@ -242,6 +325,10 @@ const SLIDE_RUNTIME_SCRIPT = `
     function updateSlide() {
       for (var j = 0; j < slides.length; j++) {
         slides[j].style.display = j === currentSlide ? '' : 'none';
+        if (slides[j].classList) {
+          slides[j].classList.toggle('is-active', j === currentSlide);
+          slides[j].classList.toggle('is-prev', j < currentSlide);
+        }
       }
       counter.textContent = (currentSlide + 1) + ' / ' + slides.length;
       prevBtn.disabled = currentSlide === 0;

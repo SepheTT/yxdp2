@@ -1,11 +1,22 @@
-"""Helpers for validating and resolving persisted run artifacts."""
+"""Helpers for validating, resolving, and previewing persisted run artifacts."""
 from __future__ import annotations
 
+import html
 import os
+import re
 from pathlib import Path
+from typing import Optional
 
 from app.core.config import get_settings
+from app.core.database import fetch_one
 from app.services.object_access_policy import check_object_read_access
+
+_LOCAL_REF_SCHEME_RE = re.compile(r"^(?:[a-z][a-z0-9+.\-]*:|//|#|data:|blob:)", re.IGNORECASE)
+_STYLESHEET_LINK_RE = re.compile(
+    r"""<link\b(?=[^>]*\brel\s*=\s*(["'])?stylesheet\1)(?=[^>]*\bhref\s*=\s*(["'])(?P<href>[^"']+)\2)[^>]*>""",
+    re.IGNORECASE,
+)
+_HTML_SUFFIXES = {".html", ".htm"}
 
 
 def ensure_run_read_access(
@@ -60,3 +71,154 @@ def resolve_accessible_artifact_path(
     if not file_path.is_file():
         raise ValueError("ARTIFACT_NOT_FOUND")
     return file_path
+
+
+def _safe_join(root: Path, relative: Path) -> Optional[Path]:
+    candidate = (root / relative).resolve()
+    root_resolved = root.resolve()
+    if candidate != root_resolved and not str(candidate).startswith(str(root_resolved) + os.sep):
+        return None
+    return candidate
+
+
+def _strip_ref_suffix(ref: str) -> str:
+    return ref.split("#", 1)[0].split("?", 1)[0].strip()
+
+
+def _read_text_file(path: Path) -> str:
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def _resolve_run_skill_bundle_root(conn, run_id: str) -> Optional[Path]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT srv.skill_id, srv.skill_version_id, sv.bundle_root_path
+        FROM skill_runs_view srv
+        LEFT JOIN skill_versions sv ON sv.skill_version_id = srv.skill_version_id
+        WHERE srv.run_id = %s
+          AND srv.runner_scope = 'general'
+        """,
+        (run_id,),
+    )
+    if not row:
+        return None
+
+    skill_id = str(row.get("skill_id") or "").strip()
+    skill_version_id = str(row.get("skill_version_id") or "").strip()
+    if not skill_id or not skill_version_id:
+        return None
+
+    settings = get_settings()
+    bundle_root = row.get("bundle_root_path")
+    if not bundle_root:
+        bundle_root = str(settings.storage_root / "bundles" / skill_id / skill_version_id)
+
+    bundle_path = Path(str(bundle_root))
+    if not bundle_path.exists():
+        parts = str(bundle_root).replace("\\", "/").split("/storage/")
+        if len(parts) > 1:
+            bundle_path = settings.storage_root / parts[-1]
+    if not bundle_path.exists():
+        return None
+    return bundle_path
+
+
+def _resolve_preview_dependency(
+    conn,
+    *,
+    run_id: str,
+    artifact_path: str,
+    ref: str,
+    bundle_root: Optional[Path],
+) -> Optional[str]:
+    ref_path = _strip_ref_suffix(ref)
+    if not ref_path or _LOCAL_REF_SCHEME_RE.match(ref_path):
+        return None
+
+    settings = get_settings()
+    run_root = (Path(settings.storage_root) / "artifacts" / run_id).resolve()
+    artifact_dir = Path(artifact_path).parent
+    requested = Path(ref_path)
+
+    run_candidate = _safe_join(run_root, artifact_dir / requested)
+    if run_candidate and run_candidate.is_file():
+        return _read_text_file(run_candidate)
+
+    if not bundle_root:
+        return None
+
+    stripped_parts = [part for part in requested.parts if part not in {"", ".", ".."}]
+    if not stripped_parts:
+        return None
+    bundle_candidate = _safe_join(bundle_root, Path(*stripped_parts))
+    if bundle_candidate and bundle_candidate.is_file():
+        return _read_text_file(bundle_candidate)
+    return None
+
+
+def inline_local_html_stylesheets(
+    conn,
+    *,
+    run_id: str,
+    artifact_path: str,
+    html_text: str,
+) -> str:
+    """Inline local stylesheet links for HTML preview.
+
+    This is best-effort and intentionally conservative:
+    - only `<link rel="stylesheet" ...>` is inlined
+    - remote/data/blob links are left untouched
+    - script tags remain untouched to avoid double runtimes in chat preview
+    """
+    bundle_root = _resolve_run_skill_bundle_root(conn, run_id)
+
+    def _replace(match: re.Match[str]) -> str:
+        href = str(match.group("href") or "").strip()
+        css_text = _resolve_preview_dependency(
+            conn,
+            run_id=run_id,
+            artifact_path=artifact_path,
+            ref=href,
+            bundle_root=bundle_root,
+        )
+        if css_text is None:
+            return match.group(0)
+        return (
+            f'<style data-artifact-inline-source="{html.escape(href, quote=True)}">\n'
+            f"{css_text}\n"
+            "</style>"
+        )
+
+    return _STYLESHEET_LINK_RE.sub(_replace, html_text)
+
+
+def load_previewable_artifact_text(
+    conn,
+    *,
+    run_id: str,
+    artifact_path: str,
+    file_path: Optional[Path] = None,
+) -> str:
+    """Return the artifact text used by chat/artifact preview surfaces."""
+    settings = get_settings()
+    if file_path is None:
+        artifacts_root = Path(settings.storage_root) / "artifacts" / run_id
+        requested_rel = Path(artifact_path)
+        file_path = _safe_join(artifacts_root, requested_rel)
+        if file_path is None or not file_path.is_file():
+            return ""
+
+    try:
+        raw_text = _read_text_file(file_path)
+    except OSError:
+        return ""
+
+    if file_path.suffix.lower() not in _HTML_SUFFIXES:
+        return raw_text
+    return inline_local_html_stylesheets(
+        conn,
+        run_id=run_id,
+        artifact_path=artifact_path,
+        html_text=raw_text,
+    )

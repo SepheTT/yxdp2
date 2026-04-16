@@ -336,7 +336,8 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
         with patch("app.services.session_artifact_service._read_run_artifact_file", return_value="file-body") as mock_read:
             content = resolve_content(MagicMock(), version_row)
         self.assertEqual(content, "file-body")
-        mock_read.assert_called_once_with("run-1", "report.md")
+        mock_read.assert_called_once()
+        self.assertEqual(mock_read.call_args.args[:2], ("run-1", "report.md"))
 
     def test_save_user_edit_conflict_raises(self):
         from app.services.session_artifact_service import ArtifactConflictError, save_user_edit

@@ -232,6 +232,7 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
                 download_resp = download_artifact("run-5", "slides.html", download=1, current_user=self._make_user("owner-2"))
 
         self.assertIsNone(inline_resp.headers.get("content-disposition"))
+        self.assertIn("ok", inline_resp.body.decode("utf-8"))
         self.assertIn("attachment", download_resp.headers.get("content-disposition", ""))
 
     def test_download_artifact_allows_admin(self):
@@ -252,7 +253,47 @@ class TestChatArtifactDownloadEndpoint(unittest.TestCase):
 
                 resp = download_artifact("run-6", "nested/slides.html", download=0, current_user=self._make_user("admin-1", role="admin"))
 
-        self.assertTrue(resp.path.endswith("nested/slides.html"))
+        self.assertIn("ok", resp.body.decode("utf-8"))
+
+    def test_download_artifact_inlines_local_styles_for_html_preview(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            artifact_dir = Path(tmpdir) / "artifacts" / "run-7" / "bmw-xhs"
+            artifact_dir.mkdir(parents=True, exist_ok=True)
+            bundle_root = Path(tmpdir) / "bundles" / "skill-1" / "ver-1"
+            (bundle_root / "assets").mkdir(parents=True, exist_ok=True)
+
+            (artifact_dir / "index.html").write_text(
+                """<!DOCTYPE html>
+<html>
+<head>
+  <link rel="stylesheet" href="../../../assets/base.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="tpl-demo"><div class="deck"><section class="slide">A</section><section class="slide">B</section></div></body>
+</html>""",
+                encoding="utf-8",
+            )
+            (artifact_dir / "style.css").write_text("/* local-style */ .tpl-demo .slide{color:red}", encoding="utf-8")
+            (bundle_root / "assets" / "base.css").write_text("/* shared-base */ .deck{position:relative}", encoding="utf-8")
+
+            settings = MagicMock(storage_root=tmpdir)
+            mock_conn = MagicMock()
+            mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+            mock_conn.__exit__ = MagicMock(return_value=False)
+            with patch("app.api.v1.chat.get_settings", return_value=settings), \
+                 patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+                 patch("app.services.run_artifact_service.get_settings", return_value=settings), \
+                 patch("app.services.run_artifact_service.resolve_accessible_artifact_path", return_value=artifact_dir / "index.html"), \
+                 patch("app.services.run_artifact_service._resolve_run_skill_bundle_root", return_value=bundle_root), \
+                 patch("app.services.object_access_policy.check_object_read_access", return_value=None):
+                from app.api.v1.chat import download_artifact
+
+                resp = download_artifact("run-7", "bmw-xhs/index.html", download=0, current_user=self._make_user("owner-7"))
+
+        preview_html = resp.body.decode("utf-8")
+        self.assertIn("local-style", preview_html)
+        self.assertIn("shared-base", preview_html)
+        self.assertNotIn('href="style.css"', preview_html)
 
 
 if __name__ == "__main__":
