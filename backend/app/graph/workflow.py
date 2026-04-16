@@ -265,11 +265,6 @@ class ReviewWorkflow:
 
     def run(self, state: GraphState) -> GraphState:
         self._started_at = datetime.now(timezone.utc)
-        execute(
-            self.conn,
-            "UPDATE review_runs SET status = %s, started_at = %s WHERE run_id = %s",
-            ("running", utc_now_iso(), state["run_id"]),
-        )
 
         try:
             compiled = self._graph.compile()

@@ -13,12 +13,74 @@ from urllib.parse import urlparse
 from arq.connections import RedisSettings
 
 from app.core.config import get_settings
-from app.core.database import execute, fetch_one, get_conn
+from app.core.database import execute, get_conn
 from app.graph.profile_router import run_engine_workflow
-from app.graph.progress import ProgressCallback, ProgressEvent, push_complete, push_error, push_event
-from app.services.review_service import _build_workflow_state
+from app.graph.progress import ProgressEvent, push_complete, push_error, push_event
+from app.services.review_service import (
+    _build_workflow_state,
+    claim_review_run_for_execution,
+    janitor_cleanup_stale_review_runs,
+)
 
 logger = logging.getLogger(__name__)
+
+
+async def _review_worker_startup(ctx: dict[str, Any]) -> None:
+    del ctx
+    try:
+        cleaned = janitor_cleanup_stale_review_runs()
+        if cleaned:
+            logger.info("review-worker startup cleanup: processed %d stale review runs", cleaned)
+    except Exception:
+        logger.exception("review-worker startup cleanup failed")
+
+
+def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
+    def _callback(event: ProgressEvent) -> None:
+        push_event(rid, event)
+
+    with get_conn() as conn:
+        claim = claim_review_run_for_execution(conn, rid)
+        if not claim.get("claimed"):
+            skip_status = str(claim.get("status") or "missing")
+            logger.info(
+                "Skipping review workflow for run_id=%s because current status=%s",
+                rid,
+                skip_status,
+            )
+            return {
+                "run_id": rid,
+                "status": "skipped",
+                "reason": f"already_{skip_status}",
+            }
+
+        engine_profile = str(claim.get("engine_profile") or "medical_strict")
+        state = _build_workflow_state(conn, rid)
+        try:
+            final_state = run_engine_workflow(engine_profile, conn, state, progress_callback=_callback)
+            conn.commit()
+            result = {
+                "run_id": rid,
+                "status": final_state.get("status", "failed"),
+                "final_outcome": final_state.get("final_outcome", "normal"),
+            }
+            push_complete(rid, result["status"])
+            return result
+        except Exception as exc:
+            try:
+                # Use a fresh connection here because workflow DB errors can leave
+                # the primary transaction aborted until rollback.
+                with get_conn() as err_conn:
+                    execute(
+                        err_conn,
+                        "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
+                        ("failed", str(exc)[:500], rid),
+                    )
+                    err_conn.commit()
+            except Exception:
+                logger.exception("Failed to mark run_id=%s as failed in DB", rid)
+            push_error(rid, str(exc)[:500])
+            raise
 
 
 async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -28,40 +90,9 @@ async def run_review_workflow(ctx: dict[str, Any], run_id: str) -> dict[str, Any
     """
     logger.info("Starting review workflow for run_id=%s", run_id)
 
-    def _execute_sync(rid: str) -> dict[str, Any]:
-        def _callback(event: ProgressEvent) -> None:
-            push_event(rid, event)
-
-        with get_conn() as conn:
-            run_row = fetch_one(conn, "SELECT engine_profile FROM review_runs WHERE run_id = %s", (rid,))
-            engine_profile = (run_row or {}).get("engine_profile") or "medical_strict"
-            state = _build_workflow_state(conn, rid)
-            try:
-                final_state = run_engine_workflow(engine_profile, conn, state, progress_callback=_callback)
-                conn.commit()
-                result = {
-                    "run_id": rid,
-                    "status": final_state.get("status", "failed"),
-                    "final_outcome": final_state.get("final_outcome", "normal"),
-                }
-                push_complete(rid, result["status"])
-                return result
-            except Exception as exc:
-                try:
-                    execute(
-                        conn,
-                        "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
-                        ("failed", str(exc)[:500], rid),
-                    )
-                    conn.commit()
-                except Exception:
-                    logger.exception("Failed to mark run_id=%s as failed in DB", rid)
-                push_error(rid, str(exc)[:500])
-                raise
-
     # Run the synchronous workflow in a thread to not block the event loop
     loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(None, _execute_sync, run_id)
+    result = await loop.run_in_executor(None, _execute_review_workflow_sync, run_id)
 
     logger.info(
         "Completed review workflow for run_id=%s status=%s",
@@ -108,3 +139,4 @@ class WorkerSettings:
     health_check_interval = 10
     job_timeout = 1800  # 30 minutes max per review
     retry_jobs = False  # Don't auto-retry failed reviews
+    on_startup = _review_worker_startup
