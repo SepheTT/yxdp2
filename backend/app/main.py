@@ -126,6 +126,8 @@ async def startup() -> None:
     janitor_cleanup_stale()
     from app.services.general_task_service import janitor_cleanup_stale_general_runs
     janitor_cleanup_stale_general_runs()
+    from app.services.review_service import janitor_cleanup_stale_review_runs
+    janitor_cleanup_stale_review_runs()
     # Sandbox backend readiness check
     if settings.sandbox_backend == "nsjail":
         from app.services.sandbox_backend_adapter import resolve_effective_backend

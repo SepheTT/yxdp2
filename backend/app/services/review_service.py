@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -25,6 +25,191 @@ from app.services.trace_view_service import (
 from app.services.visibility_policy import visibility_where
 
 _logger = logging.getLogger(__name__)
+
+
+def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
+    """Atomically claim a queued review run for execution.
+
+    Returns a small status payload:
+    - claimed=True  -> caller now owns execution and status is committed as running
+    - claimed=False -> run was already claimed/finished/missing; caller should skip
+    """
+    started_at = utc_now_iso()
+    claimed = fetch_one(
+        conn,
+        """
+        UPDATE review_runs
+        SET status = %s,
+            started_at = %s,
+            ended_at = NULL,
+            duration_ms = NULL
+        WHERE run_id = %s
+          AND status = %s
+        RETURNING status, engine_profile, started_at
+        """,
+        ("running", started_at, run_id, "queued"),
+    )
+    if claimed:
+        conn.commit()
+        return {
+            "claimed": True,
+            "status": "running",
+            "engine_profile": claimed.get("engine_profile"),
+            "started_at": claimed.get("started_at"),
+        }
+
+    current = fetch_one(
+        conn,
+        "SELECT status, engine_profile, started_at FROM review_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    return {
+        "claimed": False,
+        "status": str((current or {}).get("status") or "missing"),
+        "engine_profile": (current or {}).get("engine_profile"),
+        "started_at": (current or {}).get("started_at"),
+    }
+
+
+async def _enqueue_review_workflow_job(redis_url: str, run_id: str) -> None:
+    from arq.connections import create_pool, RedisSettings
+
+    redis = await create_pool(RedisSettings.from_dsn(redis_url))
+    try:
+        await redis.enqueue_job("run_review_workflow", run_id, _job_id=run_id)
+    finally:
+        close_coro = getattr(redis, "aclose", None)
+        if close_coro is not None:
+            await close_coro()
+        else:
+            await redis.close()
+
+
+def _mark_review_run_failed(
+    run_id: str,
+    error_text: str,
+    *,
+    error_stage: str,
+    only_if_status: str | None = None,
+) -> None:
+    """Persist a failed review status via a fresh connection.
+
+    Leave `only_if_status` unset for execution paths that already own the run.
+    Pass it for looser/racy paths such as enqueue fallback, where we should only
+    downgrade a row from a specific prior state.
+    """
+    message = str(error_text or "review_failed")[:500]
+    trace_payload = build_review_run_trace_payload(
+        errors=[message],
+        error_stage=error_stage,
+    )
+    sql = """
+        UPDATE review_runs
+        SET status = %s,
+            error_text = %s,
+            trace_json = %s,
+            trace_version = %s,
+            ended_at = %s
+        WHERE run_id = %s
+    """
+    params: list[Any] = [
+        "failed",
+        message,
+        dumps_json(trace_payload) if trace_payload is not None else None,
+        PHASE1_TRACE_VERSION if trace_payload is not None else None,
+        utc_now_iso(),
+        run_id,
+    ]
+    if only_if_status:
+        sql += " AND status = %s"
+        params.append(only_if_status)
+
+    with get_conn() as conn:
+        execute(conn, sql, tuple(params))
+        conn.commit()
+
+
+def _mark_review_run_enqueue_failed(run_id: str, error_text: str) -> None:
+    _mark_review_run_failed(
+        run_id,
+        error_text,
+        error_stage="enqueue",
+        only_if_status="queued",
+    )
+
+
+def _log_review_enqueue_failure(run_id: str, exc: Exception) -> None:
+    _logger.exception("Failed to enqueue review workflow for run_id=%s", run_id, exc_info=exc)
+    try:
+        _mark_review_run_enqueue_failed(run_id, str(exc))
+    except Exception:
+        _logger.exception("Failed to persist enqueue failure for run_id=%s", run_id)
+
+
+def _consume_review_enqueue_result(done_task: Any) -> None:
+    try:
+        done_task.result()
+    except BaseException as exc:
+        import asyncio as _asyncio
+        if isinstance(exc, _asyncio.CancelledError):
+            return
+        if not getattr(exc, "_review_enqueue_logged", False):
+            _logger.exception("enqueue done callback double-failure")
+
+
+def janitor_cleanup_stale_review_runs(conn: Any | None = None, *, max_age_minutes: int = 40) -> int:
+    """Mark stale running review runs as failed during startup recovery."""
+    if conn is None:
+        with get_conn() as managed_conn:
+            cleaned = janitor_cleanup_stale_review_runs(managed_conn, max_age_minutes=max_age_minutes)
+            managed_conn.commit()
+            return cleaned
+
+    cutoff_iso = (datetime.now(timezone.utc) - timedelta(minutes=max_age_minutes)).isoformat()
+    stale_rows = fetch_all(
+        conn,
+        """SELECT run_id, COALESCE(started_at, created_at) AS activity_at
+           FROM review_runs
+           WHERE status = 'running'
+             AND COALESCE(started_at, created_at) < %s""",
+        (cutoff_iso,),
+    )
+    if not stale_rows:
+        return 0
+
+    now = utc_now_iso()
+    cleaned = 0
+    for row in stale_rows:
+        run_id = str(row.get("run_id") or "").strip()
+        if not run_id:
+            continue
+        reason = f"stale review run auto-recovered after {max_age_minutes}m timeout"
+        trace_payload = build_review_run_trace_payload(
+            errors=[reason],
+            error_stage="startup_recovery",
+        )
+        execute(
+            conn,
+            """UPDATE review_runs
+               SET status = 'failed',
+                   error_text = COALESCE(error_text, %s),
+                   trace_json = COALESCE(trace_json, %s),
+                   trace_version = CASE WHEN trace_json IS NULL THEN %s ELSE trace_version END,
+                   ended_at = COALESCE(ended_at, %s)
+               WHERE run_id = %s
+                 AND status = 'running'""",
+            (
+                reason[:500],
+                dumps_json(trace_payload) if trace_payload is not None else None,
+                PHASE1_TRACE_VERSION if trace_payload is not None else None,
+                now,
+                run_id,
+            ),
+        )
+        _logger.warning("Janitor marked stale review run as failed: %s", run_id)
+        cleaned += 1
+    conn.commit()
+    return cleaned
 
 
 def _extract_medication_name(
@@ -1361,11 +1546,19 @@ def create_review(
         ),
     )
 
-    state = _build_workflow_state(conn, run_id)
-    final_state = run_engine_workflow(engine_profile, conn, state)
+    claim = claim_review_run_for_execution(conn, run_id)
+    if not claim.get("claimed"):
+        return run_id, str(claim.get("status") or "queued")
 
-    conn.commit()
-    return run_id, final_state["status"]
+    try:
+        state = _build_workflow_state(conn, run_id)
+        effective_engine_profile = str(claim.get("engine_profile") or engine_profile or "medical_strict")
+        final_state = run_engine_workflow(effective_engine_profile, conn, state)
+        conn.commit()
+        return run_id, final_state["status"]
+    except Exception as exc:
+        _mark_review_run_failed(run_id, str(exc), error_stage="execution")
+        raise
 
 
 def _resolve_review_input(
@@ -1515,34 +1708,32 @@ def create_review_with_progress(
     def _run_in_thread():
         try:
             with get_conn() as bg_conn:
+                claim = claim_review_run_for_execution(bg_conn, run_id)
+                if not claim.get("claimed"):
+                    _logger.info(
+                        "Skipping background review thread for run_id=%s because status=%s",
+                        run_id,
+                        claim.get("status"),
+                    )
+                    return
+
                 def _callback(event: ProgressEvent) -> None:
                     push_event(run_id, event)
 
                 state = _build_workflow_state(bg_conn, run_id)
-                final_state = run_engine_workflow(engine_profile, bg_conn, state, progress_callback=_callback)
+                effective_engine_profile = str(claim.get("engine_profile") or engine_profile or "medical_strict")
+                final_state = run_engine_workflow(
+                    effective_engine_profile,
+                    bg_conn,
+                    state,
+                    progress_callback=_callback,
+                )
                 bg_conn.commit()
                 push_complete(run_id, final_state.get("status", "success"))
         except Exception as exc:
             _logger.exception("Background workflow failed for run_id=%s", run_id)
             try:
-                with get_conn() as err_conn:
-                    execute(
-                        err_conn,
-                        "UPDATE review_runs SET status = %s, error_text = %s, trace_json = %s, trace_version = %s WHERE run_id = %s",
-                        (
-                            "failed",
-                            str(exc)[:500],
-                            dumps_json(_trace_payload)
-                            if (_trace_payload := build_review_run_trace_payload(
-                                errors=[str(exc)[:500]],
-                                error_stage="execution",
-                            )) is not None
-                            else None,
-                            PHASE1_TRACE_VERSION if _trace_payload is not None else None,
-                            run_id,
-                        ),
-                    )
-                    err_conn.commit()
+                _mark_review_run_failed(run_id, str(exc), error_stage="execution")
             except Exception:
                 _logger.exception("Failed to mark run_id=%s as failed in DB", run_id)
             push_error(run_id, str(exc)[:500])
@@ -1637,26 +1828,37 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     try:
         import asyncio
 
-        from arq.connections import create_pool, RedisSettings
-
         settings = get_settings()
 
         async def _enqueue():
-            redis = await create_pool(RedisSettings.from_dsn(settings.redis_url))
-            await redis.enqueue_job("run_review_workflow", run_id)
-            await redis.close()
+            await _enqueue_review_workflow_job(settings.redis_url, run_id)
 
-        # Run enqueue in event loop (create one if needed)
+        async def _enqueue_with_observability() -> None:
+            try:
+                await _enqueue()
+            except Exception as exc:
+                _log_review_enqueue_failure(run_id, exc)
+                setattr(exc, "_review_enqueue_logged", True)
+                raise
+
+        # If we're already in an event loop, schedule enqueue in the background and
+        # return queued immediately. Any later enqueue failure is recorded via
+        # _enqueue_with_observability instead of falling back to inline execution.
         try:
             loop = asyncio.get_running_loop()
-            loop.create_task(_enqueue())
+            task = loop.create_task(_enqueue_with_observability())
+            task.add_done_callback(_consume_review_enqueue_result)
         except RuntimeError:
-            asyncio.run(_enqueue())
+            asyncio.run(_enqueue_with_observability())
 
     except Exception:
-        # If ARQ enqueue fails, fall back to sync processing
+        # Only enqueue setup / no-event-loop failures fall back to inline processing.
+        claim = claim_review_run_for_execution(conn, run_id)
+        if not claim.get("claimed"):
+            return run_id, str(claim.get("status") or "queued")
         state = _build_workflow_state(conn, run_id)
-        final_state = run_engine_workflow(engine_profile, conn, state)
+        effective_engine_profile = str(claim.get("engine_profile") or engine_profile or "medical_strict")
+        final_state = run_engine_workflow(effective_engine_profile, conn, state)
         conn.commit()
         return run_id, final_state["status"]
 
