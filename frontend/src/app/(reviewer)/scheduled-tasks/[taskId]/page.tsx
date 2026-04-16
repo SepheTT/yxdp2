@@ -60,6 +60,13 @@ const CONFIG_ERROR_COPY: Record<string, { badge: string; alert: string }> = {
   runtime_not_ready: { badge: "运行时未就绪", alert: "技能运行时未就绪（deep_agent 模式）。请等待 preflight 完成或联系管理员。" },
 };
 
+const SKIP_REASON_COPY: Record<string, { title: string; alert: string }> = {
+  maintenance_window: {
+    title: "维护窗口内已跳过一次执行",
+    alert: "该任务在技能运行入口维护期被安全跳过，系统已自动释放 lease，不会记为失败。",
+  },
+};
+
 type RunDetailCache = Record<string, {
   loaded: boolean;
   loading: boolean;
@@ -263,6 +270,7 @@ export default function ScheduledTaskDetailPage() {
   };
 
   const configErr = task?.config_error_reason ? CONFIG_ERROR_COPY[task.config_error_reason] : null;
+  const skipInfo = task?.last_skip_reason ? SKIP_REASON_COPY[task.last_skip_reason] : null;
 
   if (loading) {
     return (
@@ -434,6 +442,16 @@ export default function ScheduledTaskDetailPage() {
             <AlertTriangle className="h-4 w-4" />
             <AlertTitle>{configErr.badge}</AlertTitle>
             <AlertDescription>{configErr.alert}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {skipInfo && task.last_skip_at ? (
+          <Alert>
+            <ShieldAlert className="h-4 w-4" />
+            <AlertTitle>{skipInfo.title}</AlertTitle>
+            <AlertDescription>
+              {skipInfo.alert} 最近一次跳过时间：{formatDateTime(task.last_skip_at)}。
+            </AlertDescription>
           </Alert>
         ) : null}
 
@@ -632,6 +650,15 @@ export default function ScheduledTaskDetailPage() {
                         ? "调度器会按既定规则自动触发。"
                         : "恢复任务后才会重新参与调度。"}
                   </div>
+                </div>
+                <div className="rounded-2xl border border-border bg-secondary px-4 py-4">
+                  <div className="text-xs font-medium text-muted-foreground">最近一次维护期跳过</div>
+                  <div className="mt-2 font-medium text-foreground">
+                    {task.last_skip_at ? `${relativeTime(task.last_skip_at)} · ${formatDateTime(task.last_skip_at)}` : "暂无记录"}
+                  </div>
+                  {skipInfo ? (
+                    <p className="mt-2 text-xs leading-6 text-muted-foreground">{skipInfo.alert}</p>
+                  ) : null}
                 </div>
                 {configErr ? (
                   <div className="rounded-2xl border border-danger-border/70 bg-danger-bg/50 px-4 py-4">

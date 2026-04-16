@@ -10,10 +10,8 @@ import {
   listSkills,
   listMyInstalls,
   setSkillVisibility,
-  createChatSession,
-  resolvePinnedSession,
 } from "@/lib/api";
-import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
+import { getSkillEntryShellLabel, getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -100,15 +98,6 @@ function trustLevelLabel(value?: string | null): string | null {
   return labels[raw] ?? raw;
 }
 
-function launchModeLabel(launchContract?: LaunchContract | null): string | null {
-  if (!launchContract) return null;
-  return launchContract.mode === "chat"
-    ? "对话"
-    : launchContract.mode === "workspace"
-      ? "工作台"
-      : "分析";
-}
-
 function HeroMetricCard({
   label,
   value,
@@ -145,7 +134,10 @@ function SkillCard({
   allowRun?: boolean;
 }) {
   const categoryLabel = skillCategoryLabel(skill.skill_category);
-  const modeLabel = launchModeLabel(skill.launch_contract ?? skill.default_launch_contract ?? null);
+  const modeLabel = getSkillEntryShellLabel(
+    skill.preferred_entry_shell ?? null,
+    skill.launch_contract ?? skill.default_launch_contract ?? null,
+  );
   const statusLabel = skillStatusLabel(skill.status);
 
   return (
@@ -184,6 +176,7 @@ function SkillCard({
           <SkillActionArea
             skillId={skill.skill_id}
             skillName={skill.skill_name}
+            preferredEntryShell={skill.preferred_entry_shell}
             launchContract={skill.launch_contract}
             executionProfile={skill.execution_profile}
             allowRun={allowRun && !!skill.can_run}
@@ -198,7 +191,10 @@ function SkillCard({
 
 function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
   const categoryLabel = skillCategoryLabel(install.skill_category);
-  const modeLabel = launchModeLabel(install.launch_contract);
+  const modeLabel = getSkillEntryShellLabel(
+    install.preferred_entry_shell ?? null,
+    install.launch_contract,
+  );
   const trustLabel = trustLevelLabel(install.trust_level);
   const secondaryLine = String(
     install.display_description
@@ -247,6 +243,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
           <SkillActionArea
             skillId={install.installed_skill_id}
             skillName={install.display_name || install.skill_name || "技能"}
+            preferredEntryShell={install.preferred_entry_shell}
             launchContract={install.launch_contract}
             executionProfile={install.execution_profile}
             allowRun={allowRun && install.skill_status !== "archived"}
@@ -460,6 +457,7 @@ export default function MySkillsPage(): JSX.Element {
 function SkillActionArea({
   skillId,
   skillName,
+  preferredEntryShell,
   launchContract,
   executionProfile,
   allowRun,
@@ -469,6 +467,7 @@ function SkillActionArea({
 }: {
   skillId: string;
   skillName: string;
+  preferredEntryShell?: SkillItem["preferred_entry_shell"] | SkillInstall["preferred_entry_shell"];
   launchContract?: SkillItem["launch_contract"] | SkillInstall["launch_contract"];
   executionProfile?: string | null;
   allowRun?: boolean;
@@ -480,76 +479,11 @@ function SkillActionArea({
   };
 }) {
   const router = useRouter();
-  const [loadingMode, setLoadingMode] = useState<"chat" | null>(null);
-  const lc = launchContract;
-  const mode = lc?.mode ?? "job";
-  const supportsChatSession = mode === "chat" || executionProfile === "general_flexible";
-  const hasMenu = Boolean(editHref || shareAction || supportsChatSession);
-
-  if (mode === "workspace") {
-    const handleWorkspaceChat = async () => {
-      setLoadingMode("chat");
-      try {
-        const { session_id } = await resolvePinnedSession(skillId);
-        router.push(`/chat/${session_id}`);
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : `打开 ${skillName} 对话失败`);
-      } finally {
-        setLoadingMode(null);
-      }
-    };
-    return (
-      <div className="flex shrink-0 items-center gap-2">
-        {allowRun ? (
-          <Button
-            size="sm"
-            className="h-7 px-2.5 text-[11px]"
-            disabled={archived || loadingMode !== null}
-            onClick={() => void handleWorkspaceChat()}
-          >
-            <Play className="mr-1 h-3 w-3" />
-            运行
-          </Button>
-        ) : null}
-        {hasMenu ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" className="h-7 w-7">
-                <MoreHorizontal className="h-3.5 w-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {editHref ? (
-                <DropdownMenuItem asChild>
-                  <Link href={editHref}>编辑</Link>
-                </DropdownMenuItem>
-              ) : null}
-              {shareAction ? (
-                <DropdownMenuItem onSelect={() => shareAction.onToggle(skillId, !shareAction.shared)}>
-                  {shareAction.shared ? "取消分享" : "分享"}
-                </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-      </div>
-    );
-  }
+  const preferredShell = preferredEntryShell ?? null;
+  const hasMenu = Boolean(editHref || shareAction);
 
   const handleDirectRun = () => {
-    router.push(getSkillPrimaryRunHref(skillId, lc));
-  };
-
-  const handleChat = async () => {
-    setLoadingMode("chat");
-    try {
-      const session = await createChatSession({ default_skill_id: skillId });
-      router.push(`/chat/${session.session_id}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : `为 ${skillName} 创建对话失败`);
-    } finally {
-      setLoadingMode(null);
-    }
+    router.push(getSkillPrimaryRunHref(skillId, preferredShell, launchContract));
   };
 
   const renderPrimaryButton = () => {
@@ -564,19 +498,10 @@ function SkillActionArea({
 
     if (!allowRun) return null;
 
-    if (!supportsChatSession) {
-      return (
-        <Button size="sm" className="h-7 px-2.5 text-[11px]" disabled={loadingMode !== null} onClick={handleDirectRun}>
-          <Play className="mr-1 h-3 w-3" />
-          运行
-        </Button>
-      );
-    }
-
     return (
-      <Button size="sm" className="h-7 px-2.5 text-[11px]" disabled={loadingMode !== null} onClick={() => void handleChat()}>
+      <Button size="sm" className="h-7 px-2.5 text-[11px]" onClick={handleDirectRun}>
         <Play className="mr-1 h-3 w-3" />
-        {loadingMode === "chat" ? "运行中…" : "运行"}
+        运行
       </Button>
     );
   };
@@ -592,11 +517,6 @@ function SkillActionArea({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {supportsChatSession && !archived ? (
-              <DropdownMenuItem disabled={loadingMode !== null} onSelect={handleDirectRun}>
-                直接执行
-              </DropdownMenuItem>
-            ) : null}
             {editHref ? (
               <DropdownMenuItem asChild>
                 <Link href={editHref}>编辑</Link>

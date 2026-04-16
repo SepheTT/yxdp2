@@ -31,7 +31,7 @@ import type { SidebarData } from './types'
 export const MEMBER_ITEMS = [
   {
     title: '任务看板',
-    url: '/reviews',
+    url: '/skill-runs',
     icon: FileText,
   },
   {
@@ -46,7 +46,7 @@ export const MEMBER_ITEMS = [
 export const VIEWER_ITEMS = [
   {
     title: '任务看板',
-    url: '/reviews',
+    url: '/skill-runs',
     icon: FileText,
   },
   {

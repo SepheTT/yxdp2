@@ -354,8 +354,14 @@ def get_run_config_v2(
     skill = _apply_skill_canonical_fields(skill, version=version)
 
     from app.services.launch_contract_service import infer_launch_contract
+    from app.services.skill_service import resolve_preferred_entry_shell
 
     launch_contract = infer_launch_contract(skill=skill, version=version)
+    preferred_entry_shell = resolve_preferred_entry_shell(
+        skill,
+        version,
+        launch_contract=launch_contract,
+    )
     package_summary = _load_package_summary(conn, version.get("package_id") if version else None)
 
     return {
@@ -381,6 +387,7 @@ def get_run_config_v2(
             loads_json(version.get("skill_config_json"), {}) if version else {},
         ),
         "output_schema_json": loads_json(version.get("output_schema_json"), {}) if version else {},
+        "preferred_entry_shell": preferred_entry_shell,
         "launch_contract": launch_contract,
         **package_summary,
     }

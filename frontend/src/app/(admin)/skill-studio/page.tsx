@@ -955,7 +955,13 @@ export default function SkillStudioPage() {
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-1">
                               {skill.can_run ? (
-                                <Link href={getSkillPrimaryRunHref(skill.skill_id, skill.launch_contract)}>
+                                <Link
+                                  href={getSkillPrimaryRunHref(
+                                    skill.skill_id,
+                                    skill.preferred_entry_shell ?? null,
+                                    skill.launch_contract,
+                                  )}
+                                >
                                   <Button variant="ghost" size="sm" className="h-7 text-xs">
                                     <Play className="mr-1 h-3.5 w-3.5" />
                                     运行

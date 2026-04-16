@@ -1710,6 +1710,11 @@ def _execute_eval_skill(args: dict, *, context: Any = None) -> str:
             "eval_skill_detail tcid=%s skill_id=%s elapsed_ms=%d error=%s",
             tcid, skill_id, elapsed_ms, str(exc)[:200],
         )
+        if str(exc).upper() == "SERVICE_UNAVAILABLE":
+            return json.dumps({
+                "ok": False,
+                "error": "技能运行入口正在维护中，请稍后重试。",
+            }, ensure_ascii=False)
         return json.dumps({
             "ok": False, "error": f"执行失败: {str(exc)[:300]}",
         }, ensure_ascii=False)

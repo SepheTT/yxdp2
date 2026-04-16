@@ -14,6 +14,7 @@ import {
   type SkillItem,
   type SkillRunConfigV2,
 } from "@/lib/api";
+import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import type { RunProgressState } from "@/lib/run-progress";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -24,15 +25,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { ArrowRight, FolderOpen, PanelRightOpen } from "lucide-react";
+import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
 
 function workspaceBadgeLabel(config: SkillRunConfigV2 | null): string {
-  if (!config?.launch_contract?.mode) {
-    return "workspace";
+  const shellLabel = getSkillEntryShellLabel(config?.preferred_entry_shell ?? null);
+  if (shellLabel) {
+    return `入口:${shellLabel}`;
   }
-  return `${config.launch_contract.mode}:${config.launch_contract.result_surface}`;
+  return "入口:未设置";
 }
 
-export function SkillWorkspacePage({ skillId }: { skillId: string }) {
+export function SkillChatShellPage({ skillId }: { skillId: string }) {
+  const maintenanceStatus = useSkillRunsMaintenanceStatus();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [config, setConfig] = useState<SkillRunConfigV2 | null>(null);
@@ -106,7 +110,7 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
     );
   }
 
-  const isWorkspaceMode = config.launch_contract?.mode === "workspace";
+  const isChatShell = config.preferred_entry_shell === "chat";
 
   return (
     <>
@@ -119,6 +123,7 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
         ]}
       />
       <Main className="gap-5">
+        <SkillRunsMaintenanceNotice status={maintenanceStatus} />
         <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-3">
@@ -150,11 +155,11 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
             </div>
           </div>
 
-          {!isWorkspaceMode ? (
+          {!isChatShell ? (
             <Alert className="mt-4">
               <FolderOpen className="h-4 w-4" />
               <AlertDescription>
-                当前 skill 的 launch contract 不是 `workspace`，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
+                当前 skill 的正式入口不是对话壳，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
               </AlertDescription>
             </Alert>
           ) : null}
@@ -194,3 +199,5 @@ export function SkillWorkspacePage({ skillId }: { skillId: string }) {
     </>
   );
 }
+
+export const SkillWorkspacePage = SkillChatShellPage;

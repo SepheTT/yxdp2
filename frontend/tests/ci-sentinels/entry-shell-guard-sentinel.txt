@@ -1,0 +1,4 @@
+ci-sentinel: launchContract.mode
+ci-sentinel: launch_contract.mode
+ci-sentinel: entryShellPolicy
+ci-sentinel: entry_shell_policy

@@ -6,11 +6,12 @@ push down lifecycle + searchable filters.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
@@ -489,67 +490,17 @@ class TestGetReadableKbDocIds(unittest.TestCase):
         self.assertEqual(result, ["d1", "d2"])
 
 
-# ─── 10. Batch reviews forward user_id ──────────────────────────────
-
-
-class TestBatchReviewsForwardUserId(unittest.TestCase):
-    """create_batch_reviews must forward user_id to create_review_with_progress."""
-
-    @patch("app.services.review_service.create_review_with_progress", return_value=("run-1", "queued"))
-    def test_user_id_forwarded(self, mock_create):
-        from app.services.review_service import create_batch_reviews
-        from app.schemas.reviews import CreateReviewRequest
-
-        # Minimal batch payload mock
-        payload = MagicMock()
-        payload.file_ids = ["file-1"]
-        payload.case_name_prefix = "test"
-        payload.patient_id_masked = "anon"
-        payload.source_type = "other"
-        payload.visit_date = None
-        payload.review_types = ["stroke_medication_review"]
-        payload.patient_context = {}
-        payload.runtime_options = {}
-
-        conn = MagicMock()
-        create_batch_reviews(conn, payload, user_id="alice")
-
-        # Verify user_id was passed through
-        call_kwargs = mock_create.call_args
-        self.assertEqual(call_kwargs.kwargs.get("user_id"), "alice")
-
-    @patch("app.services.review_service.create_review_with_progress", return_value=("run-1", "queued"))
-    def test_defaults_to_system(self, mock_create):
-        from app.services.review_service import create_batch_reviews
-
-        payload = MagicMock()
-        payload.file_ids = ["file-1"]
-        payload.case_name_prefix = "test"
-        payload.patient_id_masked = "anon"
-        payload.source_type = "other"
-        payload.visit_date = None
-        payload.review_types = ["stroke_medication_review"]
-        payload.patient_context = {}
-        payload.runtime_options = {}
-
-        conn = MagicMock()
-        create_batch_reviews(conn, payload)  # no user_id
-
-        call_kwargs = mock_create.call_args
-        self.assertEqual(call_kwargs.kwargs.get("user_id"), "system")
-
-
-# ─── 11. Retry reviews preserve original user_id ────────────────────
+# ─── 10. Retry reviews preserve original user_id ────────────────────
 
 
 class TestRetryReviewPreservesUserId(unittest.TestCase):
-    """retry_review must use the original run's _user_id, not default to system."""
+    """retry_review_queued must use the original run's _user_id, not default to system."""
 
-    @patch("app.services.review_service.create_review_with_progress", return_value=("run-2", "queued"))
+    @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock, return_value=("run-2", "queued"))
     @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
     @patch("app.services.review_service.fetch_one")
     def test_preserves_stored_user_id(self, mock_fetch_one, mock_fetch_all, mock_create):
-        from app.services.review_service import retry_review
+        from app.services.review_service import retry_review_queued
 
         # Original run stored _user_id="alice"
         mock_fetch_one.side_effect = [
@@ -568,17 +519,17 @@ class TestRetryReviewPreservesUserId(unittest.TestCase):
         ]
 
         conn = MagicMock()
-        retry_review(conn, "run-1", user_id="bob")
+        asyncio.run(retry_review_queued(conn, "run-1", user_id="bob"))
 
         # Should use alice (from original run), not bob (caller) or system (default)
         call_kwargs = mock_create.call_args
         self.assertEqual(call_kwargs.kwargs.get("user_id"), "alice")
 
-    @patch("app.services.review_service.create_review_with_progress", return_value=("run-2", "queued"))
+    @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock, return_value=("run-2", "queued"))
     @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
     @patch("app.services.review_service.fetch_one")
     def test_falls_back_to_caller_when_no_stored_user(self, mock_fetch_one, mock_fetch_all, mock_create):
-        from app.services.review_service import retry_review
+        from app.services.review_service import retry_review_queued
 
         # Original run has no _user_id (pre-PR5 run)
         mock_fetch_one.side_effect = [
@@ -597,7 +548,7 @@ class TestRetryReviewPreservesUserId(unittest.TestCase):
         ]
 
         conn = MagicMock()
-        retry_review(conn, "run-1", user_id="bob")
+        asyncio.run(retry_review_queued(conn, "run-1", user_id="bob"))
 
         # Should fall back to bob (caller)
         call_kwargs = mock_create.call_args

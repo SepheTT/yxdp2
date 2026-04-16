@@ -42,6 +42,7 @@ import { SandboxGatePanel } from "./SandboxGatePanel";
 import ScriptPanel from "./ScriptPanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
+import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -222,6 +223,7 @@ export default function InlineSkillEditor({
               : "medical_strict",
           runtimeMode: draft.runtime_mode,
           runContract: draft.run_contract,
+          entryShellPolicy: draft.entry_shell_policy,
           launchContract: draft.launch_contract,
         }),
       };
@@ -651,6 +653,19 @@ export default function InlineSkillEditor({
                       runtimeMode={draft.runtime_mode}
                       onChange={(updated) =>
                         dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
+                      }
+                      saving={saving}
+                    />
+
+                    <Separator />
+
+                    <EntryShellPolicyPanel
+                      value={draft.entry_shell_policy}
+                      skillScope={skill.skill_scope ?? "case"}
+                      runtimeMode={draft.runtime_mode}
+                      launchContract={draft.launch_contract}
+                      onChange={(updated) =>
+                        dispatch({ type: "SET_ENTRY_SHELL_POLICY", payload: updated })
                       }
                       saving={saving}
                     />

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -22,6 +23,7 @@ from app.services.bootstrap import (
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.data_table_service import list_skill_data_tables, query_data_table
 from app.services.skill_run_router_service import create_skill_run
+from app.services.skill_service import get_skill_detail, list_skills
 from app.services.skill_run_service import get_run_config_v2
 
 
@@ -117,11 +119,14 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             medication_config["skill_config_json"]["derived_views"]["optional_views"],
             ["medication_timeline_draft", "risk_event_draft", "clinical_phase_draft"],
         )
+        self.assertEqual(medication_config["preferred_entry_shell"], "case_workspace")
+        self.assertEqual(medication_config["launch_contract"]["mode"], "job")
 
         self.assertEqual(directory_config["skill_scope"], "general")
         self.assertTrue(directory_config["skill_config_json"]["run_contract"]["needs_data_source"])
         self.assertFalse(directory_config["skill_config_json"]["run_contract"]["needs_case"])
         self.assertEqual(directory_config["input_schema"]["fields"][0]["key"], "query")
+        self.assertEqual(directory_config["preferred_entry_shell"], "chat")
 
     def test_seed_default_case_skills_backfill_runner_truth_source_fields(self) -> None:
         for skill_code in ("stroke-med-v1", "pneumonia-med-v1", "ppi-med-v1", "abx-med-v1"):
@@ -218,18 +223,21 @@ class SampleSkillBootstrapTests(unittest.TestCase):
 
         with get_conn() as conn:
             with patch(
-                "app.services.skill_run_router_service.create_review_with_progress",
+                "app.services.skill_run_router_service.create_review_queued",
+                new_callable=AsyncMock,
                 return_value=("run-case-seed", "queued"),
             ) as mock_create_review:
-                case_result = create_skill_run(
-                    conn,
-                    SkillRunCreateRequest(
-                        skill_id=medication_skill["skill_id"],
-                        input_files=["file-seed-1"],
-                    ),
-                    user_id="member-1",
-                    is_admin=False,
-                    role="member",
+                case_result = asyncio.run(
+                    create_skill_run(
+                        conn,
+                        SkillRunCreateRequest(
+                            skill_id=medication_skill["skill_id"],
+                            input_files=["file-seed-1"],
+                        ),
+                        user_id="member-1",
+                        is_admin=False,
+                        role="member",
+                    )
                 )
 
             with patch(
@@ -240,15 +248,17 @@ class SampleSkillBootstrapTests(unittest.TestCase):
                     "app.services.skill_run_router_service.get_settings",
                     return_value=SimpleNamespace(feature_general_engine=True),
                 ):
-                    general_result = create_skill_run(
-                        conn,
-                        SkillRunCreateRequest(
-                            skill_id=directory_skill["skill_id"],
-                            general_input={"query": "帮我查神经内科护士站电话"},
-                        ),
-                        user_id="member-1",
-                        is_admin=False,
-                        role="member",
+                    general_result = asyncio.run(
+                        create_skill_run(
+                            conn,
+                            SkillRunCreateRequest(
+                                skill_id=directory_skill["skill_id"],
+                                general_input={"query": "帮我查神经内科护士站电话"},
+                            ),
+                            user_id="member-1",
+                            is_admin=False,
+                            role="member",
+                        )
                     )
 
         self.assertEqual(case_result["runner_scope"], "case")
@@ -259,6 +269,27 @@ class SampleSkillBootstrapTests(unittest.TestCase):
         general_payload = mock_create_general_task.call_args.args[1]
         self.assertEqual(general_payload["skill_id"], directory_skill["skill_id"])
         self.assertEqual(general_payload["input_text"], "帮我查神经内科护士站电话")
+
+    def test_seed_sample_skills_expose_preferred_entry_shells(self) -> None:
+        medication_skill = self._get_skill("sample-case-medication-analysis-v1")
+        directory_skill = self._get_skill("sample-general-directory-query-v1")
+
+        with get_conn() as conn:
+            medication_detail = get_skill_detail(conn, medication_skill["skill_id"])
+            directory_detail = get_skill_detail(conn, directory_skill["skill_id"])
+            skill_items = {
+                item["skill_code"]: item
+                for item in list_skills(conn, user_id="member-1", role="admin")
+            }
+
+        assert medication_detail is not None
+        assert directory_detail is not None
+        self.assertEqual(medication_detail["preferred_entry_shell"], "case_workspace")
+        self.assertEqual(directory_detail["preferred_entry_shell"], "chat")
+        self.assertEqual(medication_detail["entry_shell_policy"], "case_workspace")
+        self.assertEqual(directory_detail["entry_shell_policy"], "chat")
+        self.assertEqual(skill_items["sample-case-medication-analysis-v1"]["preferred_entry_shell"], "case_workspace")
+        self.assertEqual(skill_items["sample-general-directory-query-v1"]["preferred_entry_shell"], "chat")
 
 
 class SampleSkillBootstrapDslTests(unittest.TestCase):

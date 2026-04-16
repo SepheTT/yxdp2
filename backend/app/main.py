@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.auth import router as auth_router
@@ -31,6 +31,12 @@ from app.services.kb_service import ensure_kb_chunk_index
 
 logger = logging.getLogger(__name__)
 STARTUP_BOOTSTRAP_LOCK_ID = 2026040502
+
+try:  # Optional until dependency is installed in every environment.
+    from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+except Exception:  # pragma: no cover - metrics fallback
+    CONTENT_TYPE_LATEST = None  # type: ignore[assignment]
+    generate_latest = None  # type: ignore[assignment]
 
 settings = get_settings()
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -165,6 +171,12 @@ async def shutdown() -> None:
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+if generate_latest is not None and CONTENT_TYPE_LATEST is not None:
+    @app.get("/metrics")
+    def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 app.include_router(auth_router, prefix=settings.api_prefix)

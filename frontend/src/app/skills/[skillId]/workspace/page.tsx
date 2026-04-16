@@ -1,10 +1,10 @@
-import { SkillWorkspacePage } from "@/components/skill-run/SkillWorkspacePage";
+import { redirect } from "next/navigation";
 
-export default async function SkillWorkspaceRoute({
+export default async function SkillWorkspaceCompatRoute({
   params,
 }: {
   params: Promise<{ skillId: string }>;
 }) {
   const { skillId } = await params;
-  return <SkillWorkspacePage skillId={skillId} />;
+  redirect(`/skills/${skillId}/chat`);
 }

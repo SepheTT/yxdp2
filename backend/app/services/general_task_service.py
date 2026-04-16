@@ -37,6 +37,11 @@ from app.services.trace_view_service import (
 logger = logging.getLogger(__name__)
 
 
+def _ensure_skill_runs_create_accept() -> None:
+    if not get_settings().skill_runs_create_accept:
+        raise ValueError("SERVICE_UNAVAILABLE")
+
+
 def _clean_ocr_html(text: str) -> str:
     """Strip HTML artifacts from OCR output for cleaner LLM consumption.
 
@@ -389,6 +394,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     7. safe_mode check (deep_agent + safe_mode → reject)
     8. bound files check (deep_agent must have bound files)
     """
+    _ensure_skill_runs_create_accept()
     skill_id = payload.get("skill_id")
     skill_match_method = "explicit"
     safe_mode = payload.get("safe_mode", False)
@@ -706,6 +712,7 @@ def run_skill_sync(
     reset to running so callers can reuse a stable run_id across retries.
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
+    _ensure_skill_runs_create_accept()
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
@@ -1174,7 +1181,34 @@ def _sanitize_artifacts(artifacts: list[dict]) -> list[dict]:
 
 def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
     """Retrieve a general task run by run_id."""
-    row = fetch_one(conn, "SELECT * FROM general_runs WHERE run_id = %s", (run_id,))
+    row = fetch_one(
+        conn,
+        """
+        SELECT srv.*,
+               gr.output,
+               gr.error_stage,
+               gr.output_artifacts_json,
+               gr.warnings_json,
+               gr.agent_trace_json,
+               gr.workflow_trace_json,
+               gr.skill_version_snapshot_json,
+               gr.inputs_json,
+               gr.options_json,
+               gr.output_object_json,
+               gr.output_file_id,
+               gr.output_file_name,
+               gr.output_file_size_bytes,
+               gr.output_file_sha256,
+               gr.output_file_storage_key,
+               gr.output_file_content_type,
+               gr.output_file_storage_backend
+        FROM skill_runs_view srv
+        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
+        WHERE srv.run_id = %s
+          AND srv.runner_scope = 'general'
+        """,
+        (run_id,),
+    )
     if not row:
         return None
 

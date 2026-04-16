@@ -52,6 +52,8 @@ ALLOWED_RUNTIME_ADAPTERS = {
     "research",
     "compliance",
 }
+ALLOWED_ENTRY_SHELL_POLICIES = {"auto", "chat", "general_run", "case_workspace"}
+ALLOWED_PREFERRED_ENTRY_SHELLS = {"chat", "general_run", "case_workspace"}
 
 
 def _normalize_text(value: str) -> str:
@@ -142,6 +144,24 @@ def _normalize_runtime_adapter(raw: Any, *, execution_profile: str = "", runtime
     return "prompt"
 
 
+def _normalize_entry_shell_policy(raw: Any, *, field_name: str = "entry_shell_policy") -> str:
+    value = str(raw or "").strip().lower()
+    if not value:
+        return "auto"
+    if value not in ALLOWED_ENTRY_SHELL_POLICIES:
+        raise ValueError(
+            f"{field_name} must be one of: " + ", ".join(sorted(ALLOWED_ENTRY_SHELL_POLICIES))
+        )
+    return value
+
+
+def _coerce_entry_shell_policy(raw: Any) -> str:
+    try:
+        return _normalize_entry_shell_policy(raw)
+    except ValueError:
+        return "auto"
+
+
 def _normalize_output_object_types(
     raw: Any,
     *,
@@ -212,6 +232,70 @@ def _apply_skill_canonical_fields(skill: dict[str, Any], version: dict[str, Any]
             runtime_mode=runtime_mode,
         )
     return item
+
+
+def _resolve_runner_scope_for_skill(
+    skill: dict[str, Any] | None,
+    *,
+    version: dict[str, Any] | None = None,
+) -> str:
+    item = dict(skill or {})
+    if version:
+        runtime_mode = str(version.get("runtime_mode") or "default")
+        try:
+            item["runtime_adapter"] = _normalize_runtime_adapter(
+                version.get("runtime_adapter"),
+                execution_profile=str(item.get("execution_profile") or ""),
+                runtime_mode=runtime_mode,
+            )
+        except ValueError:
+            item["runtime_adapter"] = _normalize_runtime_adapter(
+                None,
+                execution_profile=str(item.get("execution_profile") or ""),
+                runtime_mode=runtime_mode,
+            )
+
+    runtime_adapter = str(item.get("runtime_adapter") or "").strip().lower()
+    domain_engine = str(item.get("domain_engine") or "").strip().lower()
+    execution_profile = str(item.get("execution_profile") or "").strip().lower()
+
+    if runtime_adapter == "clinical_event":
+        return "general"
+    if runtime_adapter == "clinical_case" or domain_engine == "clinical":
+        return "case"
+    if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
+        return "general"
+    if execution_profile == "general_flexible":
+        return "general"
+    if execution_profile == "medical_strict":
+        return "case"
+    return infer_skill_scope(item.get("skill_scope"), execution_profile=execution_profile)
+
+
+def resolve_preferred_entry_shell(
+    skill: dict[str, Any] | None,
+    version: dict[str, Any] | None = None,
+    *,
+    launch_contract: dict[str, Any] | None = None,
+) -> str:
+    explicit_policy = _coerce_entry_shell_policy(
+        (version or {}).get("entry_shell_policy") or (skill or {}).get("entry_shell_policy")
+    )
+    if explicit_policy in ALLOWED_PREFERRED_ENTRY_SHELLS:
+        return explicit_policy
+
+    runner_scope = _resolve_runner_scope_for_skill(skill, version=version)
+    if runner_scope == "case":
+        return "case_workspace"
+
+    runtime_adapter = str(
+        (version or {}).get("runtime_adapter")
+        or (skill or {}).get("runtime_adapter")
+        or ""
+    ).strip().lower()
+    if runtime_adapter == "deep_agent":
+        return "chat"
+    return "general_run"
 
 
 def _apply_skill_package_summary(skill: dict[str, Any], version: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -678,6 +762,7 @@ def _create_auto_sandbox_run_for_import(
 
 def _hydrate_version(row: dict) -> dict:
     item = dict(row)
+    item["entry_shell_policy"] = _coerce_entry_shell_policy(item.get("entry_shell_policy"))
     item["input_schema"] = loads_json(item.pop("input_schema_json"), {})
     item["output_schema"] = loads_json(item.pop("output_schema_json"), {})
     item["skill_config"] = normalize_skill_config(
@@ -710,6 +795,11 @@ def _hydrate_version(row: dict) -> dict:
         skill=item,
         version=item,
         reasoning_schema=item.get("reasoning_schema"),
+    )
+    item["preferred_entry_shell"] = resolve_preferred_entry_shell(
+        item,
+        item,
+        launch_contract=item["launch_contract"],
     )
     return item
 
@@ -778,7 +868,7 @@ def list_skills(
             WITH ranked AS (
                 SELECT skill_id, version_label, is_published, clinical_intent,
                        runtime_mode, runtime_adapter, output_object_types_json,
-                       launch_contract_json, reasoning_schema_json,
+                       launch_contract_json, reasoning_schema_json, entry_shell_policy,
                        package_id, package_source_type, package_source_ref,
                        package_source_repo, package_source_path, package_source_branch,
                        package_import_status, package_pack_format,
@@ -787,7 +877,7 @@ def list_skills(
                 FROM (
                     SELECT sv.skill_id, sv.version_label, sv.is_published, sv.clinical_intent,
                            sv.runtime_mode, sv.runtime_adapter, sv.output_object_types_json,
-                           sv.launch_contract_json, sv.reasoning_schema_json, sv.package_id,
+                           sv.launch_contract_json, sv.reasoning_schema_json, sv.entry_shell_policy, sv.package_id,
                            p.source_type AS package_source_type,
                            p.source_ref AS package_source_ref,
                            p.source_repo AS package_source_repo,
@@ -803,7 +893,7 @@ def list_skills(
             )
             SELECT skill_id, version_label, is_published, clinical_intent,
                    runtime_mode, runtime_adapter, output_object_types_json,
-                   launch_contract_json, reasoning_schema_json,
+                   launch_contract_json, reasoning_schema_json, entry_shell_policy,
                    package_id, package_source_type, package_source_ref,
                    package_source_repo, package_source_path, package_source_branch,
                    package_import_status, package_pack_format,
@@ -841,6 +931,14 @@ def list_skills(
             skill=row,
             version=_lc_version_map.get(sid),
         )
+        row["entry_shell_policy"] = _coerce_entry_shell_policy(
+            (_lc_version_map.get(sid) or {}).get("entry_shell_policy")
+        )
+        row["preferred_entry_shell"] = resolve_preferred_entry_shell(
+            row,
+            _lc_version_map.get(sid),
+            launch_contract=row["launch_contract"],
+        )
         rows[idx] = row
 
     # Optionally append run summary (can_run / block_reason / install_source)
@@ -870,7 +968,7 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
         """
         SELECT skill_id, version_label, is_published, clinical_intent,
                runtime_mode, runtime_adapter, output_object_types_json,
-               launch_contract_json, reasoning_schema_json,
+               launch_contract_json, reasoning_schema_json, entry_shell_policy,
                sv.package_id,
                p.source_type AS package_source_type,
                p.source_ref AS package_source_ref,
@@ -920,6 +1018,14 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
     skill["launch_contract"] = infer_launch_contract(
         skill=skill,
         version=best_version,
+    )
+    skill["entry_shell_policy"] = _coerce_entry_shell_policy(
+        (best_version or {}).get("entry_shell_policy")
+    )
+    skill["preferred_entry_shell"] = resolve_preferred_entry_shell(
+        skill,
+        best_version,
+        launch_contract=skill["launch_contract"],
     )
     if best_version:
         skill["runtime_adapter"] = _normalize_runtime_adapter(
@@ -1101,6 +1207,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         execution_profile=str(skill_row.get("execution_profile") or ""),
         runtime_mode=runtime_mode,
     )
+    entry_shell_policy = _normalize_entry_shell_policy(payload.get("entry_shell_policy"))
     skill_scope = infer_skill_scope(
         skill_row.get("skill_scope"),
         execution_profile=str(skill_row.get("execution_profile") or ""),
@@ -1289,8 +1396,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           validation_result, validation_messages_json, is_published, release_note,
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
           package_id, runtime_adapter, runtime_bundle_json, authoring_bundle_json,
-          launch_contract_json, output_object_types_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          launch_contract_json, entry_shell_policy, output_object_types_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1323,6 +1430,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(payload.get("runtime_bundle")) if isinstance(payload.get("runtime_bundle"), dict) else None,
             dumps_json(authoring_bundle) if isinstance(authoring_bundle, dict) else None,
             dumps_json(launch_contract) if launch_contract is not None else None,
+            entry_shell_policy,
             dumps_json(output_object_types),
             utc_now_iso(),
         ),

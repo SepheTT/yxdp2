@@ -97,6 +97,22 @@ test("versionToEditorDraft hydrates explicit launch_contract when present", () =
   assert.deepEqual(draft.launch_contract, baseVersion.launch_contract);
 });
 
+test("versionToEditorDraft hydrates entry_shell_policy and normalizes it by scope", () => {
+  const draft = versionToEditorDraft({
+    ...baseVersion,
+    skill_scope: "general",
+    entry_shell_policy: "chat",
+  });
+  assert.equal(draft.entry_shell_policy, "chat");
+
+  const caseDraft = versionToEditorDraft({
+    ...baseVersion,
+    skill_scope: "case",
+    entry_shell_policy: "chat",
+  });
+  assert.equal(caseDraft.entry_shell_policy, "auto");
+});
+
 test("versionToEditorDraft preserves _rawSkillConfig for merge-safe saves", () => {
   const draft = versionToEditorDraft(baseVersion);
   assert.equal(
@@ -164,6 +180,7 @@ test("versionToEditorDraft hydrates empty config with safe defaults", () => {
     needs_rule_selector: false,
   });
   assert.deepEqual(draft.launch_contract, createDefaultLaunchContract("case", "default"));
+  assert.equal(draft.entry_shell_policy, "auto");
 });
 
 test("editorDraftToPayload includes merged skill_config (run_contract + config fields + preserved fields)", () => {
@@ -212,6 +229,15 @@ test("editorDraftToPayload omits brand-new platform fields when draft keeps them
   assert.equal("facts_contract" in payload, false);
   assert.equal("report_template" in payload, false);
   assert.equal("authoring_meta" in payload, false);
+});
+
+test("applySkillScopeToDraft normalizes incompatible entry_shell_policy values", () => {
+  const generalDraft = createEmptyEditorDraft("general");
+  const caseDraft = applySkillScopeToDraft(
+    { ...generalDraft, entry_shell_policy: "chat" },
+    "case",
+  );
+  assert.equal(caseDraft.entry_shell_policy, "auto");
 });
 
 test("editorDraftToPayload preserves explicit null platform fields from hydrated legacy versions", () => {

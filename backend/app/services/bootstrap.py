@@ -91,6 +91,7 @@ SAMPLE_SKILLS = [
                 }
             ],
         },
+        "entry_shell_policy": "case_workspace",
     },
     {
         "skill_code": "sample-case-chart-qc-v1",
@@ -176,6 +177,7 @@ SAMPLE_SKILLS = [
                 },
             ],
         },
+        "entry_shell_policy": "case_workspace",
     },
     {
         "skill_code": "sample-general-directory-query-v1",
@@ -232,6 +234,7 @@ SAMPLE_SKILLS = [
             },
         },
         "compiled_dsl": {"rules": []},
+        "entry_shell_policy": "chat",
     },
 ]
 
@@ -265,6 +268,7 @@ def _ensure_sample_skill(
     output_schema: dict,
     skill_config: dict,
     compiled_dsl: dict,
+    entry_shell_policy: str = "auto",
 ) -> str:
     skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
     if not skill:
@@ -348,8 +352,9 @@ def _ensure_sample_skill(
               logic_notes, contraindication_notes, input_schema_json,
               output_schema_json, skill_config_json, rule_templates_json,
               risk_mapping_rules_json, compiled_dsl_json, validation_result,
-              validation_messages_json, is_published, release_note, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              validation_messages_json, is_published, release_note, created_at,
+              entry_shell_policy
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 version_id,
@@ -369,6 +374,7 @@ def _ensure_sample_skill(
                 1,
                 "seed",
                 now,
+                entry_shell_policy,
             ),
         )
     else:
@@ -389,7 +395,8 @@ def _ensure_sample_skill(
                 validation_result = %s,
                 validation_messages_json = %s,
                 is_published = %s,
-                release_note = %s
+                release_note = %s,
+                entry_shell_policy = %s
             WHERE skill_version_id = %s
             """,
             (
@@ -407,6 +414,7 @@ def _ensure_sample_skill(
                 "[]",
                 1,
                 "seed",
+                entry_shell_policy,
                 str(version["skill_version_id"]),
             ),
         )
@@ -1026,6 +1034,7 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
             output_schema=sample["output_schema"],
             skill_config=sample["skill_config"],
             compiled_dsl=sample["compiled_dsl"],
+            entry_shell_policy=str(sample.get("entry_shell_policy") or "auto"),
         )
 
     _ensure_seed_reference_kb(

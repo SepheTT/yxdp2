@@ -19,4 +19,4 @@ export type {
   AggregationPolicy,
   ValidationIssue,
 } from "./types";
-export { createEmptyUnit, createEmptySchema } from "./types";
+export { createEmptyUnit, createEmptySchema, normalizeReasoningSchema } from "./types";

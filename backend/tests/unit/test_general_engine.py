@@ -114,11 +114,24 @@ class TestCreateTaskSuccess(_GeneralTestBase):
 
         resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "hello"})
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers["deprecation"], "true")
+        self.assertEqual(resp.headers["link"], '</api/v1/skill-runs>; rel="successor-version"')
         data = resp.json()
         self.assertTrue(data["success"])
         self.assertEqual(data["data"]["run_id"], "run-1")
         self.assertEqual(data["data"]["status"], "queued")
         self.assertEqual(data["data"]["engine_profile"], "general_flexible")
+
+    @patch("app.api.v1.general_tasks.get_settings")
+    @patch("app.api.v1.general_tasks.create_general_task")
+    def test_create_task_returns_503_during_maintenance(self, mock_create, mock_settings):
+        mock_settings.return_value.feature_general_engine = True
+        mock_create.side_effect = ValueError("SERVICE_UNAVAILABLE")
+
+        resp = self.client.post("/api/v1/general-tasks", json={"skill_id": "sk-1", "input_text": "hello"})
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json()["detail"]["error"], "skill_runs_create_disabled")
 
 
 class TestGetTask(_GeneralTestBase):
@@ -157,6 +170,8 @@ class TestGetTask(_GeneralTestBase):
 
         resp = self.client.get("/api/v1/general-tasks/run-1")
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers["deprecation"], "true")
+        self.assertEqual(resp.headers["link"], '</api/v1/skill-runs>; rel="successor-version"')
         data = resp.json()["data"]
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["output"], "result text")
@@ -216,6 +231,37 @@ class TestCallLlmRaw(unittest.TestCase):
         result = _call_llm_raw("system prompt", "user question")
         self.assertIn("[mock]", result)
         self.assertIn("user question", result)
+
+
+class TestMaintenanceGate(unittest.TestCase):
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_create_general_task_rejects_when_maintenance_disabled(self, mock_settings):
+        from app.services.general_task_service import create_general_task
+
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        with self.assertRaises(ValueError) as ctx:
+            create_general_task(MagicMock(), {"skill_id": "sk-1", "input_text": "hello"})
+
+        self.assertEqual(str(ctx.exception), "SERVICE_UNAVAILABLE")
+
+    @patch("app.services.general_task_service.get_settings")
+    def test_run_skill_sync_rejects_when_maintenance_disabled(self, mock_settings):
+        from app.services.general_task_service import run_skill_sync
+
+        mock_settings.return_value.skill_runs_create_accept = False
+
+        with self.assertRaises(ValueError) as ctx:
+            run_skill_sync(
+                MagicMock(),
+                skill_id="skill-1",
+                version={"skill_version_id": "ver-1", "runtime_mode": "default"},
+                input_text="hello",
+                user_id="user-1",
+            )
+
+        self.assertEqual(str(ctx.exception), "SERVICE_UNAVAILABLE")
 
 
 class TestDefaultToolLoop(unittest.TestCase):
@@ -412,15 +458,21 @@ class TestDefaultToolLoop(unittest.TestCase):
 
 
 class TestMedicalReviewUnchanged(_GeneralTestBase):
-    """T-G12: POST /reviews behavior is unchanged."""
+    """T-G12: POST /reviews create path is explicitly deprecated."""
 
-    @patch("app.api.v1.reviews.get_settings")
-    def test_medical_review_unchanged(self, mock_settings):
-        """T-G12: POST /reviews still works (returns validation error, not 404)."""
-        mock_settings.return_value.feature_general_engine = True
-        # POST /reviews without required fields -> 422 (validation), NOT 404/500
+    def test_medical_review_create_returns_410(self):
+        """T-G12: POST /reviews now returns an explicit deprecation response."""
         resp = self.client.post("/api/v1/reviews", json={})
-        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.status_code, 410)
+        self.assertEqual(resp.headers.get("deprecation"), "true")
+        self.assertEqual(resp.json()["detail"]["error"], "reviews_create_deprecated")
+
+    def test_medical_review_batch_returns_410(self):
+        """T-G12: POST /reviews/batch now returns an explicit deprecation response."""
+        resp = self.client.post("/api/v1/reviews/batch", json={"file_ids": [], "skill_ids": []})
+        self.assertEqual(resp.status_code, 410)
+        self.assertEqual(resp.headers.get("deprecation"), "true")
+        self.assertEqual(resp.json()["detail"]["error"], "reviews_batch_deprecated")
 
 
 class TestGeneralBlockedViaReviews(unittest.TestCase):

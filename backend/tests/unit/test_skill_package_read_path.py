@@ -66,6 +66,7 @@ class TestSkillPackageReadPath(unittest.TestCase):
         self.assertEqual(item["package_source_path"], "skills/stroke")
         self.assertEqual(item["package_import_status"], "materialized")
         self.assertEqual(item["package_pack_format"], "clinical_method_bundle")
+        self.assertEqual(item["preferred_entry_shell"], "case_workspace")
 
     @patch("app.services.skill_service._apply_skill_canonical_fields", side_effect=lambda item, version=None: dict(item))
     @patch("app.services.launch_contract_service.infer_launch_contract", return_value=None)
@@ -118,6 +119,7 @@ class TestSkillPackageReadPath(unittest.TestCase):
         self.assertEqual(item["package_id"], "pkg-1")
         self.assertEqual(item["package_source_type"], "upload_file")
         self.assertEqual(item["package_source_ref"], "/tmp/skill.md")
+        self.assertEqual(item["preferred_entry_shell"], "case_workspace")
         self.assertEqual(item["package_import_status"], "materialized")
         self.assertEqual(item["package_pack_format"], "prompt_md")
 

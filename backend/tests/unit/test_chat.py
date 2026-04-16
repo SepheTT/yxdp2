@@ -567,6 +567,49 @@ class TestPinnedSkillTurn(unittest.TestCase):
         self.assertGreaterEqual(mock_append.call_count, 2)
         self.assertTrue(any('"finishReason": "stop"' in chunk for chunk in chunks))
 
+    def test_pinned_skill_turn_surfaces_maintenance_message(self):
+        import asyncio
+        from app.api.v1.chat import _handle_pinned_skill_turn
+
+        mock_conn = MagicMock()
+        mock_conn.__enter__ = MagicMock(return_value=mock_conn)
+        mock_conn.__exit__ = MagicMock(return_value=False)
+
+        with patch("app.api.v1.chat.get_conn", return_value=mock_conn), \
+             patch("app.services.skill_run_service.resolve_public_run_target", return_value={
+                 "skill": {"skill_id": "sk1", "skill_name": "BMI计算"},
+                 "version": {"runtime_mode": "default"},
+                 "can_run": True,
+             }), \
+             patch("app.services.skill_run_service.validate_inputs", return_value=[]), \
+             patch("app.services.skill_run_service.build_pinned_skill_input_text", return_value="[CURRENT_USER_MESSAGE]\n帮我算一下BMI\n[/CURRENT_USER_MESSAGE]"), \
+             patch("app.services.general_task_service.run_skill_sync", side_effect=ValueError("SERVICE_UNAVAILABLE")), \
+             patch("app.api.v1.chat.append_message") as mock_append:
+
+            async def collect() -> list[str]:
+                chunks: list[str] = []
+                async for chunk in _handle_pinned_skill_turn(
+                    session_id="s1",
+                    session={"pinned_skill_id": "sk1", "pinned_inputs_json": None},
+                    user_message="帮我算一下BMI",
+                    pinned_inputs={"user_input": "身高175cm，体重70kg"},
+                    user_id="u1",
+                    is_admin=False,
+                ):
+                    chunks.append(chunk)
+                return chunks
+
+            chunks = asyncio.run(collect())
+
+        self.assertGreaterEqual(mock_append.call_count, 1)
+        self.assertTrue(
+            any(
+                call.args[3] == "⚠️ 技能执行失败: 技能运行入口正在维护中，请稍后重试。"
+                for call in mock_append.call_args_list
+            )
+        )
+        self.assertTrue(any('"finishReason": "error"' in chunk for chunk in chunks))
+
     def test_pinned_skill_turn_bridges_artifacts_into_tool_result(self):
         import asyncio
         from app.api.v1.chat import _handle_pinned_skill_turn

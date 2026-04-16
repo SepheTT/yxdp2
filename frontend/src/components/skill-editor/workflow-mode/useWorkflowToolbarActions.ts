@@ -8,6 +8,7 @@ import {
   publishSkillVersion,
   setSkillVisibility,
   updateSkillMeta,
+  type EntryShellPolicy,
   type SkillItem,
   type SkillVersion,
 } from "@/lib/api";
@@ -35,6 +36,7 @@ type UseWorkflowToolbarActionsOptions = {
   createScope: WorkflowCatalogScope;
   skillName: string;
   workflowIntent: string;
+  entryShellPolicy: EntryShellPolicy;
   draftWorkflowDefinition: Record<string, unknown> | null;
   currentValidationError: string | null;
   hasSkillNameChange: boolean;
@@ -84,6 +86,7 @@ export function useWorkflowToolbarActions({
   createScope,
   skillName,
   workflowIntent,
+  entryShellPolicy,
   draftWorkflowDefinition,
   currentValidationError,
   hasSkillNameChange,
@@ -279,6 +282,7 @@ export function useWorkflowToolbarActions({
         ...buildCanonicalVersionFields({
           executionProfile: "general_flexible",
           runtimeMode: "workflow",
+          entryShellPolicy,
         }),
       });
 
@@ -301,6 +305,7 @@ export function useWorkflowToolbarActions({
     createScope,
     currentValidationError,
     draftWorkflowDefinition,
+    entryShellPolicy,
     hasSkillNameChange,
     hasVersionChanges,
     isAdmin,

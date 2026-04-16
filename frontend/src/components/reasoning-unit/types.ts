@@ -120,3 +120,51 @@ export function createEmptySchema(): ReasoningSchema {
     },
   };
 }
+
+export function normalizeReasoningSchema(value: unknown): ReasoningSchema {
+  const fallback = createEmptySchema();
+  if (!value || typeof value !== "object") {
+    return fallback;
+  }
+
+  const raw = value as Record<string, unknown>;
+  const rawAggregation =
+    raw.aggregation_policy && typeof raw.aggregation_policy === "object"
+      ? (raw.aggregation_policy as Record<string, unknown>)
+      : null;
+
+  const severityOrderFromLegacy =
+    Array.isArray(raw.severity_levels) && raw.severity_levels.length > 0
+      ? raw.severity_levels.map((item) => String(item))
+      : null;
+
+  const severityOrder =
+    Array.isArray(rawAggregation?.severity_order) && rawAggregation?.severity_order.length
+      ? rawAggregation.severity_order.map((item) => String(item))
+      : severityOrderFromLegacy ?? fallback.aggregation_policy.severity_order;
+
+  return {
+    schema_version:
+      typeof raw.schema_version === "string" && raw.schema_version.trim()
+        ? raw.schema_version
+        : fallback.schema_version,
+    reasoning_units: Array.isArray(raw.reasoning_units)
+      ? (raw.reasoning_units as ReasoningUnit[])
+      : fallback.reasoning_units,
+    aggregation_policy: {
+      merge_strategy:
+        typeof rawAggregation?.merge_strategy === "string" && rawAggregation.merge_strategy.trim()
+          ? rawAggregation.merge_strategy
+          : fallback.aggregation_policy.merge_strategy,
+      report_template_ref:
+        typeof rawAggregation?.report_template_ref === "string"
+          ? rawAggregation.report_template_ref
+          : fallback.aggregation_policy.report_template_ref,
+      severity_order: severityOrder,
+      include_unit_metadata:
+        typeof rawAggregation?.include_unit_metadata === "boolean"
+          ? rawAggregation.include_unit_metadata
+          : fallback.aggregation_policy.include_unit_metadata,
+    },
+  };
+}

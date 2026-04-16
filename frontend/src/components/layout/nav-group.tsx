@@ -212,11 +212,10 @@ function checkIsActive(pathname: string, item: NavItem, mainNav = false) {
 
   // For leaf items (no sub-items): use startsWith for nested route matching
   // e.g. /skills highlights on /skills/[skillId]/edit
-  // Exception: /reviews should NOT match /reviews/new or /reviews/batch
   if (!item.items && item.url) {
     const url = item.url
     // Routes where we want exact-only matching (siblings share a prefix)
-    const exactOnly = ['/reviews']
+    const exactOnly: string[] = []
     if (!exactOnly.includes(url) && cleanPath.startsWith(url + '/')) {
       return true
     }

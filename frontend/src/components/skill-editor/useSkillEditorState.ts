@@ -16,6 +16,7 @@ import {
   createDefaultDerivedViewsConfig,
   createDefaultRunContract,
   DERIVED_VIEW_OPTIONS,
+  normalizeEntryShellPolicyForDraft,
   normalizeLaunchContractForDraft,
   REQUIRED_ASSET_OPTIONS,
   REQUIRED_CASE_VIEW_OPTIONS,
@@ -47,6 +48,7 @@ type Action =
   | { type: "SET_REQUIRED_ASSETS"; payload: RequiredAssetName[] }
   | { type: "SET_DERIVED_VIEWS"; payload: EditorDraft["derived_views"] }
   | { type: "SET_RUN_CONTRACT"; payload: RunContract }
+  | { type: "SET_ENTRY_SHELL_POLICY"; payload: EditorDraft["entry_shell_policy"] }
   | { type: "SET_LAUNCH_CONTRACT"; payload: EditorDraft["launch_contract"] }
   | { type: "APPLY_SKILL_SCOPE_RULES"; payload: string }
   | { type: "RESET_EMPTY_DRAFT_FOR_SCOPE"; payload: string };
@@ -133,6 +135,7 @@ export function applySkillScopeToDraft(state: EditorDraft, skillScope: string): 
       needs_case: isCaseScope,
       supports_case_upload: isCaseScope,
     },
+    entry_shell_policy: normalizeEntryShellPolicyForDraft(state.entry_shell_policy, skillScope),
     launch_contract: normalizeLaunchContractForDraft(state.launch_contract, {
       skillScope,
       runtimeMode: state.runtime_mode,
@@ -160,6 +163,7 @@ export function createEmptyEditorDraft(skillScope = "case"): EditorDraft {
     required_assets: [],
     derived_views: createDefaultDerivedViewsConfig(),
     run_contract: createDefaultRunContract(skillScope),
+    entry_shell_policy: normalizeEntryShellPolicyForDraft("auto", skillScope),
     launch_contract: createDefaultLaunchContract(skillScope, "default"),
     _rawSkillConfig: {},
   };
@@ -283,6 +287,10 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
       needs_kb_selector: Boolean(rawRunContract.needs_kb_selector ?? false),
       needs_rule_selector: Boolean(rawRunContract.needs_rule_selector ?? false),
     },
+    entry_shell_policy: normalizeEntryShellPolicyForDraft(
+      version.entry_shell_policy,
+      version.skill_scope ?? "case",
+    ),
     launch_contract: normalizeLaunchContractForDraft(version.launch_contract, {
       skillScope: version.skill_scope ?? "case",
       runtimeMode: normalizedRuntimeMode,
@@ -467,6 +475,9 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
 
     case "SET_RUN_CONTRACT":
       return { ...state, run_contract: action.payload };
+
+    case "SET_ENTRY_SHELL_POLICY":
+      return { ...state, entry_shell_policy: action.payload };
 
     case "SET_LAUNCH_CONTRACT":
       return { ...state, launch_contract: action.payload };

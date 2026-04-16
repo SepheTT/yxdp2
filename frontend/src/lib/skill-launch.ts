@@ -1,17 +1,44 @@
 "use client";
 
-import type { LaunchContract } from "@/lib/api";
+import type { LaunchContract, PreferredEntryShell } from "@/lib/api";
 
-export function isWorkspaceLaunch(launchContract?: LaunchContract | null): boolean {
-  return launchContract?.mode === "workspace";
+function isPreferredEntryShell(value: unknown): value is PreferredEntryShell {
+  return value === "chat" || value === "general_run" || value === "case_workspace";
 }
 
 export function getSkillPrimaryRunHref(
   skillId: string,
-  launchContract?: LaunchContract | null,
+  shellOrLaunch?: PreferredEntryShell | LaunchContract | null,
+  fallbackLaunchContract?: LaunchContract | null,
 ): string {
-  if (isWorkspaceLaunch(launchContract)) {
-    return `/skills/${skillId}/workspace`;
+  void fallbackLaunchContract;
+
+  if (isPreferredEntryShell(shellOrLaunch)) {
+    if (shellOrLaunch === "chat") {
+      return `/skills/${skillId}/chat`;
+    }
+    if (shellOrLaunch === "case_workspace") {
+      return `/skills/${skillId}/case`;
+    }
+    return `/skills/${skillId}/run`;
   }
   return `/skills/${skillId}/run`;
+}
+
+export function getSkillEntryShellLabel(
+  preferredEntryShell?: PreferredEntryShell | null,
+  launchContract?: LaunchContract | null,
+): string | null {
+  void launchContract;
+
+  if (preferredEntryShell === "chat") {
+    return "对话";
+  }
+  if (preferredEntryShell === "case_workspace") {
+    return "工作台";
+  }
+  if (preferredEntryShell === "general_run") {
+    return "分析";
+  }
+  return null;
 }

@@ -1,22 +1,97 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+import urllib.parse
+from pathlib import Path
+from typing import Literal, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Header, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel
 
 from app.api.deps import get_db, require_role
+from app.core.config import get_settings
+from app.services.review_evidence_preview_service import (
+    ReviewEvidencePreviewError,
+    etag_matches,
+    record_review_document_access,
+    resolve_review_document_source,
+    resolve_review_kb_evidence_chunk,
+)
 from app.llm.data_stream_format import data_stream_headers
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
+from app.schemas.reviews import RetryReviewRequest
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.skill_run_router_service import (
     SkillRunRouteError,
+    approve_case_skill_run,
+    cancel_skill_run,
     create_skill_run,
     create_skill_run_stream,
+    export_case_skill_run_report,
+    get_case_skill_run_review_detail,
     get_skill_run_events,
     get_skill_run_detail,
+    list_skill_runs,
+    retry_case_skill_run,
+    set_case_skill_run_visibility,
 )
 
 router = APIRouter(prefix="/skill-runs", tags=["skill-runs"])
+
+SKILL_RUNS_MAINTENANCE_STATUS_PATH = "/status/skill-runs-maintenance"
+SKILL_RUNS_MAINTENANCE_RETRY_AFTER_SECONDS = 1800
+
+
+def _skill_runs_maintenance_payload() -> dict[str, object]:
+    settings = get_settings()
+    create_accept = bool(settings.skill_runs_create_accept)
+    return {
+        "create_accept": create_accept,
+        "retry_after_seconds": SKILL_RUNS_MAINTENANCE_RETRY_AFTER_SECONDS,
+        "status_page_path": SKILL_RUNS_MAINTENANCE_STATUS_PATH,
+        "message": (
+            "技能运行入口当前可用。"
+            if create_accept
+            else "技能运行入口正在维护中，请稍后重试。"
+        ),
+    }
+
+
+class SetSkillRunVisibilityRequest(BaseModel):
+    visibility_scope: str
+
+
+def _raise_skill_runs_maintenance_http_error() -> None:
+    raise HTTPException(
+        status_code=503,
+        detail={
+            "error": "skill_runs_create_disabled",
+            "message": "技能运行入口正在维护中，请稍后重试。",
+        },
+        headers={
+            "Retry-After": str(SKILL_RUNS_MAINTENANCE_RETRY_AFTER_SECONDS),
+            "Link": SKILL_RUNS_MAINTENANCE_STATUS_PATH,
+        },
+    )
+
+
+def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+def _build_download_disposition(original_name: str) -> str:
+    suffix = Path(original_name).suffix or ""
+    try:
+        original_name.encode("ascii")
+        ascii_fallback = original_name
+    except UnicodeEncodeError:
+        ascii_fallback = f"document{suffix}"
+    encoded_name = urllib.parse.quote(original_name)
+    return (
+        f'attachment; filename="{ascii_fallback}"; '
+        f"filename*=UTF-8''{encoded_name}"
+    )
 
 
 @router.post("")
@@ -25,6 +100,8 @@ async def create_skill_run_endpoint(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("member")),
 ):
+    if not get_settings().skill_runs_create_accept:
+        _raise_skill_runs_maintenance_http_error()
     try:
         if payload.runtime_options.stream:
             run_id, stream = await create_skill_run_stream(
@@ -38,12 +115,52 @@ async def create_skill_run_endpoint(
             headers["X-Run-Id"] = run_id
             return StreamingResponse(stream, headers=headers)
 
-        result = create_skill_run(
+        result = await create_skill_run(
             conn,
             payload,
             user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
             role=current_user.role,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.get("/maintenance-status")
+def get_skill_runs_maintenance_status_endpoint(
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    del current_user
+    return ok(_skill_runs_maintenance_payload())
+
+
+@router.get("")
+def list_skill_runs_endpoint(
+    status: Optional[str] = Query(default=None),
+    review_type: Optional[str] = Query(default=None),
+    date_from: Optional[str] = Query(default=None),
+    date_to: Optional[str] = Query(default=None),
+    keyword: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = list_skill_runs(
+            conn,
+            status=status,
+            review_type=review_type,
+            date_from=date_from,
+            date_to=date_to,
+            keyword=keyword,
+            page=page,
+            page_size=page_size,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
@@ -86,6 +203,273 @@ def get_skill_run_events_endpoint(
             role=current_user.role,
             department=current_user.department,
             is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.post("/{run_id}/cancel")
+async def cancel_skill_run_endpoint(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = await cancel_skill_run(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.get("/{run_id}/case-detail")
+def get_case_skill_run_detail_endpoint(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_case_skill_run_review_detail(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.get("/{run_id}/evidence-links/{evidence_id}/kb-chunk-preview")
+def get_case_skill_run_kb_evidence_chunk_preview_endpoint(
+    run_id: str,
+    evidence_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        data = resolve_review_kb_evidence_chunk(
+            conn,
+            run_id=run_id,
+            evidence_id=evidence_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except ReviewEvidencePreviewError as exc:
+        _raise_preview_http_error(exc)
+
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+        evidence_id=evidence_id,
+        source_kind="kb",
+        source_id=str(data["source_id"]),
+        source_chunk_id=str(data["source_chunk_id"]),
+        requested_page_no=data.get("page_no"),
+        access_type="kb_chunk",
+    )
+    return ok(data)
+
+
+@router.get("/{run_id}/document-sources/{source_kind}/{source_id}/meta")
+def get_case_skill_run_document_source_meta_endpoint(
+    run_id: str,
+    source_kind: Literal["kb", "case"],
+    source_id: str,
+    request: Request,
+    if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    page_no: Optional[int] = Query(default=None, ge=1),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        resolved = resolve_review_document_source(
+            conn,
+            run_id=run_id,
+            source_kind=source_kind,
+            source_id=source_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except ReviewEvidencePreviewError as exc:
+        _raise_preview_http_error(exc)
+
+    headers = {
+        "ETag": str(resolved["etag"]),
+        "Cache-Control": "private, no-cache",
+    }
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+        source_kind=source_kind,
+        source_id=source_id,
+        requested_page_no=page_no,
+        access_type="meta",
+    )
+    if etag_matches(if_none_match, str(resolved["etag"])):
+        return Response(status_code=304, headers=headers)
+
+    payload = {
+        "source_kind": resolved["source_kind"],
+        "source_id": resolved["source_id"],
+        "original_name": resolved["original_name"],
+        "content_type": resolved["content_type"],
+        "preview_supported": resolved["preview_supported"],
+        "etag": resolved["etag"],
+        "content_length": resolved["content_length"],
+    }
+    return JSONResponse(content=ok(payload), headers=headers)
+
+
+@router.get("/{run_id}/document-sources/{source_kind}/{source_id}/download")
+def download_case_skill_run_document_source_endpoint(
+    run_id: str,
+    source_kind: Literal["kb", "case"],
+    source_id: str,
+    request: Request,
+    if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
+    page_no: Optional[int] = Query(default=None, ge=1),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        resolved = resolve_review_document_source(
+            conn,
+            run_id=run_id,
+            source_kind=source_kind,
+            source_id=source_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except ReviewEvidencePreviewError as exc:
+        _raise_preview_http_error(exc)
+
+    headers = {
+        "Cache-Control": "private, no-cache",
+        "ETag": str(resolved["etag"]),
+        "Content-Disposition": _build_download_disposition(str(resolved["original_name"])),
+    }
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        client_ip=request.client.host if request.client else None,
+        user_agent=request.headers.get("User-Agent"),
+        source_kind=source_kind,
+        source_id=source_id,
+        requested_page_no=page_no,
+        access_type="download",
+    )
+    if etag_matches(if_none_match, str(resolved["etag"])):
+        return Response(status_code=304, headers=headers)
+
+    return FileResponse(
+        path=str(resolved["resolved_path"]),
+        media_type=str(resolved["content_type"]),
+        headers=headers,
+    )
+
+
+@router.get("/{run_id}/export")
+def export_case_skill_run_endpoint(
+    run_id: str,
+    format: str = "markdown",
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        text, content_type = export_case_skill_run_report(
+            conn,
+            run_id,
+            fmt=format,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return Response(content=text.encode("utf-8"), media_type=content_type)
+
+
+@router.post("/{run_id}/approve")
+def approve_case_skill_run_endpoint(
+    run_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = approve_case_skill_run(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.post("/{run_id}/retry")
+async def retry_case_skill_run_endpoint(
+    run_id: str,
+    payload: RetryReviewRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if not get_settings().skill_runs_create_accept:
+        _raise_skill_runs_maintenance_http_error()
+    try:
+        result = await retry_case_skill_run(
+            conn,
+            run_id,
+            reason=payload.reason,
+            user_id=current_user.user_id,
+            role=current_user.role,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.patch("/{run_id}/visibility")
+def set_case_skill_run_visibility_endpoint(
+    run_id: str,
+    payload: SetSkillRunVisibilityRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = set_case_skill_run_visibility(
+            conn,
+            run_id,
+            visibility_scope=payload.visibility_scope,
+            user_id=current_user.user_id,
+            role=current_user.role,
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

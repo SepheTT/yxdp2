@@ -1,4 +1,4 @@
-import { UnifiedSkillRunPage } from "@/components/skill-run/UnifiedSkillRunPage";
+import { redirect } from "next/navigation";
 
 type LegacySkillRunPageProps = {
   params: {
@@ -7,5 +7,5 @@ type LegacySkillRunPageProps = {
 };
 
 export default function LegacySkillRunPage({ params }: LegacySkillRunPageProps) {
-  return <UnifiedSkillRunPage skillId={params.skillId} />;
+  redirect(`/skills/${params.skillId}/run`);
 }

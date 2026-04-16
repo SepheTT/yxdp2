@@ -320,6 +320,59 @@ class TestScheduledWorker(unittest.TestCase):
     @patch("app.services.scheduled_task_service.release_lease")
     @patch("app.scheduled_worker._notify_if_needed")
     @patch("app.scheduled_worker._enqueue_retry", new_callable=AsyncMock)
+    @patch("app.scheduled_worker._update_run_failed")
+    @patch("app.scheduled_worker._update_run_retry")
+    @patch("app.scheduled_worker._sync_lease_and_stamp")
+    @patch("app.scheduled_worker._run_skill", side_effect=ValueError("SERVICE_UNAVAILABLE"))
+    @patch("app.scheduled_worker.execute")
+    @patch("app.scheduled_worker.get_conn")
+    @patch("app.services.scheduled_task_service._check_task_config")
+    @patch("app.services.scheduled_task_service.get_scheduled_task_raw")
+    def test_maintenance_window_clears_lease_without_retry_or_failure(
+        self,
+        mock_get_task,
+        mock_check_config,
+        mock_get_conn,
+        mock_execute,
+        _mock_run_skill,
+        mock_sync,
+        mock_update_retry,
+        mock_update_failed,
+        mock_enqueue_retry,
+        mock_notify,
+        mock_release_lease,
+    ):
+        from app.scheduled_worker import _execute_sync
+
+        conn = MagicMock()
+        mock_get_conn.side_effect = lambda: _ConnCtx(conn)
+        mock_get_task.return_value = {
+            "task_id": "task-1",
+            "user_id": "user-1",
+            "is_active": True,
+            "current_run_id": "run-1",
+            "max_retries": 1,
+            "retry_delay_seconds": 30,
+        }
+        mock_check_config.return_value = None
+
+        _execute_sync("task-1", "run-1", 0)
+
+        mock_execute.assert_called_once()
+        executed_sql = mock_execute.call_args.args[1]
+        self.assertIn("last_skip_at", executed_sql)
+        self.assertIn("last_skip_reason", executed_sql)
+        mock_sync.assert_not_called()
+        mock_update_retry.assert_not_called()
+        mock_update_failed.assert_not_called()
+        mock_enqueue_retry.assert_not_awaited()
+        mock_release_lease.assert_not_called()
+        mock_notify.assert_not_called()
+        conn.commit.assert_called_once()
+
+    @patch("app.services.scheduled_task_service.release_lease")
+    @patch("app.scheduled_worker._notify_if_needed")
+    @patch("app.scheduled_worker._enqueue_retry", new_callable=AsyncMock)
     @patch("app.scheduled_worker._update_run_retry")
     @patch("app.scheduled_worker._sync_lease_and_stamp")
     @patch("app.scheduled_worker._run_skill")
@@ -396,6 +449,8 @@ class TestScheduledTaskDetail(unittest.TestCase):
             "task_id": "task-1",
             "skill_id": "skill-1",
             "user_id": "user-1",
+            "last_skip_at": "2026-04-16T10:00:00Z",
+            "last_skip_reason": "maintenance_window",
         }
         mock_check_config.return_value = None
         mock_fetch_one.return_value = {"skill_name": "Workflow Skill"}
@@ -415,8 +470,16 @@ class TestScheduledTaskDetail(unittest.TestCase):
 
         result = get_scheduled_task_detail(mock_conn, "task-1", "user-1")
 
+        recent_runs_sql = mock_fetch_all.call_args.args[1]
+        recent_runs_params = mock_fetch_all.call_args.args[2]
+        self.assertIn("FROM skill_runs_view srv", recent_runs_sql)
+        self.assertIn("srv.scheduled_task_id = %s", recent_runs_sql)
+        self.assertIn("srv.runner_scope = 'general'", recent_runs_sql)
+        self.assertEqual(recent_runs_params, ("task-1",))
         self.assertEqual(result["skill_name"], "Workflow Skill")
         self.assertIsNone(result["config_error_reason"])
+        self.assertEqual(result["last_skip_reason"], "maintenance_window")
+        self.assertEqual(result["last_skip_at"], "2026-04-16T10:00:00Z")
         self.assertEqual(result["recent_runs"][0]["runtime_mode"], "workflow")
         self.assertEqual(result["recent_runs"][0]["output_preview"], "workflow output")
         self.assertEqual(result["recent_runs"][0]["retry_attempt"], 1)

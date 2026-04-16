@@ -1,308 +1,104 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Inbox, Layers3, Loader2, UploadCloud, X } from "lucide-react";
-import { toast } from "sonner";
-import {
-  type SkillItem,
-  type BatchReviewResult,
-  listAnalysisSkills,
-  uploadFiles,
-  createBatchReviews,
-} from "@/lib/api";
+import { ArrowRight, ClipboardList, Layers3, Sparkles } from "lucide-react";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
-import { EmptyState } from "@/components/shared/EmptyState";
-import { PageSectionCard } from "@/components/shared/PageSectionCard";
-import { Button } from "@/components/ui/button";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { MultiSelect } from "@/components/ui/multi-select";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
-function MetricCard({
-  label,
-  value,
-  hint,
-  tone = "default",
-}: {
-  label: string;
-  value: string;
-  hint: string;
-  tone?: "default" | "success";
-}) {
-  return (
-    <div
-      className={[
-        "rounded-lg border px-4 py-4",
-        tone === "success"
-          ? "border-success-border bg-success-bg"
-          : "border-border bg-card",
-      ].join(" ")}
-    >
-      <div className="text-badge text-muted-foreground">{label}</div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-caption-light text-muted-foreground">{hint}</div>
-    </div>
-  );
-}
-
-export default function BatchReviewPage() {
-  const [files, setFiles] = useState<Array<{ id: string; file: File }>>([]);
-  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
-  const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [skillsLoading, setSkillsLoading] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<BatchReviewResult | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const skillOptions = useMemo(() => {
-    return skills.map((skill) => ({
-      label: `${skill.skill_name} (${skill.skill_code})`,
-      value: skill.skill_id,
-    }));
-  }, [skills]);
-
-  useEffect(() => {
-    let active = true;
-    async function loadSkills(): Promise<void> {
-      setSkillsLoading(true);
-      try {
-        const items = await listAnalysisSkills();
-        if (!active) return;
-        setSkills(items);
-      } catch (error) {
-        if (!active) return;
-        toast.error(error instanceof Error ? error.message : "加载可用分析 Skill 失败");
-      } finally {
-        if (active) setSkillsLoading(false);
-      }
-    }
-    void loadSkills();
-    return () => { active = false; };
-  }, []);
-
-  const handleFiles = (newFiles: FileList | File[]) => {
-    const arr = Array.from(newFiles).filter(
-      (f) => f.name.toLowerCase().endsWith(".pdf")
-    );
-    setFiles((prev) => [
-      ...prev,
-      ...arr.map((file) => ({
-        id: crypto.randomUUID(),
-        file,
-      })),
-    ]);
-  };
-
-  const removeFile = (fileId: string) => {
-    setFiles((prev) => prev.filter((item) => item.id !== fileId));
-  };
-
-  const handleSubmit = async () => {
-    if (files.length === 0) {
-      toast.warning("请先上传文件");
-      return;
-    }
-    if (files.length > 20) {
-      toast.warning("单批最多 20 个文件");
-      return;
-    }
-    if (selectedSkillIds.length === 0) {
-      toast.warning("请选择分析 Skill");
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const fileIds = await uploadFiles(files.map(({ file }) => file));
-      const batchResult = await createBatchReviews({
-        file_ids: fileIds,
-        skill_ids: selectedSkillIds,
-        case_name_prefix: "批量分析",
-      });
-      setResult(batchResult);
-      toast.success(`已创建 ${batchResult.total} 个分析任务`);
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "批量创建失败");
-    } finally {
-      setLoading(false);
-    }
-  };
-
+export default function LegacyBatchReviewPage(): JSX.Element {
   return (
     <>
       <Header
+        fixed
         breadcrumbs={[
-          { label: "任务看板", href: "/reviews" },
-          { label: "批量分析" },
+          { label: "任务看板", href: "/skill-runs" },
+          { label: "旧批量入口迁移" },
         ]}
       />
-      <Main className="space-y-6">
-        <section className="rounded-lg border border-border bg-card px-6 py-6">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
+      <Main>
+        <div className="mx-auto max-w-4xl space-y-6">
+          <section className="rounded-[12px] border border-border-faint bg-white px-6 py-6">
             <div className="space-y-4">
-              <Badge variant="outline">Batch Review</Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="warning">批量入口已下线</Badge>
+                <Badge variant="outline">skill-first</Badge>
+              </div>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">批量分析工作台</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  一次上传多份 PDF，并行生成多个分析任务，适合批量处理同一批文档。
+                <h1 className="text-2xl font-semibold tracking-tight">请从 Skill 入口逐个发起运行</h1>
+                <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
+                  旧的 ` /reviews/batch ` 已不再承担正式创建入口。当前平台统一采用 skill-first 方式发起运行；
+                  如需批量能力，请等待后续的 skill bundle / composite run 能力，而不是继续使用旧 review 批处理链路。
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="">已选文件 {files.length} / 20</Badge>
-                <Badge variant="secondary" className="">已选 Skill {selectedSkillIds.length} 个</Badge>
-                {result ? <Badge variant="success" className="">最近提交 {result.total} 个任务</Badge> : null}
-              </div>
             </div>
+          </section>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="待上传文件" value={String(files.length)} hint="只接受 PDF，拖拽和点击都可上传。" />
-              <MetricCard label="可用 Skill" value={skillsLoading ? "..." : String(skillOptions.length)} hint="来自已发布的分析 Skill 列表。" />
-              <MetricCard label="最近结果" value={result ? String(result.total) : "0"} hint="最近一次创建成功的分析任务数。" tone="success" />
-            </div>
+          <Alert>
+            <AlertDescription>
+              如果你要处理多份文档，请先从“我的技能”或“技能市场”选择对应 Skill，再进入 chat、case workspace 或 general run 壳逐个发起运行。
+            </AlertDescription>
+          </Alert>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <Card className="rounded-[12px] border-border-faint">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <ClipboardList className="h-4 w-4" />
+                  我的技能
+                </CardTitle>
+                <CardDescription>从你已安装或常用的 Skill 直接开始运行。</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button asChild className="w-full">
+                  <Link href="/my-skills">
+                    去选择 Skill
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-[12px] border-border-faint">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Sparkles className="h-4 w-4" />
+                  技能市场
+                </CardTitle>
+                <CardDescription>浏览可用 Skill，再进入对应正式入口壳。</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button variant="outline" asChild className="w-full">
+                  <Link href="/market">
+                    打开技能市场
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-[12px] border-border-faint">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Layers3 className="h-4 w-4" />
+                  统一运行详情
+                </CardTitle>
+                <CardDescription>已创建的新运行统一在 `/skill-runs/运行ID` 查看。</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button variant="outline" asChild className="w-full">
+                  <Link href="/skill-runs">
+                    返回任务看板
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Link>
+                </Button>
+              </CardContent>
+            </Card>
           </div>
-        </section>
-
-        <PageSectionCard
-          title="批量任务准备"
-          description="上传文件、选择分析 Skill，然后一次性创建整批审核任务。"
-        >
-          <div className="space-y-6 px-6 py-5">
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label="点击或拖拽上传 PDF 文件"
-              className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-10 text-center transition-colors hover:border-primary/40"
-              onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  fileInputRef.current?.click();
-                }
-              }}
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleFiles(e.dataTransfer.files);
-              }}
-            >
-              <UploadCloud className="mx-auto mb-3 h-12 w-12 text-muted-foreground/60" />
-              <p className="text-sm font-medium text-foreground">点击或拖拽上传文档</p>
-              <p className="mt-1 text-xs text-muted-foreground">支持 PDF 格式，单批最多 20 个文件</p>
-            </div>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept=".pdf,.PDF"
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files) handleFiles(e.target.files);
-                e.target.value = "";
-              }}
-            />
-
-            {files.length > 0 ? (
-              <div className="flex flex-wrap gap-2">
-                {files.map(({ id, file }) => (
-                  <Badge key={id} variant="secondary" className="gap-1.5 pr-1">
-                    {file.name}
-                    <button
-                      type="button"
-                      className="rounded-full p-0.5 transition-colors hover:bg-muted-foreground/20"
-                      onClick={() => removeFile(id)}
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            ) : (
-              <EmptyState
-                icon={<Inbox className="h-10 w-10" />}
-                title="还没有待处理文件"
-                description="先拖入一批 PDF，再选择要跑的分析 Skill。"
-              />
-            )}
-
-            <div className="space-y-2">
-              <div className="text-sm font-medium text-foreground">分析 Skill</div>
-              <MultiSelect
-                options={skillOptions}
-                value={selectedSkillIds}
-                onChange={(values) => setSelectedSkillIds(values)}
-                disabled={skillsLoading}
-                placeholder={
-                  skillsLoading
-                    ? "正在加载可用 Skill..."
-                    : skillOptions.length
-                      ? "选择要使用的分析 Skill"
-                      : "暂无可用 Skill，请先在 Skill 管理中发布"
-                }
-              />
-            </div>
-
-            <Button
-              size="lg"
-              className="w-full"
-              disabled={loading || files.length === 0 || selectedSkillIds.length === 0}
-              onClick={handleSubmit}
-            >
-              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Layers3 className="mr-2 h-4 w-4" />}
-              开始批量分析 ({files.length} 个文件)
-            </Button>
-          </div>
-        </PageSectionCard>
-
-        {result ? (
-          <PageSectionCard
-            title={`批量结果 (${result.total} 个)`}
-            description="保留原来的 runId 跳转方式，方便继续查看单条任务详情。"
-          >
-            <div className="overflow-x-auto px-6 py-5">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>文件</TableHead>
-                    <TableHead>Run ID</TableHead>
-                    <TableHead>状态</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.items.map((item) => (
-                    <TableRow key={item.file_id}>
-                      <TableCell className="font-mono text-sm">
-                        {item.file_id.substring(0, 8)}...
-                      </TableCell>
-                      <TableCell>
-                        {item.run_id ? (
-                          <Link href={`/reviews/${item.run_id}`} className="text-primary transition-colors hover:text-primary/80 hover:underline">
-                            {item.run_id.substring(0, 8)}...
-                          </Link>
-                        ) : (
-                          "-"
-                        )}
-                      </TableCell>
-                      <TableCell>{item.status}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          </PageSectionCard>
-        ) : null}
+        </div>
       </Main>
     </>
   );

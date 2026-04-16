@@ -49,6 +49,11 @@ import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
+import {
+  getSkillRunStatusMeta,
+  isKnownSkillRunStatus,
+  SKILL_RUN_STATUS_OPTIONS,
+} from "@/components/skill-run/skillRunStatus";
 
 // ─── Helpers ──────────────────────────────────────────────────────
 
@@ -79,6 +84,10 @@ function fmtBytes(raw: number | null | undefined): string {
 }
 
 function StatusBadge({ value }: { value: string }) {
+  if (isKnownSkillRunStatus(value)) {
+    const meta = getSkillRunStatusMeta(value);
+    return <Badge variant={meta.badge}>{meta.label}</Badge>;
+  }
   const variantMap: Record<string, "success" | "info" | "secondary" | "warning" | "danger" | "destructive"> = {
     success: "success",
     ok: "success",
@@ -194,8 +203,10 @@ function ReviewAuditTab() {
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>全部</SelectItem>
-              {["queued", "running", "success", "failed", "blocked"].map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+              {SKILL_RUN_STATUS_OPTIONS.map((statusOption) => (
+                <SelectItem key={statusOption.value} value={statusOption.value}>
+                  {statusOption.label}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -267,7 +278,7 @@ function ReviewAuditTab() {
                       <TableCell>{row.insufficient_judgement_count ?? "-"}</TableCell>
                       <TableCell className="text-xs tabular-nums">{fmt(row.started_at)}</TableCell>
                       <TableCell>
-                        <Link href={`/reviews/${row.run_id}`} className="text-primary hover:underline text-xs" onClick={(e) => e.stopPropagation()}>
+                        <Link href={`/skill-runs/${row.run_id}`} className="text-primary hover:underline text-xs" onClick={(e) => e.stopPropagation()}>
                           查看
                         </Link>
                       </TableCell>
@@ -510,8 +521,10 @@ function GeneralTaskAuditTab() {
             <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL}>全部</SelectItem>
-              {["queued", "running", "success", "failed"].map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
+              {SKILL_RUN_STATUS_OPTIONS.map((statusOption) => (
+                <SelectItem key={statusOption.value} value={statusOption.value}>
+                  {statusOption.label}
+                </SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -876,7 +889,7 @@ function DocumentAccessAuditTab() {
                     </TableCell>
                     <TableCell>
                       <div className="space-y-1">
-                        <Link href={`/reviews/${row.run_id}`} className="font-mono text-xs text-primary hover:underline" title={row.run_id}>
+                        <Link href={`/skill-runs/${row.run_id}`} className="font-mono text-xs text-primary hover:underline" title={row.run_id}>
                           {shortId(row.run_id, 12)}
                         </Link>
                         {row.run_status ? <StatusBadge value={row.run_status} /> : null}

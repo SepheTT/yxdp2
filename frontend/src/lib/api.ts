@@ -11,7 +11,15 @@ export type ReviewType =
   | "clinical_event_review"
   | "general_task";
 
-export type RunStatus = "queued" | "running" | "success" | "failed" | "blocked";
+export type RunStatus =
+  | "enqueueing"
+  | "queued"
+  | "running"
+  | "cancel_requested"
+  | "success"
+  | "failed"
+  | "blocked"
+  | "cancelled";
 export type FinalOutcome = "normal" | "insufficient_info" | "blocked";
 
 export type ApiError = {
@@ -66,15 +74,24 @@ function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string
 
 export type ReviewListItem = {
   run_id: string;
+  runner_scope?: SkillScope | null;
+  primary_skill_id?: string | null;
   case_id?: string | null;
   case_name: string;
   patient_id_masked: string;
   review_types: ReviewType[];
   status: RunStatus;
-  final_outcome: FinalOutcome;
+  final_outcome: FinalOutcome | "";
   created_at: string;
   duration_ms?: number | null;
   operator: string;
+};
+
+export type SkillRunsMaintenanceStatus = {
+  create_accept: boolean;
+  retry_after_seconds: number;
+  status_page_path: string;
+  message: string;
 };
 
 export type ReviewListResponse = {
@@ -305,67 +322,9 @@ export type PlatformContext = {
   extension_facts_status?: string;
 };
 
-export type CreateReviewPayload = {
-  case_name: string;
-  patient_id_masked: string;
-  file_ids: string[];
-  source_type: "outpatient" | "inpatient" | "other";
-  visit_date?: string;
-  skill_ids: string[];                // Primary field: selected analysis skills
-  review_types?: ReviewType[];        // @deprecated — kept for backward compat
-  patient_context: {
-    chief_complaint?: string;
-    known_allergies?: string;
-    comorbidities: string[];
-    manual_notes?: string;
-  };
-  runtime_options: {
-    strict_mode: boolean;
-    evidence_detail_level: "brief" | "full";
-    allow_insufficient_judgement: boolean;
-    allow_case_only?: boolean;
-    strict_high_risk_gate?: boolean;
-    cross_bucket_dedup?: boolean;
-  };
-};
-
 export type CreateReviewResult = {
   run_id: string;
   status: RunStatus;
-};
-
-export type BatchReviewPayload = {
-  file_ids: string[];
-  case_name_prefix?: string;
-  patient_id_masked?: string;
-  source_type?: "outpatient" | "inpatient" | "other";
-  visit_date?: string;
-  skill_ids: string[];                // Primary field: selected analysis skills
-  review_types?: ReviewType[];        // @deprecated — kept for backward compat
-  patient_context?: {
-    chief_complaint?: string;
-    known_allergies?: string;
-    comorbidities?: string[];
-    manual_notes?: string;
-  };
-  runtime_options?: {
-    strict_mode?: boolean;
-    evidence_detail_level?: "brief" | "full";
-    allow_insufficient_judgement?: boolean;
-    allow_case_only?: boolean;
-    strict_high_risk_gate?: boolean;
-    cross_bucket_dedup?: boolean;
-  };
-};
-
-export type BatchReviewResult = {
-  batch_id: string;
-  total: number;
-  items: Array<{
-    file_id: string;
-    run_id: string;
-    status: string;
-  }>;
 };
 
 export type SkillItem = {
@@ -405,6 +364,8 @@ export type SkillItem = {
   effective_install_source?: "owner" | "user" | "system" | "default" | null;
   skill_scope?: SkillScope | null;
   capability_type?: string | null;
+  entry_shell_policy?: EntryShellPolicy | null;
+  preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
 };
 
@@ -429,6 +390,8 @@ export type SkillRunConfig = {
 };
 
 export type SkillScope = "case" | "general";
+export type EntryShellPolicy = "auto" | "chat" | "general_run" | "case_workspace";
+export type PreferredEntryShell = "chat" | "general_run" | "case_workspace";
 
 export type SkillRunConfigV2 = {
   skill_id: string;
@@ -452,6 +415,7 @@ export type SkillRunConfigV2 = {
   input_schema?: { source?: string; fields?: Array<Record<string, unknown>> } | null;
   skill_config_json: Record<string, unknown>;
   output_schema_json: Record<string, unknown>;
+  preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
   package_id?: string | null;
   package_source_type?: string | null;
@@ -591,6 +555,8 @@ export type SkillVersion = {
   skill_config?: Record<string, unknown> | null;
   runtime_bundle?: Record<string, unknown> | null;
   authoring_bundle?: Record<string, unknown> | null;
+  entry_shell_policy?: EntryShellPolicy | null;
+  preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
   output_object_types?: string[] | null;
 };
@@ -678,6 +644,7 @@ export type CreateSkillVersionPayload = {
   package_id?: string | null;
   runtime_bundle?: Record<string, unknown> | null;
   authoring_bundle?: Record<string, unknown> | null;
+  entry_shell_policy?: EntryShellPolicy | null;
   launch_contract?: LaunchContract | null;
   output_object_types?: string[] | null;
 };
@@ -1157,36 +1124,22 @@ export async function getChatFileParseStatus(fileId: string): Promise<{
   return requestJson(`/chat/files/${fileId}/parse-status`);
 }
 
-export async function createReview(payload: CreateReviewPayload): Promise<CreateReviewResult> {
-  return requestJson<CreateReviewResult>("/reviews", {
-    method: "POST",
-    body: JSON.stringify(payload)
-  });
-}
-
-export async function createBatchReviews(payload: BatchReviewPayload): Promise<BatchReviewResult> {
-  return requestJson<BatchReviewResult>("/reviews/batch", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function listReviews(query: ReviewQuery): Promise<ReviewListResponse> {
+export async function listSkillRuns(query: ReviewQuery): Promise<ReviewListResponse> {
   return requestJson<ReviewListResponse>(
-    withQuery("/reviews", {
+    withQuery("/skill-runs", {
       status: query.status,
       review_type: query.review_type,
       date_from: query.date_from,
       date_to: query.date_to,
       keyword: query.keyword,
       page: query.page ?? 1,
-      page_size: query.page_size ?? 20
+      page_size: query.page_size ?? 20,
     }),
   );
 }
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
-  return requestJson<ReviewDetail>(`/reviews/${runId}`);
+  return requestJson<ReviewDetail>(`/skill-runs/${runId}/case-detail`);
 }
 
 export async function getReviewKbEvidenceChunkPreview(
@@ -1194,7 +1147,7 @@ export async function getReviewKbEvidenceChunkPreview(
   evidenceId: string,
 ): Promise<ReviewKbEvidenceChunkPreview> {
   return requestJson<ReviewKbEvidenceChunkPreview>(
-    `/reviews/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`,
+    `/skill-runs/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`,
   );
 }
 
@@ -1251,7 +1204,7 @@ function buildReviewDocumentSourceMetaPath(
   pageNo?: number | null,
 ): string {
   return withQuery(
-    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
+    `/skill-runs/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
     pageNo ? { page_no: pageNo } : {},
   );
 }
@@ -1335,7 +1288,7 @@ export function getReviewDocumentSourceDownloadUrl(
   pageNo?: number | null,
 ): string {
   return `${API_BASE}${withQuery(
-    `/reviews/${runId}/document-sources/${sourceKind}/${sourceId}/download`,
+    `/skill-runs/${runId}/document-sources/${sourceKind}/${sourceId}/download`,
     pageNo ? { page_no: pageNo } : {},
   )}`;
 }
@@ -1381,14 +1334,22 @@ export async function downloadReviewDocumentSource(
 }
 
 export async function retryReview(runId: string, reason = "manual_retry"): Promise<CreateReviewResult> {
-  return requestJson<CreateReviewResult>(`/reviews/${runId}/retry`, {
+  return requestJson<CreateReviewResult>(`/skill-runs/${runId}/retry`, {
     method: "POST",
     body: JSON.stringify({ reason })
   });
 }
 
+export async function cancelSkillRun(
+  runId: string,
+): Promise<{ run_id: string; runner_scope: string; status: string; cancel_requested: boolean }> {
+  return requestJson(`/skill-runs/${runId}/cancel`, {
+    method: "POST",
+  });
+}
+
 export async function downloadReviewReport(runId: string, format: "pdf" | "markdown" | "doctor_markdown"): Promise<Blob> {
-  const response = await fetch(`${API_BASE}/reviews/${runId}/export?format=${format}`, {
+  const response = await fetch(`${API_BASE}/skill-runs/${runId}/export?format=${format}`, {
     headers: userHeaders(),
   });
   if (!response.ok) {
@@ -1989,60 +1950,99 @@ export function subscribeReviewProgress(
   onComplete: (status: string) => void,
   onError: (error: string) => void,
 ): () => void {
-  const url = `${API_BASE}/reviews/${runId}/progress`;
-  const eventSource = new EventSource(url);
-
   let finalized = false;
-  let polled = false;
+  let afterSeq = 0;
+  let pollTimer: ReturnType<typeof setTimeout> | null = null;
 
   const finalizeOnce = (cb: () => void) => {
     if (finalized) return;
     finalized = true;
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
     cb();
   };
 
-  eventSource.onmessage = (msg) => {
+  const scheduleNext = (delayMs: number) => {
+    if (finalized) return;
+    pollTimer = setTimeout(() => {
+      void pollOnce();
+    }, delayMs);
+  };
+
+  const normalizeProgressEvent = (item: SkillRunEvent): ProgressEvent => {
+    const payload = item.payload ?? {};
+    const status = String(payload.status ?? item.status ?? "done") as ProgressEvent["status"];
+    const type = String(payload.type ?? item.event_type ?? "");
+    const event: ProgressEvent = {
+      node: String(payload.node ?? item.label ?? item.event_type ?? ""),
+      status,
+      label: String(payload.label ?? item.label ?? ""),
+      detail: payload.detail == null ? (item.detail ?? undefined) : String(payload.detail),
+      elapsed_s:
+        typeof payload.elapsed_s === "number"
+          ? payload.elapsed_s
+          : undefined,
+      step_index:
+        typeof payload.step_index === "number"
+          ? payload.step_index
+          : undefined,
+      total_steps:
+        typeof payload.total_steps === "number"
+          ? payload.total_steps
+          : undefined,
+      phase:
+        typeof payload.phase === "number"
+          ? payload.phase
+          : undefined,
+    };
+    if (type === "complete" || type === "error" || type === "keepalive") {
+      event.type = type;
+    }
+    return event;
+  };
+
+  const pollOnce = async () => {
+    if (finalized) return;
     try {
-      const event = JSON.parse(msg.data) as ProgressEvent;
-      if (event.type === "complete") {
-        finalizeOnce(() => onComplete(event.status ?? "success"));
-        eventSource.close();
+      const batch = await getUnifiedSkillRunEvents(runId, afterSeq);
+      const items = batch.items ?? [];
+      if (items.length > 0) {
+        afterSeq = Math.max(afterSeq, ...items.map((item) => item.seq));
+      }
+      for (const item of items) {
+        const event = normalizeProgressEvent(item);
+        if (event.type === "complete") {
+          finalizeOnce(() => onComplete(event.status ?? "success"));
+          return;
+        }
+        if (event.type === "error") {
+          finalizeOnce(() => onError(event.detail ?? "工作流执行失败"));
+          return;
+        }
+        onEvent(event);
+      }
+      const detail = await getUnifiedSkillRunDetail(runId);
+      const status = String(detail.status || "");
+      if (status === "success" || status === "failed" || status === "blocked" || status === "cancelled") {
+        finalizeOnce(() => onComplete(status));
         return;
       }
-      if (event.type === "error") {
-        finalizeOnce(() => onError(event.detail ?? "工作流执行失败"));
-        eventSource.close();
-        return;
-      }
-      onEvent(event);
+      scheduleNext(items.length > 0 ? 250 : 1000);
     } catch {
-      // Ignore parse errors
+      finalizeOnce(() => onError("连接中断，无法获取分析状态。请刷新页面重试。"));
     }
   };
 
-  eventSource.onerror = () => {
-    if (eventSource.readyState === EventSource.CLOSED) {
-      if (finalized || polled) return;
-      polled = true;
-      // Stream closed unexpectedly — poll actual run status before deciding
-      getReviewDetail(runId)
-        .then((detail) => {
-          const st = detail.status;
-          if (st === "success" || st === "failed" || st === "blocked") {
-            finalizeOnce(() => onComplete(st === "success" ? (detail.final_outcome ?? "normal") : st));
-          } else {
-            finalizeOnce(() => onError("连接中断，分析仍在进行中。请刷新页面查看最新状态。"));
-          }
-        })
-        .catch(() => {
-          finalizeOnce(() => onError("连接中断，无法获取分析状态。请刷新页面重试。"));
-        });
-    }
-  };
+  void pollOnce();
 
   return () => {
     finalized = true;
-    eventSource.close();
+    if (pollTimer) {
+      clearTimeout(pollTimer);
+      pollTimer = null;
+    }
   };
 }
 
@@ -2086,6 +2086,8 @@ export type MarketListing = {
   domain_profile?: Record<string, unknown> | null;
   runtime_adapter?: string | null;
   output_object_types?: string[] | null;
+  entry_shell_policy?: EntryShellPolicy | null;
+  preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
 };
 
@@ -2124,6 +2126,8 @@ export type SkillInstall = {
   domain_profile?: Record<string, unknown> | null;
   runtime_adapter?: string | null;
   output_object_types?: string[] | null;
+  entry_shell_policy?: EntryShellPolicy | null;
+  preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
 };
 
@@ -2497,7 +2501,7 @@ export type GeneralTaskDetail = {
   run_id: string;
   skill_id: string;
   user_id: string;
-  status: "queued" | "running" | "success" | "failed";
+  status: RunStatus;
   engine_profile: "general_flexible";
   runtime_mode: "default" | "deep_agent" | "workflow";
   execution_protocol?: string;
@@ -4040,7 +4044,7 @@ export async function setReviewVisibility(
   runId: string,
   visibility: string,
 ): Promise<{ run_id: string; visibility_scope: string }> {
-  return requestJson(`/reviews/${runId}/visibility`, {
+  return requestJson(`/skill-runs/${runId}/visibility`, {
     method: "PATCH",
     body: JSON.stringify({ visibility_scope: visibility }),
   });
@@ -4081,6 +4085,8 @@ export type ScheduledTask = {
   last_run_id: string | null;
   last_run_status: "success" | "failed" | null;
   last_run_at: string | null;
+  last_skip_at: string | null;
+  last_skip_reason: string | null;
   next_run_at: string | null;
   total_runs: number;
   total_failures: number;
@@ -4315,6 +4321,10 @@ export async function createUnifiedSkillRun(
   });
 }
 
+export async function getSkillRunsMaintenanceStatus(): Promise<SkillRunsMaintenanceStatus> {
+  return requestJson<SkillRunsMaintenanceStatus>("/skill-runs/maintenance-status");
+}
+
 export async function getUnifiedSkillRunDetail(runId: string): Promise<SkillRunDetail> {
   return requestJson<SkillRunDetail>(`/skill-runs/${runId}`);
 }
@@ -4450,7 +4460,7 @@ export async function updateDepartment(
 // ── Phase 1: Review Approve ──────────────────────────────────────
 
 export async function approveReview(runId: string): Promise<{ run_id: string; approval_status: string }> {
-  return requestJson<{ run_id: string; approval_status: string }>(`/reviews/${runId}/approve`, {
+  return requestJson<{ run_id: string; approval_status: string }>(`/skill-runs/${runId}/approve`, {
     method: "POST",
   });
 }

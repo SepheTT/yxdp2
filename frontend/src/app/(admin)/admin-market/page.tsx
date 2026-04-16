@@ -24,6 +24,7 @@ import {
   updateMarketListing,
 } from "@/lib/api";
 import { publishStatusBadgeVariant, trustBadgeVariant } from "@/lib/badge-styles";
+import { getSkillEntryShellLabel } from "@/lib/skill-launch";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -481,8 +482,10 @@ export default function AdminMarketPage(): JSX.Element {
                                 {metadataBadges.map((badge) => (
                                   <Badge key={badge} variant="outline">{badge}</Badge>
                                 ))}
-                                {record.launch_contract?.mode ? (
-                                  <Badge variant="outline">launch:{record.launch_contract.mode}</Badge>
+                                {getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract) ? (
+                                  <Badge variant="outline">
+                                    entry:{getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract)}
+                                  </Badge>
                                 ) : null}
                               </div>
                             ) : null}

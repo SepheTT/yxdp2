@@ -151,6 +151,7 @@ class TestRunConfigV2(unittest.TestCase):
         )
         self.assertTrue(result["skill_config_json"]["derived_views"]["enabled"])
         self.assertEqual(result["output_schema_json"]["type"], "object")
+        self.assertEqual(result["preferred_entry_shell"], "case_workspace")
 
     def test_run_config_v2_includes_package_summary(self):
         conn = MagicMock()
@@ -335,6 +336,40 @@ class TestSkillRunApiVisibility(unittest.TestCase):
         self.assertEqual(data["input_schema"]["fields"][0]["key"], "query")
         self.assertTrue(data["skill_config_json"]["run_contract"]["needs_data_source"])
         self.assertEqual(data["output_schema_json"]["fields"][0]["key"], "answer")
+        self.assertEqual(data["preferred_entry_shell"], "general_run")
+
+    @patch("app.services.skill_run_service.fetch_one")
+    def test_run_config_v2_prefers_explicit_entry_shell_policy_over_legacy_launch_mode(self, mock_fetch_one):
+        mock_fetch_one.side_effect = [
+            {
+                "skill_id": "sk-general-chat",
+                "skill_name": "Workspace Skill",
+                "skill_code": "workspace_skill",
+                "skill_category": "general",
+                "skill_scope": "general",
+                "capability_type": "directory_query",
+                "execution_profile": "general_flexible",
+                "visibility_scope": "shared",
+                "owner_user_id": "owner-1",
+                "updated_by": "owner-1",
+            },
+            {
+                "skill_version_id": "v-general-chat",
+                "version_label": "v3",
+                "is_published": 1,
+                "clinical_intent": "查询医院通讯录",
+                "entry_shell_policy": "chat",
+                "launch_contract_json": '{"mode":"workspace"}',
+                "input_schema_json": '{"fields":[{"key":"query","required":true,"label":"问题"}]}',
+                "skill_config_json": '{"run_contract":{"needs_data_source":true},"required_assets":["data_source"]}',
+                "output_schema_json": '{"fields":[{"key":"answer"}]}',
+            },
+        ]
+
+        resp = self.client.get("/api/v1/skills/sk-general-chat/run-config-v2")
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["preferred_entry_shell"], "chat")
 
 
 class TestBatchRunSummary(unittest.TestCase):
