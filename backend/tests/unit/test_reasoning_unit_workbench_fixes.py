@@ -518,7 +518,10 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
         )
 
     @patch("app.graph.nodes.run_reasoning_units._parse_review_response", side_effect=RuntimeError("boom"))
-    @patch("app.graph.nodes.run_reasoning_units._call_llm", return_value='{"results":[]}')
+    @patch(
+        "app.graph.nodes.run_reasoning_units._call_llm",
+        return_value=('{"results":[]}', {"parse_ok": True, "checkpoint_ids": ["BL-01"], "batch_id": "1/1"}),
+    )
     def test_run_reasoning_units_surfaces_unit_failures_as_insufficient(
         self,
         _mock_call_llm,

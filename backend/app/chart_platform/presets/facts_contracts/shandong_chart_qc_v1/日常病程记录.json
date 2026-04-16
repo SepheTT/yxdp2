@@ -1,0 +1,63 @@
+{
+  "section_type": "日常病程记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 日常病程记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0035",
+      "group": "时限性",
+      "field": "日常病程记录·记录频次",
+      "check": "病危患者每天至少记录1次（时间到分钟）；病重患者至少每2天记录1次；病情稳定患者至少每3天记录1次；触发条件：记录间隔超过规定频次要求",
+      "rule_ref": "规则0035",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "根据患者病情等级，按规定频次及时补充病程记录",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0036",
+      "group": "规范性",
+      "field": "病危患者病程记录·记录时间",
+      "check": "病危患者病程记录时间应精确到分钟；触发条件：病危患者病程记录时间未精确到分钟",
+      "rule_ref": "规则0036",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "病危患者的所有病程记录时间均须精确到分钟",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0037",
+      "group": "完整性",
+      "field": "日常病程记录",
+      "check": "日常病程记录须包含：病情变化情况（症状/体征）、重要辅助检查结果及临床意义、医嘱更改内容及理由、向患者告知的重要事项；触发条件：上述要素存在缺项",
+      "rule_ref": "规则0037",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充缺失内容，病程记录应体现病情动态变化，不得仅记录\"病情平稳\"",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0038",
+      "group": "完整性",
+      "field": "输血当天日常病程记录",
+      "check": "输血当天病程中须记录输血指征、输注成分和输血量，及有无输血反应；触发条件：输血当天病程缺输血指征、输注成分、输血量或输血反应记录",
+      "rule_ref": "规则0038",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "在输血当天病程中补充输血相关内容",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

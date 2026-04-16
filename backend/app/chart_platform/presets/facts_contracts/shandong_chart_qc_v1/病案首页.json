@@ -1,0 +1,91 @@
+{
+  "section_type": "病案首页",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 病案首页 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0010",
+      "group": "规范性",
+      "field": "【单项否决】病案首页·主要诊断",
+      "check": "病案首页主要诊断选择填写须正确，否则直接判乙级病历；触发条件：主要诊断选择不符合主要诊断选择规则（如择期手术后并发症误选为主诊断等）",
+      "rule_ref": "规则0010",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "主要诊断应为本次住院消耗医疗资源最多、对患者健康危害最大、影响住院时间最长的疾病",
+      "single_reject": true,
+      "source_heading": "二、住院病案首页"
+    },
+    {
+      "id": "SD-0011",
+      "group": "规范性",
+      "field": "病案首页·主要手术及操作",
+      "check": "病案首页主要手术及操作选择须正确；触发条件：主要手术及操作选择错误（如未选风险最大、难度最高的手术）",
+      "rule_ref": "规则0011",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "主要手术应为难度最高、风险最大、花费最多的手术或操作，并填写在首行",
+      "single_reject": false,
+      "source_heading": "二、住院病案首页"
+    },
+    {
+      "id": "SD-0012",
+      "group": "完整性",
+      "field": "【高权重】病案首页·身份证号、新生儿体重、其他诊断、其他手术操作、呼吸机使用时间、ICU时间、总费用",
+      "check": "须准确、完整、规范填写身份证号、新生儿出生及入院体重、其他诊断、其他手术操作、呼吸机使用时间、入住ICU时间、总费用；触发条件：上述字段存在缺项或填写不准确规范",
+      "rule_ref": "规则0012",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "上述字段为首页重要数据指标，缺项扣3分/项，须逐一核实填写完整",
+      "single_reject": false,
+      "source_heading": "二、住院病案首页"
+    },
+    {
+      "id": "SD-0013",
+      "group": "完整性",
+      "field": "病案首页·年龄、出入院时间科别、门诊诊断、入院病情、病理诊断、护理天数、切口愈合、再住院计划、离院方式",
+      "check": "须准确、完整、规范填写年龄、出入院时间及科别、门（急）诊诊断、入院病情、病理诊断、一级护理天数、切口愈合等级、31天内再住院计划、离院方式；触发条件：上述字段存在缺项或填写不规范",
+      "rule_ref": "规则0013",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "上述字段缺项扣2分/项，须核查完整",
+      "single_reject": false,
+      "source_heading": "二、住院病案首页"
+    },
+    {
+      "id": "SD-0014",
+      "group": "完整性",
+      "field": "病案首页·其余项目",
+      "check": "首页其余项目须准确、完整、规范填写；触发条件：存在其他字段缺项或填写不规范",
+      "rule_ref": "规则0014",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "缺项扣1分/项，逐一核对填写完整",
+      "single_reject": false,
+      "source_heading": "二、住院病案首页"
+    },
+    {
+      "id": "SD-0015",
+      "group": "一致性",
+      "field": "病案首页·全部字段 vs 病历正文",
+      "check": "病案首页填写内容须与病历正文内容一致，互为印证；触发条件：首页中诊断、手术名称、时间、费用等内容与病历正文不一致",
+      "rule_ref": "规则0015",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "对照病历正文逐项核查并修正首页内容，确保一致",
+      "single_reject": false,
+      "source_heading": "二、住院病案首页"
+    }
+  ]
+}

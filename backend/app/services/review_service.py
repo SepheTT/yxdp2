@@ -1148,6 +1148,8 @@ def _assert_review_types(review_types: list[str]) -> None:
         "pneumonia_medication_review",
         "ppi_medication_review",
         "antibiotic_medication_review",
+        "medication_analysis_case_review",
+        "chart_qc_case_review",
     }
     if not review_types:
         raise ValueError("review_types cannot be empty")

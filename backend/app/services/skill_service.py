@@ -17,6 +17,7 @@ from app.core.storage import (
     get_storage,
 )
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+from app.services.clinical_method_bundle_service import normalize_reasoning_schema_execution_mode
 from app.services.skill_config_service import (
     infer_skill_scope,
     normalize_capability_type,
@@ -1246,9 +1247,22 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     facts_contract = resolved_authoring_bundle.get("facts_contract")
     report_template = resolved_authoring_bundle.get("report_template")
     authoring_meta = resolved_authoring_bundle.get("authoring_meta")
+    reasoning_schema = normalize_reasoning_schema_execution_mode(
+        reasoning_schema,
+        authoring_bundle=resolved_authoring_bundle,
+    )
     authoring_bundle = payload.get("authoring_bundle")
     if authoring_bundle is None:
         authoring_bundle = {
+            "section_schema": section_schema,
+            "facts_contract": facts_contract,
+            "report_template": report_template,
+            "authoring_meta": authoring_meta,
+            "reasoning_schema": reasoning_schema,
+        }
+    elif isinstance(authoring_bundle, dict):
+        authoring_bundle = {
+            **authoring_bundle,
             "section_schema": section_schema,
             "facts_contract": facts_contract,
             "report_template": report_template,

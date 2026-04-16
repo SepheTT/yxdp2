@@ -1,0 +1,21 @@
+{
+  "section_type": "体温单",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 体温单 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0072",
+      "group": "完整性",
+      "field": "体温单",
+      "check": "体温单内容须齐全，书写规范，包括患者姓名、科室、床号、入院日期、住院病历号、体温、脉搏、呼吸、血压、大便次数、出入液量、体重等；触发条件：缺体温单或内容有缺陷",
+      "rule_ref": "规则0072",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充体温单缺失内容，按规定项目完整填写",
+      "single_reject": false,
+      "source_heading": "七、护理病历"
+    }
+  ]
+}

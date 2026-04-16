@@ -1,0 +1,49 @@
+{
+  "section_type": "会诊记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 会诊记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0041",
+      "group": "时限性",
+      "field": "会诊记录·完成时间 vs 申请时间",
+      "check": "常规会诊意见记录须在会诊申请发出后48小时内完成；触发条件：常规会诊记录距申请时间超过48小时",
+      "rule_ref": "规则0041",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "会诊医师须在48小时内完成会诊并书写记录",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0042",
+      "group": "时限性",
+      "field": "急会诊记录·到场时间 vs 申请时间",
+      "check": "急会诊须在申请发出后10分钟内到场，并在会诊结束后即刻完成记录；触发条件：急会诊到场时间超过10分钟，或未即刻完成记录",
+      "rule_ref": "规则0042",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "急会诊须10分钟内响应，结束后即刻完成记录",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0043",
+      "group": "完整性",
+      "field": "会诊记录",
+      "check": "申请会诊记录须含患者病情、申请理由和目的、申请医师签名；会诊意见记录须含会诊意见、会诊科别/机构、会诊时间及会诊医师签名；病程中须记录会诊意见执行情况；触发条件：上述要素存在缺项，或病程中未记录执行情况",
+      "rule_ref": "规则0043",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "完善会诊记录内容，并在病程记录中注明会诊意见的执行情况",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

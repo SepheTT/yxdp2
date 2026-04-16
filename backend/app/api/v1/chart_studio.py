@@ -1404,6 +1404,11 @@ def dry_run_unit(
     fake_state: dict = {"patient_facts": patient_facts, "clinical_decision_facts": clinical_facts}
 
     t0 = _time.monotonic()
+    hybrid_deterministic_first = any(
+        str(cp.get("source") or "").strip() == "shandong_checklist"
+        for cp in (target_unit.get("checkpoints") or [])
+        if isinstance(cp, dict)
+    )
     unit_findings, checkpoint_outcomes, unit_llm_events = execute_review_unit_standalone(
         unit=target_unit, unit_idx=0,
         section_files=section_files, role_map=role_map,
@@ -1411,6 +1416,7 @@ def dry_run_unit(
         clinical_intent=ctx.get("clinical_intent", ""),
         logic_notes=ctx.get("logic_notes", ""),
         review_type=review_type, state=fake_state, settings=settings,
+        hybrid_deterministic_first=hybrid_deterministic_first,
     )
     duration_ms = int((_time.monotonic() - t0) * 1000)
 

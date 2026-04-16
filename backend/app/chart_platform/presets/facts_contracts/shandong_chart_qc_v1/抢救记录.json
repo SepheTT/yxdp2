@@ -1,0 +1,35 @@
+{
+  "section_type": "抢救记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 抢救记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0044",
+      "group": "时限性",
+      "field": "【单项否决】抢救记录·完成时间 vs 抢救结束时间",
+      "check": "抢救记录须在抢救结束后6小时内完成，否则判乙级病历；触发条件：抢救记录完成时间距抢救结束时间超过6小时",
+      "rule_ref": "规则0044",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "抢救结束后须在6小时内据实补记，并注明系补记",
+      "single_reject": true,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0045",
+      "group": "完整性",
+      "field": "抢救记录",
+      "check": "抢救记录须包含病情变化情况、抢救时间（精确到分钟）及措施、参加抢救的医务人员姓名及专业技术职称；须由参加抢救的执业医师书写，主持抢救的医师审核签字；触发条件：缺上述要素，或时间未精确到分钟，或缺主持抢救医师审核签字",
+      "rule_ref": "规则0045",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充缺失内容，确保抢救时间精确到分钟，主持医师须审核签字",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

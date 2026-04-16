@@ -29,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 _MAX_SECTION_CHARS_PER_UNIT = 6000
 _MAX_FACTS_CHARS = 2000
+_HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
+_HYBRID_FAIL_MIN_CONFIDENCE = "high"
+_HYBRID_PASS_MIN_CONFIDENCE = "medium"
 
 # ---------------------------------------------------------------------------
 # Phase A0: Unified checkpoint outcome schema + builder
@@ -243,6 +246,239 @@ def build_outcome_summary(outcomes: list[dict]) -> dict[str, Any]:
     }
 
 
+def _hint_confidence_at_least(value: str, minimum: str) -> bool:
+    return _HINT_CONFIDENCE_ORDER.get(str(value or "").strip().lower(), 0) >= _HINT_CONFIDENCE_ORDER.get(minimum, 0)
+
+
+def _selected_section_indexes(section_ids: list[str]) -> set[int]:
+    indexes: set[int] = set()
+    for section_id in section_ids or []:
+        try:
+            indexes.add(int(str(section_id).rsplit("#", 1)[1]))
+        except (IndexError, TypeError, ValueError):
+            continue
+    return indexes
+
+
+def _supports_deterministic_hybrid(checkpoint: dict[str, Any]) -> bool:
+    return str(checkpoint.get("source") or "").strip() == "shandong_checklist"
+
+
+def _pick_deterministic_hint_for_checkpoint(
+    *,
+    checkpoint: dict[str, Any],
+    section_files: list[dict[str, Any]],
+    selected_section_ids: list[str],
+) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+    checkpoint_id = str(checkpoint.get("id") or "").strip()
+    if not checkpoint_id:
+        return None, []
+
+    section_indexes = _selected_section_indexes(selected_section_ids)
+    candidates: list[dict[str, Any]] = []
+    for index, section in enumerate(section_files):
+        if section_indexes and index not in section_indexes:
+            continue
+        for hint in section.get("field_hints") or []:
+            if not isinstance(hint, dict):
+                continue
+            if str(hint.get("item_id") or "").strip() != checkpoint_id:
+                continue
+            candidate = dict(hint)
+            candidate["_section_index"] = index
+            candidate["_section_type"] = str(section.get("section_type") or "")
+            candidate["_instance_name"] = str(section.get("instance_name") or "")
+            candidates.append(candidate)
+
+    if not candidates:
+        return None, []
+
+    high_fails = [
+        hint
+        for hint in candidates
+        if str(hint.get("suggested_result") or "").strip() == "fail"
+        and _hint_confidence_at_least(str(hint.get("confidence") or ""), _HYBRID_FAIL_MIN_CONFIDENCE)
+    ]
+    if high_fails:
+        return high_fails[0], candidates
+
+    strong_passes = [
+        hint
+        for hint in candidates
+        if str(hint.get("suggested_result") or "").strip() == "pass"
+        and _hint_confidence_at_least(str(hint.get("confidence") or ""), _HYBRID_PASS_MIN_CONFIDENCE)
+    ]
+    if strong_passes and len(strong_passes) == len(candidates):
+        return strong_passes[0], candidates
+
+    return None, candidates
+
+
+def _hint_confidence_score(result: str, confidence: str, severity: str) -> float:
+    base = _default_platform_confidence(result, severity)
+    confidence_key = str(confidence or "").strip().lower()
+    if confidence_key == "high":
+        return min(0.95, base + 0.15)
+    if confidence_key == "medium":
+        return min(0.88, base + 0.05)
+    return base
+
+
+def _render_deterministic_hint_reasoning(
+    *,
+    checkpoint: dict[str, Any],
+    hint: dict[str, Any],
+    candidate_count: int,
+) -> str:
+    result = str(hint.get("suggested_result") or "").strip()
+    label = "issue" if result == "fail" else "pass"
+    field_name = str(checkpoint.get("field") or checkpoint.get("check") or checkpoint.get("id") or "").strip()
+    notes = [str(item).strip() for item in (hint.get("notes") or []) if str(item).strip()]
+    note_text = "；".join(notes[:2])
+    observed = [str(item).strip() for item in (hint.get("observed_labels") or []) if str(item).strip()]
+    observed_text = "、".join(observed[:3])
+    evidence = str(hint.get("evidence") or "").strip() or "字段提示器未返回可直接引用的原文片段。"
+    section_label = str(hint.get("_instance_name") or hint.get("_section_type") or "当前文书").strip()
+    confidence = str(hint.get("confidence") or "").strip() or "medium"
+    reason_code = str(hint.get("reason") or "").strip() or "heuristic_match"
+    if result == "fail":
+        headline = f"结构化字段提示已可直接判定「{field_name}」存在问题"
+        recommendation = "建议优先人工复核该字段及其对应文书。"
+    else:
+        headline = f"结构化字段提示显示「{field_name}」已满足要求"
+        recommendation = "当前字段提示未发现异常，可将模型资源留给未决检查点。"
+    basis_parts = [
+        f"字段提示结果={result}",
+        f"confidence={confidence}",
+        f"reason={reason_code}",
+        f"命中文书={section_label}",
+    ]
+    if candidate_count > 1:
+        basis_parts.append(f"命中 section={candidate_count}")
+    if observed_text:
+        basis_parts.append(f"标签={observed_text}")
+    if note_text:
+        basis_parts.append(note_text)
+    return (
+        f"结论：[{label}] {headline}\n"
+        f"人话解释：该检查点先走结构化字段提示，当前结果可直接复用，无需等待完整 LLM 推理。\n"
+        f"判定依据：{'；'.join(basis_parts)}\n"
+        f"病历具体情况：{evidence}\n"
+        f"建议：{recommendation}"
+    )
+
+
+def _build_platform_finding(
+    *,
+    cp_id: str,
+    result: str,
+    reasoning: str,
+    recommendation: str,
+    kb_query_hints: list[str],
+    cp_info: dict[str, Any],
+    review_type: str,
+    unit_name: str,
+    unit_idx: int,
+) -> dict[str, Any] | None:
+    if result in ("pass", "na"):
+        return None
+    cp_check = str(cp_info.get("check") or "").strip()
+    cp_severity = str(cp_info.get("severity") or "").strip()
+    cp_rule_ref = str(cp_info.get("rule_ref") or "")
+    cp_reference = str(cp_info.get("reference") or "")
+    cp_source = str(cp_info.get("source") or "inline")
+    finding_type = {
+        "fail": "issue",
+        "needs_plan": "needs_plan",
+    }.get(result, "insufficient_info")
+    title_text = cp_check or reasoning[:60] if reasoning else cp_id
+    return {
+        "finding_type": finding_type,
+        "risk_level": _severity_to_risk(cp_severity),
+        "confidence_score": _default_platform_confidence(result, cp_severity),
+        "title": f"[{unit_name}] {cp_id}: {title_text}",
+        "reasoning_path": reasoning,
+        "recommendation": recommendation,
+        "trigger_conditions": [{
+            "checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity,
+            "rule_ref": cp_rule_ref, "reference": cp_reference, "source": cp_source,
+        }],
+        "evidence_queries": [str(h) for h in kb_query_hints if str(h).strip()],
+        "dedupe_key": f"{unit_name}::{cp_id}",
+        "review_type": review_type,
+        "rule_ref": cp_rule_ref,
+        "reference": cp_reference,
+        "source": cp_source,
+        "_source_unit": unit_name,
+        "_source_unit_idx": unit_idx,
+        "_checkpoint_id": cp_id,
+        "_checkpoint_severity": cp_severity,
+        "_checkpoint_evidence": "",
+    }
+
+
+def _resolve_deterministic_checkpoint_results(
+    *,
+    checkpoints: list[dict[str, Any]],
+    section_files: list[dict[str, Any]],
+    selected_section_ids: list[str],
+    review_type: str,
+    unit_name: str,
+    unit_idx: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+    normalized_results: list[dict[str, Any]] = []
+    findings: list[dict[str, Any]] = []
+    hint_result_by_id: dict[str, str] = {}
+    for checkpoint in checkpoints:
+        if not _supports_deterministic_hybrid(checkpoint):
+            continue
+        chosen_hint, all_candidates = _pick_deterministic_hint_for_checkpoint(
+            checkpoint=checkpoint,
+            section_files=section_files,
+            selected_section_ids=selected_section_ids,
+        )
+        if chosen_hint is None:
+            continue
+        cp_id = str(checkpoint.get("id") or "").strip()
+        result = str(chosen_hint.get("suggested_result") or "").strip()
+        reasoning = _render_deterministic_hint_reasoning(
+            checkpoint=checkpoint,
+            hint=chosen_hint,
+            candidate_count=len(all_candidates),
+        )
+        recommendation = str(checkpoint.get("suggestion") or "").strip() if result == "fail" else ""
+        normalized = {
+            "id": cp_id,
+            "result": result,
+            "reasoning": reasoning,
+            "recommendation": recommendation,
+            "severity": str(checkpoint.get("severity") or "").strip(),
+            "source": "deterministic_hint",
+            "confidence": _hint_confidence_score(
+                result,
+                str(chosen_hint.get("confidence") or ""),
+                str(checkpoint.get("severity") or ""),
+            ),
+            "kb_query_hints": [],
+        }
+        normalized_results.append(normalized)
+        hint_result_by_id[cp_id] = result
+        finding = _build_platform_finding(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            kb_query_hints=[],
+            cp_info=checkpoint,
+            review_type=review_type,
+            unit_name=unit_name,
+            unit_idx=unit_idx,
+        )
+        if finding is not None:
+            findings.append(finding)
+    return normalized_results, findings, hint_result_by_id
+
+
 def execute_review_unit_standalone(
     *,
     unit: dict,
@@ -257,6 +493,7 @@ def execute_review_unit_standalone(
     state: dict,
     settings: Any,
     total_units: int = 1,
+    hybrid_deterministic_first: bool = False,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
 
@@ -316,11 +553,39 @@ def execute_review_unit_standalone(
 
     _MAX_CPS_PER_BATCH = 3
     all_cp = list(checkpoints)
-    batch_list = [all_cp[i:i + _MAX_CPS_PER_BATCH] for i in range(0, len(all_cp), _MAX_CPS_PER_BATCH)] if all_cp else [[]]
-
     merged_results: list[dict] = []
     merged_findings: list[dict] = []
+    checkpoint_outcomes: list[dict] = []
     batch_id_map: dict[str, str] = {}
+
+    llm_checkpoints = list(all_cp)
+    if hybrid_deterministic_first:
+        deterministic_results, deterministic_findings, deterministic_by_id = (
+            _resolve_deterministic_checkpoint_results(
+                checkpoints=all_cp,
+                section_files=section_files,
+                selected_section_ids=section_ids,
+                review_type=review_type,
+                unit_name=unit_name,
+                unit_idx=unit_idx,
+            )
+        )
+        if deterministic_results:
+            merged_results.extend(deterministic_results)
+            merged_findings.extend(deterministic_findings)
+            llm_checkpoints = [
+                cp for cp in all_cp
+                if str(cp.get("id") or "").strip() not in deterministic_by_id
+            ]
+            logger.info(
+                "  [%s] hybrid deterministic resolved %d/%d checkpoints before LLM",
+                unit_name[:10], len(deterministic_results), len(all_cp),
+            )
+
+    batch_list = [
+        llm_checkpoints[i:i + _MAX_CPS_PER_BATCH]
+        for i in range(0, len(llm_checkpoints), _MAX_CPS_PER_BATCH)
+    ] if llm_checkpoints else []
 
     for batch_idx, batch_cps in enumerate(batch_list):
         cp_ids = [cp.get("id", "") for cp in batch_cps]
@@ -344,25 +609,25 @@ def execute_review_unit_standalone(
     logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
 
     # Build checkpoint outcomes from ALL results (including pass/na)
-    checkpoint_outcomes: list[dict] = []
     checkpoint_lookup_local = {str(cp.get("id", "")): cp for cp in all_cp}
     for r in merged_results:
         cp_id = str(r.get("id", ""))
         raw_result = str(r.get("result", "unknown"))
         cp_info = checkpoint_lookup_local.get(cp_id, {})
+        result_source = str(r.get("source") or "llm")
         checkpoint_outcomes.append(emit_outcome(
             unit=unit, checkpoint=cp_info if cp_info else {"id": cp_id},
             raw_result=raw_result,
             status=map_raw_result_to_status(raw_result),
-            source="llm",
-            confidence=_default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
+            source=result_source,
+            confidence=float(r.get("confidence")) if isinstance(r.get("confidence"), (int, float)) else _default_platform_confidence(raw_result, str(cp_info.get("severity", ""))),
             rationale=str(r.get("reasoning", "")),
             recommendation=str(r.get("recommendation", "")),
             kb_query_hints=r.get("kb_query_hints") if isinstance(r.get("kb_query_hints"), list) else [],
             selected_section_ids=section_ids,
             selected_fact_paths=matched_fact_paths,
             missing_required_inputs=missing_required_facts,
-            batch_id=batch_id_map.get(cp_id),
+            batch_id=batch_id_map.get(cp_id) if result_source == "llm" else None,
         ))
 
     # Also emit error outcomes for parse-failed batches where no results came back
@@ -436,6 +701,10 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
         reasoning_schema = meta.get("reasoning_schema") or {}
         units = reasoning_schema.get("reasoning_units") or []
+        hybrid_deterministic_first = (
+            str(reasoning_schema.get("execution_mode") or "").strip() == "hybrid_deterministic_first"
+            or str(reasoning_schema.get("source") or "").strip() == "shandong_chart_qc_generated"
+        )
         clinical_intent = meta.get("clinical_intent", "")
         logic_notes = meta.get("logic_notes", "")
 
@@ -465,6 +734,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     clinical_intent=clinical_intent, logic_notes=logic_notes,
                     review_type=review_type, state=state, settings=settings,
                     total_units=len(units),
+                    hybrid_deterministic_first=hybrid_deterministic_first,
                 )
 
                 # Note: High-severity pass gate for non-platform units is not applicable
@@ -1094,6 +1364,29 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> tuple[str, dict[str, An
     return content, event
 
 
+def _build_normalized_result(
+    *,
+    cp_id: str,
+    result: str,
+    reasoning: str,
+    recommendation: str,
+    severity: str,
+    source: str,
+    confidence: float | None = None,
+    kb_query_hints: list[str] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": cp_id,
+        "result": result,
+        "reasoning": reasoning,
+        "recommendation": recommendation,
+        "severity": severity,
+        "source": source,
+        "confidence": confidence,
+        "kb_query_hints": list(kb_query_hints or []),
+    }
+
+
 def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int,
                            checkpoints: list[dict] | None = None) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
@@ -1176,50 +1469,30 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
         if isinstance(kb_query_hints, str):
             kb_query_hints = [kb_query_hints]
 
-        normalized = {
-            "id": cp_id,
-            "result": result,
-            "reasoning": reasoning,
-            "recommendation": recommendation,
-            "severity": cp_severity,
-        }
+        normalized = _build_normalized_result(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            severity=cp_severity,
+            source="llm",
+            confidence=_default_platform_confidence(result, cp_severity),
+            kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
+        )
         normalized_results.append(normalized)
-        if result in ("pass", "na"):
-            continue
-
-        # Build title from checkpoint text
-        title_text = cp_check or reasoning[:60] if reasoning else cp_id
-        # Propagate imported checkpoint metadata (D7)
-        cp_rule_ref = str(cp_info.get("rule_ref") or "")
-        cp_reference = str(cp_info.get("reference") or "")
-        cp_source = str(cp_info.get("source") or "inline")
-        finding_type = {
-            "fail": "issue",
-            "needs_plan": "needs_plan",
-        }.get(result, "insufficient_info")
-        findings.append({
-            "finding_type": finding_type,
-            "risk_level": _severity_to_risk(cp_severity),
-            "confidence_score": _default_platform_confidence(result, cp_severity),
-            "title": f"[{unit_name}] {cp_id}: {title_text}",
-            "reasoning_path": reasoning,
-            "recommendation": recommendation,
-            "trigger_conditions": [{
-                "checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity,
-                "rule_ref": cp_rule_ref, "reference": cp_reference, "source": cp_source,
-            }],
-            "evidence_queries": [str(h) for h in kb_query_hints if str(h).strip()],
-            "dedupe_key": f"{unit_name}::{cp_id}",
-            "review_type": review_type,
-            "rule_ref": cp_rule_ref,
-            "reference": cp_reference,
-            "source": cp_source,
-            "_source_unit": unit_name,
-            "_source_unit_idx": unit_idx,
-            "_checkpoint_id": cp_id,
-            "_checkpoint_severity": cp_severity,
-            "_checkpoint_evidence": "",
-        })
+        finding = _build_platform_finding(
+            cp_id=cp_id,
+            result=result,
+            reasoning=reasoning,
+            recommendation=recommendation,
+            kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
+            cp_info=cp_info,
+            review_type=review_type,
+            unit_name=unit_name,
+            unit_idx=unit_idx,
+        )
+        if finding is not None:
+            findings.append(finding)
 
     return {
         "parsed_ok": True,

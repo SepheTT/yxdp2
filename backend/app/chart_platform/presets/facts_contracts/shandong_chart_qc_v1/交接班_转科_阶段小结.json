@@ -1,0 +1,21 @@
+{
+  "section_type": "交接班/转科/阶段小结",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 交接班/转科/阶段小结 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0040",
+      "group": "时限性",
+      "field": "交接班记录、转科记录、阶段小结·记录时间",
+      "check": "交班记录须在交班前完成；接班记录须在接班后24小时内完成；转出记录在转出前完成，转入记录在转入后24小时内完成；住院超过1个月者须有阶段小结；触发条件：上述记录缺失或未在规定时间内完成",
+      "rule_ref": "规则0040",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "及时完成并补充相关记录",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

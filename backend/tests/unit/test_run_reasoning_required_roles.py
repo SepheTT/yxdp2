@@ -170,6 +170,168 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             )
             mock_llm.assert_called()
 
+    def test_hybrid_mode_resolves_high_confidence_fail_without_llm(self):
+        unit = {
+            "unit_id": "sd_homepage",
+            "unit_name": "病案首页",
+            "unit_type": "review",
+            "task_template": "检查首页字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "SD-001",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "shandong_checklist",
+                    "field": "出院时间",
+                    "suggestion": "补录完整的出院时间。",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "SD-001",
+                        "suggested_result": "fail",
+                        "confidence": "high",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                        "notes": ["字段已出现但值为空。"],
+                        "observed_labels": ["出院时间"],
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, llm_events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(llm_events, [])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["finding_type"], "issue")
+        self.assertIn("结构化字段提示", findings[0]["reasoning_path"])
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["source"], "deterministic_hint")
+        self.assertEqual(outcomes[0]["status"], "issue")
+
+    def test_hybrid_mode_only_sends_unresolved_checkpoints_to_llm(self):
+        unit = {
+            "unit_id": "sd_homepage",
+            "unit_name": "病案首页",
+            "unit_type": "review",
+            "task_template": "检查首页字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "SD-001",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "shandong_checklist",
+                    "field": "出院时间",
+                    "suggestion": "补录完整的出院时间。",
+                },
+                {
+                    "id": "SD-002",
+                    "check": "签名是否完整",
+                    "severity": "一般缺陷",
+                    "source": "shandong_checklist",
+                    "field": "签名",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "SD-001",
+                        "suggested_result": "fail",
+                        "confidence": "high",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                        "notes": ["字段已出现但值为空。"],
+                        "observed_labels": ["出院时间"],
+                    },
+                    {
+                        "item_id": "SD-002",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "field_not_found",
+                        "evidence": "",
+                        "notes": ["当前规则没有稳定命中字段标签。"],
+                        "observed_labels": [],
+                    },
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"SD-002","result":"pass","reasoning":"结论：[pass] 签名完整","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["SD-002"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_called_once()
+        batch_unit = mock_llm.call_args.args[1]
+        self.assertEqual([cp["id"] for cp in batch_unit["checkpoints"]], ["SD-002"])
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["_checkpoint_id"], "SD-001")
+        self.assertEqual({outcome["checkpoint_id"] for outcome in outcomes}, {"SD-001", "SD-002"})
+        self.assertEqual(
+            {outcome["source"] for outcome in outcomes},
+            {"deterministic_hint", "llm"},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,14 @@ CLINICAL_METHOD_BUNDLE_TYPE = "clinical_method_bundle"
 CLINICAL_METHOD_BUNDLE_VERSION = "clinical_case_v1"
 CLINICAL_CASE_RUNTIME_ADAPTER = "clinical_case"
 CLINICAL_EVENT_RUNTIME_ADAPTER = "clinical_event"
+DETERMINISTIC_HINT_BACKED_CHECKPOINT_SOURCES = {"shandong_checklist"}
+HYBRID_DETERMINISTIC_HINT_POLICY = {
+    "enabled": True,
+    "hint_source": "document_field_hints",
+    "fail_confidence_min": "high",
+    "pass_confidence_min": "medium",
+    "unresolved_action": "fallback_to_llm",
+}
 
 
 def _normalize_clinical_runtime_adapter(raw: Any) -> str:
@@ -120,6 +128,64 @@ def _resolve_event_input_schema(
     return _default_clinical_event_input_schema()
 
 
+def _facts_contract_has_runtime_checklists(authoring_bundle: dict[str, Any] | None) -> bool:
+    if not isinstance(authoring_bundle, dict):
+        return False
+    facts_contract = authoring_bundle.get("facts_contract")
+    if not isinstance(facts_contract, dict):
+        return False
+    for output in facts_contract.get("outputs") or []:
+        if not isinstance(output, dict):
+            continue
+        checklist = output.get("checklist")
+        if isinstance(checklist, dict) and (checklist.get("items") or []):
+            return True
+    return False
+
+
+def _reasoning_schema_has_hint_backed_checkpoints(reasoning_schema: dict[str, Any] | None) -> bool:
+    if not isinstance(reasoning_schema, dict):
+        return False
+    for unit in reasoning_schema.get("reasoning_units") or []:
+        if not isinstance(unit, dict):
+            continue
+        for checkpoint in unit.get("checkpoints") or []:
+            if not isinstance(checkpoint, dict):
+                continue
+            source = str(checkpoint.get("source") or "").strip()
+            if source in DETERMINISTIC_HINT_BACKED_CHECKPOINT_SOURCES:
+                return True
+    return False
+
+
+def normalize_reasoning_schema_execution_mode(
+    reasoning_schema: dict[str, Any] | None,
+    *,
+    authoring_bundle: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if not isinstance(reasoning_schema, dict):
+        return None
+
+    normalized = copy.deepcopy(reasoning_schema)
+    execution_mode = str(normalized.get("execution_mode") or "").strip()
+    if not execution_mode:
+        if (
+            _reasoning_schema_has_hint_backed_checkpoints(normalized)
+            and _facts_contract_has_runtime_checklists(authoring_bundle)
+        ):
+            execution_mode = "hybrid_deterministic_first"
+            normalized["execution_mode"] = execution_mode
+
+    if execution_mode == "hybrid_deterministic_first":
+        existing_policy = normalized.get("deterministic_hint_policy")
+        merged_policy = dict(HYBRID_DETERMINISTIC_HINT_POLICY)
+        if isinstance(existing_policy, dict):
+            merged_policy.update(existing_policy)
+        normalized["deterministic_hint_policy"] = merged_policy
+
+    return normalized
+
+
 def is_clinical_method_bundle(bundle: Any) -> bool:
     if not isinstance(bundle, dict):
         return False
@@ -157,6 +223,10 @@ def build_clinical_method_bundle(
         fill_missing=fill_missing,
         explicit_fields=explicit_fields,
     )
+    normalized_reasoning_schema = normalize_reasoning_schema_execution_mode(
+        reasoning_schema,
+        authoring_bundle=authoring_bundle,
+    )
     compatibility: dict[str, Any] = {"source": str(source or "chart_studio")}
     compat_mode = str((authoring_bundle.get("authoring_meta") or {}).get("compat_mode") or "").strip()
     if compat_mode:
@@ -177,7 +247,7 @@ def build_clinical_method_bundle(
         "clinical_intent": str(clinical_intent or ""),
         "logic_notes": str(logic_notes or ""),
         "authoring_bundle": copy.deepcopy(authoring_bundle),
-        "reasoning_schema": copy.deepcopy(reasoning_schema) if isinstance(reasoning_schema, dict) else None,
+        "reasoning_schema": normalized_reasoning_schema,
         "resolved_sources": copy.deepcopy(resolved_sources or authoring_bundle.get("resolved_sources") or {}),
         "compatibility": compatibility,
     }
@@ -240,9 +310,10 @@ def extract_clinical_method_components(
     return {
         "source": "runtime_bundle",
         "authoring_bundle": resolved_authoring,
-        "reasoning_schema": copy.deepcopy(runtime_bundle.get("reasoning_schema"))
-        if isinstance(runtime_bundle.get("reasoning_schema"), dict)
-        else None,
+        "reasoning_schema": normalize_reasoning_schema_execution_mode(
+            runtime_bundle.get("reasoning_schema") if isinstance(runtime_bundle.get("reasoning_schema"), dict) else None,
+            authoring_bundle=resolved_authoring,
+        ),
         "clinical_intent": str(runtime_bundle.get("clinical_intent") or ""),
         "logic_notes": str(runtime_bundle.get("logic_notes") or ""),
         "resolved_sources": copy.deepcopy(runtime_bundle.get("resolved_sources") or resolved_authoring.get("resolved_sources") or {}),
@@ -312,9 +383,12 @@ def resolve_clinical_runtime_context(
         return {
             "source": "authoring_bundle",
             "authoring_bundle": resolved_authoring,
-            "reasoning_schema": copy.deepcopy(authoring_bundle.get("reasoning_schema"))
-            if isinstance(authoring_bundle.get("reasoning_schema"), dict)
-            else (copy.deepcopy(reasoning_schema) if isinstance(reasoning_schema, dict) else None),
+            "reasoning_schema": normalize_reasoning_schema_execution_mode(
+                authoring_bundle.get("reasoning_schema")
+                if isinstance(authoring_bundle.get("reasoning_schema"), dict)
+                else (reasoning_schema if isinstance(reasoning_schema, dict) else None),
+                authoring_bundle=resolved_authoring,
+            ),
             "clinical_intent": str(clinical_intent or ""),
             "logic_notes": str(logic_notes or ""),
             "resolved_sources": copy.deepcopy(resolved_authoring.get("resolved_sources") or {}),
@@ -347,7 +421,10 @@ def resolve_clinical_runtime_context(
     return {
         "source": "legacy_fields",
         "authoring_bundle": resolved_authoring,
-        "reasoning_schema": copy.deepcopy(reasoning_schema) if isinstance(reasoning_schema, dict) else None,
+        "reasoning_schema": normalize_reasoning_schema_execution_mode(
+            reasoning_schema if isinstance(reasoning_schema, dict) else None,
+            authoring_bundle=resolved_authoring,
+        ),
         "clinical_intent": str(clinical_intent or ""),
         "logic_notes": str(logic_notes or ""),
         "resolved_sources": copy.deepcopy(resolved_authoring.get("resolved_sources") or {}),

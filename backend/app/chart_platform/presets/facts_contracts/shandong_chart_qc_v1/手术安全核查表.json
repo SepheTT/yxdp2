@@ -1,0 +1,21 @@
+{
+  "section_type": "手术安全核查表",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 手术安全核查表 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0053",
+      "group": "完整性",
+      "field": "【单项否决】手术安全核查表",
+      "check": "须由手术医师、麻醉医师和巡回护士三方在麻醉实施前、手术开始前和患者离室前共同核对确认并签字，输血患者还须核对血型和用血量，否则判乙级病历；触发条件：缺手术安全核查表，或三方签名有缺失",
+      "rule_ref": "规则0053",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "三方须在规定的三个时间节点核对并签字，不得事后补签",
+      "single_reject": true,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

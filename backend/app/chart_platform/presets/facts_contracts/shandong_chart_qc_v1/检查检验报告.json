@@ -1,0 +1,35 @@
+{
+  "section_type": "检查检验报告",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 检查检验报告 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0070",
+      "group": "完整性",
+      "field": "辅助检查报告单",
+      "check": "辅助检查报告单须与医嘱内容相符，报告单完整无遗漏；外院检查须有报告单原件或复印件；已输血病例须有输血前检查报告单和发血记录单；触发条件：有医嘱但缺对应报告单，或缺外院检查原件/复印件，或输血病例缺相关单据",
+      "rule_ref": "规则0070",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充缺失报告单；输血病例须确保输血前相关检查报告单齐全",
+      "single_reject": false,
+      "source_heading": "六、医嘱与辅助检查报告单"
+    },
+    {
+      "id": "SD-0071",
+      "group": "规范性",
+      "field": "辅助检查报告单",
+      "check": "每张辅助检查报告单须项目齐全、内容书写规范，签名人员权限符合要求；触发条件：报告单项目不全、内容不规范，或签名人员无相应资质",
+      "rule_ref": "规则0071",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "报告单须由具备资质的医技人员签发，内容须完整规范",
+      "single_reject": false,
+      "source_heading": "六、医嘱与辅助检查报告单"
+    }
+  ]
+}

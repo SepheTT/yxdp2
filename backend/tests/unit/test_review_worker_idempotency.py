@@ -210,6 +210,14 @@ class TestClaimReviewRunForExecution(unittest.TestCase):
         self.assertEqual(mock_fetch_one.call_count, 2)
 
 
+class TestAssertReviewTypes(unittest.TestCase):
+    def test_assert_review_types_accepts_chart_qc_and_medication_analysis(self):
+        from app.services.review_service import _assert_review_types
+
+        _assert_review_types(["chart_qc_case_review"])
+        _assert_review_types(["medication_analysis_case_review"])
+
+
 class TestEnqueueReviewWorkflowJob(unittest.IsolatedAsyncioTestCase):
     @patch("arq.connections.create_pool", new_callable=AsyncMock)
     async def test_enqueue_review_workflow_job_uses_run_id_as_job_id(self, mock_create_pool):

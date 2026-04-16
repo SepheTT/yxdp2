@@ -1,0 +1,21 @@
+{
+  "section_type": "死亡记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 死亡记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0059",
+      "group": "时限性",
+      "field": "【单项否决】死亡记录·完成时间 vs 死亡时间",
+      "check": "死亡记录须在患者死亡后24小时内完成，死亡时间须精确到分钟，否则判乙级病历；触发条件：死亡记录完成时间距死亡时间超过24小时，或死亡时间未精确到分钟",
+      "rule_ref": "规则0059",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "患者死亡后须在24小时内完成死亡记录，死亡时间须精确到分钟",
+      "single_reject": true,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}

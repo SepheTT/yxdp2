@@ -1,0 +1,49 @@
+{
+  "section_type": "手术记录",
+  "description": "依据《山东省病历书写与管理基本规范（2020年版）》整理的 手术记录 形式质控检查表",
+  "source_document": "docs/shengli/山东省病历形式质控规则库.md",
+  "items": [
+    {
+      "id": "SD-0049",
+      "group": "时限性",
+      "field": "【单项否决】手术记录·完成时间 vs 手术时间",
+      "check": "手术记录须由手术者在术后24小时内完成，否则判乙级病历；特殊情况下由第一助手书写时须有手术者签名；触发条件：手术记录完成时间距手术时间超过24小时，或非术者/一助书写且无术者签字",
+      "rule_ref": "规则0049",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "术者须在术后24小时内完成手术记录并签名",
+      "single_reject": true,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0050",
+      "group": "完整性",
+      "field": "手术记录",
+      "check": "须包含一般项目、手术日期、术前诊断、术中诊断、手术名称、手术者及助手姓名、麻醉方法、手术经过、术中出现的情况及处理；触发条件：上述要素存在缺项",
+      "rule_ref": "规则0050",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "补充缺失的手术记录内容",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    },
+    {
+      "id": "SD-0056",
+      "group": "完整性",
+      "field": "大型医疗器械相关记录及条形码粘贴单",
+      "check": "使用大型医疗器械时须将名称、关键技术参数等信息记载到病历；植入类、介入类医疗器械的条形码须粘贴或记录于条形码粘贴（信息记录）单上；触发条件：缺条形码，或缺大型医疗器械相关记录",
+      "rule_ref": "规则0056",
+      "rule_source": "山东省病历书写与管理基本规范（2020年版）",
+      "result": null,
+      "evidence": null,
+      "detail": null,
+      "suggestion": "使用植入性/介入性器械须留存条形码，大型器械须在病历中记录相关信息",
+      "single_reject": false,
+      "source_heading": "四、病程记录"
+    }
+  ]
+}
