@@ -23,7 +23,7 @@ EXTRACT_DIR=""
 # 通用工具
 # ──────────────────────────────────────────
 
-log() { printf '[deploy] %s\n' "$*"; }
+log() { printf '[deploy] %s\n' "$*" >&2; }
 warn() { printf '[deploy][warn] %s\n' "$*" >&2; }
 die() { printf '[deploy][error] %s\n' "$*" >&2; exit 1; }
 
