@@ -204,4 +204,9 @@ def build_document_scan_bundle(
         "contract_summary": contract_summary,
         "result_template_files": result_template_files,
         "field_check_summary": field_check_summary,
+        # ``classifier_backend_used`` reflects what actually ran (may be
+        # ``"llm_fallback_to_regex"`` when the LLM underreported); surfacing
+        # it lets runtime prewarm traces distinguish "asked for LLM but
+        # recall floor triggered fallback" from "LLM succeeded cleanly".
+        "classifier_backend_used": scan_result.get("classifier_backend_used") or "regex",
     }

@@ -244,14 +244,17 @@ def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Pat
     # Opt-in LLM section classifier — only the chat deep-agent prewarm
     # path forwards classifier="llm" when DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED
     # is on. LangGraph review workflow and other callers stay on "regex".
-    classifier_backend = "llm" if getattr(get_settings(), "document_section_llm_classifier_enabled", False) else "regex"
+    classifier_requested = "llm" if getattr(get_settings(), "document_section_llm_classifier_enabled", False) else "regex"
     scan_bundle = build_document_scan_bundle(
         parsed_text=parsed_text,
         section_schema=section_schema,
         facts_contract=facts_contract,
         source_file=source_file,
-        classifier=classifier_backend,
+        classifier=classifier_requested,
     )
+    # Surface the *actually executed* backend (may differ from requested when
+    # the LLM path trips the recall floor and falls back to regex).
+    classifier_backend = scan_bundle.get("classifier_backend_used") or classifier_requested
     existing_registry = version_meta.get("rule_citation_registry") if isinstance(version_meta, dict) else None
     scanned_registry = build_rule_citation_registry_from_directory(input_dir)
     rule_citation_registry = merge_rule_citation_registries(existing_registry, scanned_registry)
