@@ -2941,8 +2941,13 @@ def _execute_deep_agent(
     from app.services.general_agent_runtime_service import run_deep_agent
     from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
 
-    # Carry over previous run's artifacts as additional runtime files
-    if prev_artifact_dir:
+    # Carry over previous run's artifacts as additional runtime files.
+    # Disabled by default to avoid LLM short-circuiting a new run by reading
+    # last run's report.md. Opt in via DEEP_AGENT_CARRY_OVER_PREV_ARTIFACTS=true.
+    import os as _os
+    if prev_artifact_dir and _os.getenv(
+        "DEEP_AGENT_CARRY_OVER_PREV_ARTIFACTS", "false"
+    ).lower() in {"1", "true", "yes", "on"}:
         from pathlib import Path
         prev_dir = Path(prev_artifact_dir)
         if prev_dir.is_dir():
