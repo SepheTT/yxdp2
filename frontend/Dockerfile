@@ -3,7 +3,8 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 RUN apk add --no-cache libc6-compat
 COPY package.json package-lock.json* .npmrc* ./
-RUN npm ci --legacy-peer-deps --include=optional
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --legacy-peer-deps --include=optional
 
 # Stage 2: Build
 FROM node:20-alpine AS builder
