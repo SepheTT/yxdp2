@@ -410,7 +410,7 @@ def _get_settings_cached() -> Settings:
         sandbox_backend=os.getenv("SANDBOX_BACKEND", "docker").strip().lower(),
         sandbox_nsjail_strict=os.getenv("SANDBOX_NSJAIL_STRICT", "false").lower() in {"1", "true", "yes", "on"},
         sandbox_image=os.getenv("SANDBOX_IMAGE", "skill-runtime:latest").strip(),
-        sandbox_staged_dir=os.getenv("SANDBOX_STAGED_DIR", str(storage_root / "sandbox_staged")),
+        sandbox_staged_dir=os.getenv("SANDBOX_STAGED_DIR", "").strip() or str(storage_root / "sandbox_staged"),
         sandbox_timeout_seconds=int(os.getenv("SANDBOX_TIMEOUT_SECONDS", "120")),
         sandbox_host_storage_root=os.getenv("SANDBOX_HOST_STORAGE_ROOT", "").strip(),
         nsjail_bin=os.getenv("NSJAIL_BIN", "/usr/local/bin/nsjail").strip(),
