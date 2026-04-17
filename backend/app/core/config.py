@@ -136,6 +136,7 @@ class Settings:
     deep_agent_context_compression: bool  # stdout offload + sliding window trim
     deep_agent_tool_runtime_enabled: bool  # enable tool_runtime_v1 protocol
     deep_agent_tool_runtime_skill_allowlist: str  # comma-separated skill_id allowlist, empty = all
+    document_section_llm_classifier_enabled: bool  # opt-in LLM section detection for tool_runtime prewarm
     # Scheduler
     feature_scheduler: bool
     scheduler_max_tasks_per_user: int
@@ -401,6 +402,7 @@ def _get_settings_cached() -> Settings:
         deep_agent_context_compression=os.getenv("DEEP_AGENT_CONTEXT_COMPRESSION", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_skill_allowlist=os.getenv("DEEP_AGENT_TOOL_RUNTIME_SKILL_ALLOWLIST", "").strip(),
+        document_section_llm_classifier_enabled=os.getenv("DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
         feature_scheduler=os.getenv("FEATURE_SCHEDULER", "false").lower() in {"1", "true", "yes", "on"},
         scheduler_max_tasks_per_user=int(os.getenv("SCHEDULER_MAX_TASKS_PER_USER", "10")),
         scheduler_min_interval_seconds=int(os.getenv("SCHEDULER_MIN_INTERVAL_SECONDS", "300")),

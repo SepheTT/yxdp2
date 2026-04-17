@@ -95,6 +95,28 @@ def _is_blocked_legacy_scan_structure_command(command: str, version_meta: dict[s
     return bool(_LEGACY_SCAN_STRUCTURE_RE.search(normalized))
 
 
+def _is_blocked_direct_report_write(path: str, version_meta: dict[str, Any] | None) -> bool:
+    """Forbid the LLM from writing /output/report.md directly when prewarm is active.
+
+    When the document runtime is prewarmed, the platform owns report assembly:
+    it loads result_*.json, runs contract validation, and — only when publishable
+    — writes /output/report.md itself (see document_report_autofill branch).
+    If the LLM hand-writes /output/report.md, the autofill branch is skipped via
+    _output_has_report_artifact(), and contract validation never runs. This
+    guard removes that bypass.
+    """
+    if not _document_runtime_contract_active(version_meta):
+        return False
+    normalized = str(path or "").strip()
+    if not normalized:
+        return False
+    try:
+        resolved = str(PurePosixPath(normalized))
+    except (TypeError, ValueError):
+        return False
+    return resolved == "/output/report.md"
+
+
 def _runtime_file_display_name(file_meta: dict[str, Any]) -> str:
     legacy_name = str(file_meta.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
     return str(
@@ -219,11 +241,16 @@ def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Pat
     if not source:
         return None
     source_file, parsed_text = source
+    # Opt-in LLM section classifier — only the chat deep-agent prewarm
+    # path forwards classifier="llm" when DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED
+    # is on. LangGraph review workflow and other callers stay on "regex".
+    classifier_backend = "llm" if getattr(get_settings(), "document_section_llm_classifier_enabled", False) else "regex"
     scan_bundle = build_document_scan_bundle(
         parsed_text=parsed_text,
         section_schema=section_schema,
         facts_contract=facts_contract,
         source_file=source_file,
+        classifier=classifier_backend,
     )
     existing_registry = version_meta.get("rule_citation_registry") if isinstance(version_meta, dict) else None
     scanned_registry = build_rule_citation_registry_from_directory(input_dir)
@@ -295,6 +322,7 @@ def _build_document_runtime_prewarm(version_meta: dict[str, Any], input_dir: Pat
         "rule_citation_registry": rule_citation_registry,
         "work_files": work_files,
         "paths": [path for path, _content in work_files],
+        "classifier_backend": classifier_backend,
     }
 
 
@@ -311,6 +339,10 @@ def _load_document_result_files(session: Any) -> list[dict[str, Any]]:
         name = Path(rel_path).name
         if not name.startswith("result_") or not name.endswith(".json"):
             continue
+        # prewarm writes result_template_*.json as skeletons; those are NOT
+        # LLM-produced results. Skip to avoid feeding them to the validator.
+        if name.startswith("result_template_"):
+            continue
         runtime_path = f"/work/{rel_path}" if rel_path else f"/work/{name}"
         ok_read, payload = session.read_text_file(runtime_path, max_chars=256 * 1024, offset=0)
         if not ok_read:
@@ -320,6 +352,9 @@ def _load_document_result_files(session: Any) -> list[dict[str, Any]]:
         except (ValueError, TypeError):
             continue
         if isinstance(parsed, dict):
+            # Inject source filename so validator can do precise per-file
+            # attribution when the same checklist_category has multiple batches.
+            parsed.setdefault("_source_file", name)
             result_files.append(parsed)
     return result_files
 
@@ -332,6 +367,30 @@ def _output_has_report_artifact(session: Any) -> bool:
         entry.get("type") == "file" and Path(str(entry.get("path") or "")).name == "report.md"
         for entry in entries
     )
+
+
+def _format_contract_fatal_summary(fatal_errors: list[dict[str, Any]]) -> str:
+    """Render contract-validation errors as a short, actionable summary for LLMs.
+
+    Kept short (≤3 lines) so the DeepAgentError message stays readable in both
+    UI error toasts and LLM retry prompts. Caller still ships the full list via
+    ``partial_trace.fatal_errors`` for audit.
+    """
+    if not fatal_errors:
+        return ""
+    lines: list[str] = []
+    for item in fatal_errors[:3]:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "error").strip()
+        result_file = str(item.get("result_file") or "").strip()
+        message = str(item.get("message") or "").strip()
+        prefix = f"[{code}]" + (f" {result_file}" if result_file else "")
+        lines.append(f"{prefix}: {message}")
+    extra = len(fatal_errors) - 3
+    if extra > 0:
+        lines.append(f"...(+{extra} more errors)")
+    return " | ".join(lines)
 
 
 def _count_pptx_slides(path: Path) -> int | None:
@@ -1018,6 +1077,7 @@ def run_tool_runtime_agent(
                             ),
                             "batch_count": len(prewarm["scan_bundle"].get("batch_files") or []),
                             "rule_citation_count": len(prewarm.get("rule_citation_registry") or {}),
+                            "classifier_backend": prewarm.get("classifier_backend") or "regex",
                             "timestamp": utc_now_iso(),
                         }
                     )
@@ -1028,6 +1088,7 @@ def run_tool_runtime_agent(
                         payload={
                             "source_file": prewarm["source_file"],
                             "file_count": len(prewarm["paths"]),
+                            "classifier_backend": prewarm.get("classifier_backend") or "regex",
                         },
                     )
             prompt = _build_tool_runtime_prompt(
@@ -1316,7 +1377,19 @@ def run_tool_runtime_agent(
                             content_to_write = str(tool_args.get("content") or "")
                             overwrite = bool(tool_args.get("overwrite", True))
                             append_mode = bool(tool_args.get("append", False))
-                            if len(content_to_write) > _WRITE_FILE_MAX_CHARS:
+                            if _is_blocked_direct_report_write(path, version_meta):
+                                warnings.append("tool_runtime_direct_report_write_blocked")
+                                tool_payload = {
+                                    "ok": False,
+                                    "path": path,
+                                    "blocked": True,
+                                    "error": (
+                                        "平台预热文件已存在，/output/report.md 由系统自动校验并组装，"
+                                        "禁止直接写入。请只负责写完 /work/result_*.json，"
+                                        "系统会在契约校验通过后自动补全 /output/report.md。"
+                                    ),
+                                }
+                            elif len(content_to_write) > _WRITE_FILE_MAX_CHARS:
                                 tool_payload = {"ok": False, "path": path, "error": f"content too large (> {_WRITE_FILE_MAX_CHARS} chars)"}
                             else:
                                 if append_mode:
@@ -1560,14 +1633,17 @@ def run_tool_runtime_agent(
                         contract_validation = assembled.get("contract_validation") or {}
                         contract_error_count = len(contract_validation.get("errors") or [])
                         contract_warning_count = len(contract_validation.get("warnings") or [])
-                        ok, err = session.write_text_file(
-                            "/output/report.md",
-                            assembled["report_markdown"],
-                            append=False,
-                        )
-                        if ok:
-                            if contract_error_count > 0:
-                                warnings.append("tool_runtime_document_result_contract_invalid")
+                        publishable = bool(assembled.get("publishable"))
+                        fatal_errors = list(assembled.get("fatal_errors") or [])
+                        # Contract-validation errors are non-publishable: refuse
+                        # to write /output/report.md and fail the run so the LLM
+                        # (or operator) can re-process the missing sections
+                        # instead of silently shipping an incomplete report.
+                        if not publishable:
+                            summary = _format_contract_fatal_summary(fatal_errors)
+                            warnings.append(
+                                "tool_runtime_document_result_contract_invalid"
+                            )
                             trace_steps.append(
                                 {
                                     "step": tool_calls_executed + 1,
@@ -1576,6 +1652,46 @@ def run_tool_runtime_agent(
                                     "warning_count": len(assembled.get("warnings") or []),
                                     "contract_warning_count": contract_warning_count,
                                     "contract_error_count": contract_error_count,
+                                    "publishable": False,
+                                    "fatal_errors": fatal_errors[:20],
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            emit(
+                                "document_report_autofill_failed",
+                                "error",
+                                "契约校验失败，拒绝发布报告",
+                                detail=summary[:200],
+                                payload={
+                                    "result_file_count": len(result_files),
+                                    "contract_error_count": contract_error_count,
+                                    "reason": "contract_validation_failed",
+                                },
+                            )
+                            raise DeepAgentError(
+                                f"contract validation failed ({contract_error_count} error(s)); "
+                                f"/output/report.md NOT written. {summary}",
+                                partial_trace={
+                                    "steps": trace_steps,
+                                    "fatal_errors": fatal_errors,
+                                    "contract_validation": contract_validation,
+                                },
+                            )
+                        ok, err = session.write_text_file(
+                            "/output/report.md",
+                            assembled["report_markdown"],
+                            append=False,
+                        )
+                        if ok:
+                            trace_steps.append(
+                                {
+                                    "step": tool_calls_executed + 1,
+                                    "tool": "document_report_autofill",
+                                    "result_file_count": len(result_files),
+                                    "warning_count": len(assembled.get("warnings") or []),
+                                    "contract_warning_count": contract_warning_count,
+                                    "contract_error_count": contract_error_count,
+                                    "publishable": True,
                                     "timestamp": utc_now_iso(),
                                 }
                             )
@@ -1606,6 +1722,11 @@ def run_tool_runtime_agent(
                                 "自动补全报告失败",
                                 detail=(err or "")[:200],
                             )
+                    except DeepAgentError:
+                        # Contract-validation fatal (publishable=False) re-raises
+                        # to fail the run; don't let the generic handler below
+                        # swallow it.
+                        raise
                     except Exception as exc:
                         warnings.append("tool_runtime_document_report_assemble_failed")
                         trace_steps.append(

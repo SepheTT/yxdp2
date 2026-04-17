@@ -866,9 +866,19 @@ def assemble_document_report(
         report_template=report_template,
         patient_name=patient_name,
     )
+    # ``publishable`` / ``fatal_errors`` surface contract-validation failures
+    # to runtime callers without altering ``report_markdown``'s basic contract.
+    # A non-empty ``fatal_errors`` means the runtime MUST NOT publish the
+    # assembled Markdown — the run should fail with actionable detail so the
+    # LLM (or operator) can re-process the missing sections instead of silently
+    # shipping a 80% empty report.
+    fatal_errors = list(contract_validation.get("errors") or [])
+    publishable = not fatal_errors
     return {
         "merged_results": merged_results,
         "warnings": warnings,
         "contract_validation": contract_validation,
         "report_markdown": report_markdown,
+        "publishable": publishable,
+        "fatal_errors": fatal_errors,
     }

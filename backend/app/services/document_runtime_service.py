@@ -44,13 +44,26 @@ def build_document_scan_bundle(
     section_schema: dict[str, Any] | None = None,
     facts_contract: dict[str, Any] | None = None,
     source_file: str = "",
+    classifier: str = "regex",
 ) -> dict[str, Any]:
+    """Build the document scan bundle consumed by skill runtime prewarm.
+
+    ``classifier`` is an opt-in switch forwarded to ``scan_document_sections``:
+      - ``"regex"`` (default): existing keyword-based section detection
+      - ``"llm"``: LLM-driven classification with automatic fallback to
+        regex on failure (see ``scan_document_sections`` docstring).
+
+    Existing callers that do not pass ``classifier`` keep their current
+    behaviour. Only the chat deep-agent prewarm path opts into ``"llm"``;
+    the LangGraph review workflow stays on ``"regex"``.
+    """
     checklists_by_category = _build_checklists_by_category(facts_contract)
     scan_result = scan_document_sections(
         parsed_text=parsed_text,
         parsed_pages=parsed_pages,
         section_schema=section_schema,
         checklists_by_category=checklists_by_category,
+        classifier=classifier,
     )
 
     section_files: list[dict[str, Any]] = []
