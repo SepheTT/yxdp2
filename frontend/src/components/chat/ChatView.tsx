@@ -1199,44 +1199,46 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             ) : null}
           </div>
         ) : null}
+        {isComplete && isRunSkillFormatted ? (
+          <div className="border-t border-border-faint px-3 py-3">
+            {formattedOutputType === "markdown" ? (
+              <MarkdownRenderer content={formattedOutput ?? ""} />
+            ) : (
+              <p className="text-xs text-muted-foreground">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
+            )}
+            {resultWarnings.length > 0 ? (
+              <div className="mt-2 text-[11px] text-warning-fg">
+                {resultWarnings.map((w: string, i: number) => (
+                  <div key={i}>⚠ {w}</div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {isComplete && isRunSkillStoredHtml ? (
+          <div className="border-t border-border-faint px-3 py-3">
+            <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+              {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
+            </p>
+            {resultWarnings.length > 0 ? (
+              <div className="mt-2 text-[11px] text-warning-fg">
+                {resultWarnings.map((w: string, i: number) => (
+                  <div key={i}>⚠ {w}</div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
         <CollapsibleContent>
           <Separator />
           <div className="px-3 py-2 text-xs max-h-60 overflow-auto">
             {isComplete ? (
-              isRunSkillStoredHtml ? (
-                <div className="space-y-2">
-                  {progressEvents.length > 0 ? (
-                    <RunProgressList events={progressEvents} />
-                  ) : null}
-                  <p className="whitespace-pre-wrap text-muted-foreground">
-                    {storedHtmlArtifact?.summary || parsedResult?.output || "已生成 HTML artifact"}
-                  </p>
-                  {resultWarnings.length > 0 ? (
-                    <div className="text-[11px] text-warning-fg">
-                      {resultWarnings.map((w: string, i: number) => (
-                        <div key={i}>⚠ {w}</div>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              ) : isRunSkillFormatted ? (
-                <div className="space-y-2">
-                  {progressEvents.length > 0 ? (
-                    <RunProgressList events={progressEvents} />
-                  ) : null}
-                  {formattedOutputType === "markdown" ? (
-                    <MarkdownRenderer content={formattedOutput ?? ""} />
-                  ) : (
-                    <p className="text-muted-foreground">HTML 文档，共 {formattedOutput?.length ?? 0} 字符</p>
-                  )}
-                  {resultWarnings.length > 0 && (
-                    <div className="text-[11px] text-warning-fg">
-                      {resultWarnings.map((w: string, i: number) => (
-                        <div key={i}>⚠ {w}</div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              isRunSkillStoredHtml || isRunSkillFormatted ? (
+                progressEvents.length > 0 ? (
+                  <RunProgressList events={progressEvents} />
+                ) : (
+                  <span className="text-muted-foreground">无执行步骤记录</span>
+                )
               ) : parsedResult && Array.isArray(parsedResult.results) ? (
                 <KBSearchResults results={parsedResult.results} />
               ) : (
