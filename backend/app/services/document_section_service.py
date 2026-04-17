@@ -348,6 +348,44 @@ def build_section_batches(
     return batches
 
 
+def _scan_titles_with_classifier(
+    source_text: str,
+    resolved_schema: dict[str, Any],
+    classifier: str,
+) -> list[dict[str, Any]]:
+    """Dispatch to regex or LLM title classifier, falling back to regex on failure."""
+    import logging
+
+    _logger = logging.getLogger(__name__)
+
+    if classifier != "llm":
+        return scan_all_section_titles(source_text, section_schema=resolved_schema)
+
+    try:
+        from app.services.document_section_llm_classifier import (
+            LLMSectionClassifierError,
+            classify_sections_with_llm,
+        )
+
+        llm_titles = classify_sections_with_llm(
+            source_text, section_schema=resolved_schema
+        )
+        if llm_titles:
+            return llm_titles
+        _logger.info(
+            "llm_classifier returned no titles; falling back to regex"
+        )
+    except LLMSectionClassifierError as exc:
+        _logger.warning(
+            "llm_classifier failed (%s); falling back to regex", exc
+        )
+    except Exception:
+        _logger.exception(
+            "llm_classifier raised unexpectedly; falling back to regex"
+        )
+    return scan_all_section_titles(source_text, section_schema=resolved_schema)
+
+
 def scan_document_sections(
     *,
     parsed_text: str = "",
@@ -355,11 +393,23 @@ def scan_document_sections(
     section_schema: dict[str, Any] | None = None,
     preset_id: str = "inpatient_cn_base_v1",
     checklists_by_category: dict[str, Any] | None = None,
+    classifier: str = "regex",
 ) -> dict[str, Any]:
+    """Scan, split, batch, and attach-checklist for document sections.
+
+    ``classifier`` selects the title-identification backend:
+      - ``"regex"`` (default, existing behaviour): keyword finditer + dedupe
+        via ``scan_all_section_titles``.
+      - ``"llm"``: single-shot LLM classification via
+        ``document_section_llm_classifier.classify_sections_with_llm``.
+        Falls back to ``"regex"`` if the LLM call/parse fails or the LLM
+        returns zero items (so an opt-in deploy cannot regress existing
+        behaviour further than the baseline).
+    """
     resolved_schema = resolve_section_schema(section_schema, preset_id=preset_id)
     source_text = compose_paged_text(parsed_text=parsed_text, parsed_pages=parsed_pages)
     page_map = build_page_map(source_text)
-    titles = scan_all_section_titles(source_text, section_schema=resolved_schema)
+    titles = _scan_titles_with_classifier(source_text, resolved_schema, classifier)
     sections = split_document_sections(
         source_text,
         titles,

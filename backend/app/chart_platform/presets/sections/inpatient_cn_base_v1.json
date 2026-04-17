@@ -3,7 +3,7 @@
   "schema_name": "住院病历中文基础切分方案 V1",
   "dedupe_window_chars": 50,
   "short_section_merge_threshold_chars": 200,
-  "max_sections_per_batch": 3,
+  "max_sections_per_batch": 8,
   "batch_category_keys": {
     "病案首页": "binganshouye",
     "入院记录": "ruyuanjilu",

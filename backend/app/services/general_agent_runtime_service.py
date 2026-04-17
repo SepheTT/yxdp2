@@ -298,6 +298,10 @@ def _load_document_result_files(session: Any) -> list[dict[str, Any]]:
         name = Path(rel_path).name
         if not name.startswith("result_") or not name.endswith(".json"):
             continue
+        # prewarm writes result_template_*.json as skeletons; those are NOT
+        # LLM-produced results. Skip to avoid feeding them to the validator.
+        if name.startswith("result_template_"):
+            continue
         runtime_path = f"/work/{rel_path}" if rel_path else f"/work/{name}"
         ok_read, payload = session.read_text_file(runtime_path, max_chars=256 * 1024, offset=0)
         if not ok_read:
@@ -307,6 +311,9 @@ def _load_document_result_files(session: Any) -> list[dict[str, Any]]:
         except (ValueError, TypeError):
             continue
         if isinstance(parsed, dict):
+            # Inject source filename so validator can do precise per-file
+            # attribution when the same checklist_category has multiple batches.
+            parsed.setdefault("_source_file", name)
             result_files.append(parsed)
     return result_files
 
@@ -319,6 +326,29 @@ def _output_has_report_artifact(session: Any) -> bool:
         entry.get("type") == "file" and Path(str(entry.get("path") or "")).name == "report.md"
         for entry in entries
     )
+
+
+def _format_contract_fatal_summary(fatal_errors: list[dict[str, Any]]) -> str:
+    """Short actionable summary of contract-validation fatals for LLM retry prompts.
+
+    Kept to ≤3 lines so the DeepAgentError message stays readable. Full list is
+    still shipped via ``partial_trace.fatal_errors`` for audit.
+    """
+    if not fatal_errors:
+        return ""
+    lines: list[str] = []
+    for item in fatal_errors[:3]:
+        if not isinstance(item, dict):
+            continue
+        code = str(item.get("code") or "error").strip()
+        result_file = str(item.get("result_file") or "").strip()
+        message = str(item.get("message") or "").strip()
+        prefix = f"[{code}]" + (f" {result_file}" if result_file else "")
+        lines.append(f"{prefix}: {message}")
+    extra = len(fatal_errors) - 3
+    if extra > 0:
+        lines.append(f"...(+{extra} more errors)")
+    return " | ".join(lines)
 
 
 # ─── Context compression helpers ─────────────────────────────────────
@@ -1266,14 +1296,15 @@ def run_deep_agent(
                         contract_validation = assembled.get("contract_validation") or {}
                         contract_error_count = len(contract_validation.get("errors") or [])
                         contract_warning_count = len(contract_validation.get("warnings") or [])
-                        ok, err = session.write_text_file(
-                            "/output/report.md",
-                            assembled["report_markdown"],
-                            append=False,
-                        )
-                        if ok:
-                            if contract_error_count > 0:
-                                warnings.append("document_result_contract_invalid")
+                        publishable = bool(assembled.get("publishable"))
+                        fatal_errors = list(assembled.get("fatal_errors") or [])
+                        # Refuse to publish /output/report.md when contract
+                        # validation produced fatal errors — run must fail so
+                        # the missing sections surface instead of a silent
+                        # partial report.
+                        if not publishable:
+                            summary = _format_contract_fatal_summary(fatal_errors)
+                            warnings.append("document_result_contract_invalid")
                             trace_steps.append(
                                 {
                                     "step": iteration + 1,
@@ -1282,6 +1313,44 @@ def run_deep_agent(
                                     "warning_count": len(assembled.get("warnings") or []),
                                     "contract_warning_count": contract_warning_count,
                                     "contract_error_count": contract_error_count,
+                                    "publishable": False,
+                                    "fatal_errors": fatal_errors[:20],
+                                    "timestamp": utc_now_iso(),
+                                }
+                            )
+                            _emit_progress(
+                                event_type="document_report_autofill_failed",
+                                label="契约校验失败，拒绝发布报告",
+                                payload={
+                                    "result_file_count": len(result_files),
+                                    "contract_error_count": contract_error_count,
+                                    "reason": "contract_validation_failed",
+                                },
+                            )
+                            raise DeepAgentError(
+                                f"contract validation failed ({contract_error_count} error(s)); "
+                                f"/output/report.md NOT written. {summary}",
+                                partial_trace={
+                                    "steps": trace_steps,
+                                    "fatal_errors": fatal_errors,
+                                    "contract_validation": contract_validation,
+                                },
+                            )
+                        ok, err = session.write_text_file(
+                            "/output/report.md",
+                            assembled["report_markdown"],
+                            append=False,
+                        )
+                        if ok:
+                            trace_steps.append(
+                                {
+                                    "step": iteration + 1,
+                                    "tool": "document_report_autofill",
+                                    "result_file_count": len(result_files),
+                                    "warning_count": len(assembled.get("warnings") or []),
+                                    "contract_warning_count": contract_warning_count,
+                                    "contract_error_count": contract_error_count,
+                                    "publishable": True,
                                     "timestamp": utc_now_iso(),
                                 }
                             )
@@ -1305,6 +1374,9 @@ def run_deep_agent(
                                     "timestamp": utc_now_iso(),
                                 }
                             )
+                    except DeepAgentError:
+                        # Publishable=False: propagate so the run is marked failed.
+                        raise
                     except Exception as exc:
                         warnings.append("document_report_autofill_failed")
                         trace_steps.append(

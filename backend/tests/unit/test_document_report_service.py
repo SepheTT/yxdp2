@@ -351,9 +351,200 @@ class DocumentReportServiceTests(unittest.TestCase):
         )
         report = assembled["report_markdown"]
 
+        # Service still renders report_markdown (so downstream adapters keep a
+        # stable contract), BUT publishable=False + fatal_errors populated so
+        # runtime callers know NOT to ship the Markdown to /output/report.md.
         self.assertGreater(len(assembled["contract_validation"]["errors"]), 0)
+        self.assertFalse(assembled["publishable"])
+        self.assertGreater(len(assembled["fatal_errors"]), 0)
         self.assertIn("以下结果契约校验失败", report)
         self.assertIn("total=1，期望 2", report)
+
+    def test_assemble_report_is_publishable_when_contract_passes(self) -> None:
+        """publishable=True when validate_document_result_contract returns no errors."""
+        scan_bundle = {
+            "scan_summary": {
+                "source_file": "ok.parsed.txt",
+                "sections_found": 1,
+                "sections": [
+                    {
+                        "index": 0,
+                        "section_type": "病案首页",
+                        "instance_name": "病案首页",
+                        "pages": [1],
+                        "evidence": "",
+                    }
+                ],
+                "not_identified_in_file": [],
+            },
+            "section_files": [
+                {
+                    "index": 0,
+                    "section_type": "病案首页",
+                    "instance_name": "病案首页",
+                    "pages": [1],
+                    "char_count": 20,
+                    "text": "病案首页……",
+                    "checklist": {
+                        "items": [
+                            {"id": "CF-01", "field": "姓名", "severity": "严重缺陷"},
+                        ],
+                    },
+                }
+            ],
+            "batch_files": [
+                {
+                    "batch_file": "batch_binganshouye.json",
+                    "checklist_category": "病案首页",
+                    "sections": [
+                        {
+                            "section_index": 0,
+                            "instance_name": "病案首页",
+                            "pages": [1],
+                            "char_count": 20,
+                            "text": "病案首页……",
+                        }
+                    ],
+                    "checklist": {
+                        "items": [
+                            {"id": "CF-01", "field": "姓名", "severity": "严重缺陷"},
+                        ],
+                    },
+                }
+            ],
+            "contract_summary": {
+                "contract_id": "chart_qc_inpatient_v1",
+                "section_result_contract": {
+                    "required_keys": ["section_index", "instance_name", "total", "pass_ids", "na_ids", "fails"],
+                    "fail_item_keys": ["id", "evidence", "detail"],
+                    "evidence_max_chars": 120,
+                    "detail_max_chars": 120,
+                },
+                "expected_result_files": [
+                    {
+                        "result_file": "result_binganshouye.json",
+                        "batch_file": "batch_binganshouye.json",
+                        "checklist_category": "病案首页",
+                    }
+                ],
+            },
+        }
+        result_files = [
+            {
+                "_source_file": "result_binganshouye.json",
+                "checklist_category": "病案首页",
+                "section_results": [
+                    {
+                        "section_index": 0,
+                        "instance_name": "病案首页",
+                        "total": 1,
+                        "pass_ids": ["CF-01"],
+                        "na_ids": [],
+                        "fails": [],
+                    }
+                ],
+            }
+        ]
+        assembled = assemble_document_report(
+            scan_bundle=scan_bundle,
+            result_files=result_files,
+            report_template=self.template,
+            citation_registry=self.citation_registry,
+        )
+        self.assertEqual(assembled["contract_validation"]["errors"], [])
+        self.assertTrue(assembled["publishable"])
+        self.assertEqual(assembled["fatal_errors"], [])
+
+    def test_contract_validation_uses_source_file_for_multi_batch_attribution(self) -> None:
+        """Same checklist_category split across multiple batches must be routed by _source_file.
+
+        Regression guard: before _source_file injection, both result files in a
+        multi-batch category mapped to the first expected_result_file, which
+        produced false ``duplicate_result_file`` on batch 1 and
+        ``missing_result_file`` on batch 2.
+        """
+        scan_bundle = {
+            "scan_summary": {
+                "source_file": "multi.parsed.txt",
+                "sections_found": 2,
+                "sections": [],
+                "not_identified_in_file": [],
+            },
+            "section_files": [],
+            "batch_files": [
+                {
+                    "batch_file": "batch_jianchabaogao_1.json",
+                    "checklist_category": "检查检验报告",
+                    "sections": [{"section_index": 0, "instance_name": "检验 A"}],
+                    "checklist": {"items": [{"id": "ER-01"}]},
+                },
+                {
+                    "batch_file": "batch_jianchabaogao_2.json",
+                    "checklist_category": "检查检验报告",
+                    "sections": [{"section_index": 1, "instance_name": "检验 B"}],
+                    "checklist": {"items": [{"id": "ER-01"}]},
+                },
+            ],
+            "contract_summary": {
+                "contract_id": "chart_qc_inpatient_v1",
+                "section_result_contract": {
+                    "required_keys": ["section_index", "instance_name", "total", "pass_ids", "na_ids", "fails"],
+                    "fail_item_keys": ["id", "evidence", "detail"],
+                    "evidence_max_chars": 120,
+                    "detail_max_chars": 120,
+                },
+                "expected_result_files": [
+                    {
+                        "result_file": "result_jianchabaogao_1.json",
+                        "batch_file": "batch_jianchabaogao_1.json",
+                        "checklist_category": "检查检验报告",
+                    },
+                    {
+                        "result_file": "result_jianchabaogao_2.json",
+                        "batch_file": "batch_jianchabaogao_2.json",
+                        "checklist_category": "检查检验报告",
+                    },
+                ],
+            },
+        }
+        result_files = [
+            {
+                "_source_file": "result_jianchabaogao_1.json",
+                "checklist_category": "检查检验报告",
+                "section_results": [
+                    {
+                        "section_index": 0,
+                        "instance_name": "检验 A",
+                        "total": 1,
+                        "pass_ids": ["ER-01"],
+                        "na_ids": [],
+                        "fails": [],
+                    }
+                ],
+            },
+            {
+                "_source_file": "result_jianchabaogao_2.json",
+                "checklist_category": "检查检验报告",
+                "section_results": [
+                    {
+                        "section_index": 1,
+                        "instance_name": "检验 B",
+                        "total": 1,
+                        "pass_ids": ["ER-01"],
+                        "na_ids": [],
+                        "fails": [],
+                    }
+                ],
+            },
+        ]
+        validation = validate_document_result_contract(
+            scan_bundle=scan_bundle, result_files=result_files
+        )
+        codes = {item["code"] for item in validation["errors"]}
+        self.assertNotIn("duplicate_result_file", codes)
+        self.assertNotIn("missing_result_file", codes)
+        # Each expected_result_file must have been resolved to a distinct result.
+        self.assertEqual(len(validation["errors"]), 0)
 
     def test_high_confidence_field_hint_mismatch_surfaces_warning(self) -> None:
         scan_bundle = {

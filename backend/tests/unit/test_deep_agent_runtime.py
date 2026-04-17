@@ -1614,6 +1614,156 @@ class TestToolRuntimeRunner(unittest.TestCase):
     @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
     @patch("app.services.general_task_service._call_llm_with_tools")
     @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_blocks_direct_report_write_when_prewarmed(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        """LLM must not write /output/report.md directly — platform owns report assembly.
+
+        Without this guard, a hand-written /output/report.md makes
+        _output_has_report_artifact() True, which causes the autofill branch
+        to skip contract validation entirely — a silent bypass of Phase 3.
+        """
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-report",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {"path": "/output/report.md", "content": "# faked report"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-direct-report-write-block",
+                system_prompt="system",
+                user_input="请检查病历质控结果",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                version_meta={
+                    "bundle_root_path": "/bundle",
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                },
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertIn("tool_runtime_direct_report_write_blocked", result["warnings"])
+        # The faked content must NOT have been written to sandbox.
+        self.assertNotIn("/output/report.md", fake_session.files)
+        # The next LLM turn sees the blocked message as a tool_result —
+        # guides it toward the correct /work/result_*.json path.
+        tool_message = mock_call_llm.call_args_list[1].args[0][-1]
+        self.assertIn("禁止直接写入", tool_message["content"])
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_allows_direct_report_write_when_not_prewarmed(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        """When prewarm is not active (no contract_summary), LLM-written report.md is allowed.
+
+        Keeps the guard narrow: we only forbid bypass of the platform autofill
+        path; skills without document_runtime contract still own their output.
+        """
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession()
+            mock_create_session.return_value = fake_session
+            mock_call_llm.side_effect = [
+                {
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call-write-generic-report",
+                            "function": {
+                                "name": "write_file",
+                                "arguments": json.dumps(
+                                    {"path": "/output/report.md", "content": "# ok"}
+                                ),
+                            },
+                        }
+                    ],
+                },
+                {"content": "done", "tool_calls": []},
+            ]
+
+            result = run_tool_runtime_agent(
+                run_id="run-non-prewarm-report-write",
+                system_prompt="system",
+                user_input="请给我一份报告",
+                bound_files=[],
+                agent_policy={"max_steps": 4},
+                # No capability_type / applicable_review_type → prewarm inactive.
+                version_meta={"bundle_root_path": "/bundle"},
+            )
+
+        self.assertEqual(result["output"], "done")
+        self.assertNotIn("tool_runtime_direct_report_write_blocked", result["warnings"])
+        self.assertIn("/output/report.md", fake_session.files)
+        self.assertEqual(fake_session.files["/output/report.md"], "# ok")
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
     def test_tool_runtime_auto_assembles_report_from_result_files(
         self,
         mock_settings,
@@ -1660,11 +1810,10 @@ class TestToolRuntimeRunner(unittest.TestCase):
                 return_value={
                     "merged_results": [],
                     "warnings": [],
-                    "contract_validation": {
-                        "errors": [{"code": "missing_result_file", "message": "缺少必需结果文件"}],
-                        "warnings": [],
-                    },
+                    "contract_validation": {"errors": [], "warnings": []},
                     "report_markdown": "# 住院病历质控审核报告\n\nsample.parsed.txt\n",
+                    "publishable": True,
+                    "fatal_errors": [],
                 },
             ):
                 result = run_tool_runtime_agent(
@@ -1684,10 +1833,92 @@ class TestToolRuntimeRunner(unittest.TestCase):
         self.assertIn("/output/report.md", fake_session.files)
         self.assertIn("质控审核报告", fake_session.files["/output/report.md"])
         self.assertIn("sample.parsed.txt", fake_session.files["/output/report.md"])
-        self.assertIn("tool_runtime_document_result_contract_invalid", result["warnings"])
         autofill_step = next(item for item in result["trace"]["steps"] if item.get("tool") == "document_report_autofill")
-        self.assertEqual(autofill_step["contract_error_count"], 1)
+        self.assertTrue(autofill_step.get("publishable"))
+        self.assertEqual(autofill_step["contract_error_count"], 0)
         self.assertTrue(any(item["name"] == "report.md" for item in result["artifacts"]))
+
+    @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
+    @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
+    @patch("app.services.deep_agent_tool_runtime_service.stage_input_files")
+    @patch("app.services.sandbox_backend_adapter.create_sandbox_session")
+    @patch("app.services.general_task_service._call_llm_with_tools")
+    @patch("app.services.deep_agent_tool_runtime_service.get_settings")
+    def test_tool_runtime_fails_when_contract_validation_has_fatal_errors(
+        self,
+        mock_settings,
+        mock_call_llm,
+        mock_create_session,
+        mock_stage_input,
+        mock_cleanup,
+        mock_persist,
+    ):
+        """publishable=False MUST propagate DeepAgentError and suppress /output/report.md."""
+        from app.services.deep_agent_tool_runtime_service import run_tool_runtime_agent
+        from app.services.general_agent_runtime_service import DeepAgentError
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            staged_root = Path(tmpdir)
+            input_dir = staged_root / "input"
+            input_dir.mkdir()
+            (input_dir / "sample.parsed.txt").write_text(
+                "<<<PAGE 1>>>\n入院记录\n主诉：发热 3 天。\n",
+                encoding="utf-8",
+            )
+            mock_settings.return_value = SimpleNamespace(
+                sandbox_image="skill-runtime:latest",
+                sandbox_timeout_seconds=120,
+                storage_root=str(staged_root),
+                sandbox_staged_dir=staged_root,
+            )
+            mock_stage_input.return_value = input_dir
+
+            fake_session = _FakeToolRuntimeSession(
+                files={
+                    "/work/result_ruyuanjilu.json": json.dumps(
+                        {"section_type": "入院记录", "items": []},
+                        ensure_ascii=False,
+                    )
+                }
+            )
+            mock_create_session.return_value = fake_session
+            mock_call_llm.return_value = {"content": "done", "tool_calls": []}
+
+            fatal_error_item = {
+                "code": "section_count_mismatch",
+                "result_file": "result_ruyuanjilu.json",
+                "message": "`result_ruyuanjilu.json` 包含 1 个 section_result，期望 2 个。",
+            }
+            with patch(
+                "app.services.deep_agent_tool_runtime_service.assemble_document_report",
+                return_value={
+                    "merged_results": [],
+                    "warnings": [],
+                    "contract_validation": {"errors": [fatal_error_item], "warnings": []},
+                    "report_markdown": "# partial",
+                    "publishable": False,
+                    "fatal_errors": [fatal_error_item],
+                },
+            ):
+                with self.assertRaises(DeepAgentError) as cm:
+                    run_tool_runtime_agent(
+                        run_id="run-contract-fatal",
+                        system_prompt="system",
+                        user_input="请检查病历质控结果",
+                        bound_files=[],
+                        agent_policy={"max_steps": 4},
+                        version_meta={
+                            "bundle_root_path": "/bundle",
+                            "capability_type": "chart_qc",
+                            "applicable_review_type": "chart_qc_case_review",
+                        },
+                    )
+
+        self.assertIn("contract validation failed", str(cm.exception))
+        self.assertIn("/output/report.md NOT written", str(cm.exception))
+        self.assertNotIn("/output/report.md", fake_session.files)
+        # partial_trace surfaces the fatal_errors for audit / retry hinting.
+        self.assertEqual(cm.exception.partial_trace["fatal_errors"], [fatal_error_item])
 
     @patch("app.services.deep_agent_tool_runtime_service._persist_artifacts", side_effect=lambda run_id, output_dir, artifacts: artifacts)
     @patch("app.services.deep_agent_tool_runtime_service.cleanup_staged_dir")
@@ -4751,11 +4982,10 @@ class TestCodeBlockDocumentRuntimeBridge(unittest.TestCase):
                      return_value={
                          "merged_results": [],
                          "warnings": [],
-                         "contract_validation": {
-                             "errors": [{"code": "missing_result_file", "message": "缺少必需结果文件"}],
-                             "warnings": [],
-                         },
+                         "contract_validation": {"errors": [], "warnings": []},
                          "report_markdown": "# 住院病历质控审核报告\n",
+                         "publishable": True,
+                         "fatal_errors": [],
                      },
                  ):
                 result = run_deep_agent(
@@ -4773,9 +5003,9 @@ class TestCodeBlockDocumentRuntimeBridge(unittest.TestCase):
         self.assertEqual(result["output"], "最终结果")
         self.assertIn("/output/report.md", fake_session.files)
         self.assertIn("质控审核报告", fake_session.files["/output/report.md"])
-        self.assertIn("document_result_contract_invalid", result["warnings"])
         autofill_step = next(item for item in result["trace"]["steps"] if item.get("tool") == "document_report_autofill")
-        self.assertEqual(autofill_step["contract_error_count"], 1)
+        self.assertTrue(autofill_step.get("publishable"))
+        self.assertEqual(autofill_step["contract_error_count"], 0)
         self.assertTrue(any(item["name"] == "report.md" for item in result["artifacts"]))
 
 

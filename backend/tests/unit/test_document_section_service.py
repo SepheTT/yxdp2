@@ -37,7 +37,7 @@ def _read_fixture(name: str) -> str:
 
 
 def _legacy_batches(sections: list[dict[str, Any]], checklists: dict[str, Any]) -> list[dict[str, Any]]:
-    max_sections_per_batch = 3
+    max_sections_per_batch = 8
     category_pinyin = {
         "病案首页": "binganshouye",
         "入院记录": "ruyuanjilu",
@@ -152,7 +152,7 @@ class DocumentSectionServiceTests(unittest.TestCase):
         self.assertEqual(self.schema["schema_id"], "inpatient_cn_base_v1")
         self.assertEqual(self.schema["dedupe_window_chars"], 50)
         self.assertEqual(self.schema["short_section_merge_threshold_chars"], 200)
-        self.assertEqual(self.schema["max_sections_per_batch"], 3)
+        self.assertEqual(self.schema["max_sections_per_batch"], 8)
         self.assertTrue(any(item["section_type"] == "病案首页" for item in self.schema["sections"]))
 
     def test_sample_record_a_matches_legacy_core_outputs(self) -> None:
@@ -260,12 +260,12 @@ class DocumentSectionServiceTests(unittest.TestCase):
         self.assertEqual(len(sections), 1)
 
     def test_batch_split_matches_legacy_behavior_for_multi_report_sample(self) -> None:
+        # Produce enough sections to force multi-batch split under the current
+        # max_sections_per_batch (=8). 10 reports → 2 batches.
         report_body = "报告内容完整，包含患者姓名、住院号、报告时间、审核签名以及临床提示。" * 8
-        text = (
-            f"<<<PAGE 1>>>\n检查报告\n报告一。{report_body}\n"
-            f"<<<PAGE 2>>>\n检查报告\n报告二。{report_body}\n"
-            f"<<<PAGE 3>>>\n检查报告\n报告三。{report_body}\n"
-            f"<<<PAGE 4>>>\n检查报告\n报告四。{report_body}\n"
+        text = "".join(
+            f"<<<PAGE {i}>>>\n检查报告\n报告{i}。{report_body}\n"
+            for i in range(1, 11)
         )
         page_map = self.legacy.build_page_map(text)
         legacy_titles = self.legacy.scan_all_titles(text)
