@@ -1,8 +1,17 @@
-FROM python:3.11-slim AS base
+# Stage 1: Install dependencies
+FROM python:3.11-slim AS deps
 
-# Docker CLI is needed for deep_agent sandbox execution.
-# Priority 1: deploy.sh copies the host binary to docker-cli-bin (no network).
-# Priority 2: download from Aliyun mirror (China-friendly).
+WORKDIR /deps
+COPY pyproject.toml ./
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -c "import tomllib; \
+deps = tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']; \
+open('/tmp/requirements.txt','w').write('\n'.join(deps))" && \
+    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    --trusted-host pypi.tuna.tsinghua.edu.cn \
+    -r /tmp/requirements.txt
+
+# Docker CLI: prefer host binary, fallback to Aliyun mirror
 ARG TARGETARCH
 COPY docker-cli-bin* /tmp/
 RUN if [ -f /tmp/docker-cli-bin ]; then \
@@ -26,14 +35,15 @@ RUN if [ -f /tmp/docker-cli-bin ]; then \
     fi && \
     chmod +x /usr/local/bin/docker
 
+# Stage 2: Final image — clean /app with only source code, no build artifacts
+FROM python:3.11-slim
+
+# Copy installed packages and binaries from deps stage
+COPY --from=deps /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
+COPY --from=deps /usr/local/bin /usr/local/bin
+
 WORKDIR /app
-
-COPY pyproject.toml ./
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn .
-
 COPY . .
 
 EXPOSE 8000
-
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
