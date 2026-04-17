@@ -1,4 +1,6 @@
 .git
+.env
+.env.*
 .venv
 .venv_old_39
 __pycache__

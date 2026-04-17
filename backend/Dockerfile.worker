@@ -1,20 +1,24 @@
 FROM python:3.11-slim
 
-# Use Tsinghua mirror for apt (trixie / Debian 13)
-RUN echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free non-free-firmware" > /etc/apt/sources.list && \
-    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list && \
-    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security trixie-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list
-
-# Install Java 11 for OpenDataLoader (JVM-based PDF parser)
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends openjdk-21-jre-headless && \
+# Use Tsinghua mirror for apt (trixie / Debian 13) and install a JVM runtime
+# for OpenDataLoader. Fall back to the distro default JRE if the pinned
+# package name is unavailable in the current mirror snapshot.
+RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/tuna.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
+    echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian-security trixie-security main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
+    apt-get update && \
+    if ! apt-get install -y --no-install-recommends openjdk-21-jre-headless; then \
+      apt-get install -y --no-install-recommends default-jre-headless; \
+    fi && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn . && \
-    pip install --no-cache-dir -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn opendataloader-pdf
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn . && \
+    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn opendataloader-pdf
 
 COPY . .
 

@@ -9,9 +9,7 @@ import asyncio
 from contextlib import suppress
 import logging
 from typing import Any
-from urllib.parse import urlparse
 
-from arq.connections import RedisSettings
 from arq.constants import default_queue_name
 
 try:  # Optional metrics backend with log fallback.
@@ -36,6 +34,7 @@ from app.services.review_service import (
     claim_review_run_for_execution,
     janitor_cleanup_stale_review_runs,
 )
+from app.services.sandbox_arq_utils import get_arq_redis_settings
 
 logger = logging.getLogger(__name__)
 
@@ -334,11 +333,9 @@ class WorkerSettings:
     """
 
     functions = [run_review_workflow, index_kb_document]
-    _parsed_url = urlparse(get_settings().redis_url)
-    redis_settings = RedisSettings(
-        host=_parsed_url.hostname or "127.0.0.1",
-        port=_parsed_url.port or 6379,
-    )
+    # Use the shared parser so prod Redis URLs with passwords / DB index / TLS
+    # are handled exactly the same way as other ARQ workers.
+    redis_settings = get_arq_redis_settings()
     max_jobs = 4
     # Keep the health key fresh enough that ingest fallback can treat it as
     # near-real-time worker liveness instead of a stale hourly heartbeat.

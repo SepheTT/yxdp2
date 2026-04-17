@@ -1,0 +1,364 @@
+name: medai-os-prod
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-production}
+  STORAGE_ROOT: /data/storage
+  RETRIEVAL_STACK: ${RETRIEVAL_STACK:-pg_qdrant}
+  RETRIEVAL_STRICT: ${RETRIEVAL_STRICT:-true}
+  PG_DSN: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/pharmacy_review
+  PG_SCHEMA: ${PG_SCHEMA:-public}
+  PG_TIMEOUT_SECONDS: ${PG_TIMEOUT_SECONDS:-5}
+  VECTOR_BACKEND: qdrant
+  QDRANT_URL: http://qdrant:6333
+  QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-pharmacy_review_chunks}
+  QDRANT_TIMEOUT_SECONDS: ${QDRANT_TIMEOUT_SECONDS:-10}
+  LLM_ENABLED: ${LLM_ENABLED:-true}
+  LLM_MOCK_MODE: ${LLM_MOCK_MODE:-false}
+  LLM_API_BASE: ${LLM_API_BASE:-}
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_MODEL_NAME: ${LLM_MODEL_NAME:-kimi-k2.5}
+  LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.1}
+  LLM_TOP_P: ${LLM_TOP_P:-0.9}
+  LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2000}
+  LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-90}
+  LLM_REASONING_SPLIT: ${LLM_REASONING_SPLIT:-true}
+  LLM_ENABLE_THINKING: ${LLM_ENABLE_THINKING:-false}
+  LLM_TASK_MODEL_OVERRIDES_JSON: ${LLM_TASK_MODEL_OVERRIDES_JSON:-}
+  EMBEDDING_API_BASE: ${EMBEDDING_API_BASE:-}
+  EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+  EMBEDDING_MODEL_NAME: ${EMBEDDING_MODEL_NAME:-bge-m3}
+  EMBEDDING_DIM: ${EMBEDDING_DIM:-1024}
+  EMBEDDING_TIMEOUT_SECONDS: ${EMBEDDING_TIMEOUT_SECONDS:-30}
+  RERANKER_ENABLED: ${RERANKER_ENABLED:-true}
+  RERANKER_MODEL_NAME: ${RERANKER_MODEL_NAME:-BAAI/bge-reranker-v2-m3}
+  EVIDENCE_RERANK_STRATEGY: ${EVIDENCE_RERANK_STRATEGY:-hybrid}
+  EVIDENCE_RERANK_TOP_K: ${EVIDENCE_RERANK_TOP_K:-8}
+  EVIDENCE_RERANK_LLM_FALLBACK_ENABLED: ${EVIDENCE_RERANK_LLM_FALLBACK_ENABLED:-true}
+  GUARDRAILS_ENABLED: ${GUARDRAILS_ENABLED:-true}
+  STRICT_EVIDENCE_GATE: ${STRICT_EVIDENCE_GATE:-true}
+  COVERAGE_RECOVERY_MODE: ${COVERAGE_RECOVERY_MODE:-insufficient_only}
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  LANGFUSE_ENABLED: ${LANGFUSE_ENABLED:-false}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+  PG_POOL_MIN_SIZE: ${PG_POOL_MIN_SIZE:-2}
+  PG_POOL_MAX_SIZE: ${PG_POOL_MAX_SIZE:-10}
+  CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
+  DEBUG_OVERRIDE_TOKEN: ${DEBUG_OVERRIDE_TOKEN:-}
+  FEATURE_SKILL_PROFILE_ROUTER: ${FEATURE_SKILL_PROFILE_ROUTER:-false}
+  FEATURE_GENERAL_ENGINE: ${FEATURE_GENERAL_ENGINE:-false}
+  FEATURE_LINEARRAG: ${FEATURE_LINEARRAG:-false}
+  FEATURE_KB_FLEX_BINDING: ${FEATURE_KB_FLEX_BINDING:-true}
+  FEATURE_SKILL_MARKET: ${FEATURE_SKILL_MARKET:-false}
+  ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+  SKILL_MARKET_GITHUB_SOURCES: ${SKILL_MARKET_GITHUB_SOURCES:-}
+  GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+  FEATURE_SKILL_STUDIO: ${FEATURE_SKILL_STUDIO:-false}
+  STUDIO_TOKEN_SECRET: ${STUDIO_TOKEN_SECRET:-}
+  STUDIO_FILE_LIMIT: ${STUDIO_FILE_LIMIT:-false}
+  STUDIO_FILE_ROLE_GATE: ${STUDIO_FILE_ROLE_GATE:-false}
+  STUDIO_MAX_FILES: ${STUDIO_MAX_FILES:-8}
+  STUDIO_EVAL_SKILL_ENABLED: ${STUDIO_EVAL_SKILL_ENABLED:-true}
+  FEATURE_MCP: ${FEATURE_MCP:-false}
+  MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
+  MCP_TIMESTAMP_TOLERANCE_SEC: ${MCP_TIMESTAMP_TOLERANCE_SEC:-300}
+  NANOBOT_CONTAINER_NAME: ${NANOBOT_CONTAINER_NAME:-medai-nanobot}
+  NANOBOT_CONFIG_DIR: /app/nanobot_config
+  IM_REPORT_STRICT_MODE: ${IM_REPORT_STRICT_MODE:-true}
+  FEATURE_CHAT: ${FEATURE_CHAT:-false}
+  FEATURE_CHAT_ARTIFACTS: ${FEATURE_CHAT_ARTIFACTS:-true}
+  CHAT_ORCHESTRATION_V2: ${CHAT_ORCHESTRATION_V2:-true}
+  CHAT_MAX_HISTORY_MESSAGES: ${CHAT_MAX_HISTORY_MESSAGES:-20}
+  CHAT_MAX_TOOL_ROUNDS: ${CHAT_MAX_TOOL_ROUNDS:-5}
+  CHAT_STREAM_TIMEOUT_SECONDS: ${CHAT_STREAM_TIMEOUT_SECONDS:-120}
+  CHAT_AVAILABLE_MODELS: ${CHAT_AVAILABLE_MODELS:-}
+  DEEP_AGENT_PLANNING: ${DEEP_AGENT_PLANNING:-true}
+  DEEP_AGENT_CONTEXT_COMPRESSION: ${DEEP_AGENT_CONTEXT_COMPRESSION:-true}
+  DEEP_AGENT_TOOL_RUNTIME_ENABLED: ${DEEP_AGENT_TOOL_RUNTIME_ENABLED:-true}
+  DEEP_AGENT_TOOL_RUNTIME_SKILL_ALLOWLIST: ${DEEP_AGENT_TOOL_RUNTIME_SKILL_ALLOWLIST:-}
+  FEATURE_SCHEDULER: ${FEATURE_SCHEDULER:-false}
+  SCHEDULER_MAX_TASKS_PER_USER: ${SCHEDULER_MAX_TASKS_PER_USER:-10}
+  SCHEDULER_MIN_INTERVAL_SECONDS: ${SCHEDULER_MIN_INTERVAL_SECONDS:-300}
+  FEATURE_LINEARRAG_GENERAL: ${FEATURE_LINEARRAG_GENERAL:-false}
+  LINEARRAG_GENERAL_MODE: ${LINEARRAG_GENERAL_MODE:-off}
+  LINEARRAG_GENERAL_SKILL_ALLOWLIST: ${LINEARRAG_GENERAL_SKILL_ALLOWLIST:-}
+  SANDBOX_BACKEND: ${SANDBOX_BACKEND:-docker}
+  SANDBOX_IMAGE: ${SANDBOX_IMAGE:-skill-runtime:latest}
+  SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-120}
+  SANDBOX_HOST_STORAGE_ROOT: ${SANDBOX_HOST_STORAGE_ROOT}
+  SANDBOX_STAGED_DIR: ${SANDBOX_STAGED_DIR:-}
+  SANDBOX_NSJAIL_STRICT: ${SANDBOX_NSJAIL_STRICT:-false}
+  SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
+  NSJAIL_BIN: ${NSJAIL_BIN:-/usr/local/bin/nsjail}
+  NSJAIL_CFG: ${NSJAIL_CFG:-/etc/nsjail/skill-sandbox.cfg}
+  PDF_ENGINE_ROUTER_ENABLED: ${PDF_ENGINE_ROUTER_ENABLED:-}
+  KB_PDF_ENGINE_ROUTER_ENABLED: ${KB_PDF_ENGINE_ROUTER_ENABLED:-true}
+  PDF_PARSE_ENGINE_DEFAULT: ${PDF_PARSE_ENGINE_DEFAULT:-legacy}
+  ODL_FORCE_OCR: ${ODL_FORCE_OCR:-true}
+  ODL_OCR_LANG: ${ODL_OCR_LANG:-zh,en}
+  VLM_OCR_ENABLED: ${VLM_OCR_ENABLED:-false}
+  VLM_OCR_API_BASE: ${VLM_OCR_API_BASE:-https://open.bigmodel.cn/api/paas/v4}
+  VLM_OCR_API_KEY: ${VLM_OCR_API_KEY:-}
+  VLM_OCR_MODEL: ${VLM_OCR_MODEL:-glm-ocr}
+  VLM_OCR_MAX_PAGES: ${VLM_OCR_MAX_PAGES:-100}
+  VLM_OCR_TIMEOUT_SECONDS: ${VLM_OCR_TIMEOUT_SECONDS:-180}
+  FILE_RESOLVER_MODE: ${FILE_RESOLVER_MODE:-legacy}
+  SKILL_RUNS_CREATE_ACCEPT: ${SKILL_RUNS_CREATE_ACCEPT:-true}
+  WORKER_METRICS_PORT: ${WORKER_METRICS_PORT:-8001}
+  REVIEW_RUN_REAPER_INTERVAL_SECONDS: ${REVIEW_RUN_REAPER_INTERVAL_SECONDS:-60}
+  REVIEW_RUN_STALE_RUNNING_MINUTES: ${REVIEW_RUN_STALE_RUNNING_MINUTES:-40}
+  REVIEW_RUN_STALE_ENQUEUE_MINUTES: ${REVIEW_RUN_STALE_ENQUEUE_MINUTES:-5}
+  SKILL_MATCH_SEMANTIC_RERANK: ${SKILL_MATCH_SEMANTIC_RERANK:-true}
+  AUTH_DEBUG_MODE: ${AUTH_DEBUG_MODE:-false}
+  JWT_SECRET: ${JWT_SECRET:-}
+  JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-24}
+  INITIAL_ADMIN_USERNAME: ${INITIAL_ADMIN_USERNAME:-admin}
+  INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: pharmacy_review
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ./infra/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pharmacy_review"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    command: /bin/sh -c 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"'
+    volumes:
+      - ./infra/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  qdrant:
+    image: qdrant/qdrant:v1.11.0
+    pull_policy: never
+    restart: unless-stopped
+    volumes:
+      - ./infra/qdrant:/qdrant/storage
+    healthcheck:
+      test: ["CMD-SHELL", "bash -lc 'exec 3<>/dev/tcp/127.0.0.1/6333'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  backend:
+    image: medai-backend:${IMAGE_TAG:-latest}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./storage:/data/storage
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./infra/nanobot/config:/app/nanobot_config:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2); sys.exit(0)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  worker:
+    image: medai-worker:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "arq", "app.worker.WorkerSettings"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./storage:/data/storage
+
+  kb-worker:
+    image: medai-kb-worker:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "arq", "app.kb_worker.KBWorkerSettings"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./storage:/data/storage
+
+  frontend:
+    image: medai-frontend:${IMAGE_TAG:-latest}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
+      API_INTERNAL_URL: ${API_INTERNAL_URL:-http://backend:8000/api/v1}
+
+  scheduler:
+    image: medai-scheduler:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "app.scheduler_main"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+
+  scheduled-worker:
+    image: medai-scheduled-worker:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "arq", "app.scheduled_worker.ScheduledWorkerSettings"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./storage:/data/storage
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  sandbox-build-worker:
+    image: medai-sandbox-build-worker:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "arq", "app.sandbox_build_worker.SandboxBuildWorkerSettings"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    volumes:
+      - ./storage:/data/storage
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  hmac-proxy:
+    image: medai-hmac-proxy:${IMAGE_TAG:-latest}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      MCP_UPSTREAM_URL: http://backend:8000/mcp
+      MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
+      IM_PLATFORM: nanobot
+      IM_USER_ID: gateway
+      PROXY_PORT: "9000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2); sys.exit(0)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  nanobot:
+    image: medai-nanobot:${IMAGE_TAG:-latest}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      hmac-proxy:
+        condition: service_healthy
+    environment:
+      LLM_API_BASE: ${LLM_API_BASE:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-kimi-k2.5}
+      MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
+      NANOBOT_MCP_URL: http://hmac-proxy:9000/
+      NANOBOT_LOG_LEVEL: ${NANOBOT_LOG_LEVEL:-INFO}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOW_FROM: ${TELEGRAM_ALLOW_FROM:-}
+      TELEGRAM_PROXY: ${TELEGRAM_PROXY:-}
+      TELEGRAM_REPLY_TO_MESSAGE: ${TELEGRAM_REPLY_TO_MESSAGE:-false}
+      FEISHU_APP_ID: ${FEISHU_APP_ID:-}
+      FEISHU_APP_SECRET: ${FEISHU_APP_SECRET:-}
+      FEISHU_VERIFICATION_TOKEN: ${FEISHU_VERIFICATION_TOKEN:-}
+      DINGTALK_APP_KEY: ${DINGTALK_APP_KEY:-}
+      DINGTALK_APP_SECRET: ${DINGTALK_APP_SECRET:-}
+      NANOBOT_COMPAT_CONFIG_DIR: /app/config
+    volumes:
+      - ./infra/nanobot/config:/app/config:ro
+    healthcheck:
+      test: ["CMD", "python3", "/healthcheck.py"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+
+  nginx:
+    image: nginx:1.27-alpine
+    pull_policy: never
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    ports:
+      - "80:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro

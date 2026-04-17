@@ -1,4 +1,5 @@
 """Unit tests for scheduled task service."""
+import importlib
 import json
 import sys
 import unittest
@@ -37,6 +38,19 @@ class TestCronValidation(unittest.TestCase):
         result = preview_cron("0 8 * * *")
         self.assertIn("next_runs", result)
         self.assertEqual(len(result["next_runs"]), 3)
+
+
+class TestScheduledWorkerSettings(unittest.TestCase):
+
+    @patch("app.services.sandbox_arq_utils.get_arq_redis_settings")
+    def test_scheduled_worker_uses_redis_settings_object(self, mock_get_redis_settings):
+        fake_settings = object()
+        mock_get_redis_settings.return_value = fake_settings
+
+        sys.modules.pop("app.scheduled_worker", None)
+        module = importlib.import_module("app.scheduled_worker")
+
+        self.assertIs(module.ScheduledWorkerSettings.redis_settings, fake_settings)
 
 
 class TestConfigErrorDetection(unittest.TestCase):

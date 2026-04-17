@@ -1,0 +1,295 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
+ENV_FILE="$ROOT_DIR/.env.production"
+BASE_URL="${POST_DEPLOY_BASE_URL:-http://127.0.0.1}"
+PROXY_URL="${POST_DEPLOY_PROXY_URL:-http://127.0.0.1:9000}"
+
+log() {
+  printf '[post-deploy-check] %s\n' "$*"
+}
+
+die() {
+  printf '[post-deploy-check][error] %s\n' "$*" >&2
+  exit 1
+}
+
+compose() {
+  (
+    cd "$ROOT_DIR"
+    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
+  )
+}
+
+env_true() {
+  case "${1:-}" in
+    1|true|TRUE|True|yes|YES|on|ON) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+require_command() {
+  command -v "$1" >/dev/null 2>&1 || die "缺少必需命令: $1"
+}
+
+load_env() {
+  [[ -f "$ENV_FILE" ]] || die "未找到 $ENV_FILE，请先生成并填写生产环境变量"
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+  export INITIAL_ADMIN_USERNAME="${INITIAL_ADMIN_USERNAME:-admin}"
+}
+
+service_enabled() {
+  case "$1" in
+    scheduler|scheduled-worker)
+      env_true "${FEATURE_SCHEDULER:-false}"
+      ;;
+    hmac-proxy|nanobot)
+      env_true "${FEATURE_MCP:-false}"
+      ;;
+    sandbox-build-worker)
+      env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
+expected_services() {
+  local services=(postgres redis qdrant backend frontend worker kb-worker nginx)
+  if env_true "${FEATURE_SCHEDULER:-false}"; then
+    services+=(scheduler scheduled-worker)
+  fi
+  if env_true "${FEATURE_MCP:-false}"; then
+    services+=(hmac-proxy nanobot)
+  fi
+  if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
+    services+=(sandbox-build-worker)
+  fi
+  printf '%s\n' "${services[@]}"
+}
+
+service_state() {
+  local service="$1"
+  local container_id
+  container_id="$(compose ps -q "$service" 2>/dev/null || true)"
+  if [[ -z "$container_id" ]]; then
+    printf 'not_created\n'
+    return 0
+  fi
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || printf 'unknown\n'
+}
+
+assert_service_ready() {
+  local service="$1"
+  local state
+  state="$(service_state "$service")"
+  log "服务 $service => $state"
+  case "$service" in
+    postgres|redis|qdrant|backend|hmac-proxy)
+      [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
+      ;;
+    frontend|worker|kb-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+      [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
+      ;;
+    *)
+      [[ "$state" != "not_created" ]] || die "服务 $service 未创建"
+      ;;
+  esac
+}
+
+check_services() {
+  local service
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    assert_service_ready "$service"
+  done < <(expected_services)
+}
+
+check_skill_runtime_image() {
+  log "检查 skill-runtime 镜像"
+  docker image inspect skill-runtime:latest >/dev/null 2>&1 || die "未找到 skill-runtime:latest"
+}
+
+check_http_health() {
+  log "检查 $BASE_URL/health"
+  curl -fsS "$BASE_URL/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status') == 'ok', d"
+}
+
+check_features_endpoint() {
+  local tmp
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' RETURN
+  log "检查 $BASE_URL/api/v1/features"
+  curl -fsS "$BASE_URL/api/v1/features" >"$tmp"
+  python3 - "$tmp" <<'PY'
+import json
+import os
+import sys
+
+def env_true(value: str) -> bool:
+    return value.lower() in {"1", "true", "yes", "on"}
+
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+expected = {
+    "chat": env_true(os.environ.get("FEATURE_CHAT", "false")),
+    "skill_studio": env_true(os.environ.get("FEATURE_SKILL_STUDIO", "false")),
+    "mcp": env_true(os.environ.get("FEATURE_MCP", "false")),
+    "scheduler": env_true(os.environ.get("FEATURE_SCHEDULER", "false")),
+}
+
+for key, expected_value in expected.items():
+    actual = payload.get(key)
+    if actual != expected_value:
+        raise SystemExit(f"features mismatch: {key} expected={expected_value} actual={actual}")
+
+if "kb_pdf_engine_router_enabled" not in payload:
+    raise SystemExit("features payload missing kb_pdf_engine_router_enabled")
+PY
+  rm -f "$tmp"
+  trap - RETURN
+}
+
+admin_login() {
+  local payload_file response_file http_code token
+  payload_file="$(mktemp)"
+  response_file="$(mktemp)"
+  trap 'rm -f "$payload_file" "$response_file"' RETURN
+  python3 - "$payload_file" "$INITIAL_ADMIN_USERNAME" "$INITIAL_ADMIN_PASSWORD" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+Path(sys.argv[1]).write_text(
+    json.dumps({"username": sys.argv[2], "password": sys.argv[3]}, ensure_ascii=False),
+    encoding="utf-8",
+)
+PY
+  log "检查管理员登录" >&2
+  http_code="$(
+    curl -sS \
+    -o "$response_file" \
+    -w '%{http_code}' \
+    -H 'Content-Type: application/json' \
+    -d @"$payload_file" \
+    "$BASE_URL/api/v1/auth/login"
+  )"
+  if [[ "$http_code" != "200" ]]; then
+    warn_msg="管理员登录失败（HTTP $http_code）"
+    if [[ -s "$response_file" ]]; then
+      warn_msg="$warn_msg，响应如下：$(tr '\n' ' ' < "$response_file")"
+    fi
+    die "$warn_msg。若刚执行过 restore，优先检查恢复后的管理员密码是否与 .env.production 中的 INITIAL_ADMIN_PASSWORD 一致。"
+  fi
+  token="$(python3 - "$response_file" <<'PY'
+import json
+import sys
+
+try:
+    payload = json.load(open(sys.argv[1], encoding="utf-8"))
+except json.JSONDecodeError as exc:
+    raise SystemExit(f"invalid login response json: {exc}")
+assert payload.get("success") is True, payload
+token = payload.get("data", {}).get("token")
+assert token, payload
+print(token)
+PY
+)"
+  printf '%s\n' "$token"
+  rm -f "$payload_file" "$response_file"
+  trap - RETURN
+}
+
+check_current_user() {
+  local token="$1"
+  local tmp
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' RETURN
+  log "检查 /api/v1/auth/me"
+  curl -fsS \
+    -H "Authorization: Bearer $token" \
+    "$BASE_URL/api/v1/auth/me" >"$tmp"
+  python3 - "$tmp" "$INITIAL_ADMIN_USERNAME" <<'PY'
+import json
+import sys
+
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload.get("success") is True, payload
+data = payload.get("data") or {}
+assert data.get("role") == "admin", data
+assert data.get("username") == sys.argv[2], data
+PY
+  rm -f "$tmp"
+  trap - RETURN
+}
+
+check_seeded_skills() {
+  local token="$1"
+  local tmp
+  tmp="$(mktemp)"
+  trap 'rm -f "$tmp"' RETURN
+  log "检查默认 skills 是否存在"
+  curl -fsS \
+    -H "Authorization: Bearer $token" \
+    "$BASE_URL/api/v1/skills" >"$tmp"
+  python3 - "$tmp" <<'PY'
+import json
+import sys
+
+expected = {
+    "stroke-med-v1",
+    "pneumonia-med-v1",
+    "ppi-med-v1",
+    "abx-med-v1",
+}
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload.get("success") is True, payload
+items = payload.get("data")
+assert isinstance(items, list), type(items)
+codes = {item.get("skill_code") for item in items if isinstance(item, dict)}
+missing = sorted(expected - codes)
+if missing:
+    raise SystemExit(f"missing default skills: {', '.join(missing)}")
+print(f"default_skills_ok={len(expected)} total_skills={len(items)}")
+PY
+  rm -f "$tmp"
+  trap - RETURN
+}
+
+check_frontend() {
+  log "检查前端首页"
+  curl -fsS "$BASE_URL/" >/dev/null
+}
+
+check_optional_modules() {
+  if env_true "${FEATURE_MCP:-false}"; then
+    log "检查 MCP 代理健康状态"
+    curl -fsS "$PROXY_URL/health" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status') == 'ok', d"
+  fi
+}
+
+main() {
+  require_command docker
+  require_command curl
+  require_command python3
+  load_env
+
+  local token
+  check_skill_runtime_image
+  check_services
+  check_http_health
+  check_features_endpoint
+  token="$(admin_login)"
+  check_current_user "$token"
+  check_seeded_skills "$token"
+  check_frontend
+  check_optional_modules
+  log "全部检查通过"
+}
+
+main "$@"
