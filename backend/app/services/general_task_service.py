@@ -2579,7 +2579,12 @@ def _call_llm_with_tools(
                 resp.raise_for_status()
                 last_error = None
                 break
-            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+            except (
+                httpx.TimeoutException,
+                httpx.ConnectError,
+                httpx.RemoteProtocolError,
+                httpx.ReadError,
+            ) as exc:
                 last_error = exc
                 if attempt >= attempts - 1:
                     break
@@ -3735,7 +3740,12 @@ def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", tem
                 resp.raise_for_status()
                 last_error = None
                 break
-            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+            except (
+                httpx.TimeoutException,
+                httpx.ConnectError,
+                httpx.RemoteProtocolError,
+                httpx.ReadError,
+            ) as exc:
                 last_error = exc
                 if attempt >= attempts - 1:
                     break
@@ -3831,7 +3841,12 @@ def _call_llm_raw_messages(
                 resp.raise_for_status()
                 last_error = None
                 break
-            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+            except (
+                httpx.TimeoutException,
+                httpx.ConnectError,
+                httpx.RemoteProtocolError,
+                httpx.ReadError,
+            ) as exc:
                 last_error = exc
                 if attempt >= attempts - 1:
                     break
