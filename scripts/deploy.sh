@@ -333,11 +333,24 @@ ensure_skill_runtime_image() {
   "$ROOT_DIR/scripts/build-skill-runtime.sh"
 }
 
+prepare_docker_cli_for_build() {
+  local dest="$ROOT_DIR/backend/docker-cli-bin"
+  local host_docker
+  host_docker="$(command -v docker 2>/dev/null || true)"
+  if [[ -z "$host_docker" ]]; then
+    die "宿主机未安装 Docker CLI"
+  fi
+  cp "$host_docker" "$dest"
+  log "已复制 Docker CLI 到构建上下文: $dest"
+}
+
 build_active_services() {
   if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
     log "离线模式：跳过业务镜像构建，直接使用本地现成镜像"
     return 0
   fi
+
+  prepare_docker_cli_for_build
 
   local services=()
   local service

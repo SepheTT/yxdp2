@@ -71,5 +71,8 @@ infra/redis/
 # Legacy local virtualenv snapshot
 backend/.venv_old_39/
 
+# Build-time artifacts
+backend/docker-cli-bin
+
 # macOS
 .DS_Store
