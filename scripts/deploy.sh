@@ -1,35 +1,37 @@
 #!/usr/bin/env bash
+# MedAI OS 生产部署脚本（离线模式）
+#
+# 使用方式:
+#   ./scripts/deploy.sh install <release-package.tar.gz>   # 首次部署
+#   ./scripts/deploy.sh update  <release-package.tar.gz>   # 升级
+#   ./scripts/deploy.sh rollback                            # 回滚到上一版本
+#   ./scripts/deploy.sh status                              # 查看状态
+#
+# 所有镜像从发布包离线加载，不需要 git、pip、npm 或外网访问。
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-COMPOSE_FILE_BASE="$ROOT_DIR/docker-compose.prod.yml"
-COMPOSE_FILE="$COMPOSE_FILE_BASE"
+COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
 ENV_FILE="$ROOT_DIR/.env.production"
 STATE_DIR="$ROOT_DIR/.deploy"
-LAST_RELEASE_FILE="$STATE_DIR/last_successful_release.json"
+CURRENT_RELEASE_FILE="$STATE_DIR/current_release.json"
 PREVIOUS_RELEASE_FILE="$STATE_DIR/previous_release.json"
 BACKUP_TRACK_FILE="$STATE_DIR/last_backup_path.txt"
-COMPOSE_FILE_TMP=""
+EXTRACT_DIR=""
 
-log() {
-  printf '[deploy] %s\n' "$*"
-}
+# ──────────────────────────────────────────
+# 通用工具
+# ──────────────────────────────────────────
 
-warn() {
-  printf '[deploy][warn] %s\n' "$*" >&2
-}
-
-die() {
-  printf '[deploy][error] %s\n' "$*" >&2
-  exit 1
-}
+log() { printf '[deploy] %s\n' "$*"; }
+warn() { printf '[deploy][warn] %s\n' "$*" >&2; }
+die() { printf '[deploy][error] %s\n' "$*" >&2; exit 1; }
 
 cleanup() {
-  if [[ -n "${COMPOSE_FILE_TMP:-}" && -f "$COMPOSE_FILE_TMP" ]]; then
-    rm -f "$COMPOSE_FILE_TMP"
+  if [[ -n "${EXTRACT_DIR:-}" && -d "${EXTRACT_DIR:-}" ]]; then
+    rm -rf "$EXTRACT_DIR"
   fi
 }
-
 trap cleanup EXIT
 
 compose() {
@@ -50,71 +52,6 @@ require_command() {
   command -v "$1" >/dev/null 2>&1 || die "缺少必需命令: $1"
 }
 
-load_env() {
-  [[ -f "$ENV_FILE" ]] || die "未找到 $ENV_FILE，请先从 .env.production.template 复制生成"
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-
-  export IMAGE_TAG="${IMAGE_TAG:-latest}"
-  export OFFLINE_DEPLOY_MODE="${OFFLINE_DEPLOY_MODE:-false}"
-  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-    export IMAGE_PULL_POLICY="${IMAGE_PULL_POLICY:-never}"
-  else
-    export IMAGE_PULL_POLICY="${IMAGE_PULL_POLICY:-missing}"
-  fi
-  if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
-  fi
-}
-
-prepare_compose_file() {
-  COMPOSE_FILE="$COMPOSE_FILE_BASE"
-  if ! env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-    return 0
-  fi
-
-  COMPOSE_FILE_TMP="$(mktemp "${TMPDIR:-/tmp}/medai-compose-offline.XXXXXX.yml")"
-  python3 - "$COMPOSE_FILE_BASE" "$COMPOSE_FILE_TMP" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-source = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines(keepends=True)
-target = Path(sys.argv[2])
-out = []
-skipping = False
-
-for line in source:
-    if skipping:
-        stripped = line.strip()
-        indent = len(line) - len(line.lstrip(" "))
-        if stripped and indent <= 4:
-            skipping = False
-        else:
-            continue
-
-    if re.match(r"^ {4}build:\s*$", line):
-        skipping = True
-        continue
-
-    out.append(line)
-
-target.write_text("".join(out), encoding="utf-8")
-PY
-  COMPOSE_FILE="$COMPOSE_FILE_TMP"
-  log "离线模式启用，已跳过 build 段"
-}
-
-current_git_sha() {
-  git -C "$ROOT_DIR" rev-parse HEAD
-}
-
-current_git_branch() {
-  git -C "$ROOT_DIR" rev-parse --abbrev-ref HEAD
-}
-
 check_python_version() {
   python3 - <<'PY'
 import sys
@@ -122,13 +59,15 @@ raise SystemExit(0 if sys.version_info >= (3, 9) else 1)
 PY
 }
 
+# ──────────────────────────────────────────
+# 前置检查
+# ──────────────────────────────────────────
+
 check_prereqs() {
   [[ "$(uname -s)" == "Linux" ]] || die "部署脚本仅支持 Linux 宿主机"
   require_command docker
-  require_command git
   require_command python3
   require_command curl
-  require_command gzip
   require_command tar
   docker compose version >/dev/null 2>&1 || die "需要 Docker Compose V2"
   check_python_version || die "需要 Python 3.9+"
@@ -136,8 +75,42 @@ check_prereqs() {
   local available_kb
   available_kb="$(df -Pk "$ROOT_DIR" | awk 'NR==2 {print $4}')"
   [[ -n "$available_kb" ]] || die "无法检测磁盘剩余空间"
-  if (( available_kb < 52428800 )); then
-    die "磁盘可用空间不足 50GB"
+  if (( available_kb < 10485760 )); then
+    die "磁盘可用空间不足 10GB"
+  fi
+}
+
+# ──────────────────────────────────────────
+# 环境变量
+# ──────────────────────────────────────────
+
+load_env() {
+  [[ -f "$ENV_FILE" ]] || die "未找到 $ENV_FILE，请先从 .env.production.template 复制并编辑"
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+
+  # IMAGE_TAG 从 RELEASE.json 自动设置，不依赖 .env.production
+  export IMAGE_TAG="${IMAGE_TAG:-latest}"
+  export IMAGE_PULL_POLICY=never
+  if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
+    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
+  fi
+}
+
+load_image_tag_from_release() {
+  local release_file="$1"
+  if [[ -f "$release_file" ]]; then
+    local tag
+    tag="$(python3 - "$release_file" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+print(payload.get("image_tag", "latest"))
+PY
+)"
+    export IMAGE_TAG="$tag"
+    log "IMAGE_TAG=$tag（来自 RELEASE.json）"
   fi
 }
 
@@ -163,7 +136,6 @@ validate_required_env() {
 
   [[ "${AUTH_DEBUG_MODE:-false}" == "false" ]] || die "AUTH_DEBUG_MODE 必须为 false"
   [[ "${LLM_MOCK_MODE:-false}" == "false" ]] || die "LLM_MOCK_MODE 必须为 false"
-  [[ "${SANDBOX_BACKEND:-docker}" == "docker" ]] || die "SANDBOX_BACKEND 必须固定为 docker"
 
   if env_true "${FEATURE_SKILL_STUDIO:-false}" || env_true "${FEATURE_MCP:-false}"; then
     [[ -n "${MCP_HMAC_SECRET:-}" ]] || die "启用 Skill Studio 或 MCP 时，MCP_HMAC_SECRET 不能为空"
@@ -183,6 +155,102 @@ ensure_directories() {
     "$STATE_DIR"
 }
 
+# ──────────────────────────────────────────
+# 发布包操作
+# ──────────────────────────────────────────
+
+extract_package() {
+  local tar_gz="$1"
+  [[ -f "$tar_gz" ]] || die "发布包不存在: $tar_gz"
+
+  EXTRACT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/medai-deploy.XXXXXX")"
+  log "解压发布包: $tar_gz"
+  tar -xzf "$tar_gz" -C "$EXTRACT_DIR"
+
+  # 找到解压后的目录（medai-release-<sha>/）
+  local pkg_dir
+  pkg_dir="$(find "$EXTRACT_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  [[ -n "$pkg_dir" && -f "$pkg_dir/RELEASE.json" ]] || die "发布包格式无效：缺少 RELEASE.json"
+  [[ -f "$pkg_dir/images.tar" ]] || die "发布包格式无效：缺少 images.tar"
+  [[ -f "$pkg_dir/docker-compose.prod.yml" ]] || die "发布包格式无效：缺少 docker-compose.prod.yml"
+
+  printf '%s\n' "$pkg_dir"
+}
+
+install_files() {
+  local pkg_dir="$1"
+  local first_install="${2:-false}"
+
+  log "安装部署文件"
+
+  # 始终覆盖
+  cp "$pkg_dir/docker-compose.prod.yml" "$ROOT_DIR/docker-compose.prod.yml"
+  cp "$pkg_dir/RELEASE.json" "$ROOT_DIR/RELEASE.json"
+  cp -r "$pkg_dir/scripts/"* "$ROOT_DIR/scripts/"
+  chmod +x "$ROOT_DIR/scripts/"*.sh
+
+  # nginx config 始终覆盖
+  mkdir -p "$ROOT_DIR/infra/nginx/conf.d"
+  if [[ -d "$pkg_dir/infra/nginx" ]]; then
+    cp -r "$pkg_dir/infra/nginx/"* "$ROOT_DIR/infra/nginx/"
+  fi
+
+  # nanobot config 仅首次安装时复制（不覆盖已有配置）
+  if [[ "$first_install" == "true" && -d "$pkg_dir/infra/nanobot/config" ]]; then
+    mkdir -p "$ROOT_DIR/infra/nanobot/config"
+    cp -rn "$pkg_dir/infra/nanobot/config/"* "$ROOT_DIR/infra/nanobot/config/" 2>/dev/null || true
+  fi
+
+  # env template 始终更新
+  if [[ -f "$pkg_dir/.env.production.template" ]]; then
+    cp "$pkg_dir/.env.production.template" "$ROOT_DIR/.env.production.template"
+  fi
+
+  # 首次安装：如果 .env.production 不存在，从 template 复制
+  if [[ "$first_install" == "true" && ! -f "$ENV_FILE" ]]; then
+    if [[ -f "$ROOT_DIR/.env.production.template" ]]; then
+      cp "$ROOT_DIR/.env.production.template" "$ENV_FILE"
+      warn "已从 template 创建 $ENV_FILE，请编辑填写必需配置后重新运行"
+      die "请先编辑 $ENV_FILE"
+    fi
+  fi
+}
+
+load_images() {
+  local pkg_dir="$1"
+  local images_tar="$pkg_dir/images.tar"
+
+  log "导入 Docker 镜像（这可能需要几分钟）"
+  docker load -i "$images_tar"
+
+  # 验证关键镜像存在
+  local tag="${IMAGE_TAG:-latest}"
+  local required_images=(
+    "medai-backend:$tag"
+    "medai-worker:$tag"
+    "medai-frontend:$tag"
+    "postgres:16-alpine"
+    "redis:7-alpine"
+    "qdrant/qdrant:v1.11.0"
+    "nginx:1.27-alpine"
+    "skill-runtime:latest"
+  )
+  local img missing=()
+  for img in "${required_images[@]}"; do
+    if ! docker image inspect "$img" >/dev/null 2>&1; then
+      missing+=("$img")
+    fi
+  done
+  if ((${#missing[@]} > 0)); then
+    die "发布包缺少关键镜像: ${missing[*]}"
+  fi
+  log "镜像导入完成"
+}
+
+# ──────────────────────────────────────────
+# 服务管理
+# ──────────────────────────────────────────
+
 service_enabled() {
   case "$1" in
     scheduler|scheduled-worker)
@@ -198,20 +266,6 @@ service_enabled() {
       return 0
       ;;
   esac
-}
-
-buildable_services() {
-  local services=(backend frontend worker kb-worker)
-  if env_true "${FEATURE_SCHEDULER:-false}"; then
-    services+=(scheduler scheduled-worker)
-  fi
-  if env_true "${FEATURE_MCP:-false}"; then
-    services+=(hmac-proxy nanobot)
-  fi
-  if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
-    services+=(sandbox-build-worker)
-  fi
-  printf '%s\n' "${services[@]}"
 }
 
 runtime_services() {
@@ -242,47 +296,6 @@ application_layer_services() {
   printf '%s\n' "${services[@]}"
 }
 
-image_ref_for_service() {
-  local service="$1"
-  local tag="$2"
-  case "$service" in
-    backend) printf 'medai-backend:%s\n' "$tag" ;;
-    frontend) printf 'medai-frontend:%s\n' "$tag" ;;
-    worker) printf 'medai-worker:%s\n' "$tag" ;;
-    kb-worker) printf 'medai-kb-worker:%s\n' "$tag" ;;
-    scheduler) printf 'medai-scheduler:%s\n' "$tag" ;;
-    scheduled-worker) printf 'medai-scheduled-worker:%s\n' "$tag" ;;
-    sandbox-build-worker) printf 'medai-sandbox-build-worker:%s\n' "$tag" ;;
-    hmac-proxy) printf 'medai-hmac-proxy:%s\n' "$tag" ;;
-    nanobot) printf 'medai-nanobot:%s\n' "$tag" ;;
-    *) die "未知服务镜像映射: $service" ;;
-  esac
-}
-
-tag_active_images() {
-  local source_tag="$1"
-  local target_tag="$2"
-  local service source_ref target_ref
-  while IFS= read -r service; do
-    [[ -n "$service" ]] || continue
-    source_ref="$(image_ref_for_service "$service" "$source_tag")"
-    target_ref="$(image_ref_for_service "$service" "$target_tag")"
-    docker image tag "$source_ref" "$target_ref"
-  done < <(buildable_services)
-}
-
-images_exist_for_tag() {
-  local tag="$1"
-  local service ref
-  while IFS= read -r service; do
-    [[ -n "$service" ]] || continue
-    ref="$(image_ref_for_service "$service" "$tag")"
-    if ! docker image inspect "$ref" >/dev/null 2>&1; then
-      return 1
-    fi
-  done < <(buildable_services)
-}
-
 wait_for_service_state() {
   local service="$1"
   local timeout="${2:-180}"
@@ -294,12 +307,8 @@ wait_for_service_state() {
     if [[ -n "$container_id" ]]; then
       status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || true)"
       case "$status" in
-        healthy|running)
-          return 0
-          ;;
-        unhealthy|exited|dead)
-          warn "服务 $service 当前状态: $status"
-          ;;
+        healthy|running) return 0 ;;
+        unhealthy|exited|dead) warn "服务 $service 当前状态: $status" ;;
       esac
     fi
     sleep 2
@@ -320,83 +329,6 @@ wait_for_backend_http() {
   die "backend /health 检查超时"
 }
 
-ensure_skill_runtime_image() {
-  if docker image inspect skill-runtime:latest >/dev/null 2>&1; then
-    return 0
-  fi
-
-  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-    die "离线模式缺少本地镜像 skill-runtime:latest，请先在有网机器构建并导入"
-  fi
-
-  log "未找到 skill-runtime:latest，开始自动构建"
-  "$ROOT_DIR/scripts/build-skill-runtime.sh"
-}
-
-prepare_docker_cli_for_build() {
-  local dest="$ROOT_DIR/backend/docker-cli-bin"
-  local host_docker
-  host_docker="$(command -v docker 2>/dev/null || true)"
-  if [[ -z "$host_docker" ]]; then
-    die "宿主机未安装 Docker CLI"
-  fi
-  cp "$host_docker" "$dest"
-  log "已复制 Docker CLI 到构建上下文: $dest"
-}
-
-build_active_services() {
-  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-    log "离线模式：跳过业务镜像构建，直接使用本地现成镜像"
-    return 0
-  fi
-
-  prepare_docker_cli_for_build
-
-  local services=()
-  local service
-  while IFS= read -r service; do
-    [[ -n "$service" ]] || continue
-    services+=("$service")
-  done < <(buildable_services)
-
-  log "构建镜像: ${services[*]}"
-  compose build "${services[@]}"
-}
-
-required_image_refs() {
-  local service
-
-  printf '%s\n' \
-    "postgres:16-alpine" \
-    "redis:7-alpine" \
-    "qdrant/qdrant:v1.11.0" \
-    "nginx:1.27-alpine" \
-    "skill-runtime:latest"
-
-  while IFS= read -r service; do
-    [[ -n "$service" ]] || continue
-    if [[ "$service" == "nginx" ]]; then
-      continue
-    fi
-    image_ref_for_service "$service" "${IMAGE_TAG:-latest}"
-  done < <(application_layer_services)
-}
-
-ensure_required_images_available() {
-  local ref
-  local missing=()
-  while IFS= read -r ref; do
-    [[ -n "$ref" ]] || continue
-    if ! docker image inspect "$ref" >/dev/null 2>&1; then
-      missing+=("$ref")
-    fi
-  done < <(required_image_refs)
-
-  if ((${#missing[@]} > 0)); then
-    die "离线模式缺少本地镜像: ${missing[*]}"
-  fi
-}
-
 stop_optional_services_if_disabled() {
   local service
   for service in scheduler scheduled-worker hmac-proxy nanobot sandbox-build-worker; do
@@ -414,6 +346,7 @@ stop_application_layer() {
     services+=("$service")
   done < <(application_layer_services)
 
+  log "停止应用层服务"
   compose stop "${services[@]}" >/dev/null 2>&1 || true
 }
 
@@ -444,14 +377,6 @@ start_stack() {
 
   log "启动 nginx"
   compose up -d nginx
-}
-
-reload_nginx_if_running() {
-  local container_id
-  container_id="$(compose ps -q nginx 2>/dev/null || true)"
-  if [[ -n "$container_id" ]]; then
-    compose exec -T nginx nginx -s reload >/dev/null 2>&1 || true
-  fi
 }
 
 run_acceptance_gates() {
@@ -494,56 +419,62 @@ PY
   docker image inspect skill-runtime:latest >/dev/null
 }
 
-record_release_state() {
-  local target_file="$1"
-  local backup_dir="${2:-}"
-  local sha branch services_csv features_csv
-  local -a services=()
-  local service
+# ──────────────────────────────────────────
+# 发布状态管理
+# ──────────────────────────────────────────
 
-  sha="$(current_git_sha)"
-  branch="$(current_git_branch)"
+record_release_state() {
+  local release_json="$ROOT_DIR/RELEASE.json"
+  local backup_dir="${1:-}"
+  local service
+  local -a services=()
+
   while IFS= read -r service; do
     [[ -n "$service" ]] || continue
     services+=("$service")
   done < <(application_layer_services)
 
+  local services_csv
   services_csv="$(IFS=,; printf '%s' "${services[*]}")"
-  features_csv="FEATURE_CHAT=${FEATURE_CHAT:-false},FEATURE_SKILL_STUDIO=${FEATURE_SKILL_STUDIO:-false},FEATURE_MCP=${FEATURE_MCP:-false},FEATURE_SCHEDULER=${FEATURE_SCHEDULER:-false},ENABLE_SANDBOX_BUILD_WORKER=${ENABLE_SANDBOX_BUILD_WORKER:-false}"
+  local features_csv="FEATURE_CHAT=${FEATURE_CHAT:-false},FEATURE_SKILL_STUDIO=${FEATURE_SKILL_STUDIO:-false},FEATURE_MCP=${FEATURE_MCP:-false},FEATURE_SCHEDULER=${FEATURE_SCHEDULER:-false},ENABLE_SANDBOX_BUILD_WORKER=${ENABLE_SANDBOX_BUILD_WORKER:-false}"
 
-  python3 - "$target_file" "$sha" "$branch" "$services_csv" "$features_csv" "$backup_dir" "${IMAGE_TAG:-latest}" <<'PY'
+  python3 - "$release_json" "$CURRENT_RELEASE_FILE" "$services_csv" "$features_csv" "$backup_dir" <<'PY'
 import json
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
 
-target = Path(sys.argv[1])
-services = [s for s in sys.argv[4].split(",") if s]
+release_file = Path(sys.argv[1])
+target = Path(sys.argv[2])
+services = [s for s in sys.argv[3].split(",") if s]
 features = {}
-for item in sys.argv[5].split(","):
+for item in sys.argv[4].split(","):
     if not item:
         continue
     key, value = item.split("=", 1)
     features[key] = value
+backup_dir = sys.argv[5] or None
 
-payload = {
-    "captured_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "git_sha": sys.argv[2],
-    "git_branch": sys.argv[3],
-    "services": services,
-    "features": features,
-    "backup_dir": sys.argv[6] or None,
-    "image_tag": sys.argv[7],
-}
+# Read base data from RELEASE.json
+payload = {}
+if release_file.exists():
+    payload = json.loads(release_file.read_text(encoding="utf-8"))
+
+# Add deployment metadata
+payload["deployed_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+payload["services"] = services
+payload["features"] = features
+payload["backup_dir"] = backup_dir
+
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 }
 
-copy_last_release_to_previous() {
+copy_current_to_previous() {
   local backup_dir="$1"
-  if [[ -f "$LAST_RELEASE_FILE" ]]; then
-    python3 - "$LAST_RELEASE_FILE" "$PREVIOUS_RELEASE_FILE" "$backup_dir" <<'PY'
+  if [[ -f "$CURRENT_RELEASE_FILE" ]]; then
+    python3 - "$CURRENT_RELEASE_FILE" "$PREVIOUS_RELEASE_FILE" "$backup_dir" <<'PY'
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -554,11 +485,17 @@ target = Path(sys.argv[2])
 backup_dir = sys.argv[3]
 payload = json.loads(source.read_text(encoding="utf-8"))
 payload["backup_dir"] = backup_dir or payload.get("backup_dir")
-payload["captured_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
-  else
-    record_release_state "$PREVIOUS_RELEASE_FILE" "$backup_dir"
+  fi
+}
+
+migrate_legacy_state() {
+  # 兼容旧版 deploy.sh 的状态文件
+  local legacy="$STATE_DIR/last_successful_release.json"
+  if [[ -f "$legacy" && ! -f "$CURRENT_RELEASE_FILE" ]]; then
+    log "检测到旧版部署状态，自动迁移"
+    cp "$legacy" "$CURRENT_RELEASE_FILE"
   fi
 }
 
@@ -569,6 +506,10 @@ latest_backup_dir() {
   fi
   find "$ROOT_DIR/backups" -mindepth 1 -maxdepth 1 -type d | sort | tail -n 1
 }
+
+# ──────────────────────────────────────────
+# 状态查看
+# ──────────────────────────────────────────
 
 print_release_summary() {
   local label="$1"
@@ -581,7 +522,9 @@ print_release_summary() {
 import json
 import sys
 payload = json.load(open(sys.argv[1], encoding="utf-8"))
-print(f"{sys.argv[2]}: {payload.get('git_sha', '-')[:12]} ({payload.get('captured_at', '-')})")
+sha = payload.get("sha", payload.get("git_sha", "-"))[:12]
+ts = payload.get("deployed_at", payload.get("captured_at", "-"))
+print(f"{sys.argv[2]}: {sha} ({ts})")
 PY
 }
 
@@ -591,90 +534,96 @@ print_container_states() {
   for service in postgres redis qdrant backend frontend worker kb-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
     container_id="$(compose ps -q "$service" 2>/dev/null || true)"
     if [[ -z "$container_id" ]]; then
-      printf '  %-20s %s\n' "$service" "not_created"
+      printf '  %-24s %s\n' "$service" "not_created"
       continue
     fi
     status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || true)"
     [[ -n "$status" ]] || status="unknown"
-    printf '  %-20s %s\n' "$service" "$status"
+    printf '  %-24s %s\n' "$service" "$status"
   done
 }
 
-cmd_deploy() {
-  check_prereqs
-  load_env
-  validate_required_env
-  prepare_compose_file
-  ensure_directories
-  ensure_skill_runtime_image
-  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-    ensure_required_images_available
-  fi
+# ──────────────────────────────────────────
+# 子命令
+# ──────────────────────────────────────────
 
-  build_active_services
-  if images_exist_for_tag "${IMAGE_TAG:-latest}"; then
-    tag_active_images "${IMAGE_TAG:-latest}" "$(current_git_sha)"
-  fi
+cmd_install() {
+  local tar_gz="${1:-}"
+  [[ -n "$tar_gz" ]] || die "用法: deploy.sh install <release-package.tar.gz>"
+
+  check_prereqs
+
+  local pkg_dir
+  pkg_dir="$(extract_package "$tar_gz")"
+
+  install_files "$pkg_dir" "true"
+  load_env
+  load_image_tag_from_release "$ROOT_DIR/RELEASE.json"
+  validate_required_env
+  ensure_directories
+  load_images "$pkg_dir"
 
   stop_optional_services_if_disabled
   start_stack
   run_acceptance_gates
-  record_release_state "$LAST_RELEASE_FILE"
-  log "部署完成"
+  record_release_state ""
+  log "首次部署完成"
 }
 
 cmd_update() {
+  local tar_gz="${1:-}"
+  [[ -n "$tar_gz" ]] || die "用法: deploy.sh update <release-package.tar.gz>"
+
   check_prereqs
+  migrate_legacy_state
   load_env
+  if [[ -f "$ROOT_DIR/RELEASE.json" ]]; then
+    load_image_tag_from_release "$ROOT_DIR/RELEASE.json"
+  fi
   validate_required_env
-  prepare_compose_file
   ensure_directories
 
+  # 备份
+  log "开始升级前备份"
   "$ROOT_DIR/scripts/backup.sh"
   local backup_dir
   backup_dir="$(latest_backup_dir)"
-  [[ -n "$backup_dir" ]] || die "update 前备份失败，未找到备份目录"
-  copy_last_release_to_previous "$backup_dir"
+  [[ -n "$backup_dir" ]] || die "升级前备份失败，未找到备份目录"
+  copy_current_to_previous "$backup_dir"
 
-  log "拉取最新代码"
-  git -C "$ROOT_DIR" pull --ff-only
+  # 解包 + 安装文件
+  local pkg_dir
+  pkg_dir="$(extract_package "$tar_gz")"
+  install_files "$pkg_dir" "false"
 
+  # 重新加载（IMAGE_TAG 可能变了）
   load_env
-  validate_required_env
-  prepare_compose_file
-  ensure_skill_runtime_image
-  if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-    ensure_required_images_available
-  fi
+  load_image_tag_from_release "$ROOT_DIR/RELEASE.json"
 
-  build_active_services
-  if images_exist_for_tag "${IMAGE_TAG:-latest}"; then
-    tag_active_images "${IMAGE_TAG:-latest}" "$(current_git_sha)"
-  fi
+  # 导入镜像
+  load_images "$pkg_dir"
 
+  # 重启
   stop_application_layer
   stop_optional_services_if_disabled
   start_stack
-  reload_nginx_if_running
   run_acceptance_gates
-  record_release_state "$LAST_RELEASE_FILE"
-  log "更新完成"
+  record_release_state "$backup_dir"
+  log "升级完成"
 }
 
 cmd_rollback() {
   check_prereqs
+  migrate_legacy_state
   load_env
-  validate_required_env
-  prepare_compose_file
-  ensure_directories
 
   [[ -f "$PREVIOUS_RELEASE_FILE" ]] || die "未找到 $PREVIOUS_RELEASE_FILE，无法回滚"
 
-  local previous_sha backup_dir
-  previous_sha="$(python3 - "$PREVIOUS_RELEASE_FILE" <<'PY'
+  local previous_tag backup_dir
+  previous_tag="$(python3 - "$PREVIOUS_RELEASE_FILE" <<'PY'
 import json, sys
 payload = json.load(open(sys.argv[1], encoding="utf-8"))
-print(payload.get("git_sha", ""))
+print(payload.get("image_tag", payload.get("git_sha", "")[:12]))
 PY
 )"
   backup_dir="$(python3 - "$PREVIOUS_RELEASE_FILE" <<'PY'
@@ -683,48 +632,38 @@ payload = json.load(open(sys.argv[1], encoding="utf-8"))
 print(payload.get("backup_dir", "") or "")
 PY
 )"
-  [[ -n "$previous_sha" ]] || die "previous_release 中缺少 git_sha"
-  [[ -n "$backup_dir" && -d "$backup_dir" ]] || die "previous_release 中缺少可用备份目录"
+  [[ -n "$previous_tag" ]] || die "previous_release 中缺少 image_tag"
+  [[ -n "$backup_dir" && -d "$backup_dir" ]] || die "previous_release 中缺少可用备份目录: ${backup_dir:-<空>}"
 
-  if images_exist_for_tag "$previous_sha"; then
-    export IMAGE_TAG="$previous_sha"
-  else
-    if env_true "${OFFLINE_DEPLOY_MODE:-false}"; then
-      die "离线模式缺少 $previous_sha 对应镜像，无法自动重建，请先导入该 tag 镜像"
-    fi
-    warn "本地缺少 $previous_sha 对应镜像，开始基于 git SHA 重建"
-    git -C "$ROOT_DIR" fetch --all --tags --prune
-    git -C "$ROOT_DIR" checkout --detach "$previous_sha"
-    load_env
-    validate_required_env
-    ensure_skill_runtime_image
-    export IMAGE_TAG="$previous_sha"
-    build_active_services
+  # 验证旧版镜像存在
+  if ! docker image inspect "medai-backend:$previous_tag" >/dev/null 2>&1; then
+    die "本地缺少 medai-backend:$previous_tag 镜像，无法回滚。请重新导入对应版本的发布包镜像。"
   fi
+  export IMAGE_TAG="$previous_tag"
 
+  log "回滚到 $previous_tag（备份: $backup_dir）"
   "$ROOT_DIR/scripts/restore.sh" "$backup_dir"
-  cp "$PREVIOUS_RELEASE_FILE" "$LAST_RELEASE_FILE"
+  cp "$PREVIOUS_RELEASE_FILE" "$CURRENT_RELEASE_FILE"
   log "回滚完成"
 }
 
 cmd_status() {
   mkdir -p "$STATE_DIR"
+  migrate_legacy_state
   if [[ -f "$ENV_FILE" ]]; then
     load_env
-    prepare_compose_file
+    if [[ -f "$ROOT_DIR/RELEASE.json" ]]; then
+      load_image_tag_from_release "$ROOT_DIR/RELEASE.json"
+    fi
   fi
 
-  printf 'current_git: %s\n' "$(git -C "$ROOT_DIR" rev-parse --short HEAD 2>/dev/null || echo '-')"
-  print_release_summary "current_release" "$LAST_RELEASE_FILE"
+  print_release_summary "current_release" "$CURRENT_RELEASE_FILE"
   print_release_summary "previous_release" "$PREVIOUS_RELEASE_FILE"
 
   local latest_backup
   latest_backup="$(latest_backup_dir 2>/dev/null || true)"
   printf 'latest_backup: %s\n' "${latest_backup:--}"
-  printf 'sandbox_backend: %s\n' "${SANDBOX_BACKEND:-docker}"
-  printf 'offline_deploy_mode: %s\n' "${OFFLINE_DEPLOY_MODE:-false}"
   printf 'image_tag: %s\n' "${IMAGE_TAG:-latest}"
-  printf 'image_pull_policy: %s\n' "${IMAGE_PULL_POLICY:-missing}"
   printf 'feature_chat: %s\n' "${FEATURE_CHAT:-false}"
   printf 'feature_skill_studio: %s\n' "${FEATURE_SKILL_STUDIO:-false}"
   printf 'feature_mcp: %s\n' "${FEATURE_MCP:-false}"
@@ -733,24 +672,31 @@ cmd_status() {
   print_container_states
 }
 
+# ──────────────────────────────────────────
+# 入口
+# ──────────────────────────────────────────
+
 usage() {
   cat <<'EOF'
-Usage:
-  ./scripts/deploy.sh deploy
-  ./scripts/deploy.sh update
-  ./scripts/deploy.sh rollback
-  ./scripts/deploy.sh status
+MedAI OS 部署工具
+
+用法:
+  ./scripts/deploy.sh install <release-package.tar.gz>   首次部署
+  ./scripts/deploy.sh update  <release-package.tar.gz>   升级
+  ./scripts/deploy.sh rollback                            回滚到上一版本
+  ./scripts/deploy.sh status                              查看当前状态
 EOF
 }
 
 main() {
   local command="${1:-}"
+  shift || true
   case "$command" in
-    deploy) cmd_deploy ;;
-    update) cmd_update ;;
-    rollback) cmd_rollback ;;
-    status) cmd_status ;;
-    *) usage; exit 1 ;;
+    install)  cmd_install "$@" ;;
+    update)   cmd_update "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    status)   cmd_status "$@" ;;
+    *)        usage; exit 1 ;;
   esac
 }
 

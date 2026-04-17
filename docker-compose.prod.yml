@@ -120,7 +120,7 @@ x-backend-env: &backend-env
 services:
   postgres:
     image: postgres:16-alpine
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    pull_policy: never
     restart: unless-stopped
     environment:
       POSTGRES_USER: postgres
@@ -138,7 +138,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    pull_policy: never
     restart: unless-stopped
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
@@ -154,7 +154,7 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.11.0
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    pull_policy: never
     restart: unless-stopped
     volumes:
       - ./infra/qdrant:/qdrant/storage
@@ -167,10 +167,7 @@ services:
 
   backend:
     image: medai-backend:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       postgres:
@@ -200,10 +197,7 @@ services:
 
   worker:
     image: medai-worker:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.worker
+    pull_policy: never
     command: ["python", "-m", "arq", "app.worker.WorkerSettings"]
     restart: unless-stopped
     depends_on:
@@ -220,10 +214,7 @@ services:
 
   kb-worker:
     image: medai-kb-worker:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.worker
+    pull_policy: never
     command: ["python", "-m", "arq", "app.kb_worker.KBWorkerSettings"]
     restart: unless-stopped
     depends_on:
@@ -240,12 +231,7 @@ services:
 
   frontend:
     image: medai-frontend:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api/v1}
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       backend:
@@ -256,10 +242,7 @@ services:
 
   scheduler:
     image: medai-scheduler:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./backend
-      dockerfile: Dockerfile.worker
+    pull_policy: never
     command: ["python", "-m", "app.scheduler_main"]
     restart: unless-stopped
     depends_on:
@@ -272,10 +255,7 @@ services:
 
   scheduled-worker:
     image: medai-scheduled-worker:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    pull_policy: never
     command: ["python", "-m", "arq", "app.scheduled_worker.ScheduledWorkerSettings"]
     restart: unless-stopped
     depends_on:
@@ -293,10 +273,7 @@ services:
 
   sandbox-build-worker:
     image: medai-sandbox-build-worker:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
+    pull_policy: never
     command: ["python", "-m", "arq", "app.sandbox_build_worker.SandboxBuildWorkerSettings"]
     restart: unless-stopped
     depends_on:
@@ -314,10 +291,7 @@ services:
 
   hmac-proxy:
     image: medai-hmac-proxy:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./infra/hmac-proxy
-      dockerfile: Dockerfile
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       backend:
@@ -343,10 +317,7 @@ services:
 
   nanobot:
     image: medai-nanobot:${IMAGE_TAG:-latest}
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
-    build:
-      context: ./infra/nanobot
-      dockerfile: Dockerfile
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       hmac-proxy:
@@ -379,7 +350,7 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
-    pull_policy: ${IMAGE_PULL_POLICY:-missing}
+    pull_policy: never
     restart: unless-stopped
     depends_on:
       backend:

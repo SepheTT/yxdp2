@@ -302,7 +302,6 @@ write_manifest() {
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-import subprocess
 import sys
 
 backup_dir = Path(sys.argv[1])
@@ -310,15 +309,22 @@ qdrant_manifest_path = Path(sys.argv[2]) if sys.argv[2] else None
 db_only = sys.argv[3] == "true"
 image_tag = sys.argv[4]
 
-
-def git_output(*args: str) -> str:
-    return subprocess.check_output(args, text=True).strip()
-
+# Read SHA/branch from deployment release record (no git needed on production)
+_release_file = backup_dir.parent.parent / ".deploy" / "current_release.json"
+_sha = "unknown"
+_branch = "unknown"
+if _release_file.exists():
+    try:
+        _rel = json.loads(_release_file.read_text(encoding="utf-8"))
+        _sha = _rel.get("sha", "unknown")
+        _branch = _rel.get("branch", "unknown")
+    except Exception:
+        pass
 
 payload = {
     "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    "git_sha": git_output("git", "rev-parse", "HEAD"),
-    "git_branch": git_output("git", "rev-parse", "--abbrev-ref", "HEAD"),
+    "git_sha": _sha,
+    "git_branch": _branch,
     "db_only": db_only,
     "image_tag": image_tag,
     "files": {

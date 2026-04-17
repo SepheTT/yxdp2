@@ -73,6 +73,7 @@ backend/.venv_old_39/
 
 # Build-time artifacts
 backend/docker-cli-bin
+releases/
 
 # macOS
 .DS_Store

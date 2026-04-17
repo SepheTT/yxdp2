@@ -1,0 +1,395 @@
+#!/usr/bin/env bash
+# =============================================================================
+# 构建脚本 — 在有网 Linux 机器上构建所有 Docker 镜像并打包为离线发布包
+#
+# Usage:
+#   ./scripts/build.sh [git-ref]
+#
+# 参数:
+#   git-ref   可选，默认 HEAD。支持 branch/tag/SHA。
+#
+# 输出:
+#   releases/medai-release-<sha-short>.tar.gz
+# =============================================================================
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# ---------------------------------------------------------------------------
+# 全局变量（在 resolve_git_ref 中赋值）
+# ---------------------------------------------------------------------------
+SHA_FULL=""
+SHA_SHORT=""
+BRANCH=""
+TIMESTAMP=""
+TMPDIR_BUILD=""
+
+# ---------------------------------------------------------------------------
+# 日志工具
+# ---------------------------------------------------------------------------
+log() {
+  printf '[build] %s\n' "$*"
+}
+
+warn() {
+  printf '[build][warn] %s\n' "$*" >&2
+}
+
+die() {
+  printf '[build][error] %s\n' "$*" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------------------
+# 清理（trap EXIT）
+# ---------------------------------------------------------------------------
+cleanup() {
+  if [[ -n "${TMPDIR_BUILD:-}" && -d "$TMPDIR_BUILD" ]]; then
+    rm -rf "$TMPDIR_BUILD"
+  fi
+  rm -f "$ROOT_DIR/backend/docker-cli-bin"
+}
+
+trap cleanup EXIT
+
+# ---------------------------------------------------------------------------
+# 1. check_prereqs — 检查必需工具
+# ---------------------------------------------------------------------------
+check_prereqs() {
+  local cmd
+  for cmd in docker git python3 tar gzip; do
+    command -v "$cmd" >/dev/null 2>&1 || die "缺少必需命令: $cmd"
+  done
+  docker compose version >/dev/null 2>&1 || die "需要 Docker Compose V2"
+  python3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)" \
+    || die "需要 Python 3.9+"
+  log "前置检查通过"
+}
+
+# ---------------------------------------------------------------------------
+# 2. resolve_git_ref — 解析 git ref 到 SHA / 分支 / 时间戳
+# ---------------------------------------------------------------------------
+resolve_git_ref() {
+  local ref="${1:-HEAD}"
+
+  SHA_FULL="$(git -C "$ROOT_DIR" rev-parse "$ref")"
+  SHA_SHORT="$(git -C "$ROOT_DIR" rev-parse --short=8 "$ref")"
+  BRANCH="$(git -C "$ROOT_DIR" rev-parse --abbrev-ref "$ref" 2>/dev/null || echo "detached")"
+  TIMESTAMP="$(git -C "$ROOT_DIR" log -1 --format='%aI' "$SHA_FULL")"
+
+  log "Git ref=$ref  SHA=$SHA_SHORT  分支=$BRANCH  时间=$TIMESTAMP"
+}
+
+# ---------------------------------------------------------------------------
+# 3. prepare_docker_cli — 复制宿主机 docker 二进制到 backend 构建上下文
+# ---------------------------------------------------------------------------
+prepare_docker_cli() {
+  local dest="$ROOT_DIR/backend/docker-cli-bin"
+  local host_docker
+  host_docker="$(command -v docker 2>/dev/null || true)"
+  if [[ -z "$host_docker" ]]; then
+    die "宿主机未安装 Docker CLI"
+  fi
+  cp "$host_docker" "$dest"
+  log "已复制 Docker CLI 到构建上下文: $dest"
+}
+
+# ---------------------------------------------------------------------------
+# 4. build_skill_runtime — 生成包列表并构建 skill-runtime:latest
+# ---------------------------------------------------------------------------
+build_skill_runtime() {
+  local sr_dir
+  sr_dir="$(mktemp -d)"
+
+  log "生成 skill-runtime 包列表..."
+  python3 -c "
+import sys; sys.path.insert(0, '$ROOT_DIR/backend')
+from app.services.sandbox_package_metadata import DEFAULT_PYTHON_PACKAGES, DEFAULT_NPM_PACKAGES
+with open('$sr_dir/sandbox-requirements.txt', 'w') as f:
+    if DEFAULT_PYTHON_PACKAGES:
+        f.write('\n'.join(DEFAULT_PYTHON_PACKAGES) + '\n')
+with open('$sr_dir/sandbox-npm-packages.txt', 'w') as f:
+    if DEFAULT_NPM_PACKAGES:
+        f.write('\n'.join(DEFAULT_NPM_PACKAGES) + '\n')
+print(f'  Python: {len(DEFAULT_PYTHON_PACKAGES)} packages')
+print(f'  npm:    {len(DEFAULT_NPM_PACKAGES)} packages')
+"
+
+  cp "$ROOT_DIR/backend/Dockerfile.sandbox" "$sr_dir/"
+
+  log "构建 skill-runtime:latest..."
+  docker build -f "$sr_dir/Dockerfile.sandbox" -t "skill-runtime:latest" "$sr_dir"
+  rm -rf "$sr_dir"
+  log "skill-runtime:latest 构建完成"
+}
+
+# ---------------------------------------------------------------------------
+# 5. build_images — 构建全部业务镜像，retag 别名，附加 :latest
+# ---------------------------------------------------------------------------
+build_images() {
+  local tag="$SHA_SHORT"
+
+  # --- 5 个独立镜像 ---
+  log "构建 medai-backend:$tag ..."
+  docker build -t "medai-backend:$tag" -f "$ROOT_DIR/backend/Dockerfile" "$ROOT_DIR/backend"
+
+  log "构建 medai-worker:$tag ..."
+  docker build -t "medai-worker:$tag" -f "$ROOT_DIR/backend/Dockerfile.worker" "$ROOT_DIR/backend"
+
+  log "构建 medai-frontend:$tag ..."
+  docker build -t "medai-frontend:$tag" \
+    --build-arg NEXT_PUBLIC_API_BASE_URL=/api/v1 \
+    -f "$ROOT_DIR/frontend/Dockerfile" "$ROOT_DIR/frontend"
+
+  if [[ -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" ]]; then
+    log "构建 medai-hmac-proxy:$tag ..."
+    docker build -t "medai-hmac-proxy:$tag" -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" "$ROOT_DIR/infra/hmac-proxy"
+  else
+    warn "infra/hmac-proxy/Dockerfile 不存在，跳过"
+  fi
+
+  if [[ -f "$ROOT_DIR/infra/nanobot/Dockerfile" ]]; then
+    log "构建 medai-nanobot:$tag ..."
+    docker build -t "medai-nanobot:$tag" -f "$ROOT_DIR/infra/nanobot/Dockerfile" "$ROOT_DIR/infra/nanobot"
+  else
+    warn "infra/nanobot/Dockerfile 不存在，跳过"
+  fi
+
+  # --- retag: 同镜像复用的服务别名 ---
+  log "创建 retag 别名..."
+  docker tag "medai-worker:$tag"  "medai-kb-worker:$tag"
+  docker tag "medai-worker:$tag"  "medai-scheduler:$tag"
+  docker tag "medai-backend:$tag" "medai-scheduled-worker:$tag"
+  docker tag "medai-backend:$tag" "medai-sandbox-build-worker:$tag"
+
+  # --- 所有镜像附加 :latest ---
+  local img
+  for img in \
+    medai-backend medai-worker medai-frontend \
+    medai-kb-worker medai-scheduler medai-scheduled-worker medai-sandbox-build-worker; do
+    docker tag "$img:$tag" "$img:latest"
+  done
+
+  if docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1; then
+    docker tag "medai-hmac-proxy:$tag" "medai-hmac-proxy:latest"
+  fi
+  if docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1; then
+    docker tag "medai-nanobot:$tag" "medai-nanobot:latest"
+  fi
+
+  log "全部业务镜像构建完成"
+}
+
+# ---------------------------------------------------------------------------
+# 6. pull_infra_images — 拉取基础设施镜像
+# ---------------------------------------------------------------------------
+INFRA_IMAGES=(
+  "postgres:16-alpine"
+  "redis:7-alpine"
+  "qdrant/qdrant:v1.11.0"
+  "nginx:1.27-alpine"
+)
+
+pull_infra_images() {
+  log "拉取基础设施镜像..."
+  local img
+  for img in "${INFRA_IMAGES[@]}"; do
+    log "  拉取 $img"
+    docker pull "$img"
+  done
+  log "基础设施镜像就绪"
+}
+
+# ---------------------------------------------------------------------------
+# 7. save_images — 导出所有镜像到 images.tar（自动去重共享层）
+# ---------------------------------------------------------------------------
+save_images() {
+  local output="$1"
+  local tag="$SHA_SHORT"
+  local -a all_images=()
+
+  # 业务镜像 (:sha + :latest)
+  local img
+  for img in \
+    medai-backend medai-worker medai-frontend \
+    medai-kb-worker medai-scheduler medai-scheduled-worker medai-sandbox-build-worker; do
+    all_images+=("$img:$tag" "$img:latest")
+  done
+
+  if docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1; then
+    all_images+=("medai-hmac-proxy:$tag" "medai-hmac-proxy:latest")
+  fi
+  if docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1; then
+    all_images+=("medai-nanobot:$tag" "medai-nanobot:latest")
+  fi
+
+  # 基础设施镜像
+  all_images+=("${INFRA_IMAGES[@]}")
+
+  # sandbox
+  all_images+=("skill-runtime:latest")
+
+  log "导出 ${#all_images[@]} 个镜像标签到 images.tar ..."
+  docker save "${all_images[@]}" -o "$output"
+
+  local size_mb
+  size_mb="$(du -m "$output" | cut -f1)"
+  log "images.tar 大小: ${size_mb}MB"
+}
+
+# ---------------------------------------------------------------------------
+# 8. generate_release_json — 生成 RELEASE.json
+# ---------------------------------------------------------------------------
+generate_release_json() {
+  local output="$1"
+  local tag="$SHA_SHORT"
+
+  local has_hmac="false"
+  local has_nanobot="false"
+  docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1 && has_hmac="true"
+  docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1 && has_nanobot="true"
+
+  python3 - "$output" "$SHA_FULL" "$SHA_SHORT" "$BRANCH" "$TIMESTAMP" "$has_hmac" "$has_nanobot" <<'PY'
+import json
+import sys
+from datetime import datetime, timezone
+
+output_path = sys.argv[1]
+sha_full = sys.argv[2]
+sha_short = sys.argv[3]
+branch = sys.argv[4]
+timestamp = sys.argv[5]
+has_hmac = sys.argv[6] == "true"
+has_nanobot = sys.argv[7] == "true"
+
+built = ["medai-backend", "medai-worker", "medai-frontend"]
+if has_hmac:
+    built.append("medai-hmac-proxy")
+if has_nanobot:
+    built.append("medai-nanobot")
+
+retagged = {
+    "medai-kb-worker": "medai-worker",
+    "medai-scheduler": "medai-worker",
+    "medai-scheduled-worker": "medai-backend",
+    "medai-sandbox-build-worker": "medai-backend",
+}
+
+infra = [
+    "postgres:16-alpine",
+    "redis:7-alpine",
+    "qdrant/qdrant:v1.11.0",
+    "nginx:1.27-alpine",
+]
+
+release = {
+    "version": 1,
+    "sha": sha_full,
+    "sha_short": sha_short,
+    "branch": branch,
+    "timestamp": timestamp,
+    "build_time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "image_tag": sha_short,
+    "images": {
+        "built": built,
+        "retagged": retagged,
+        "infra": infra,
+        "sandbox": ["skill-runtime:latest"],
+    },
+}
+
+with open(output_path, "w", encoding="utf-8") as f:
+    json.dump(release, f, ensure_ascii=False, indent=2)
+    f.write("\n")
+PY
+  log "RELEASE.json 已生成"
+}
+
+# ---------------------------------------------------------------------------
+# 9. assemble_package — 组装发布包 tar.gz
+# ---------------------------------------------------------------------------
+assemble_package() {
+  TMPDIR_BUILD="$(mktemp -d)"
+  local pkg_dir="$TMPDIR_BUILD/medai-release-$SHA_SHORT"
+  mkdir -p "$pkg_dir"
+
+  log "组装发布包..."
+
+  # images.tar
+  save_images "$pkg_dir/images.tar"
+
+  # RELEASE.json
+  generate_release_json "$pkg_dir/RELEASE.json"
+
+  # docker-compose.prod.yml
+  cp "$ROOT_DIR/docker-compose.prod.yml" "$pkg_dir/"
+
+  # .env.production.template
+  if [[ -f "$ROOT_DIR/.env.production.template" ]]; then
+    cp "$ROOT_DIR/.env.production.template" "$pkg_dir/"
+  fi
+
+  # scripts/
+  mkdir -p "$pkg_dir/scripts"
+  for script in deploy.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh; do
+    if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
+      cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
+    fi
+  done
+
+  # infra/nginx/
+  if [[ -d "$ROOT_DIR/infra/nginx" ]]; then
+    mkdir -p "$pkg_dir/infra/nginx"
+    cp -r "$ROOT_DIR/infra/nginx/." "$pkg_dir/infra/nginx/"
+  fi
+
+  # infra/nanobot/config/
+  if [[ -d "$ROOT_DIR/infra/nanobot/config" ]]; then
+    mkdir -p "$pkg_dir/infra/nanobot/config"
+    cp -r "$ROOT_DIR/infra/nanobot/config/." "$pkg_dir/infra/nanobot/config/"
+  fi
+
+  # 打包
+  mkdir -p "$ROOT_DIR/releases"
+  local tarball="$ROOT_DIR/releases/medai-release-${SHA_SHORT}.tar.gz"
+  tar -czf "$tarball" -C "$TMPDIR_BUILD" "medai-release-$SHA_SHORT"
+
+  local size_mb
+  size_mb="$(du -m "$tarball" | cut -f1)"
+  log "发布包已生成: $tarball (${size_mb}MB)"
+}
+
+# ---------------------------------------------------------------------------
+# 10. main — 编排全流程
+# ---------------------------------------------------------------------------
+main() {
+  local git_ref="${1:-HEAD}"
+
+  log "========================================="
+  log "MedAI 离线发布包构建"
+  log "========================================="
+
+  check_prereqs
+  resolve_git_ref "$git_ref"
+
+  prepare_docker_cli
+  build_skill_runtime
+  build_images
+  pull_infra_images
+  assemble_package
+
+  # 清理 docker-cli-bin（trap 也会清理，这里显式做一次）
+  rm -f "$ROOT_DIR/backend/docker-cli-bin"
+
+  log "========================================="
+  log "构建完成！"
+  log "========================================="
+  log "  Git SHA:   $SHA_FULL"
+  log "  短 SHA:    $SHA_SHORT"
+  log "  分支:      $BRANCH"
+  log "  镜像标签:  $SHA_SHORT"
+  log "  发布包:    releases/medai-release-${SHA_SHORT}.tar.gz"
+  log "========================================="
+}
+
+main "$@"
