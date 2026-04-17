@@ -28,9 +28,17 @@ RUN if [ -f /tmp/docker-cli-bin ]; then \
 
 WORKDIR /app
 
+# Install dependencies from pyproject.toml WITHOUT `pip install .`
+# to avoid creating build/ and egg-info/ artifacts in /app/ that
+# cause overlay2 layer merge issues with the subsequent COPY step.
 COPY pyproject.toml ./
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple --trusted-host pypi.tuna.tsinghua.edu.cn .
+    python3 -c "import tomllib; \
+deps = tomllib.load(open('pyproject.toml','rb'))['project']['dependencies']; \
+open('/tmp/requirements.txt','w').write('\n'.join(deps))" && \
+    pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
+    --trusted-host pypi.tuna.tsinghua.edu.cn \
+    -r /tmp/requirements.txt && rm -f /tmp/requirements.txt
 
 COPY . .
 
