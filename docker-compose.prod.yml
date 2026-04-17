@@ -65,7 +65,7 @@ x-backend-env: &backend-env
   MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
   MCP_TIMESTAMP_TOLERANCE_SEC: ${MCP_TIMESTAMP_TOLERANCE_SEC:-300}
   NANOBOT_CONTAINER_NAME: ${NANOBOT_CONTAINER_NAME:-medai-nanobot}
-  NANOBOT_CONFIG_DIR: /app/nanobot_config
+  NANOBOT_CONFIG_DIR: /etc/nanobot_config
   IM_REPORT_STRICT_MODE: ${IM_REPORT_STRICT_MODE:-true}
   FEATURE_CHAT: ${FEATURE_CHAT:-false}
   FEATURE_CHAT_ARTIFACTS: ${FEATURE_CHAT_ARTIFACTS:-true}
@@ -181,7 +181,7 @@ services:
     volumes:
       - ./storage:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - ./infra/nanobot/config:/app/nanobot_config:ro
+      - ./infra/nanobot/config:/etc/nanobot_config:ro
     healthcheck:
       test:
         [
