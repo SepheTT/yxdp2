@@ -1,8 +1,7 @@
-FROM python:3.11-slim
+# Stage 1: Install dependencies + JDK
+FROM python:3.11-slim AS deps
 
-# Use Tsinghua mirror for apt (trixie / Debian 13) and install a JVM runtime
-# for OpenDataLoader. Fall back to the distro default JRE if the pinned
-# package name is unavailable in the current mirror snapshot.
+# Tsinghua mirror for apt (trixie / Debian 13) + JVM for OpenDataLoader
 RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
     echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie main contrib non-free non-free-firmware" > /etc/apt/sources.list.d/tuna.list && \
     echo "deb https://mirrors.tuna.tsinghua.edu.cn/debian/ trixie-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list.d/tuna.list && \
@@ -13,8 +12,7 @@ RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/debian.sources && \
     fi && \
     rm -rf /var/lib/apt/lists/*
 
-WORKDIR /app
-
+WORKDIR /deps
 COPY pyproject.toml ./
 RUN --mount=type=cache,target=/root/.cache/pip \
     python3 -c "import tomllib; \
@@ -24,14 +22,22 @@ open('/tmp/requirements.txt','w').write('\n'.join(deps))" && \
     --trusted-host pypi.tuna.tsinghua.edu.cn \
     -r /tmp/requirements.txt && \
     pip install -i https://pypi.tuna.tsinghua.edu.cn/simple \
-    --trusted-host pypi.tuna.tsinghua.edu.cn opendataloader-pdf && \
-    rm -f /tmp/requirements.txt
+    --trusted-host pypi.tuna.tsinghua.edu.cn opendataloader-pdf
 
+# Stage 2: Final image — clean /app with only source code
+FROM python:3.11-slim
+
+# JDK from deps stage
+COPY --from=deps /usr/lib/jvm /usr/lib/jvm
+ENV JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+ENV PATH="${JAVA_HOME}/bin:${PATH}"
+
+# Installed Python packages and binaries
+COPY --from=deps /usr/local/lib/python3.11/site-packages /usr/local/lib/python3.11/site-packages
+COPY --from=deps /usr/local/bin /usr/local/bin
+
+WORKDIR /app
 COPY . .
 
-# Review worker exposes Prometheus metrics on 8001 by default.
 EXPOSE 8001
-
-# Default to KB ingest worker. The review workflow worker uses a compose-level
-# command override: ["python", "-m", "arq", "app.worker.WorkerSettings"]
 CMD ["python", "-m", "arq", "app.kb_worker.KBWorkerSettings"]
