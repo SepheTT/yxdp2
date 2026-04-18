@@ -280,8 +280,36 @@ def _get_settings_cached() -> Settings:
     if evidence_rerank_strategy not in {"llm", "bge", "hybrid"}:
         evidence_rerank_strategy = "hybrid"
 
-    default_storage_root = repo_root / "storage"
-    storage_root = Path(os.getenv("STORAGE_ROOT", default_storage_root))
+    # Storage 3B: default STORAGE_ROOT moved out of the repo tree.
+    # The legacy default (repo_root / "storage") put user data under a
+    # path covered by .gitignore's `storage/uploads/*` rule, which meant
+    # `git clean -fdx` would silently delete everything users had uploaded.
+    # The new default sits under the user's home dir so normal repo
+    # maintenance commands can never touch it.
+    #
+    # Migration: if STORAGE_ROOT env var is set (prod / docker compose /
+    # CI), use it verbatim. Otherwise, if the legacy repo-local path
+    # exists with pre-existing data, keep using it (warn and encourage
+    # migration) — avoid surprising dev users whose data lives there.
+    # Only fresh installs land on the new out-of-repo default.
+    env_storage_root = os.getenv("STORAGE_ROOT", "").strip()
+    legacy_storage_root = repo_root / "storage"
+    new_default_storage_root = Path.home() / ".yxdp2" / "storage"
+    if env_storage_root:
+        storage_root = Path(env_storage_root)
+    elif legacy_storage_root.exists() and any(legacy_storage_root.iterdir()):
+        storage_root = legacy_storage_root
+        import warnings as _warnings
+        _warnings.warn(
+            f"STORAGE_ROOT defaulting to legacy in-repo path: {legacy_storage_root}. "
+            f"This location is inside the git tree and can be deleted by `git clean -fdx`. "
+            f"Migrate to an out-of-repo location (e.g. {new_default_storage_root}) "
+            f"or set STORAGE_ROOT env var explicitly.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    else:
+        storage_root = new_default_storage_root
     file_resolver_mode = (os.getenv("FILE_RESOLVER_MODE", "legacy").strip().lower() or "legacy")
     if file_resolver_mode not in {"legacy", "strict"}:
         raise RuntimeError(
