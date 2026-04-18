@@ -175,19 +175,20 @@ def _validation_message(
     return payload
 
 
-def validate_document_result_contract(
-    *,
-    scan_bundle: dict[str, Any],
-    result_files: list[dict[str, Any]],
-) -> dict[str, Any]:
+def _build_contract_context(scan_bundle: dict[str, Any]) -> dict[str, Any]:
     contract_summary = scan_bundle.get("contract_summary") or {}
     expected_result_files = contract_summary.get("expected_result_files") or []
     section_result_contract = contract_summary.get("section_result_contract") or {}
-    required_keys = [str(item).strip() for item in (section_result_contract.get("required_keys") or []) if str(item).strip()]
-    fail_item_keys = [str(item).strip() for item in (section_result_contract.get("fail_item_keys") or []) if str(item).strip()]
-    evidence_max_chars = int(section_result_contract.get("evidence_max_chars") or 0)
-    detail_max_chars = int(section_result_contract.get("detail_max_chars") or 0)
-
+    required_keys = [
+        str(item).strip()
+        for item in (section_result_contract.get("required_keys") or [])
+        if str(item).strip()
+    ]
+    fail_item_keys = [
+        str(item).strip()
+        for item in (section_result_contract.get("fail_item_keys") or [])
+        if str(item).strip()
+    ]
     expected_by_result_file = {
         str(item.get("result_file") or "").strip(): item
         for item in expected_result_files
@@ -198,6 +199,345 @@ def validate_document_result_contract(
         for item in (scan_bundle.get("batch_files") or [])
         if isinstance(item, dict) and str(item.get("batch_file") or "").strip()
     }
+    return {
+        "required_keys": required_keys,
+        "fail_item_keys": fail_item_keys,
+        "evidence_max_chars": int(section_result_contract.get("evidence_max_chars") or 0),
+        "detail_max_chars": int(section_result_contract.get("detail_max_chars") or 0),
+        "expected_by_result_file": expected_by_result_file,
+        "batch_by_file": batch_by_file,
+    }
+
+
+def _validate_single_result_against_expected(
+    *,
+    result_file: str,
+    expected: dict[str, Any],
+    result_payload: dict[str, Any],
+    context: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Section-level validation of one result file against its expected spec.
+
+    Shared by validate_document_result_contract (run-end sweep) and
+    validate_single_document_result_file (write-time early failure).
+    """
+    errors: list[dict[str, Any]] = []
+    batch = context["batch_by_file"].get(str(expected.get("batch_file") or "").strip()) or {}
+    expected_category = str(expected.get("checklist_category") or "").strip()
+    required_keys = context["required_keys"]
+    fail_item_keys = context["fail_item_keys"]
+    evidence_max_chars = context["evidence_max_chars"]
+    detail_max_chars = context["detail_max_chars"]
+
+    expected_sections: dict[int, dict[str, Any]] = {}
+    for item in batch.get("sections") or []:
+        if not isinstance(item, dict) or item.get("section_index") is None:
+            continue
+        try:
+            expected_sections[int(item.get("section_index"))] = item
+        except (TypeError, ValueError):
+            continue
+    checklist_items = [
+        str(item.get("id") or "").strip()
+        for item in ((batch.get("checklist") or {}).get("items") or [])
+        if isinstance(item, dict) and str(item.get("id") or "").strip()
+    ]
+    allowed_item_ids = set(checklist_items)
+
+    section_results = result_payload.get("section_results")
+    if not isinstance(section_results, list):
+        errors.append(
+            _validation_message(
+                code="section_results_missing",
+                result_file=result_file,
+                message=f"`{result_file}` 缺少 `section_results` 数组。",
+            )
+        )
+        return errors
+
+    actual_category = str(result_payload.get("checklist_category") or "").strip()
+    if expected_category and actual_category != expected_category:
+        errors.append(
+            _validation_message(
+                code="checklist_category_mismatch",
+                result_file=result_file,
+                message=f"`{result_file}` 的 checklist_category=`{actual_category or '空'}`，期望 `{expected_category}`。",
+            )
+        )
+
+    if len(section_results) != len(expected_sections):
+        errors.append(
+            _validation_message(
+                code="section_count_mismatch",
+                result_file=result_file,
+                message=(
+                    f"`{result_file}` 包含 {len(section_results)} 个 section_result，"
+                    f"期望 {len(expected_sections)} 个。该 result 文件必须覆盖对应 batch 的全部文书，不能只写一部分。"
+                ),
+            )
+        )
+
+    seen_section_indexes: set[int] = set()
+    for section_result in section_results:
+        if not isinstance(section_result, dict):
+            errors.append(
+                _validation_message(
+                    code="section_result_not_object",
+                    result_file=result_file,
+                    message=f"`{result_file}` 中存在非对象类型的 section_result。",
+                )
+            )
+            continue
+
+        raw_section_index = section_result.get("section_index")
+        section_name = str(section_result.get("instance_name") or "未命名文书")
+        try:
+            section_index = int(raw_section_index)
+        except (TypeError, ValueError):
+            errors.append(
+                _validation_message(
+                    code="section_index_invalid",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 缺少合法的 section_index。",
+                )
+            )
+            continue
+        if not section_name or section_name == "未命名文书":
+            section_name = f"section_{section_index}"
+        missing_required = [key for key in required_keys if key not in section_result]
+        if missing_required:
+            errors.append(
+                _validation_message(
+                    code="section_result_required_keys_missing",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 缺少必填键：{', '.join(missing_required)}。",
+                )
+            )
+
+        if section_index in seen_section_indexes:
+            errors.append(
+                _validation_message(
+                    code="duplicate_section_index",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` 中 section_index={section_index} 重复。",
+                )
+            )
+        seen_section_indexes.add(section_index)
+
+        expected_section = expected_sections.get(section_index)
+        if expected_section is None:
+            errors.append(
+                _validation_message(
+                    code="unexpected_section_index",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` 中出现未预期的 section_index={section_index}。",
+                )
+            )
+            continue
+
+        expected_name = str(expected_section.get("instance_name") or "").strip()
+        if expected_name and section_name != expected_name:
+            display_actual = section_name if len(section_name) <= 40 else section_name[:40] + "…"
+            errors.append(
+                _validation_message(
+                    code="section_instance_mismatch",
+                    result_file=result_file,
+                    section=section_name,
+                    message=(
+                        f"`{result_file}` / section_index={section_index} 的 instance_name=`{display_actual}`，"
+                        f"必须严格逐字复制 batch 中 sections[{section_index}].instance_name=`{expected_name}`。"
+                        "不要自行概括、归一化标点或改写该字段；validator 做逐字比对。"
+                    ),
+                )
+            )
+
+        pass_ids = section_result.get("pass_ids")
+        na_ids = section_result.get("na_ids")
+        fails = section_result.get("fails")
+        if not isinstance(pass_ids, list) or not isinstance(na_ids, list) or not isinstance(fails, list):
+            errors.append(
+                _validation_message(
+                    code="section_result_list_shape_invalid",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 的 pass_ids、na_ids、fails 必须都是数组。",
+                )
+            )
+            continue
+
+        pass_id_list = [str(item or "").strip() for item in pass_ids if str(item or "").strip()]
+        na_id_list = [str(item or "").strip() for item in na_ids if str(item or "").strip()]
+        fail_id_list: list[str] = []
+        for fail_item in fails:
+            if not isinstance(fail_item, dict):
+                errors.append(
+                    _validation_message(
+                        code="fail_item_not_object",
+                        result_file=result_file,
+                        section=section_name,
+                        message=f"`{result_file}` / `{section_name}` 中存在非对象类型的 fail 项。",
+                    )
+                )
+                continue
+            missing_fail_keys = [key for key in fail_item_keys if key not in fail_item]
+            if missing_fail_keys:
+                errors.append(
+                    _validation_message(
+                        code="fail_item_required_keys_missing",
+                        result_file=result_file,
+                        section=section_name,
+                        message=f"`{result_file}` / `{section_name}` 的 fail 项缺少必填键：{', '.join(missing_fail_keys)}。",
+                    )
+                )
+            fail_id = str(fail_item.get("id") or "").strip()
+            if fail_id:
+                fail_id_list.append(fail_id)
+            evidence = str(fail_item.get("evidence") or "")
+            detail = str(fail_item.get("detail") or "")
+            if evidence_max_chars > 0 and len(evidence) > evidence_max_chars:
+                errors.append(
+                    _validation_message(
+                        code="fail_item_evidence_too_long",
+                        result_file=result_file,
+                        section=section_name,
+                        message=f"`{result_file}` / `{section_name}` 的 evidence 超过 {evidence_max_chars} 字符。",
+                    )
+                )
+            if detail_max_chars > 0 and len(detail) > detail_max_chars:
+                errors.append(
+                    _validation_message(
+                        code="fail_item_detail_too_long",
+                        result_file=result_file,
+                        section=section_name,
+                        message=f"`{result_file}` / `{section_name}` 的 detail 超过 {detail_max_chars} 字符。",
+                    )
+                )
+
+        covered_ids = pass_id_list + na_id_list + fail_id_list
+        covered_set = set(covered_ids)
+        if len(covered_ids) != len(covered_set):
+            errors.append(
+                _validation_message(
+                    code="duplicate_item_ids",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 中同一个 checklist id 被重复填写。每个 id 只能出现在 pass_ids / na_ids / fails 中的一处。",
+                )
+            )
+
+        unknown_ids = sorted(item_id for item_id in covered_set if item_id not in allowed_item_ids)
+        if unknown_ids:
+            errors.append(
+                _validation_message(
+                    code="unknown_checklist_ids",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 包含未定义的 checklist id：{', '.join(unknown_ids)}。",
+                )
+            )
+
+        missing_ids = [item_id for item_id in checklist_items if item_id not in covered_set]
+        if missing_ids:
+            errors.append(
+                _validation_message(
+                    code="missing_checklist_ids",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 缺少 checklist id：{', '.join(missing_ids)}。",
+                )
+            )
+
+        declared_total = int(section_result.get("total") or 0)
+        expected_total = len(checklist_items)
+        if declared_total != expected_total:
+            errors.append(
+                _validation_message(
+                    code="total_declared_mismatch",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 的 total={declared_total}，期望 {expected_total}。",
+                )
+            )
+
+        actual_total = len(pass_id_list) + len(na_id_list) + len(fail_id_list)
+        if actual_total != declared_total:
+            errors.append(
+                _validation_message(
+                    code="total_actual_mismatch",
+                    result_file=result_file,
+                    section=section_name,
+                    message=f"`{result_file}` / `{section_name}` 的 total={declared_total}，但 pass+na+fail={actual_total}。",
+                )
+            )
+
+    missing_sections = [
+        str(section.get("instance_name") or f"section_{index}")
+        for index, section in expected_sections.items()
+        if index not in seen_section_indexes
+    ]
+    for section_name in missing_sections:
+        errors.append(
+            _validation_message(
+                code="missing_section_result",
+                result_file=result_file,
+                section=section_name,
+                message=f"`{result_file}` 缺少 `{section_name}` 的 section_result。",
+            )
+        )
+    return errors
+
+
+def validate_single_document_result_file(
+    *,
+    scan_bundle: dict[str, Any],
+    result_file_name: str,
+    result_payload: dict[str, Any],
+) -> dict[str, Any]:
+    """Validate one result_*.json payload against its expected spec in the scan bundle.
+
+    Returns ``{"errors": [...], "warnings": []}``. Does NOT cover cross-file
+    completeness (missing / duplicate result files across the whole run) —
+    that is validate_document_result_contract's job. Write-time callers use
+    this to surface structural mistakes in the same turn the LLM wrote them.
+    """
+    context = _build_contract_context(scan_bundle)
+    expected = context["expected_by_result_file"].get(result_file_name)
+    if not context["expected_by_result_file"]:
+        return {"errors": [], "warnings": []}
+    if expected is None:
+        return {
+            "errors": [
+                _validation_message(
+                    code="unexpected_result_file",
+                    result_file=result_file_name,
+                    message=(
+                        f"结果文件 `{result_file_name}` 不在契约期望清单中。"
+                        "请按 /work/facts_contract_summary.json 中声明的 result_file 名写入。"
+                    ),
+                )
+            ],
+            "warnings": [],
+        }
+    errors = _validate_single_result_against_expected(
+        result_file=result_file_name,
+        expected=expected,
+        result_payload=result_payload,
+        context=context,
+    )
+    return {"errors": errors, "warnings": []}
+
+
+def validate_document_result_contract(
+    *,
+    scan_bundle: dict[str, Any],
+    result_files: list[dict[str, Any]],
+) -> dict[str, Any]:
+    context = _build_contract_context(scan_bundle)
+    expected_by_result_file = context["expected_by_result_file"]
 
     if not expected_by_result_file:
         return {
@@ -231,7 +571,7 @@ def validate_document_result_contract(
                 _validation_message(
                     code="missing_result_file",
                     result_file=result_file,
-                    message=f"缺少必需结果文件 `{result_file}`。",
+                    message=f"缺少必需结果文件 `{result_file}`。请补写对应 result 文件，覆盖该 batch 的全部文书。",
                 )
             )
             continue
@@ -245,260 +585,14 @@ def validate_document_result_contract(
             )
             continue
 
-        result = matches[0]
-        batch = batch_by_file.get(str(expected.get("batch_file") or "").strip()) or {}
-        expected_category = str(expected.get("checklist_category") or "").strip()
-        expected_sections = {}
-        for item in batch.get("sections") or []:
-            if not isinstance(item, dict) or item.get("section_index") is None:
-                continue
-            try:
-                expected_sections[int(item.get("section_index"))] = item
-            except (TypeError, ValueError):
-                continue
-        checklist_items = [
-            str(item.get("id") or "").strip()
-            for item in ((batch.get("checklist") or {}).get("items") or [])
-            if isinstance(item, dict) and str(item.get("id") or "").strip()
-        ]
-        allowed_item_ids = set(checklist_items)
-
-        section_results = result.get("section_results")
-        if not isinstance(section_results, list):
-            errors.append(
-                _validation_message(
-                    code="section_results_missing",
-                    result_file=result_file,
-                    message=f"`{result_file}` 缺少 `section_results` 数组。",
-                )
+        errors.extend(
+            _validate_single_result_against_expected(
+                result_file=result_file,
+                expected=expected,
+                result_payload=matches[0],
+                context=context,
             )
-            continue
-
-        actual_category = str(result.get("checklist_category") or "").strip()
-        if expected_category and actual_category != expected_category:
-            errors.append(
-                _validation_message(
-                    code="checklist_category_mismatch",
-                    result_file=result_file,
-                    message=f"`{result_file}` 的 checklist_category=`{actual_category or '空'}`，期望 `{expected_category}`。",
-                )
-            )
-
-        if len(section_results) != len(expected_sections):
-            errors.append(
-                _validation_message(
-                    code="section_count_mismatch",
-                    result_file=result_file,
-                    message=f"`{result_file}` 包含 {len(section_results)} 个 section_result，期望 {len(expected_sections)} 个。",
-                )
-            )
-
-        seen_section_indexes: set[int] = set()
-        for section_result in section_results:
-            if not isinstance(section_result, dict):
-                errors.append(
-                    _validation_message(
-                        code="section_result_not_object",
-                        result_file=result_file,
-                        message=f"`{result_file}` 中存在非对象类型的 section_result。",
-                    )
-                )
-                continue
-
-            raw_section_index = section_result.get("section_index")
-            section_name = str(section_result.get("instance_name") or "未命名文书")
-            try:
-                section_index = int(raw_section_index)
-            except (TypeError, ValueError):
-                errors.append(
-                    _validation_message(
-                        code="section_index_invalid",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 缺少合法的 section_index。",
-                    )
-                )
-                continue
-            if not section_name or section_name == "未命名文书":
-                section_name = f"section_{section_index}"
-            missing_required = [key for key in required_keys if key not in section_result]
-            if missing_required:
-                errors.append(
-                    _validation_message(
-                        code="section_result_required_keys_missing",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 缺少必填键：{', '.join(missing_required)}。",
-                    )
-                )
-
-            if section_index in seen_section_indexes:
-                errors.append(
-                    _validation_message(
-                        code="duplicate_section_index",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` 中 section_index={section_index} 重复。",
-                    )
-                )
-            seen_section_indexes.add(section_index)
-
-            expected_section = expected_sections.get(section_index)
-            if expected_section is None:
-                errors.append(
-                    _validation_message(
-                        code="unexpected_section_index",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` 中出现未预期的 section_index={section_index}。",
-                    )
-                )
-                continue
-
-            expected_name = str(expected_section.get("instance_name") or "").strip()
-            if expected_name and section_name != expected_name:
-                errors.append(
-                    _validation_message(
-                        code="section_instance_mismatch",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / section_index={section_index} 的 instance_name=`{section_name}`，期望 `{expected_name}`。",
-                    )
-                )
-
-            pass_ids = section_result.get("pass_ids")
-            na_ids = section_result.get("na_ids")
-            fails = section_result.get("fails")
-            if not isinstance(pass_ids, list) or not isinstance(na_ids, list) or not isinstance(fails, list):
-                errors.append(
-                    _validation_message(
-                        code="section_result_list_shape_invalid",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 的 pass_ids、na_ids、fails 必须都是数组。",
-                    )
-                )
-                continue
-
-            pass_id_list = [str(item or "").strip() for item in pass_ids if str(item or "").strip()]
-            na_id_list = [str(item or "").strip() for item in na_ids if str(item or "").strip()]
-            fail_id_list: list[str] = []
-            for fail_item in fails:
-                if not isinstance(fail_item, dict):
-                    errors.append(
-                        _validation_message(
-                            code="fail_item_not_object",
-                            result_file=result_file,
-                            section=section_name,
-                            message=f"`{result_file}` / `{section_name}` 中存在非对象类型的 fail 项。",
-                        )
-                    )
-                    continue
-                missing_fail_keys = [key for key in fail_item_keys if key not in fail_item]
-                if missing_fail_keys:
-                    errors.append(
-                        _validation_message(
-                            code="fail_item_required_keys_missing",
-                            result_file=result_file,
-                            section=section_name,
-                            message=f"`{result_file}` / `{section_name}` 的 fail 项缺少必填键：{', '.join(missing_fail_keys)}。",
-                        )
-                    )
-                fail_id = str(fail_item.get("id") or "").strip()
-                if fail_id:
-                    fail_id_list.append(fail_id)
-                evidence = str(fail_item.get("evidence") or "")
-                detail = str(fail_item.get("detail") or "")
-                if evidence_max_chars > 0 and len(evidence) > evidence_max_chars:
-                    errors.append(
-                        _validation_message(
-                            code="fail_item_evidence_too_long",
-                            result_file=result_file,
-                            section=section_name,
-                            message=f"`{result_file}` / `{section_name}` 的 evidence 超过 {evidence_max_chars} 字符。",
-                        )
-                    )
-                if detail_max_chars > 0 and len(detail) > detail_max_chars:
-                    errors.append(
-                        _validation_message(
-                            code="fail_item_detail_too_long",
-                            result_file=result_file,
-                            section=section_name,
-                            message=f"`{result_file}` / `{section_name}` 的 detail 超过 {detail_max_chars} 字符。",
-                        )
-                    )
-
-            covered_ids = pass_id_list + na_id_list + fail_id_list
-            covered_set = set(covered_ids)
-            if len(covered_ids) != len(covered_set):
-                errors.append(
-                    _validation_message(
-                        code="duplicate_item_ids",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 中同一个 checklist id 被重复填写。",
-                    )
-                )
-
-            unknown_ids = sorted(item_id for item_id in covered_set if item_id not in allowed_item_ids)
-            if unknown_ids:
-                errors.append(
-                    _validation_message(
-                        code="unknown_checklist_ids",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 包含未定义的 checklist id：{', '.join(unknown_ids)}。",
-                    )
-                )
-
-            missing_ids = [item_id for item_id in checklist_items if item_id not in covered_set]
-            if missing_ids:
-                errors.append(
-                    _validation_message(
-                        code="missing_checklist_ids",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 缺少 checklist id：{', '.join(missing_ids)}。",
-                    )
-                )
-
-            declared_total = int(section_result.get("total") or 0)
-            expected_total = len(checklist_items)
-            if declared_total != expected_total:
-                errors.append(
-                    _validation_message(
-                        code="total_declared_mismatch",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 的 total={declared_total}，期望 {expected_total}。",
-                    )
-                )
-
-            actual_total = len(pass_id_list) + len(na_id_list) + len(fail_id_list)
-            if actual_total != declared_total:
-                errors.append(
-                    _validation_message(
-                        code="total_actual_mismatch",
-                        result_file=result_file,
-                        section=section_name,
-                        message=f"`{result_file}` / `{section_name}` 的 total={declared_total}，但 pass+na+fail={actual_total}。",
-                    )
-                )
-
-        missing_sections = [
-            str(section.get("instance_name") or f"section_{index}")
-            for index, section in expected_sections.items()
-            if index not in seen_section_indexes
-        ]
-        for section_name in missing_sections:
-            errors.append(
-                _validation_message(
-                    code="missing_section_result",
-                    result_file=result_file,
-                    section=section_name,
-                    message=f"`{result_file}` 缺少 `{section_name}` 的 section_result。",
-                )
-            )
+        )
 
     for actual_file in actual_by_result_file:
         if actual_file in expected_by_result_file or actual_file == "__unknown__":

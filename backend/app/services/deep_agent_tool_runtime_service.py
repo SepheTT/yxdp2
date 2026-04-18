@@ -117,6 +117,128 @@ def _is_blocked_direct_report_write(path: str, version_meta: dict[str, Any] | No
     return resolved == "/output/report.md"
 
 
+def _is_result_json_write_path(path: str, version_meta: dict[str, Any] | None) -> bool:
+    """True when the write_file target is an LLM-produced result_*.json under contract.
+
+    Only returns True when the document runtime contract is active for this run
+    (prewarm produced facts_contract_summary.json) AND the path is a ``/work/result_*.json``
+    LLM target — specifically excluding ``result_template_*.json`` skeletons which
+    the platform itself writes at prewarm time.
+    """
+    if not _document_runtime_contract_active(version_meta):
+        return False
+    normalized = str(path or "").strip()
+    if not normalized:
+        return False
+    try:
+        resolved = str(PurePosixPath(normalized))
+    except (TypeError, ValueError):
+        return False
+    if not resolved.startswith("/work/"):
+        return False
+    name = PurePosixPath(resolved).name
+    if not name.startswith("result_") or not name.endswith(".json"):
+        return False
+    if name.startswith("result_template_"):
+        return False
+    return True
+
+
+def _prevalidate_result_json_write(
+    *,
+    path: str,
+    content: str,
+    append_mode: bool,
+    scan_bundle: dict[str, Any] | None,
+) -> tuple[bool, dict[str, Any]]:
+    """Early-fail guard for LLM writes to /work/result_*.json.
+
+    Runs three layers before content hits disk: append-mode rejection, JSON
+    syntax check, and single-file contract validation (section count,
+    instance_name, checklist ids, fail-item shape, etc.). Any failure yields
+    a structured ``{"ok": false, ...}`` payload so the LLM sees the specific
+    problem on the same turn and can fix it, rather than waiting until the
+    auto-assemble step reports a batched fatal summary.
+
+    Returns ``(ok, payload)``. When ``ok`` is False, the caller uses the
+    payload as-is and skips the actual write.
+    """
+    from app.services.document_report_service import validate_single_document_result_file
+
+    if append_mode:
+        return False, {
+            "ok": False,
+            "path": path,
+            "blocked": True,
+            "error": (
+                "result_*.json 必须一次性原子写入完整 JSON，禁止使用 append。"
+                "请用 write_file(append=false) 覆盖整份内容。"
+            ),
+        }
+
+    try:
+        parsed = json.loads(content)
+    except ValueError as exc:
+        pos = getattr(exc, "pos", None)
+        line = getattr(exc, "lineno", None)
+        col = getattr(exc, "colno", None)
+        locator_parts: list[str] = []
+        if isinstance(line, int) and isinstance(col, int):
+            locator_parts.append(f"line {line} col {col}")
+        if isinstance(pos, int):
+            locator_parts.append(f"char {pos}")
+        locator = f" ({'; '.join(locator_parts)})" if locator_parts else ""
+        return False, {
+            "ok": False,
+            "path": path,
+            "blocked": True,
+            "error": (
+                f"result_*.json JSON 语法错误{locator}: {exc.msg if hasattr(exc, 'msg') else str(exc)}。"
+                "请修复后用 write_file 重新写入。"
+            ),
+        }
+
+    if not isinstance(parsed, dict):
+        return False, {
+            "ok": False,
+            "path": path,
+            "blocked": True,
+            "error": "result_*.json 顶层必须是 JSON 对象，不能是数组或标量。",
+        }
+
+    if not isinstance(scan_bundle, dict):
+        # No bundle context available — JSON-syntax and top-level checks only.
+        return True, {}
+
+    result_file_name = PurePosixPath(str(path or "")).name
+    # Inject _source_file so downstream error messages match run-end validator attribution.
+    if "_source_file" not in parsed:
+        parsed_for_validate = dict(parsed)
+        parsed_for_validate["_source_file"] = result_file_name
+    else:
+        parsed_for_validate = parsed
+
+    validation = validate_single_document_result_file(
+        scan_bundle=scan_bundle,
+        result_file_name=result_file_name,
+        result_payload=parsed_for_validate,
+    )
+    errors = validation.get("errors") or []
+    if not errors:
+        return True, {}
+
+    summary = _format_contract_fatal_summary(errors)
+    return False, {
+        "ok": False,
+        "path": path,
+        "blocked": True,
+        "error": (
+            f"result_*.json 契约预校验失败 ({len(errors)} error(s)); 未落盘。{summary}"
+        ),
+        "fatal_errors": errors,
+    }
+
+
 def _runtime_file_display_name(file_meta: dict[str, Any]) -> str:
     legacy_name = str(file_meta.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
     return str(
@@ -372,6 +494,14 @@ def _output_has_report_artifact(session: Any) -> bool:
     )
 
 
+_CONTRACT_FATAL_TEACHING_HINTS = {
+    "section_instance_mismatch": "修复方法：从对应 batch_*.json 读出 sections[section_index].instance_name，逐字复制到 result 中，不要自行归一化标点或改写。",
+    "section_count_mismatch": "修复方法：该 result 文件必须覆盖对应 batch 的**全部** sections，`section_results` 数量须与 batch.sections 相同，不允许只写一部分。",
+    "missing_result_file": "修复方法：补写缺失的 result 文件；参考 facts_contract_summary.json 里的 expected_result_files 与对应 batch。",
+    "duplicate_item_ids": "修复方法：每个 checklist id 只能出现在 pass_ids / na_ids / fails 中的其中一处，不能同时出现在多个列表。",
+}
+
+
 def _format_contract_fatal_summary(fatal_errors: list[dict[str, Any]]) -> str:
     """Render contract-validation errors as a short, actionable summary for LLMs.
 
@@ -382,6 +512,7 @@ def _format_contract_fatal_summary(fatal_errors: list[dict[str, Any]]) -> str:
     if not fatal_errors:
         return ""
     lines: list[str] = []
+    seen_hint_codes: set[str] = set()
     for item in fatal_errors[:3]:
         if not isinstance(item, dict):
             continue
@@ -390,9 +521,18 @@ def _format_contract_fatal_summary(fatal_errors: list[dict[str, Any]]) -> str:
         message = str(item.get("message") or "").strip()
         prefix = f"[{code}]" + (f" {result_file}" if result_file else "")
         lines.append(f"{prefix}: {message}")
+        seen_hint_codes.add(code)
     extra = len(fatal_errors) - 3
     if extra > 0:
         lines.append(f"...(+{extra} more errors)")
+    # Append a single teaching hint per distinct code in the top-3, to give the
+    # LLM an actionable recovery path without bloating the summary.
+    hint_codes_ordered: list[str] = []
+    for code in seen_hint_codes:
+        if code in _CONTRACT_FATAL_TEACHING_HINTS and code not in hint_codes_ordered:
+            hint_codes_ordered.append(code)
+    for code in hint_codes_ordered:
+        lines.append(f"[hint:{code}] {_CONTRACT_FATAL_TEACHING_HINTS[code]}")
     return " | ".join(lines)
 
 
@@ -770,6 +910,13 @@ def _build_prewarmed_work_file_section(version_meta: dict | None) -> str:
     if any("/result_template_" in item for item in work_files):
         intro += "- `result_template_*.json` 是结果骨架示例；请参照它们生成对应的 `result_*.json`，不要把模板文件当成最终结果。\n"
         intro += "- 当契约要求的 `result_*.json` 已写完整后，系统会自动校验并补全 `/output/report.md`；legacy `assemble_report.py` 仅用于平台预热文件缺失时的安全兜底，预热存在时绝对禁止执行。\n"
+        intro += (
+            "- **result_*.json 硬规则**：(1) 每个 section_result 的 `instance_name` 必须**逐字复制**对应 "
+            "`batch_*.json` 中 `sections[section_index].instance_name`——不得改写标点、空白、全半角、书名号或顿号，"
+            "也不要自行概括或归一化；(2) 每份 `result_*.json` 必须覆盖该 batch 的**全部** sections，"
+            "`section_results` 数量须与 batch.sections 数量一致，不允许只写一部分；(3) 写入时必须一次性 "
+            "`write_file(append=false)` 原子写入完整 JSON，禁止用 append 分段拼接。\n"
+        )
     lines = "\n".join(f"- {path}" for path in work_files[:12])
     if len(work_files) > 12:
         lines += f"\n- 以及其余 {len(work_files) - 12} 个同类文件"
@@ -1395,20 +1542,40 @@ def run_tool_runtime_agent(
                             elif len(content_to_write) > _WRITE_FILE_MAX_CHARS:
                                 tool_payload = {"ok": False, "path": path, "error": f"content too large (> {_WRITE_FILE_MAX_CHARS} chars)"}
                             else:
-                                if append_mode:
-                                    ok, err = session.write_text_file(path, content_to_write, append=True)
-                                    tool_payload = {"ok": ok, "path": path, "append": True}
-                                    if not ok:
-                                        tool_payload["error"] = err
-                                else:
-                                    exists, _ = session.read_text_file(path, max_chars=1)
-                                    if exists and not overwrite:
-                                        tool_payload = {"ok": False, "path": path, "error": "file already exists and overwrite=false"}
-                                    else:
-                                        ok, err = session.write_text_file(path, content_to_write, append=False)
-                                        tool_payload = {"ok": ok, "path": path}
+                                # A+: early-fail guard on LLM-produced result_*.json.
+                                # Runs JSON-syntax + single-file contract validation
+                                # before anything hits disk, so structural errors are
+                                # visible in the same turn the LLM made the mistake.
+                                do_write = True
+                                if _is_result_json_write_path(path, version_meta):
+                                    ok_pv, pv_payload = _prevalidate_result_json_write(
+                                        path=path,
+                                        content=content_to_write,
+                                        append_mode=append_mode,
+                                        scan_bundle=prewarmed_scan_bundle,
+                                    )
+                                    if not ok_pv:
+                                        if append_mode:
+                                            warnings.append("tool_runtime_result_json_append_blocked")
+                                        else:
+                                            warnings.append("tool_runtime_result_json_write_invalid")
+                                        tool_payload = pv_payload
+                                        do_write = False
+                                if do_write:
+                                    if append_mode:
+                                        ok, err = session.write_text_file(path, content_to_write, append=True)
+                                        tool_payload = {"ok": ok, "path": path, "append": True}
                                         if not ok:
                                             tool_payload["error"] = err
+                                    else:
+                                        exists, _ = session.read_text_file(path, max_chars=1)
+                                        if exists and not overwrite:
+                                            tool_payload = {"ok": False, "path": path, "error": "file already exists and overwrite=false"}
+                                        else:
+                                            ok, err = session.write_text_file(path, content_to_write, append=False)
+                                            tool_payload = {"ok": ok, "path": path}
+                                            if not ok:
+                                                tool_payload["error"] = err
                         elif tool_name == "list_files":
                             path = _normalize_runtime_path(tool_args.get("path", ""), allowed_roots=("/skill", "/input", "/work", "/output", "/tmp"))
                             recursive = bool(tool_args.get("recursive", False))

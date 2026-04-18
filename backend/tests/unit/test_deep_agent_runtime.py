@@ -5009,5 +5009,133 @@ class TestCodeBlockDocumentRuntimeBridge(unittest.TestCase):
         self.assertTrue(any(item["name"] == "report.md" for item in result["artifacts"]))
 
 
+class ResultJsonPrevalidationTests(unittest.TestCase):
+    """A+: _prevalidate_result_json_write rejects bad result writes in-turn, before disk.
+
+    Covers the four cases in the task spec: malformed JSON, append=true,
+    section_count_mismatch, and instance_name_mismatch.
+    """
+
+    @staticmethod
+    def _scan_bundle() -> dict:
+        return {
+            "batch_files": [
+                {
+                    "batch_file": "batch_binganshouye.json",
+                    "checklist_category": "病案首页",
+                    "sections": [{"section_index": 0, "instance_name": "病案首页"}],
+                    "checklist": {"items": [{"id": "CF-01", "field": "姓名"}]},
+                }
+            ],
+            "contract_summary": {
+                "section_result_contract": {
+                    "required_keys": ["section_index", "instance_name", "total", "pass_ids", "na_ids", "fails"],
+                    "fail_item_keys": ["id", "evidence", "detail"],
+                    "evidence_max_chars": 80,
+                    "detail_max_chars": 80,
+                },
+                "expected_result_files": [
+                    {
+                        "result_file": "result_binganshouye.json",
+                        "batch_file": "batch_binganshouye.json",
+                        "checklist_category": "病案首页",
+                    }
+                ],
+            },
+        }
+
+    def test_malformed_json_rejected_in_turn(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content='{"checklist_category": "病案首页", "section_results": [',
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        self.assertTrue(payload["blocked"])
+        self.assertIn("JSON 语法错误", payload["error"])
+
+    def test_append_mode_rejected_for_result_json(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content='{"checklist_category": "病案首页", "section_results": []}',
+            append_mode=True,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        self.assertTrue(payload["blocked"])
+        self.assertIn("禁止使用 append", payload["error"])
+
+    def test_section_count_mismatch_rejected_in_turn(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content='{"checklist_category": "病案首页", "section_results": []}',
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        codes = {e["code"] for e in payload.get("fatal_errors") or []}
+        self.assertIn("section_count_mismatch", codes)
+
+    def test_instance_name_mismatch_error_mentions_verbatim_copy(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        bad = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "住院病历首页",  # renamed by LLM
+                    "total": 1,
+                    "pass_ids": ["CF-01"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content=json.dumps(bad, ensure_ascii=False),
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        fatal = payload.get("fatal_errors") or []
+        mismatch = next((e for e in fatal if e["code"] == "section_instance_mismatch"), None)
+        self.assertIsNotNone(mismatch)
+        self.assertIn("逐字复制", mismatch["message"])
+
+    def test_valid_payload_allows_write(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        good = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 1,
+                    "pass_ids": ["CF-01"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content=json.dumps(good, ensure_ascii=False),
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertTrue(ok)
+        self.assertEqual(payload, {})
+
+
 if __name__ == "__main__":
     unittest.main()
