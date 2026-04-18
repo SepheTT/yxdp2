@@ -536,6 +536,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           original_name: file.original_name,
           is_searchable: file.is_searchable,
           visibility_scope: file.visibility_scope,
+          storage_status: file.storage_status,
         });
       }
       return next;
