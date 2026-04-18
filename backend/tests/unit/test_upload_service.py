@@ -302,6 +302,122 @@ class TestCleanupStaleUploads(unittest.TestCase):
             self.assertFalse(orphan.exists())
 
 
+class TestReconcileDbAgainstDisk(unittest.TestCase):
+    """Storage 1: startup reconcile flags records whose local file is gone."""
+
+    def _mock_conn(self):
+        conn = MagicMock()
+        get_conn = MagicMock()
+        get_conn.return_value.__enter__ = MagicMock(return_value=conn)
+        get_conn.return_value.__exit__ = MagicMock(return_value=False)
+        return conn, get_conn
+
+    def test_flags_missing_file_via_storage_key(self):
+        from app.services.upload_service import reconcile_db_against_disk
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            storage_root = Path(tmp_dir)
+            uploads_dir = storage_root / "uploads"
+            uploads_dir.mkdir()
+            present = uploads_dir / "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf"
+            present.write_bytes(b"pdf")
+            # Don't create the other file — it should be flagged.
+
+            mock_settings = MagicMock(storage_root=str(storage_root))
+            conn, get_conn = self._mock_conn()
+            rows_first_batch = [
+                {"file_id": "f-present", "storage_key": f"uploads/{present.name}", "stored_path": None},
+                {"file_id": "f-missing", "storage_key": "uploads/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.pdf", "stored_path": None},
+            ]
+            update_calls: list[tuple] = []
+
+            def fake_execute(c, sql, params):
+                update_calls.append((sql, params))
+
+            with patch("app.services.upload_service.get_settings", return_value=mock_settings), \
+                 patch("app.core.database.get_conn", get_conn), \
+                 patch("app.core.database.fetch_all", side_effect=[rows_first_batch, []]), \
+                 patch("app.services.upload_service.execute", side_effect=fake_execute):
+                stats = reconcile_db_against_disk(batch_size=500)
+
+        self.assertEqual(stats["scanned"], 2)
+        self.assertEqual(stats["flagged_missing"], 1)
+        self.assertEqual(stats["errors"], 0)
+        self.assertEqual(len(update_calls), 1)
+        sql, params = update_calls[0]
+        self.assertIn("storage_status = 'missing'", sql)
+        self.assertEqual(list(params[2]), ["f-missing"])
+
+    def test_no_updates_when_all_present(self):
+        from app.services.upload_service import reconcile_db_against_disk
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            storage_root = Path(tmp_dir)
+            uploads_dir = storage_root / "uploads"
+            uploads_dir.mkdir()
+            for uuid in ("cccccccc-cccc-cccc-cccc-cccccccccccc", "dddddddd-dddd-dddd-dddd-dddddddddddd"):
+                (uploads_dir / f"{uuid}.pdf").write_bytes(b"pdf")
+
+            mock_settings = MagicMock(storage_root=str(storage_root))
+            conn, get_conn = self._mock_conn()
+            rows = [
+                {"file_id": "f1", "storage_key": "uploads/cccccccc-cccc-cccc-cccc-cccccccccccc.pdf", "stored_path": None},
+                {"file_id": "f2", "storage_key": "uploads/dddddddd-dddd-dddd-dddd-dddddddddddd.pdf", "stored_path": None},
+            ]
+            update_calls: list[tuple] = []
+
+            def fake_execute(c, sql, params):
+                update_calls.append((sql, params))
+
+            with patch("app.services.upload_service.get_settings", return_value=mock_settings), \
+                 patch("app.core.database.get_conn", get_conn), \
+                 patch("app.core.database.fetch_all", side_effect=[rows, []]), \
+                 patch("app.services.upload_service.execute", side_effect=fake_execute):
+                stats = reconcile_db_against_disk(batch_size=500)
+
+        self.assertEqual(stats["scanned"], 2)
+        self.assertEqual(stats["flagged_missing"], 0)
+        self.assertEqual(update_calls, [])
+
+    def test_falls_back_to_stored_path_rebasing_when_no_storage_key(self):
+        from app.services.upload_service import reconcile_db_against_disk
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            storage_root = Path(tmp_dir)
+            uploads_dir = storage_root / "uploads"
+            uploads_dir.mkdir()
+            # Present file — row will reference a legacy absolute path from
+            # another environment. normalize_stored_path rebases to current root.
+            present = uploads_dir / "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee.pdf"
+            present.write_bytes(b"pdf")
+
+            mock_settings = MagicMock(storage_root=str(storage_root))
+            conn, get_conn = self._mock_conn()
+            rows = [
+                {
+                    "file_id": "f-legacy",
+                    "storage_key": None,
+                    # Path from a different environment — anchor is /storage/
+                    "stored_path": f"/some/other/env/storage/uploads/{present.name}",
+                },
+            ]
+            update_calls: list[tuple] = []
+
+            def fake_execute(c, sql, params):
+                update_calls.append((sql, params))
+
+            with patch("app.services.upload_service.get_settings", return_value=mock_settings), \
+                 patch("app.core.database.get_conn", get_conn), \
+                 patch("app.core.database.fetch_all", side_effect=[rows, []]), \
+                 patch("app.services.upload_service.execute", side_effect=fake_execute), \
+                 patch("app.core.config.get_settings", return_value=mock_settings):
+                stats = reconcile_db_against_disk(batch_size=500)
+
+        self.assertEqual(stats["scanned"], 1)
+        self.assertEqual(stats["flagged_missing"], 0)
+        self.assertEqual(update_calls, [])
+
+
 class TestRegisterCopiedFile(unittest.TestCase):
     def test_copies_file_and_records_metadata(self):
         from app.services.upload_service import register_copied_file

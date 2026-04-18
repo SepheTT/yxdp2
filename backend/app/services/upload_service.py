@@ -541,6 +541,113 @@ def build_upload_response(
     return response
 
 
+def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
+    """Scan DB-side file records and flag ones whose local file is missing.
+
+    Storage 1: the inverse of cleanup_stale_uploads. That cleanup walks the
+    disk and deletes orphans that lost their DB row; this walks the DB and
+    marks records whose local file has been deleted off disk (by git clean,
+    manual rm, volume migration, etc.). The target record stays in DB with
+    its audit fields — we only flip ``storage_status`` from ``available`` to
+    ``missing`` so UI and run-time can detect the loss instead of showing a
+    phantom attachment.
+
+    Scope (keep narrow to avoid surprises):
+      - storage_backend='local' only (remote backends have their own liveness)
+      - lifecycle_status='active' (ignore soft-deleted rows)
+      - storage_status='available' (don't re-check records already flagged)
+
+    Non-fatal: any error during reconcile is logged and the function returns
+    counters. Startup must not crash because of reconcile.
+
+    Returns {"scanned": N, "flagged_missing": M, "errors": K}.
+    """
+    stats = {"scanned": 0, "flagged_missing": 0, "errors": 0}
+    from app.core.database import fetch_all, get_conn
+    from app.core.config import normalize_stored_path
+
+    settings = get_settings()
+    storage_root = str(settings.storage_root).rstrip("/")
+
+    try:
+        with get_conn() as conn:
+            offset = 0
+            while True:
+                rows = fetch_all(
+                    conn,
+                    """
+                    SELECT file_id, storage_key, stored_path
+                    FROM files
+                    WHERE storage_backend = 'local'
+                      AND lifecycle_status = 'active'
+                      AND storage_status = 'available'
+                    ORDER BY created_at ASC
+                    OFFSET %s LIMIT %s
+                    """,
+                    (offset, batch_size),
+                )
+                if not rows:
+                    break
+                now = utc_now_iso()
+                missing_ids: list[str] = []
+                for row in rows:
+                    stats["scanned"] += 1
+                    file_id = str(row.get("file_id") or "")
+                    if not file_id:
+                        continue
+                    # Prefer storage_key (environment-independent relative path);
+                    # fall back to stored_path rebased to current STORAGE_ROOT.
+                    storage_key = str(row.get("storage_key") or "").strip()
+                    resolved_path: str | None = None
+                    if storage_key:
+                        resolved_path = f"{storage_root}/{storage_key.lstrip('/')}"
+                    else:
+                        raw_stored = str(row.get("stored_path") or "").strip()
+                        if raw_stored:
+                            resolved_path = normalize_stored_path(raw_stored)
+                    if not resolved_path:
+                        continue
+                    try:
+                        if not Path(resolved_path).is_file():
+                            missing_ids.append(file_id)
+                    except OSError:
+                        stats["errors"] += 1
+                        continue
+                if missing_ids:
+                    execute(
+                        conn,
+                        """
+                        UPDATE files
+                        SET storage_status = 'missing',
+                            storage_missing_detected_at = %s,
+                            storage_last_checked_at = %s
+                        WHERE file_id = ANY(%s)
+                          AND storage_status = 'available'
+                        """,
+                        (now, now, missing_ids),
+                    )
+                    stats["flagged_missing"] += len(missing_ids)
+                    logger.warning(
+                        "reconcile_db_against_disk: flagged %d files as missing: %s",
+                        len(missing_ids),
+                        ", ".join(missing_ids[:5]) + (f" (+{len(missing_ids) - 5} more)" if len(missing_ids) > 5 else ""),
+                    )
+                offset += batch_size
+                if len(rows) < batch_size:
+                    break
+    except Exception:
+        stats["errors"] += 1
+        logger.exception("reconcile_db_against_disk: unhandled error")
+
+    logger.info(
+        "reconcile_db_against_disk done: scanned=%d flagged_missing=%d errors=%d",
+        stats["scanned"],
+        stats["flagged_missing"],
+        stats["errors"],
+    )
+    return stats
+
+
 def cleanup_stale_uploads() -> None:
     """Clean up stale .part temp files and finalized orphans from interrupted uploads.
 
