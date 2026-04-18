@@ -179,7 +179,7 @@ services:
     environment:
       <<: *backend-env
     volumes:
-      - ./storage:/data/storage
+      - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./infra/nanobot/config:/app/nanobot_config:ro
     healthcheck:
@@ -210,7 +210,7 @@ services:
     environment:
       <<: *backend-env
     volumes:
-      - ./storage:/data/storage
+      - storage_data:/data/storage
 
   kb-worker:
     image: medai-kb-worker:${IMAGE_TAG:-latest}
@@ -227,7 +227,7 @@ services:
     environment:
       <<: *backend-env
     volumes:
-      - ./storage:/data/storage
+      - storage_data:/data/storage
 
   frontend:
     image: medai-frontend:${IMAGE_TAG:-latest}
@@ -268,7 +268,7 @@ services:
     environment:
       <<: *backend-env
     volumes:
-      - ./storage:/data/storage
+      - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   sandbox-build-worker:
@@ -286,7 +286,7 @@ services:
     environment:
       <<: *backend-env
     volumes:
-      - ./storage:/data/storage
+      - storage_data:/data/storage
       - /var/run/docker.sock:/var/run/docker.sock:ro
 
   hmac-proxy:
@@ -362,3 +362,26 @@ services:
     volumes:
       - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./infra/nginx/conf.d:/etc/nginx/conf.d:ro
+
+
+# ─── Named volumes ────────────────────────────────────────────────────
+#
+# Storage 2A: back user data with a named volume bound to an explicit
+# host path under /var, not a path under the repo tree. This stops
+# routine `git clean -fdx` / `rm -rf <repo>` operations from being
+# able to reach user uploads (see 2026-04-18 incident where a dev-env
+# git-tree cleanup wiped storage/uploads and 3 DB records were left
+# pointing at non-existent files).
+#
+# STORAGE_HOST_PATH defaults to /var/yxdp2/storage. Override when
+# deploying — e.g. to a mounted EBS / NFS / object-store gateway path.
+# The directory must exist and be writable by the container user
+# before `docker compose up`; create it with:
+#   sudo mkdir -p /var/yxdp2/storage && sudo chown -R <app-uid>:<app-gid> /var/yxdp2/storage
+volumes:
+  storage_data:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${STORAGE_HOST_PATH:-/var/yxdp2/storage}
