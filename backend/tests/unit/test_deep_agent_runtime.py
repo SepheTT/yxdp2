@@ -4226,16 +4226,20 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 
     @patch(f"{_SVC}.fetch_all", return_value=[])
     def test_resolve_missing_ids_raise_file_not_found(self, mock_fetch):
+        """Storage 1.5: unknown file_id must hard-fail."""
         from app.services.general_task_service import _resolve_runtime_files
 
         with self.assertRaises(ValueError) as ctx:
             _resolve_runtime_files(MagicMock(), ["missing-file"], "user1")
 
-        self.assertIn("file_id not found: missing-file", str(ctx.exception))
+        msg = str(ctx.exception)
+        self.assertIn("missing-file", msg)
+        self.assertIn("not found", msg)
 
     @patch(f"{_SVC}.require_local_path")
     @patch(f"{_SVC}.fetch_all")
     def test_resolve_unavailable_file_raises_clear_error(self, mock_fetch, mock_require_local_path):
+        """Storage 1.5: file_id resolvable to DB row but not reachable on disk must hard-fail."""
         from app.core.storage import FileResolverError
         from app.services.general_task_service import _resolve_runtime_files
 
@@ -4253,12 +4257,19 @@ class TestResolveRuntimeFiles(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             _resolve_runtime_files(MagicMock(), ["virtual-file"], "user1")
 
-        self.assertIn("file_id unavailable: virtual-file", str(ctx.exception))
-        self.assertIn("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT", str(ctx.exception))
+        msg = str(ctx.exception)
+        self.assertIn("virtual-file", msg)
+        self.assertIn("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT", msg)
+        self.assertIn("not reachable", msg)
 
     @patch(f"{_SVC}.require_local_path")
     @patch(f"{_SVC}.fetch_all")
-    def test_resolve_skips_unavailable_file_when_others_are_usable(self, mock_fetch, mock_require_local_path):
+    def test_resolve_partial_missing_hard_fails(self, mock_fetch, mock_require_local_path):
+        """Storage 1.5 core: any unreachable attachment in a multi-file request
+        must hard-fail the whole run. The old behavior (skip unreachable and
+        continue with surviving files) let "file lost but run still produces
+        output" sneak through — the chart_qc fabricated-report scenario.
+        """
         from app.core.storage import FileResolverError
         from app.services.general_task_service import _resolve_runtime_files
 
@@ -4286,16 +4297,19 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 
         mock_require_local_path.side_effect = _fake_require_local_path
 
-        with self.assertLogs("app.services.general_task_service", level="WARNING") as logs:
-            result = _resolve_runtime_files(MagicMock(), ["good-file", "virtual-file"], "user1")
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_files(MagicMock(), ["good-file", "virtual-file"], "user1")
 
-        self.assertEqual([item["file_id"] for item in result], ["good-file"])
-        self.assertEqual(result[0]["stored_path"], "/resolved/good.txt")
-        self.assertTrue(any("virtual-file" in line for line in logs.output))
+        msg = str(ctx.exception)
+        self.assertIn("virtual-file", msg)
+        self.assertIn("1/2", msg)
 
     @patch(f"{_SVC}.require_local_path")
     @patch(f"{_SVC}.fetch_all")
-    def test_resolve_with_warnings_returns_skipped_diagnostics(self, mock_fetch, mock_require_local_path):
+    def test_resolve_with_warnings_strict_hard_fails_on_any_unreachable(self, mock_fetch, mock_require_local_path):
+        """Storage 1.5: the _with_warnings variant must also hard-fail, not return
+        partial rows with diagnostics. Warnings tuple is kept only for signature
+        backward compatibility with callers that already destructure it."""
         from app.core.storage import FileResolverError
         from app.services.general_task_service import _resolve_runtime_files_with_warnings
 
@@ -4323,10 +4337,37 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 
         mock_require_local_path.side_effect = _fake_require_local_path
 
-        rows, warnings = _resolve_runtime_files_with_warnings(MagicMock(), ["good-file", "virtual-file"], "user1")
+        with self.assertRaises(ValueError):
+            _resolve_runtime_files_with_warnings(MagicMock(), ["good-file", "virtual-file"], "user1")
 
-        self.assertEqual([item["file_id"] for item in rows], ["good-file"])
-        self.assertIn("runtime_file_skipped:virtual-file(VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT)", warnings)
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_all_reachable_returns_empty_warnings(self, mock_fetch, mock_require_local_path):
+        """Under the strict contract, warnings must be empty on success."""
+        from app.services.general_task_service import _resolve_runtime_files_with_warnings
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "a",
+                "stored_path": "/old/storage/uploads/a.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/a.txt",
+                "original_name": "a.txt",
+            },
+            {
+                "file_id": "b",
+                "stored_path": "/old/storage/uploads/b.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/b.txt",
+                "original_name": "b.txt",
+            },
+        ]
+        mock_require_local_path.side_effect = lambda row: Path(f"/resolved/{row['file_id']}.txt")
+
+        rows, warnings = _resolve_runtime_files_with_warnings(MagicMock(), ["a", "b"], "user1")
+
+        self.assertEqual([r["file_id"] for r in rows], ["a", "b"])
+        self.assertEqual(warnings, [])
 
 
 # ─── 22. Phase 0: ReAct loop + DeepAgentError ──────────────────────────

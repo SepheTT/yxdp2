@@ -636,7 +636,26 @@ def _resolve_runtime_files_with_warnings(
     *,
     is_admin: bool = False,
 ) -> tuple[list[dict], list[str]]:
-    """Resolve runtime file IDs and return non-fatal diagnostics for skipped rows."""
+    """Resolve runtime file IDs to local file metadata, hard-failing on any
+    unreachable attachment.
+
+    Previously this helper recorded a warning and let the run continue as
+    long as *at least one* attachment resolved successfully. That tolerance
+    masked "user's file was lost but the run still produced output" —
+    e.g. the chart_qc case where LLM fell back to synthesising input_text
+    from chat context after the real PDF was missing, yielding a
+    fabricated QC report.
+
+    New contract: if any file_id in the caller's list is missing from the
+    DB, not visible, or cannot be resolved to a local path, we raise
+    ValueError naming the first failure. Callers (create and background
+    execution) propagate this up to mark the run as failed before any
+    skill runtime sees an incomplete attachment set.
+
+    Returns ``(rows, warnings)`` on success; warnings will be an empty list
+    under the new strict contract, but the tuple shape is preserved so
+    existing call sites do not need to change.
+    """
     if not file_ids:
         return [], []
 
@@ -652,7 +671,6 @@ def _resolve_runtime_files_with_warnings(
     """, tuple(file_ids) + tuple(vis_params))
     normalized_rows: dict[str, dict[str, Any]] = {}
     resolution_errors: dict[str, str] = {}
-    warning_messages: list[str] = []
     for row in rows:
         file_id = str(row.get("file_id") or "")
         file_row = dict(row)
@@ -663,29 +681,36 @@ def _resolve_runtime_files_with_warnings(
             continue
         normalized_rows[file_id] = file_row
 
-    missing_file_ids = [file_id for file_id in dict.fromkeys(file_ids) if file_id not in normalized_rows and file_id not in resolution_errors]
-    if resolution_errors and normalized_rows:
-        warning_messages.extend(
-            f"runtime_file_skipped:{file_id}({error})"
-            for file_id, error in resolution_errors.items()
-        )
-        logger.warning(
-            "Skipping unavailable runtime files during resolution: %s",
-            ", ".join(f"{file_id}({error})" for file_id, error in resolution_errors.items()),
-        )
-    if missing_file_ids and normalized_rows:
-        warning_messages.extend(f"runtime_file_missing:{file_id}" for file_id in missing_file_ids)
-        logger.warning(
-            "Skipping runtime file_ids that were not found or not visible: %s",
-            ", ".join(missing_file_ids),
-        )
+    missing_file_ids = [
+        file_id
+        for file_id in dict.fromkeys(file_ids)
+        if file_id not in normalized_rows and file_id not in resolution_errors
+    ]
 
-    if not normalized_rows and resolution_errors:
-        first_file_id, first_error = next(iter(resolution_errors.items()))
-        raise ValueError(f"file_id unavailable: {first_file_id} ({first_error})")
-    if not normalized_rows and missing_file_ids:
-        raise ValueError(f"file_id not found: {missing_file_ids[0]}")
-    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows], warning_messages
+    if resolution_errors or missing_file_ids:
+        total = len(file_ids)
+        unreachable = len(resolution_errors) + len(missing_file_ids)
+        if resolution_errors:
+            bad_id, reason = next(iter(resolution_errors.items()))
+            detail = (
+                f"runtime file '{bad_id}' is not reachable on disk: {reason}. "
+                f"Total unreachable: {unreachable}/{total}."
+            )
+        else:
+            bad_id = missing_file_ids[0]
+            detail = (
+                f"runtime file_id '{bad_id}' was not found or is not visible. "
+                f"Total unreachable: {unreachable}/{total}."
+            )
+        logger.warning(
+            "Refusing to run with unreachable attachments (%d/%d); first failure: %s",
+            unreachable,
+            total,
+            detail,
+        )
+        raise ValueError(detail)
+
+    return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows], []
 
 
 def run_skill_sync(
@@ -3172,19 +3197,22 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             runtime_file_warnings: list[str] = []
             resolved_runtime_file_ids = list(runtime_file_ids)
             if runtime_file_ids:
-                try:
-                    runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
-                        conn,
-                        runtime_file_ids,
-                        task_user,
-                        is_admin=task_is_admin,
-                    )
-                    resolved_runtime_file_ids = [str(row.get("file_id") or "") for row in runtime_files if str(row.get("file_id") or "")]
-                except (ValueError, TypeError) as exc:
-                    logger.warning("Failed to resolve runtime files for background run_id=%s: %s", run_id, exc)
-                    runtime_file_warnings = [f"runtime_file_resolution_failed:{exc}"]
-                    runtime_files = []
-                    resolved_runtime_file_ids = []
+                # Propagate attachment-resolution failures to the outer
+                # exception handler so the run is marked failed with an
+                # actionable error, instead of silently running with
+                # runtime_files=[] (which produced fabricated reports when
+                # the user's file had been deleted off disk).
+                runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                    conn,
+                    runtime_file_ids,
+                    task_user,
+                    is_admin=task_is_admin,
+                )
+                resolved_runtime_file_ids = [
+                    str(row.get("file_id") or "")
+                    for row in runtime_files
+                    if str(row.get("file_id") or "")
+                ]
 
             if runtime_mode == "workflow":
                 workflow_definition = loads_json(version.get("compiled_dsl_json"), {})
