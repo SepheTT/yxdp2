@@ -1,10 +1,52 @@
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from app.services.document_rule_citation_service import normalize_rule_ref, resolve_rule_citation
+
+
+_SMART_QUOTE_MAP = str.maketrans(
+    {
+        "\u201c": '"',  # LEFT DOUBLE QUOTATION MARK
+        "\u201d": '"',  # RIGHT DOUBLE QUOTATION MARK
+        "\u201e": '"',  # DOUBLE LOW-9 QUOTATION MARK
+        "\u2018": "'",  # LEFT SINGLE QUOTATION MARK
+        "\u2019": "'",  # RIGHT SINGLE QUOTATION MARK
+        "\u201a": "'",  # SINGLE LOW-9 QUOTATION MARK
+    }
+)
+
+_ZERO_WIDTH_CHARS = "\u200b\u200c\u200d\u200e\u200f\ufeff"
+_ZERO_WIDTH_STRIP = str.maketrans("", "", _ZERO_WIDTH_CHARS)
+_WHITESPACE_FOLD_RE = re.compile(r"\s+")
+
+
+def _normalize_instance_name_for_compare(value: str) -> str:
+    """Normalize an instance_name for equality comparison only.
+
+    Collapses character-representation differences that change the bytes but
+    not the meaning between what the LLM produced and what the batch file
+    carries:
+      - NFKC canonical compatibility (full-width ASCII, ligatures, etc.)
+      - smart quotes (U+201C/U+201D/U+2018/U+2019/…) mapped to straight
+      - zero-width characters (U+200B..U+200F, U+FEFF) stripped
+      - whitespace folded to a single space and trimmed
+
+    Used only inside the validator's equality check. The raw value stays
+    intact in the result file and in error messages so the source of truth
+    is never silently rewritten.
+    """
+    if value is None:
+        return ""
+    s = unicodedata.normalize("NFKC", str(value))
+    s = s.translate(_SMART_QUOTE_MAP)
+    s = s.translate(_ZERO_WIDTH_STRIP)
+    s = _WHITESPACE_FOLD_RE.sub(" ", s).strip()
+    return s
 
 
 def _build_template_registry(
@@ -215,13 +257,19 @@ def _validate_single_result_against_expected(
     expected: dict[str, Any],
     result_payload: dict[str, Any],
     context: dict[str, Any],
-) -> list[dict[str, Any]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Section-level validation of one result file against its expected spec.
 
     Shared by validate_document_result_contract (run-end sweep) and
     validate_single_document_result_file (write-time early failure).
+
+    Returns ``(errors, warnings)``. The ``warnings`` list surfaces soft
+    signals like ``section_instance_name_normalized`` — the name matched
+    only after NFKC + smart-quote normalization, so the match passed but
+    the caller may want to know we relaxed the comparison.
     """
     errors: list[dict[str, Any]] = []
+    warnings: list[dict[str, Any]] = []
     batch = context["batch_by_file"].get(str(expected.get("batch_file") or "").strip()) or {}
     expected_category = str(expected.get("checklist_category") or "").strip()
     required_keys = context["required_keys"]
@@ -253,7 +301,7 @@ def _validate_single_result_against_expected(
                 message=f"`{result_file}` 缺少 `section_results` 数组。",
             )
         )
-        return errors
+        return errors, warnings
 
     actual_category = str(result_payload.get("checklist_category") or "").strip()
     if expected_category and actual_category != expected_category:
@@ -341,19 +389,36 @@ def _validate_single_result_against_expected(
 
         expected_name = str(expected_section.get("instance_name") or "").strip()
         if expected_name and section_name != expected_name:
-            display_actual = section_name if len(section_name) <= 40 else section_name[:40] + "…"
-            errors.append(
-                _validation_message(
-                    code="section_instance_mismatch",
-                    result_file=result_file,
-                    section=section_name,
-                    message=(
-                        f"`{result_file}` / section_index={section_index} 的 instance_name=`{display_actual}`，"
-                        f"必须严格逐字复制 batch 中 sections[{section_index}].instance_name=`{expected_name}`。"
-                        "不要自行概括、归一化标点或改写该字段；validator 做逐字比对。"
-                    ),
+            # Narrow normalization: NFKC + smart quotes + zero-width + whitespace fold.
+            # Used only for equality; the raw section_name is kept as-is in the
+            # result file and in any error/warning messages we emit.
+            if _normalize_instance_name_for_compare(section_name) == _normalize_instance_name_for_compare(expected_name):
+                warnings.append(
+                    _validation_message(
+                        code="section_instance_name_normalized",
+                        result_file=result_file,
+                        section=section_name,
+                        message=(
+                            f"`{result_file}` / section_index={section_index} 的 instance_name 与 batch 完全字节级不一致，"
+                            "但 NFKC + smart quote + 空白归一化后一致，按宽松匹配通过。"
+                        ),
+                        severity="warning",
+                    )
                 )
-            )
+            else:
+                display_actual = section_name if len(section_name) <= 40 else section_name[:40] + "…"
+                errors.append(
+                    _validation_message(
+                        code="section_instance_mismatch",
+                        result_file=result_file,
+                        section=section_name,
+                        message=(
+                            f"`{result_file}` / section_index={section_index} 的 instance_name=`{display_actual}`，"
+                            f"必须严格逐字复制 batch 中 sections[{section_index}].instance_name=`{expected_name}`。"
+                            "不要自行概括、归一化标点或改写该字段；validator 做逐字比对。"
+                        ),
+                    )
+                )
 
         pass_ids = section_result.get("pass_ids")
         na_ids = section_result.get("na_ids")
@@ -488,7 +553,7 @@ def _validate_single_result_against_expected(
                 message=f"`{result_file}` 缺少 `{section_name}` 的 section_result。",
             )
         )
-    return errors
+    return errors, warnings
 
 
 def validate_single_document_result_file(
@@ -522,13 +587,13 @@ def validate_single_document_result_file(
             ],
             "warnings": [],
         }
-    errors = _validate_single_result_against_expected(
+    errors, warnings = _validate_single_result_against_expected(
         result_file=result_file_name,
         expected=expected,
         result_payload=result_payload,
         context=context,
     )
-    return {"errors": errors, "warnings": []}
+    return {"errors": errors, "warnings": warnings}
 
 
 def validate_document_result_contract(
@@ -585,14 +650,14 @@ def validate_document_result_contract(
             )
             continue
 
-        errors.extend(
-            _validate_single_result_against_expected(
-                result_file=result_file,
-                expected=expected,
-                result_payload=matches[0],
-                context=context,
-            )
+        per_file_errors, per_file_warnings = _validate_single_result_against_expected(
+            result_file=result_file,
+            expected=expected,
+            result_payload=matches[0],
+            context=context,
         )
+        errors.extend(per_file_errors)
+        warnings.extend(per_file_warnings)
 
     for actual_file in actual_by_result_file:
         if actual_file in expected_by_result_file or actual_file == "__unknown__":

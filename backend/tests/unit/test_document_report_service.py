@@ -742,3 +742,132 @@ class ValidateSingleDocumentResultFileTests(unittest.TestCase):
             result_payload={"checklist_category": "x", "section_results": []},
         )
         self.assertEqual(result["errors"], [])
+
+    def test_instance_name_exact_match_passes_without_warning(self) -> None:
+        """P2-a baseline: byte-exact match should not generate any warning."""
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_instance_name_smart_quote_vs_straight_passes_with_warning(self) -> None:
+        """P2-a core: smart quotes vs straight quotes should pass under narrow
+        normalization, but record a warning so ops can see the match was relaxed."""
+        bundle = self._scan_bundle()
+        bundle["batch_files"][0]["sections"][0]["instance_name"] = "首次病程记录“确诊”过敏性紫癜"
+        bundle["contract_summary"]["expected_result_files"][0] = {
+            "result_file": "result_shoucibingcheng.json",
+            "batch_file": "batch_binganshouye.json",
+            "checklist_category": "病案首页",
+        }
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": '首次病程记录"确诊"过敏性紫癜',  # straight quotes
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=bundle,
+            result_file_name="result_shoucibingcheng.json",
+            result_payload=payload,
+        )
+        error_codes = {e["code"] for e in result["errors"]}
+        warn_codes = {w["code"] for w in result["warnings"]}
+        self.assertNotIn("section_instance_mismatch", error_codes)
+        self.assertIn("section_instance_name_normalized", warn_codes)
+
+    def test_instance_name_genuinely_different_still_fails(self) -> None:
+        """P2-a guardrail: normalization must not let truly different names through."""
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "完全不同的标题 OCR 碎片 xyz 123",
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        codes = {e["code"] for e in result["errors"]}
+        self.assertIn("section_instance_mismatch", codes)
+        self.assertEqual(result["warnings"], [])
+
+
+class NormalizeInstanceNameForCompareTests(unittest.TestCase):
+    """Unit coverage for the narrow normalizer — keep the behavior locked down
+    so future tweaks don't silently widen what passes as 'equivalent'."""
+
+    def test_identity_on_plain_string(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("病案首页"),
+            "病案首页",
+        )
+
+    def test_smart_quotes_mapped_to_straight(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("“确诊”"),
+            '"确诊"',
+        )
+        self.assertEqual(
+            _normalize_instance_name_for_compare("‘a’"),
+            "'a'",
+        )
+
+    def test_zero_width_chars_stripped(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("病案\u200b首\ufeff页"),
+            "病案首页",
+        )
+
+    def test_whitespace_folded_to_single_space_and_trimmed(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("  a\t\tb\n  c  "),
+            "a b c",
+        )
+
+    def test_nfkc_fullwidth_to_halfwidth(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("ＡＢＣ１２３"),
+            "ABC123",
+        )
