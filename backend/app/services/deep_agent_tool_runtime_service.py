@@ -239,6 +239,36 @@ def _prevalidate_result_json_write(
     }
 
 
+def _snapshot_work_result_json_state(session: Any) -> dict[str, str]:
+    """Snapshot text of every /work/result_*.json (excluding result_template_*).
+
+    Used by the execute_command post-hook to diff file contents before/after the
+    command runs, so that indirect writes via ``python3 << EOF ... open(..., 'w')``
+    can be re-routed through the same prevalidation as direct write_file calls.
+    Missing or unreadable files are represented as an empty string, which still
+    lets newly-created files show up as "changed" on the after-snapshot.
+    """
+    state: dict[str, str] = {}
+    ok, entries, _err = session.list_directory("/work", recursive=False, max_entries=400)
+    if not ok:
+        return state
+    for entry in entries:
+        if entry.get("type") != "file":
+            continue
+        rel = str(entry.get("path") or "").strip()
+        if not rel:
+            continue
+        name = PurePosixPath(rel).name
+        if not name.startswith("result_") or not name.endswith(".json"):
+            continue
+        if name.startswith("result_template_"):
+            continue
+        runtime_path = f"/work/{rel}" if not rel.startswith("/") else rel
+        ok_read, payload = session.read_text_file(runtime_path, max_chars=512 * 1024, offset=0)
+        state[runtime_path] = payload if ok_read else ""
+    return state
+
+
 def _runtime_file_display_name(file_meta: dict[str, Any]) -> str:
     legacy_name = str(file_meta.get("stored_path") or "").replace("\\", "/").rsplit("/", 1)[-1]
     return str(
@@ -1621,6 +1651,16 @@ def run_tool_runtime_agent(
                                     ),
                                 }
                             else:
+                                # A+ escape-hatch patch: snapshot /work/result_*.json
+                                # before the command runs so we can detect and
+                                # prevalidate writes made via ``python3 << EOF`` or
+                                # other indirect paths that bypass write_file.
+                                prevalidate_result_json = _document_runtime_contract_active(version_meta)
+                                pre_snapshot: dict[str, str] = (
+                                    _snapshot_work_result_json_state(session)
+                                    if prevalidate_result_json
+                                    else {}
+                                )
                                 exit_code, stdout, stderr = session.execute_command(
                                     f"cd {_shell_quote(cwd)} && {command}",
                                     timeout=timeout_seconds,
@@ -1641,6 +1681,39 @@ def run_tool_runtime_agent(
                                 }
                                 if offload_path:
                                     tool_payload["stdout_offload_path"] = offload_path
+                                if prevalidate_result_json and exit_code == 0:
+                                    post_snapshot = _snapshot_work_result_json_state(session)
+                                    changed_paths = [
+                                        path
+                                        for path, content in post_snapshot.items()
+                                        if pre_snapshot.get(path) != content
+                                    ]
+                                    invalid_summaries: list[str] = []
+                                    all_fatal_errors: list[dict[str, Any]] = []
+                                    for changed in sorted(changed_paths):
+                                        ok_pv, pv_payload = _prevalidate_result_json_write(
+                                            path=changed,
+                                            content=post_snapshot.get(changed, ""),
+                                            append_mode=False,
+                                            scan_bundle=prewarmed_scan_bundle,
+                                        )
+                                        if ok_pv:
+                                            continue
+                                        err_msg = str(pv_payload.get("error") or "")[:400]
+                                        invalid_summaries.append(f"{changed}: {err_msg}")
+                                        for fe in pv_payload.get("fatal_errors") or []:
+                                            all_fatal_errors.append(fe)
+                                    if invalid_summaries:
+                                        warnings.append("tool_runtime_execute_command_result_json_invalid")
+                                        tool_payload["ok"] = False
+                                        tool_payload["result_json_invalid"] = True
+                                        tool_payload["error"] = (
+                                            "命令执行成功，但其中对 /work/result_*.json 的写入未通过契约预校验 "
+                                            f"({len(invalid_summaries)} 个文件有问题);  这些文件已落盘但 auto-assemble 会失败，请修复后重写。"
+                                            " | ".join([""] + invalid_summaries[:2])
+                                        )
+                                        if all_fatal_errors:
+                                            tool_payload["fatal_errors"] = all_fatal_errors[:20]
                         else:
                             tool_payload = {"ok": False, "error": f"未知工具: {tool_name}"}
                     except Exception as exc:  # noqa: BLE001

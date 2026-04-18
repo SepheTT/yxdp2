@@ -5137,5 +5137,94 @@ class ResultJsonPrevalidationTests(unittest.TestCase):
         self.assertEqual(payload, {})
 
 
+class ExecuteCommandResultJsonSnapshotTests(unittest.TestCase):
+    """A+ escape-hatch patch: indirect writes to /work/result_*.json via
+    ``python3 << EOF ... open(..., 'w')`` must be detected post-exec by
+    diffing a before/after snapshot and rejected with the same validator
+    that guards write_file.
+    """
+
+    def _session(self) -> _FakeToolRuntimeSession:
+        return _FakeToolRuntimeSession()
+
+    def test_snapshot_lists_only_llm_result_json_files(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _snapshot_work_result_json_state
+
+        session = self._session()
+        session.files["/work/result_binganshouye.json"] = '{"checklist_category":"病案首页","section_results":[]}'
+        session.files["/work/result_template_binganshouye.json"] = '{"skeleton":true}'
+        session.files["/work/batch_binganshouye.json"] = '{"sections":[]}'
+        session.files["/work/scan_summary.json"] = '{}'
+
+        snapshot = _snapshot_work_result_json_state(session)
+        self.assertIn("/work/result_binganshouye.json", snapshot)
+        self.assertNotIn("/work/result_template_binganshouye.json", snapshot)
+        self.assertNotIn("/work/batch_binganshouye.json", snapshot)
+
+    def test_post_exec_diff_flags_malformed_indirect_write(self) -> None:
+        """Simulate the actual escape path: execute_command creates a result
+        file with bad JSON. Diff pre/post and prevalidate must reject it."""
+        from app.services.deep_agent_tool_runtime_service import (
+            _prevalidate_result_json_write,
+            _snapshot_work_result_json_state,
+        )
+
+        session = self._session()
+        # Pre: no result file present.
+        pre = _snapshot_work_result_json_state(session)
+
+        # Simulate ``python3 << EOF ... with open('/work/result_x.json','w'): ...``
+        session.files["/work/result_binganshouye.json"] = '{"checklist_category":"病案首页", "section_results":['
+
+        post = _snapshot_work_result_json_state(session)
+        changed = [p for p, c in post.items() if pre.get(p) != c]
+        self.assertEqual(changed, ["/work/result_binganshouye.json"])
+
+        scan_bundle = ResultJsonPrevalidationTests._scan_bundle()
+        ok, payload = _prevalidate_result_json_write(
+            path=changed[0],
+            content=post[changed[0]],
+            append_mode=False,
+            scan_bundle=scan_bundle,
+        )
+        self.assertFalse(ok)
+        self.assertIn("JSON 语法错误", payload["error"])
+
+    def test_post_exec_diff_passes_valid_indirect_write(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import (
+            _prevalidate_result_json_write,
+            _snapshot_work_result_json_state,
+        )
+
+        session = self._session()
+        pre = _snapshot_work_result_json_state(session)
+        good = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 1,
+                    "pass_ids": ["CF-01"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        session.files["/work/result_binganshouye.json"] = json.dumps(good, ensure_ascii=False)
+        post = _snapshot_work_result_json_state(session)
+        changed = [p for p, c in post.items() if pre.get(p) != c]
+        self.assertEqual(changed, ["/work/result_binganshouye.json"])
+
+        scan_bundle = ResultJsonPrevalidationTests._scan_bundle()
+        ok, _payload = _prevalidate_result_json_write(
+            path=changed[0],
+            content=post[changed[0]],
+            append_mode=False,
+            scan_bundle=scan_bundle,
+        )
+        self.assertTrue(ok)
+
+
 if __name__ == "__main__":
     unittest.main()
