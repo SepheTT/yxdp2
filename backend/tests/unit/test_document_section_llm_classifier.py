@@ -316,5 +316,29 @@ class ClassifierErrorTest(unittest.TestCase):
         self.assertEqual(result, [])
 
 
+class TestSystemPromptInstanceNameConstraint(unittest.TestCase):
+    """P2-b: pin the instance_name anti-OCR-fragment clause in place.
+
+    Real runs saw the LLM stuffing raw OCR substrings into instance_name
+    (e.g. "式细胞计数法35BACT细菌计数1.0<1200/μl..."), which flowed into
+    batch_*.json and polluted every downstream quality-control report.
+    The system prompt now carries an explicit ban on copying long raw
+    source text into instance_name; this test makes sure future prompt
+    edits can't silently remove that ban.
+    """
+
+    def test_prompt_requires_semantic_instance_name(self) -> None:
+        from app.services.document_section_llm_classifier import _SYSTEM_PROMPT
+
+        # Hard ban phrasing
+        self.assertIn("严禁", _SYSTEM_PROMPT)
+        self.assertIn("OCR", _SYSTEM_PROMPT)
+        # Length range is spelled out
+        self.assertIn("10-40", _SYSTEM_PROMPT)
+        # Explicit escape hatch ("通用名") so LLM isn't forced to paste raw
+        # text when unsure.
+        self.assertIn("通用名", _SYSTEM_PROMPT)
+
+
 if __name__ == "__main__":
     unittest.main()

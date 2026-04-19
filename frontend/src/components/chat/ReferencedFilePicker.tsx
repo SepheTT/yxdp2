@@ -107,6 +107,9 @@ export function ReferencedFilePicker({
 
   function handleToggleFile(file: LibraryFile) {
     if (alreadyReferencedIds.has(file.file_id)) return;
+    // Block selecting files whose local original has already been flagged
+    // missing — the chat runtime will hard-fail on send anyway.
+    if (file.storage_status === "missing") return;
     setSelectedFiles((prev) => {
       const next = new Map(prev);
       if (next.has(file.file_id)) {
@@ -131,6 +134,17 @@ export function ReferencedFilePicker({
   }
 
   function renderStatus(file: LibraryFile) {
+    if (file.storage_status === "missing") {
+      return (
+        <Badge
+          variant="outline"
+          className="border-destructive bg-destructive/10 px-1.5 py-0 text-[10px] text-destructive"
+          title="该文件的本地原件已丢失，引用后后端会拒绝执行"
+        >
+          已丢失
+        </Badge>
+      );
+    }
     if (file.is_searchable) {
       return (
         <Badge
@@ -267,7 +281,8 @@ export function ReferencedFilePicker({
                   {files.map((file) => {
                     const isSelected = selectedFiles.has(file.file_id);
                     const isAlreadyReferenced = alreadyReferencedIds.has(file.file_id);
-                    const disabled = isAlreadyReferenced;
+                    const isMissing = file.storage_status === "missing";
+                    const disabled = isAlreadyReferenced || isMissing;
 
                     return (
                       <button

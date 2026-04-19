@@ -188,3 +188,5 @@ python /skill/scripts/assemble_report.py --patient-name 张三
 3. **禁止绕过平台契约**。不得跳过 `scan_summary.json` / `batch_*.json` / `facts_contract_summary.json` 中定义的结构与输出要求，也不得用 LLM 直接编造最终报告而不先产出 `result_*.json`。
 4. **禁止修改脚本**。/skill/scripts/ 下的文件为只读，不得修改。
 5. **禁止跨 batch 合并结果文件**。每个 batch 对应一个 `result_{name}.json`，文件内部可以包含多个 `section_results`，但不得把不同 batch 合并进同一个结果文件。
+6. **禁止用脚本批量伪造 result 文件**。必须对每一个 batch 先用 `read_file` 读取 `batch_*.json` 原文，再按 checklist 逐项判断 `pass/fail/na`，最后用 `write_file` 写入**真实的** `result_*.json`。**严禁**通过 `execute_command` 跑 python 脚本批量生成占位 `result_*.json`（如统一写死 `"检查检验报告N_M"` 之类的机械 instance_name、或把所有 checklist 项都套模板填 "fail"）。这种占位等同于未做质控，是重大合规违规。如果你遇到某个 batch 内容为空或无法分析，该 batch 的 result_*.json 里应对应 section 填 `"pass_ids": []`、`"na_ids": [全部 checklist id]`、`"fails": []`，并在第一个 fail/na 的 `detail` 里说明原因——**但必须真正读取过 batch 内容再做判断**。
+7. **禁止调用 legacy 脚本拼装报告**。`scan_structure.py` 和 `assemble_report.py` 仅作为平台预热缺失时的兜底，**平台预热存在时**（即 `/work/scan_summary.json` 存在）**绝对禁止**手动执行这两个脚本。平台会在主流程结束后自动完成报告拼装。

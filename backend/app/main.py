@@ -126,8 +126,13 @@ async def startup() -> None:
             conn.rollback()
             conn.execute("SELECT pg_advisory_unlock(%s)", (STARTUP_BOOTSTRAP_LOCK_ID,)).fetchone()
             conn.commit()
-    from app.services.upload_service import cleanup_stale_uploads
+    from app.services.upload_service import cleanup_stale_uploads, reconcile_db_against_disk
     cleanup_stale_uploads()
+    # Storage 1: reconcile DB records against disk. Flags records whose local
+    # file has been deleted off disk (git clean, manual rm, volume migration,
+    # etc.) as storage_status='missing' so UI / runtime stop treating lost
+    # attachments as available.
+    reconcile_db_against_disk()
     from app.services.general_agent_runtime_service import janitor_cleanup_stale
     janitor_cleanup_stale()
     from app.services.general_task_service import janitor_cleanup_stale_general_runs

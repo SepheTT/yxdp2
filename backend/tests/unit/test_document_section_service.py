@@ -294,5 +294,97 @@ class DocumentSectionServiceTests(unittest.TestCase):
         self.assertTrue(all(item["checklist"] is None for item in batches))
 
 
+class ClassifierRecallFloorTests(unittest.TestCase):
+    """Phase 3.5 recall floor: LLM must recover >= 60% of regex titles, else fall back."""
+
+    def setUp(self) -> None:
+        self.schema = load_section_preset("inpatient_cn_base_v1")
+        # Fixture with MANY section starts — so LLM "returns few" hits floor.
+        self.text = _read_fixture("sample_inpatient_record_a.txt")
+        self.regex_count = len(
+            scan_all_section_titles(self.text, section_schema=self.schema)
+        )
+        # Sanity: fixture must have a real regex baseline worth testing against.
+        self.assertGreater(
+            self.regex_count,
+            3,
+            "fixture produces too few regex titles to meaningfully test recall floor",
+        )
+
+    def test_regex_classifier_returns_regex_backend(self) -> None:
+        """classifier='regex' never loads the LLM classifier — baseline."""
+        result = scan_document_sections(
+            parsed_text=self.text, section_schema=self.schema, classifier="regex"
+        )
+        self.assertEqual(result["classifier_backend_used"], "regex")
+        self.assertEqual(len(result["titles"]), self.regex_count)
+
+    def test_llm_above_floor_is_used(self) -> None:
+        """LLM titles >= 60% of regex count → keep LLM output (semantic names win)."""
+        from unittest.mock import patch
+
+        # Build a plausible LLM response: echo the first 80% of regex titles.
+        regex_titles = scan_all_section_titles(self.text, section_schema=self.schema)
+        llm_titles = regex_titles[: max(1, int(len(regex_titles) * 0.8))]
+        with patch(
+            "app.services.document_section_llm_classifier.classify_sections_with_llm",
+            return_value=llm_titles,
+        ):
+            result = scan_document_sections(
+                parsed_text=self.text, section_schema=self.schema, classifier="llm"
+            )
+        self.assertEqual(result["classifier_backend_used"], "llm")
+        self.assertEqual(len(result["titles"]), len(llm_titles))
+
+    def test_llm_below_floor_falls_back_to_regex(self) -> None:
+        """LLM returning <60% of regex count is treated as hallucination — regex wins."""
+        from unittest.mock import patch
+
+        # Return 1 title when regex sees many → < 60% floor → fallback.
+        regex_titles = scan_all_section_titles(self.text, section_schema=self.schema)
+        llm_titles = regex_titles[:1]
+        with patch(
+            "app.services.document_section_llm_classifier.classify_sections_with_llm",
+            return_value=llm_titles,
+        ):
+            result = scan_document_sections(
+                parsed_text=self.text, section_schema=self.schema, classifier="llm"
+            )
+        self.assertEqual(result["classifier_backend_used"], "llm_fallback_to_regex")
+        # Recall preserved: output count matches regex baseline.
+        self.assertEqual(len(result["titles"]), self.regex_count)
+
+    def test_llm_empty_response_falls_back_to_regex(self) -> None:
+        """LLM returning [] counts as under-floor — fallback, not 'zero sections'."""
+        from unittest.mock import patch
+
+        with patch(
+            "app.services.document_section_llm_classifier.classify_sections_with_llm",
+            return_value=[],
+        ):
+            result = scan_document_sections(
+                parsed_text=self.text, section_schema=self.schema, classifier="llm"
+            )
+        self.assertEqual(result["classifier_backend_used"], "llm_fallback_to_regex")
+        self.assertEqual(len(result["titles"]), self.regex_count)
+
+    def test_llm_exception_falls_back_to_regex(self) -> None:
+        """LLM network / parse failure: catch LLMSectionClassifierError, use regex."""
+        from unittest.mock import patch
+        from app.services.document_section_llm_classifier import (
+            LLMSectionClassifierError,
+        )
+
+        with patch(
+            "app.services.document_section_llm_classifier.classify_sections_with_llm",
+            side_effect=LLMSectionClassifierError("chocwell timeout"),
+        ):
+            result = scan_document_sections(
+                parsed_text=self.text, section_schema=self.schema, classifier="llm"
+            )
+        self.assertEqual(result["classifier_backend_used"], "llm_fallback_to_regex")
+        self.assertEqual(len(result["titles"]), self.regex_count)
+
+
 if __name__ == "__main__":
     unittest.main()

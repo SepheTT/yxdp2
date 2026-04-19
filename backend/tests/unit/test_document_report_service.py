@@ -13,6 +13,7 @@ from app.services.document_report_service import (  # noqa: E402
     merge_document_results,
     validate_document_result_contract,
     validate_document_report_completeness,
+    validate_single_document_result_file,
 )
 from app.services.document_rule_citation_service import build_rule_citation_registry_from_directory  # noqa: E402
 from app.services.skill_authoring_service import load_report_template_preset  # noqa: E402
@@ -619,4 +620,254 @@ class DocumentReportServiceTests(unittest.TestCase):
                 and "字段级确定性提示建议 fail" in str(warning.get("warning") or "")
                 for warning in assembled["warnings"]
             )
+        )
+
+
+class ValidateSingleDocumentResultFileTests(unittest.TestCase):
+    """Single-file validator is shared by run-end contract and write-time prevalidation."""
+
+    def _scan_bundle(self) -> dict:
+        return {
+            "batch_files": [
+                {
+                    "batch_file": "batch_binganshouye.json",
+                    "checklist_category": "病案首页",
+                    "sections": [{"section_index": 0, "instance_name": "病案首页"}],
+                    "checklist": {
+                        "items": [
+                            {"id": "CF-01", "field": "患者姓名"},
+                            {"id": "CF-02", "field": "出院时间"},
+                        ]
+                    },
+                }
+            ],
+            "contract_summary": {
+                "section_result_contract": {
+                    "required_keys": ["section_index", "instance_name", "total", "pass_ids", "na_ids", "fails"],
+                    "fail_item_keys": ["id", "evidence", "detail"],
+                    "evidence_max_chars": 80,
+                    "detail_max_chars": 80,
+                },
+                "expected_result_files": [
+                    {
+                        "result_file": "result_binganshouye.json",
+                        "batch_file": "batch_binganshouye.json",
+                        "checklist_category": "病案首页",
+                    }
+                ],
+            },
+        }
+
+    def test_clean_payload_returns_no_errors(self) -> None:
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        self.assertEqual(result["errors"], [])
+
+    def test_instance_name_mismatch_surfaces_verbatim_copy_message(self) -> None:
+        """F: error message must teach LLM to copy batch instance_name verbatim."""
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "住院病历首页",  # wrong, LLM renamed
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        codes = {e["code"] for e in result["errors"]}
+        self.assertIn("section_instance_mismatch", codes)
+        mismatch = next(e for e in result["errors"] if e["code"] == "section_instance_mismatch")
+        self.assertIn("逐字复制", mismatch["message"])
+        self.assertIn("病案首页", mismatch["message"])
+
+    def test_section_count_mismatch_is_error(self) -> None:
+        """A+: writing fewer section_results than batch.sections must fail validation."""
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [],  # empty — mismatch with 1 expected section
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        codes = {e["code"] for e in result["errors"]}
+        self.assertIn("section_count_mismatch", codes)
+
+    def test_unexpected_result_file_returns_dedicated_error(self) -> None:
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_notinexpected.json",
+            result_payload=payload,
+        )
+        codes = {e["code"] for e in result["errors"]}
+        self.assertEqual(codes, {"unexpected_result_file"})
+
+    def test_empty_expected_list_returns_no_errors(self) -> None:
+        """When no expected_result_files configured, skip single-file validation."""
+        bundle = self._scan_bundle()
+        bundle["contract_summary"]["expected_result_files"] = []
+        result = validate_single_document_result_file(
+            scan_bundle=bundle,
+            result_file_name="result_anything.json",
+            result_payload={"checklist_category": "x", "section_results": []},
+        )
+        self.assertEqual(result["errors"], [])
+
+    def test_instance_name_exact_match_passes_without_warning(self) -> None:
+        """P2-a baseline: byte-exact match should not generate any warning."""
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["warnings"], [])
+
+    def test_instance_name_smart_quote_vs_straight_passes_with_warning(self) -> None:
+        """P2-a core: smart quotes vs straight quotes should pass under narrow
+        normalization, but record a warning so ops can see the match was relaxed."""
+        bundle = self._scan_bundle()
+        bundle["batch_files"][0]["sections"][0]["instance_name"] = "首次病程记录“确诊”过敏性紫癜"
+        bundle["contract_summary"]["expected_result_files"][0] = {
+            "result_file": "result_shoucibingcheng.json",
+            "batch_file": "batch_binganshouye.json",
+            "checklist_category": "病案首页",
+        }
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": '首次病程记录"确诊"过敏性紫癜',  # straight quotes
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=bundle,
+            result_file_name="result_shoucibingcheng.json",
+            result_payload=payload,
+        )
+        error_codes = {e["code"] for e in result["errors"]}
+        warn_codes = {w["code"] for w in result["warnings"]}
+        self.assertNotIn("section_instance_mismatch", error_codes)
+        self.assertIn("section_instance_name_normalized", warn_codes)
+
+    def test_instance_name_genuinely_different_still_fails(self) -> None:
+        """P2-a guardrail: normalization must not let truly different names through."""
+        payload = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "完全不同的标题 OCR 碎片 xyz 123",
+                    "total": 2,
+                    "pass_ids": ["CF-01", "CF-02"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        result = validate_single_document_result_file(
+            scan_bundle=self._scan_bundle(),
+            result_file_name="result_binganshouye.json",
+            result_payload=payload,
+        )
+        codes = {e["code"] for e in result["errors"]}
+        self.assertIn("section_instance_mismatch", codes)
+        self.assertEqual(result["warnings"], [])
+
+
+class NormalizeInstanceNameForCompareTests(unittest.TestCase):
+    """Unit coverage for the narrow normalizer — keep the behavior locked down
+    so future tweaks don't silently widen what passes as 'equivalent'."""
+
+    def test_identity_on_plain_string(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("病案首页"),
+            "病案首页",
+        )
+
+    def test_smart_quotes_mapped_to_straight(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("“确诊”"),
+            '"确诊"',
+        )
+        self.assertEqual(
+            _normalize_instance_name_for_compare("‘a’"),
+            "'a'",
+        )
+
+    def test_zero_width_chars_stripped(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("病案\u200b首\ufeff页"),
+            "病案首页",
+        )
+
+    def test_whitespace_folded_to_single_space_and_trimmed(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("  a\t\tb\n  c  "),
+            "a b c",
+        )
+
+    def test_nfkc_fullwidth_to_halfwidth(self) -> None:
+        from app.services.document_report_service import _normalize_instance_name_for_compare
+
+        self.assertEqual(
+            _normalize_instance_name_for_compare("ＡＢＣ１２３"),
+            "ABC123",
         )

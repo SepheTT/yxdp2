@@ -4226,16 +4226,20 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 
     @patch(f"{_SVC}.fetch_all", return_value=[])
     def test_resolve_missing_ids_raise_file_not_found(self, mock_fetch):
+        """Storage 1.5: unknown file_id must hard-fail."""
         from app.services.general_task_service import _resolve_runtime_files
 
         with self.assertRaises(ValueError) as ctx:
             _resolve_runtime_files(MagicMock(), ["missing-file"], "user1")
 
-        self.assertIn("file_id not found: missing-file", str(ctx.exception))
+        msg = str(ctx.exception)
+        self.assertIn("missing-file", msg)
+        self.assertIn("not found", msg)
 
     @patch(f"{_SVC}.require_local_path")
     @patch(f"{_SVC}.fetch_all")
     def test_resolve_unavailable_file_raises_clear_error(self, mock_fetch, mock_require_local_path):
+        """Storage 1.5: file_id resolvable to DB row but not reachable on disk must hard-fail."""
         from app.core.storage import FileResolverError
         from app.services.general_task_service import _resolve_runtime_files
 
@@ -4253,12 +4257,19 @@ class TestResolveRuntimeFiles(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             _resolve_runtime_files(MagicMock(), ["virtual-file"], "user1")
 
-        self.assertIn("file_id unavailable: virtual-file", str(ctx.exception))
-        self.assertIn("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT", str(ctx.exception))
+        msg = str(ctx.exception)
+        self.assertIn("virtual-file", msg)
+        self.assertIn("VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT", msg)
+        self.assertIn("not reachable", msg)
 
     @patch(f"{_SVC}.require_local_path")
     @patch(f"{_SVC}.fetch_all")
-    def test_resolve_skips_unavailable_file_when_others_are_usable(self, mock_fetch, mock_require_local_path):
+    def test_resolve_partial_missing_hard_fails(self, mock_fetch, mock_require_local_path):
+        """Storage 1.5 core: any unreachable attachment in a multi-file request
+        must hard-fail the whole run. The old behavior (skip unreachable and
+        continue with surviving files) let "file lost but run still produces
+        output" sneak through — the chart_qc fabricated-report scenario.
+        """
         from app.core.storage import FileResolverError
         from app.services.general_task_service import _resolve_runtime_files
 
@@ -4286,16 +4297,19 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 
         mock_require_local_path.side_effect = _fake_require_local_path
 
-        with self.assertLogs("app.services.general_task_service", level="WARNING") as logs:
-            result = _resolve_runtime_files(MagicMock(), ["good-file", "virtual-file"], "user1")
+        with self.assertRaises(ValueError) as ctx:
+            _resolve_runtime_files(MagicMock(), ["good-file", "virtual-file"], "user1")
 
-        self.assertEqual([item["file_id"] for item in result], ["good-file"])
-        self.assertEqual(result[0]["stored_path"], "/resolved/good.txt")
-        self.assertTrue(any("virtual-file" in line for line in logs.output))
+        msg = str(ctx.exception)
+        self.assertIn("virtual-file", msg)
+        self.assertIn("1/2", msg)
 
     @patch(f"{_SVC}.require_local_path")
     @patch(f"{_SVC}.fetch_all")
-    def test_resolve_with_warnings_returns_skipped_diagnostics(self, mock_fetch, mock_require_local_path):
+    def test_resolve_with_warnings_strict_hard_fails_on_any_unreachable(self, mock_fetch, mock_require_local_path):
+        """Storage 1.5: the _with_warnings variant must also hard-fail, not return
+        partial rows with diagnostics. Warnings tuple is kept only for signature
+        backward compatibility with callers that already destructure it."""
         from app.core.storage import FileResolverError
         from app.services.general_task_service import _resolve_runtime_files_with_warnings
 
@@ -4323,10 +4337,37 @@ class TestResolveRuntimeFiles(unittest.TestCase):
 
         mock_require_local_path.side_effect = _fake_require_local_path
 
-        rows, warnings = _resolve_runtime_files_with_warnings(MagicMock(), ["good-file", "virtual-file"], "user1")
+        with self.assertRaises(ValueError):
+            _resolve_runtime_files_with_warnings(MagicMock(), ["good-file", "virtual-file"], "user1")
 
-        self.assertEqual([item["file_id"] for item in rows], ["good-file"])
-        self.assertIn("runtime_file_skipped:virtual-file(VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT)", warnings)
+    @patch(f"{_SVC}.require_local_path")
+    @patch(f"{_SVC}.fetch_all")
+    def test_resolve_all_reachable_returns_empty_warnings(self, mock_fetch, mock_require_local_path):
+        """Under the strict contract, warnings must be empty on success."""
+        from app.services.general_task_service import _resolve_runtime_files_with_warnings
+
+        mock_fetch.return_value = [
+            {
+                "file_id": "a",
+                "stored_path": "/old/storage/uploads/a.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/a.txt",
+                "original_name": "a.txt",
+            },
+            {
+                "file_id": "b",
+                "stored_path": "/old/storage/uploads/b.txt",
+                "storage_backend": "local",
+                "storage_key": "uploads/b.txt",
+                "original_name": "b.txt",
+            },
+        ]
+        mock_require_local_path.side_effect = lambda row: Path(f"/resolved/{row['file_id']}.txt")
+
+        rows, warnings = _resolve_runtime_files_with_warnings(MagicMock(), ["a", "b"], "user1")
+
+        self.assertEqual([r["file_id"] for r in rows], ["a", "b"])
+        self.assertEqual(warnings, [])
 
 
 # ─── 22. Phase 0: ReAct loop + DeepAgentError ──────────────────────────
@@ -5007,6 +5048,223 @@ class TestCodeBlockDocumentRuntimeBridge(unittest.TestCase):
         self.assertTrue(autofill_step.get("publishable"))
         self.assertEqual(autofill_step["contract_error_count"], 0)
         self.assertTrue(any(item["name"] == "report.md" for item in result["artifacts"]))
+
+
+class ResultJsonPrevalidationTests(unittest.TestCase):
+    """A+: _prevalidate_result_json_write rejects bad result writes in-turn, before disk.
+
+    Covers the four cases in the task spec: malformed JSON, append=true,
+    section_count_mismatch, and instance_name_mismatch.
+    """
+
+    @staticmethod
+    def _scan_bundle() -> dict:
+        return {
+            "batch_files": [
+                {
+                    "batch_file": "batch_binganshouye.json",
+                    "checklist_category": "病案首页",
+                    "sections": [{"section_index": 0, "instance_name": "病案首页"}],
+                    "checklist": {"items": [{"id": "CF-01", "field": "姓名"}]},
+                }
+            ],
+            "contract_summary": {
+                "section_result_contract": {
+                    "required_keys": ["section_index", "instance_name", "total", "pass_ids", "na_ids", "fails"],
+                    "fail_item_keys": ["id", "evidence", "detail"],
+                    "evidence_max_chars": 80,
+                    "detail_max_chars": 80,
+                },
+                "expected_result_files": [
+                    {
+                        "result_file": "result_binganshouye.json",
+                        "batch_file": "batch_binganshouye.json",
+                        "checklist_category": "病案首页",
+                    }
+                ],
+            },
+        }
+
+    def test_malformed_json_rejected_in_turn(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content='{"checklist_category": "病案首页", "section_results": [',
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        self.assertTrue(payload["blocked"])
+        self.assertIn("JSON 语法错误", payload["error"])
+
+    def test_append_mode_rejected_for_result_json(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content='{"checklist_category": "病案首页", "section_results": []}',
+            append_mode=True,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        self.assertTrue(payload["blocked"])
+        self.assertIn("禁止使用 append", payload["error"])
+
+    def test_section_count_mismatch_rejected_in_turn(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content='{"checklist_category": "病案首页", "section_results": []}',
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        codes = {e["code"] for e in payload.get("fatal_errors") or []}
+        self.assertIn("section_count_mismatch", codes)
+
+    def test_instance_name_mismatch_error_mentions_verbatim_copy(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        bad = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "住院病历首页",  # renamed by LLM
+                    "total": 1,
+                    "pass_ids": ["CF-01"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content=json.dumps(bad, ensure_ascii=False),
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertFalse(ok)
+        fatal = payload.get("fatal_errors") or []
+        mismatch = next((e for e in fatal if e["code"] == "section_instance_mismatch"), None)
+        self.assertIsNotNone(mismatch)
+        self.assertIn("逐字复制", mismatch["message"])
+
+    def test_valid_payload_allows_write(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _prevalidate_result_json_write
+
+        good = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 1,
+                    "pass_ids": ["CF-01"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        ok, payload = _prevalidate_result_json_write(
+            path="/work/result_binganshouye.json",
+            content=json.dumps(good, ensure_ascii=False),
+            append_mode=False,
+            scan_bundle=self._scan_bundle(),
+        )
+        self.assertTrue(ok)
+        self.assertEqual(payload, {})
+
+
+class ExecuteCommandResultJsonSnapshotTests(unittest.TestCase):
+    """A+ escape-hatch patch: indirect writes to /work/result_*.json via
+    ``python3 << EOF ... open(..., 'w')`` must be detected post-exec by
+    diffing a before/after snapshot and rejected with the same validator
+    that guards write_file.
+    """
+
+    def _session(self) -> _FakeToolRuntimeSession:
+        return _FakeToolRuntimeSession()
+
+    def test_snapshot_lists_only_llm_result_json_files(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import _snapshot_work_result_json_state
+
+        session = self._session()
+        session.files["/work/result_binganshouye.json"] = '{"checklist_category":"病案首页","section_results":[]}'
+        session.files["/work/result_template_binganshouye.json"] = '{"skeleton":true}'
+        session.files["/work/batch_binganshouye.json"] = '{"sections":[]}'
+        session.files["/work/scan_summary.json"] = '{}'
+
+        snapshot = _snapshot_work_result_json_state(session)
+        self.assertIn("/work/result_binganshouye.json", snapshot)
+        self.assertNotIn("/work/result_template_binganshouye.json", snapshot)
+        self.assertNotIn("/work/batch_binganshouye.json", snapshot)
+
+    def test_post_exec_diff_flags_malformed_indirect_write(self) -> None:
+        """Simulate the actual escape path: execute_command creates a result
+        file with bad JSON. Diff pre/post and prevalidate must reject it."""
+        from app.services.deep_agent_tool_runtime_service import (
+            _prevalidate_result_json_write,
+            _snapshot_work_result_json_state,
+        )
+
+        session = self._session()
+        # Pre: no result file present.
+        pre = _snapshot_work_result_json_state(session)
+
+        # Simulate ``python3 << EOF ... with open('/work/result_x.json','w'): ...``
+        session.files["/work/result_binganshouye.json"] = '{"checklist_category":"病案首页", "section_results":['
+
+        post = _snapshot_work_result_json_state(session)
+        changed = [p for p, c in post.items() if pre.get(p) != c]
+        self.assertEqual(changed, ["/work/result_binganshouye.json"])
+
+        scan_bundle = ResultJsonPrevalidationTests._scan_bundle()
+        ok, payload = _prevalidate_result_json_write(
+            path=changed[0],
+            content=post[changed[0]],
+            append_mode=False,
+            scan_bundle=scan_bundle,
+        )
+        self.assertFalse(ok)
+        self.assertIn("JSON 语法错误", payload["error"])
+
+    def test_post_exec_diff_passes_valid_indirect_write(self) -> None:
+        from app.services.deep_agent_tool_runtime_service import (
+            _prevalidate_result_json_write,
+            _snapshot_work_result_json_state,
+        )
+
+        session = self._session()
+        pre = _snapshot_work_result_json_state(session)
+        good = {
+            "checklist_category": "病案首页",
+            "section_results": [
+                {
+                    "section_index": 0,
+                    "instance_name": "病案首页",
+                    "total": 1,
+                    "pass_ids": ["CF-01"],
+                    "na_ids": [],
+                    "fails": [],
+                }
+            ],
+        }
+        session.files["/work/result_binganshouye.json"] = json.dumps(good, ensure_ascii=False)
+        post = _snapshot_work_result_json_state(session)
+        changed = [p for p, c in post.items() if pre.get(p) != c]
+        self.assertEqual(changed, ["/work/result_binganshouye.json"])
+
+        scan_bundle = ResultJsonPrevalidationTests._scan_bundle()
+        ok, _payload = _prevalidate_result_json_write(
+            path=changed[0],
+            content=post[changed[0]],
+            append_mode=False,
+            scan_bundle=scan_bundle,
+        )
+        self.assertTrue(ok)
 
 
 if __name__ == "__main__":

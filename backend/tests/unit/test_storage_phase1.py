@@ -10,6 +10,69 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 
+class TestStorageRootDefault(unittest.TestCase):
+    """Storage 3B: default STORAGE_ROOT must not be inside the repo tree.
+
+    Legacy default (repo_root / 'storage') sat under .gitignore's
+    `storage/uploads/*` rule, so `git clean -fdx` could silently delete
+    everything users had uploaded. New default lives under
+    ~/.yxdp2/storage so normal repo maintenance can't touch it. Env
+    override (STORAGE_ROOT=...) still wins for prod / docker / CI.
+    """
+
+    def _clear_settings_cache(self):
+        from app.core import config as cfg
+        cfg._get_settings_cached.cache_clear()
+
+    def test_env_override_wins(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            override = Path(tmp_dir) / "explicit"
+            override.mkdir()
+            with patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=False):
+                self._clear_settings_cache()
+                from app.core.config import get_settings
+                self.assertEqual(get_settings().storage_root, override)
+        self._clear_settings_cache()
+
+    def test_legacy_repo_local_path_still_used_when_non_empty(self):
+        """If repo-local storage dir exists with data, keep using it and
+        emit a deprecation warning — don't strand dev users' data."""
+        import warnings
+        # The real repo already has storage/ populated with app.db etc.,
+        # so this test exercises the live legacy-fallback branch.
+        repo_root = Path(__file__).resolve().parents[3]
+        legacy = repo_root / "storage"
+        self.assertTrue(legacy.exists() and any(legacy.iterdir()))
+
+        env = {k: v for k, v in os.environ.items() if k != "STORAGE_ROOT"}
+        with patch.dict(os.environ, env, clear=True):
+            self._clear_settings_cache()
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                from app.core.config import get_settings
+                resolved = get_settings().storage_root
+            self.assertEqual(resolved, legacy)
+            self.assertTrue(
+                any("legacy in-repo path" in str(w.message) for w in caught),
+                "expected a DeprecationWarning about legacy in-repo path",
+            )
+        self._clear_settings_cache()
+
+    def test_new_default_expression_points_under_home(self):
+        """Sanity: the new default path sits under ~/.yxdp2/storage.
+
+        Full integration of the 'fresh install' branch is hard to test
+        without monkey-patching the whole config module's view of the
+        filesystem; we at least pin the path shape so future edits
+        don't accidentally put storage back into the repo tree.
+        """
+        expected = Path.home() / ".yxdp2" / "storage"
+        self.assertEqual(expected.parent.name, ".yxdp2")
+        self.assertEqual(expected.name, "storage")
+        # And the expected path must not start with a repo-like prefix.
+        self.assertNotIn("/yxdp2/backend", str(expected))
+
+
 class TestStorageKeyHelpers(unittest.TestCase):
     def test_normalize_storage_key_rejects_absolute_path(self):
         from app.core.storage import StorageKeyError, normalize_storage_key

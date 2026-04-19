@@ -348,18 +348,43 @@ def build_section_batches(
     return batches
 
 
+# Recall floor: LLM output must recover at least this fraction of the
+# regex baseline title count, otherwise we assume the LLM underreported
+# (non-determinism / over-merging) and fall back to regex. 0.6 leaves
+# headroom for legitimate dedupe-vs-overcount gaps without masking
+# "LLM returned 9 when regex found 50" style recall collapses.
+_LLM_CLASSIFIER_RECALL_FLOOR = 0.6
+
+
 def _scan_titles_with_classifier(
     source_text: str,
     resolved_schema: dict[str, Any],
     classifier: str,
-) -> list[dict[str, Any]]:
-    """Dispatch to regex or LLM title classifier, falling back to regex on failure."""
+) -> tuple[list[dict[str, Any]], str]:
+    """Dispatch to regex or LLM title classifier and return (titles, backend_used).
+
+    ``backend_used`` is the **actually executed** classifier, not the requested
+    one. Callers (prewarm trace, run_events) should surface it so operators
+    can see which path ran rather than only which path was asked for:
+
+      - ``"regex"`` — regex was the only thing that ran (classifier != "llm")
+      - ``"llm"`` — LLM ran and met the recall floor; its titles are used
+      - ``"llm_fallback_to_regex"`` — LLM ran but returned too few titles
+        (or raised); we fall back to the regex baseline to preserve recall
+
+    The regex baseline is always computed (cost is trivial); when we fall
+    back, instance_name quality regresses to OCR-fragment style but the
+    recall floor is held.
+    """
     import logging
 
     _logger = logging.getLogger(__name__)
+    regex_titles = scan_all_section_titles(source_text, section_schema=resolved_schema)
 
     if classifier != "llm":
-        return scan_all_section_titles(source_text, section_schema=resolved_schema)
+        return regex_titles, "regex"
+
+    recall_floor = max(1, int(len(regex_titles) * _LLM_CLASSIFIER_RECALL_FLOOR))
 
     try:
         from app.services.document_section_llm_classifier import (
@@ -370,20 +395,24 @@ def _scan_titles_with_classifier(
         llm_titles = classify_sections_with_llm(
             source_text, section_schema=resolved_schema
         )
-        if llm_titles:
-            return llm_titles
-        _logger.info(
-            "llm_classifier returned no titles; falling back to regex"
+        if llm_titles and len(llm_titles) >= recall_floor:
+            return llm_titles, "llm"
+        _logger.warning(
+            "classifier_backend=llm returned %d titles vs regex %d (floor %d); "
+            "falling back to regex to preserve recall",
+            len(llm_titles or []),
+            len(regex_titles),
+            recall_floor,
         )
     except LLMSectionClassifierError as exc:
         _logger.warning(
-            "llm_classifier failed (%s); falling back to regex", exc
+            "classifier_backend=llm failed (%s); falling back to regex", exc
         )
     except Exception:
         _logger.exception(
-            "llm_classifier raised unexpectedly; falling back to regex"
+            "classifier_backend=llm raised unexpectedly; falling back to regex"
         )
-    return scan_all_section_titles(source_text, section_schema=resolved_schema)
+    return regex_titles, "llm_fallback_to_regex"
 
 
 def scan_document_sections(
@@ -409,7 +438,9 @@ def scan_document_sections(
     resolved_schema = resolve_section_schema(section_schema, preset_id=preset_id)
     source_text = compose_paged_text(parsed_text=parsed_text, parsed_pages=parsed_pages)
     page_map = build_page_map(source_text)
-    titles = _scan_titles_with_classifier(source_text, resolved_schema, classifier)
+    titles, classifier_backend_used = _scan_titles_with_classifier(
+        source_text, resolved_schema, classifier
+    )
     sections = split_document_sections(
         source_text,
         titles,
@@ -438,6 +469,7 @@ def scan_document_sections(
         "sections": sections,
         "batches": batches,
         "not_identified_in_file": not_identified,
+        "classifier_backend_used": classifier_backend_used,
         "summary": {
             "sections_found": len(sections),
             "has_checklist": checklist_sections,

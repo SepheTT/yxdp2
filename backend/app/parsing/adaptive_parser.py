@@ -39,12 +39,32 @@ def parse_pdf_adaptive(path: Path) -> ParseResult:
     page_results: list[dict] = []      # final per-page dicts
     ocr_needed: list[tuple[int, int]] = []  # (page_index, estimated_bytes)
 
-    # ── Phase 1: pymupdf text extraction per page ───────────────────
+    # ── Phase 1: pymupdf text extraction per page (block-aware) ─────
+    # Use blocks mode so that visual line structure is preserved.
+    # Default get_text() emits glyph-stream order (often one long line per
+    # page for Chinese medical PDFs), which defeats downstream line-based
+    # heuristics like scan_structure's title detection.
     for i in range(total_pages):
+        raw = ""
         try:
-            raw = doc[i].get_text() or ""
+            blocks = doc[i].get_text("blocks") or []
+            parts: list[str] = []
+            for b in blocks:
+                # blocks tuple: (x0, y0, x1, y1, text, block_no, block_type)
+                if not isinstance(b, (tuple, list)) or len(b) < 7:
+                    continue
+                if b[6] != 0:  # 0 = text block; skip image blocks
+                    continue
+                txt = b[4] if isinstance(b[4], str) else ""
+                if txt.strip():
+                    parts.append(txt.rstrip())
+            raw = "\n".join(parts)
         except Exception:
-            raw = ""
+            # Fall back to plain text if blocks mode fails for any reason.
+            try:
+                raw = doc[i].get_text() or ""
+            except Exception:
+                raw = ""
         stripped = raw.strip().replace("\n", "").replace(" ", "")
         if len(stripped) >= PAGE_TEXT_THRESHOLD:
             page_results.append({"page_no": i + 1, "text": raw.strip(), "source": "pymupdf"})
