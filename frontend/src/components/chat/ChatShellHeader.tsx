@@ -30,6 +30,7 @@ export function ChatShellHeader() {
   const accessProfileLabel = user?.access_profile
     ? ACCESS_PROFILE_LABELS[user.access_profile] ?? user.access_profile
     : null;
+  const isChatFirst = user?.access_profile === "chat_first";
 
   return (
     <header className="border-b border-border-faint bg-background/90 backdrop-blur-md">
@@ -47,12 +48,14 @@ export function ChatShellHeader() {
         </div>
 
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" asChild className="hidden md:inline-flex">
-            <Link href="/">
-              <Home className="mr-1.5 h-4 w-4" />
-              返回工作台
-            </Link>
-          </Button>
+          {isChatFirst ? null : (
+            <Button variant="outline" size="sm" asChild className="hidden md:inline-flex">
+              <Link href="/">
+                <Home className="mr-1.5 h-4 w-4" />
+                返回工作台
+              </Link>
+            </Button>
+          )}
 
           <ThemeSwitch className="ml-0" />
 
@@ -74,27 +77,31 @@ export function ChatShellHeader() {
                 </div>
               </div>
               <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/">
-                  <Home className="mr-2 h-4 w-4" />
-                  返回工作台
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link href="/settings">
-                  <Settings className="mr-2 h-4 w-4" />
-                  个人设置
-                </Link>
-              </DropdownMenuItem>
-              {role === "admin" ? (
-                <DropdownMenuItem asChild>
-                  <Link href="/platform-config">
-                    <Wrench className="mr-2 h-4 w-4" />
-                    平台配置
-                  </Link>
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuSeparator />
+              {isChatFirst ? null : (
+                <>
+                  <DropdownMenuItem asChild>
+                    <Link href="/">
+                      <Home className="mr-2 h-4 w-4" />
+                      返回工作台
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/settings">
+                      <Settings className="mr-2 h-4 w-4" />
+                      个人设置
+                    </Link>
+                  </DropdownMenuItem>
+                  {role === "admin" ? (
+                    <DropdownMenuItem asChild>
+                      <Link href="/platform-config">
+                        <Wrench className="mr-2 h-4 w-4" />
+                        平台配置
+                      </Link>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuSeparator />
+                </>
+              )}
               <DropdownMenuItem
                 onClick={() => logout()}
                 className="cursor-pointer text-red-600 focus:bg-red-50 focus:text-red-600"
