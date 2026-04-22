@@ -10,6 +10,7 @@ from fastapi import Depends, Header, HTTPException
 from app.core.config import get_settings
 from app.core.database import get_pool
 from app.schemas.auth import CurrentUser
+from app.services.auth_service import normalize_access_profile
 
 
 def _user_to_current(user: dict, auth_method: str) -> CurrentUser:
@@ -19,6 +20,7 @@ def _user_to_current(user: dict, auth_method: str) -> CurrentUser:
         role=user["role"],
         display_name=user.get("display_name") or user["username"],
         auth_method=auth_method,
+        access_profile=normalize_access_profile(user.get("role"), user.get("access_profile")),
         department=user.get("department") or None,
         is_department_head=bool(user.get("is_department_head")),
     )
@@ -151,6 +153,7 @@ def get_current_user(
                     role="member",
                     display_name=uid,
                     auth_method="api_key",
+                    access_profile="standard",
                 )
 
         # Token provided but none of the chains matched
@@ -172,6 +175,7 @@ def get_current_user(
             role="admin",
             display_name=uid,
             auth_method="debug",
+            access_profile="standard",
         )
 
     # 5. No auth → 401

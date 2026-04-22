@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
+  ACCESS_PROFILE_OPTIONS,
   type UserItem,
   type UserListResponse,
   type CreateUserPayload,
@@ -54,6 +55,11 @@ const ROLE_LABEL: Record<string, string> = {
   admin: "管理员",
   member: "成员",
   viewer: "访客",
+};
+
+const ACCESS_PROFILE_BADGE_LABEL: Record<string, string> = {
+  standard: "标准工作台",
+  chat_first: "聊天优先",
 };
 
 function formatDateTime(value?: string | null): string {
@@ -110,6 +116,7 @@ export default function UsersPage(): JSX.Element {
     username: "",
     password: "",
     role: "member",
+    access_profile: "standard",
     display_name: "",
     email: "",
   });
@@ -160,7 +167,14 @@ export default function UsersPage(): JSX.Element {
       await createUser(createForm);
       toast.success("用户创建成功");
       setCreateOpen(false);
-      setCreateForm({ username: "", password: "", role: "member", display_name: "", email: "" });
+      setCreateForm({
+        username: "",
+        password: "",
+        role: "member",
+        access_profile: "standard",
+        display_name: "",
+        email: "",
+      });
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建用户失败");
@@ -173,6 +187,7 @@ export default function UsersPage(): JSX.Element {
     setEditUser(user);
     setEditForm({
       role: user.role,
+      access_profile: user.access_profile,
       display_name: user.display_name || "",
       email: user.email || "",
       department: user.department || "",
@@ -187,8 +202,11 @@ export default function UsersPage(): JSX.Element {
     if (!editUser) return;
     setEditing(true);
     try {
-      await updateUser(editUser.user_id, editForm);
+      const updatedUser = await updateUser(editUser.user_id, editForm);
       toast.success("用户信息已更新");
+      if (updatedUser.access_profile_repaired) {
+        toast.info("系统已将该用户的工作模式自动修正为标准工作台。");
+      }
       setEditOpen(false);
       setEditUser(null);
       await load();
@@ -350,9 +368,20 @@ export default function UsersPage(): JSX.Element {
                         <TableCell className="font-medium">{user.username}</TableCell>
                         <TableCell>{user.display_name || "-"}</TableCell>
                         <TableCell>
-                          <Badge variant={roleBadgeVariant(user.role)}>
-                            {ROLE_LABEL[user.role] ?? user.role}
-                          </Badge>
+                          <div className="flex flex-col gap-1">
+                            <div>
+                              <Badge variant={roleBadgeVariant(user.role)}>
+                                {ROLE_LABEL[user.role] ?? user.role}
+                              </Badge>
+                            </div>
+                            {user.access_profile !== "standard" ? (
+                              <div>
+                                <Badge variant="secondary">
+                                  {ACCESS_PROFILE_BADGE_LABEL[user.access_profile] ?? user.access_profile}
+                                </Badge>
+                              </div>
+                            ) : null}
+                          </div>
                         </TableCell>
                         <TableCell>{user.department || "-"}</TableCell>
                         <TableCell>
@@ -452,7 +481,11 @@ export default function UsersPage(): JSX.Element {
                 <Select
                   value={createForm.role || "member"}
                   onValueChange={(v) =>
-                    setCreateForm((f) => ({ ...f, role: v }))
+                    setCreateForm((f) => ({
+                      ...f,
+                      role: v,
+                      access_profile: v === "admin" ? "standard" : (f.access_profile || "standard"),
+                    }))
                   }
                 >
                   <SelectTrigger id="create-role">
@@ -464,6 +497,32 @@ export default function UsersPage(): JSX.Element {
                     <SelectItem value="viewer">访客</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="create-access-profile">工作模式</Label>
+                <Select
+                  value={createForm.access_profile || "standard"}
+                  onValueChange={(value) =>
+                    setCreateForm((f) => ({ ...f, access_profile: value as CreateUserPayload["access_profile"] }))
+                  }
+                  disabled={createForm.role === "admin"}
+                >
+                  <SelectTrigger id="create-access-profile">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ACCESS_PROFILE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {createForm.role === "admin"
+                    ? "管理员首期固定为标准工作台；如需使用 Chat，可登录后手动进入 /chat。"
+                    : ACCESS_PROFILE_OPTIONS.find((option) => option.value === (createForm.access_profile || "standard"))?.description}
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="create-display-name">显示名</Label>
@@ -547,7 +606,11 @@ export default function UsersPage(): JSX.Element {
                 <Select
                   value={editForm.role || "member"}
                   onValueChange={(v) =>
-                    setEditForm((f) => ({ ...f, role: v }))
+                    setEditForm((f) => ({
+                      ...f,
+                      role: v,
+                      access_profile: v === "admin" ? "standard" : (f.access_profile || "standard"),
+                    }))
                   }
                 >
                   <SelectTrigger id="edit-role">
@@ -559,6 +622,32 @@ export default function UsersPage(): JSX.Element {
                     <SelectItem value="viewer">访客</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-access-profile">工作模式</Label>
+                <Select
+                  value={editForm.access_profile || "standard"}
+                  onValueChange={(value) =>
+                    setEditForm((f) => ({ ...f, access_profile: value as UpdateUserPayload["access_profile"] }))
+                  }
+                  disabled={editForm.role === "admin"}
+                >
+                  <SelectTrigger id="edit-access-profile">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ACCESS_PROFILE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {editForm.role === "admin"
+                    ? "管理员首期固定为标准工作台；如需使用 Chat，可登录后手动进入 /chat。"
+                    : ACCESS_PROFILE_OPTIONS.find((option) => option.value === (editForm.access_profile || "standard"))?.description}
+                </p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-display-name">显示名</Label>

@@ -18,6 +18,7 @@ from app.services.auth_service import (
     create_jwt,
     get_user_by_id,
     list_api_tokens,
+    normalize_access_profile,
     revoke_api_token,
     update_user_password,
     update_user_profile,
@@ -49,6 +50,7 @@ def login(req: LoginRequest, conn=Depends(get_db)):
             "username": user["username"],
             "display_name": user.get("display_name"),
             "role": user["role"],
+            "access_profile": normalize_access_profile(user.get("role"), user.get("access_profile")),
         }
     )
 
@@ -79,6 +81,7 @@ def me(
                 "display_name": current_user.display_name,
                 "email": None,
                 "role": current_user.role,
+                "access_profile": normalize_access_profile(current_user.role, current_user.access_profile),
                 "department": current_user.department,
                 "is_department_head": current_user.is_department_head,
                 "created_at": "",
@@ -91,6 +94,7 @@ def me(
             "display_name": user.get("display_name"),
             "email": user.get("email"),
             "role": user["role"],
+            "access_profile": normalize_access_profile(user.get("role"), user.get("access_profile")),
             "department": user.get("department"),
             "is_department_head": bool(user.get("is_department_head")),
             "created_at": user["created_at"],

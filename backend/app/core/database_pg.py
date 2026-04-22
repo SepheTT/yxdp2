@@ -960,6 +960,7 @@ users = Table(
     Column("email", String, unique=True),
     Column("password_hash", String, nullable=False),
     Column("role", String, nullable=False, server_default="member"),
+    Column("access_profile", String, nullable=False, server_default="standard"),
     Column("department", String),
     Column("is_active", Boolean, nullable=False, server_default="true"),
     Column("created_at", String, nullable=False),
@@ -2316,6 +2317,26 @@ def init_pg_tables() -> None:
         # users: is_department_head
         conn.execute(text(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_department_head BOOLEAN DEFAULT false"
+        ))
+        conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS access_profile VARCHAR DEFAULT 'standard'"
+        ))
+        # Defensive backfill for legacy rows that may have been created before the default was applied.
+        conn.execute(text(
+            "UPDATE users SET access_profile = 'standard' WHERE access_profile IS NULL"
+        ))
+        # Phase 1 invariant: admin users must remain on the standard workspace profile.
+        # TODO(chat-only-phase2): remove or narrow this boot-time repair before allowing
+        # any non-standard admin access_profile combinations in later phases.
+        conn.execute(text(
+            "UPDATE users SET access_profile = 'standard' "
+            "WHERE role = 'admin' AND access_profile <> 'standard'"
+        ))
+        conn.execute(text(
+            "ALTER TABLE users ALTER COLUMN access_profile SET DEFAULT 'standard'"
+        ))
+        conn.execute(text(
+            "ALTER TABLE users ALTER COLUMN access_profile SET NOT NULL"
         ))
         # review_cases: department_id snapshot
         conn.execute(text(

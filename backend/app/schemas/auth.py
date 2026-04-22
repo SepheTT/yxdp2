@@ -18,6 +18,7 @@ class CurrentUser:
     role: str  # admin / member / viewer
     display_name: str
     auth_method: str  # jwt / api_key / mcp / debug
+    access_profile: str = "standard"
     department: Optional[str] = None
     is_department_head: bool = False
 
@@ -40,6 +41,7 @@ class LoginResponse(BaseModel):
     username: str
     display_name: Optional[str] = None
     role: str
+    access_profile: str = "standard"
 
 
 # ── User Profile ──
@@ -51,6 +53,7 @@ class MeResponse(BaseModel):
     display_name: Optional[str] = None
     email: Optional[str] = None
     role: str
+    access_profile: str = "standard"
     department: Optional[str] = None
     is_department_head: bool = False
     created_at: str

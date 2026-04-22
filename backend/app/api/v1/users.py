@@ -1,6 +1,7 @@
 """Admin-only user management CRUD API."""
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -11,13 +12,16 @@ from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services.auth_service import (
+    VALID_ACCESS_PROFILES,
     create_user,
     get_user_by_id,
     get_user_by_username,
+    normalize_access_profile,
     update_user_password,
 )
 
 router = APIRouter(prefix="/users", tags=["users"])
+logger = logging.getLogger(__name__)
 
 
 # ── Request / Response schemas ────────────────────────────────────
@@ -27,6 +31,7 @@ class CreateUserRequest(BaseModel):
     username: str = Field(min_length=2, max_length=64)
     password: str = Field(min_length=6, max_length=128)
     role: str = "member"
+    access_profile: str = Field(default="standard")
     display_name: Optional[str] = None
     email: Optional[str] = None
     department: Optional[str] = None
@@ -35,6 +40,7 @@ class CreateUserRequest(BaseModel):
 
 class UpdateUserRequest(BaseModel):
     role: Optional[str] = None
+    access_profile: Optional[str] = None
     display_name: Optional[str] = None
     email: Optional[str] = None
     department: Optional[str] = None
@@ -51,6 +57,20 @@ class ResetPasswordRequest(BaseModel):
 VALID_ROLES = {"admin", "member", "viewer"}
 
 
+def _validate_role_and_access_profile(role: str, access_profile: str) -> None:
+    if role not in VALID_ROLES:
+        raise HTTPException(status_code=400, detail=f"invalid role: {role}")
+    if access_profile not in VALID_ACCESS_PROFILES:
+        raise HTTPException(status_code=400, detail=f"invalid access_profile: {access_profile}")
+    # TODO(chat-only-phase2): revisit the admin restriction before allowing
+    # any non-standard admin access_profile combinations in later phases.
+    if role == "admin" and access_profile != "standard":
+        raise HTTPException(
+            status_code=400,
+            detail="admin users must use standard access_profile in phase 1",
+        )
+
+
 def _user_row_to_dict(row: dict) -> dict:
     """Strip password_hash and normalise for API response."""
     return {
@@ -59,6 +79,11 @@ def _user_row_to_dict(row: dict) -> dict:
         "display_name": row.get("display_name"),
         "email": row.get("email"),
         "role": row["role"],
+        "access_profile": normalize_access_profile(
+            row.get("role"),
+            row.get("access_profile"),
+            emit_warning=False,
+        ),
         "department": row.get("department"),
         "is_department_head": bool(row.get("is_department_head")),
         "is_active": row["is_active"],
@@ -101,7 +126,7 @@ def list_users(
     offset = (page - 1) * page_size
     rows = fetch_all(
         conn,
-        f"SELECT user_id, username, display_name, email, role, department, is_department_head, is_active, created_at "
+        f"SELECT user_id, username, display_name, email, role, access_profile, department, is_department_head, is_active, created_at "
         f"FROM users{where_sql} ORDER BY created_at DESC LIMIT %s OFFSET %s",
         tuple(params) + (page_size, offset),
     )
@@ -121,8 +146,8 @@ def create_user_endpoint(
     current_user: CurrentUser = Depends(require_role("admin")),
 ):
     """POST /users -- create user (admin only)."""
-    if payload.role not in VALID_ROLES:
-        raise HTTPException(status_code=400, detail=f"invalid role: {payload.role}")
+    access_profile = payload.access_profile
+    _validate_role_and_access_profile(payload.role, access_profile)
 
     # Check duplicate username
     if get_user_by_username(conn, payload.username):
@@ -134,6 +159,7 @@ def create_user_endpoint(
             username=payload.username,
             password=payload.password,
             role=payload.role,
+            access_profile=access_profile,
             display_name=payload.display_name or None,
             email=payload.email.strip() if payload.email and payload.email.strip() else None,
         )
@@ -176,8 +202,39 @@ def update_user_endpoint(
     if not user:
         raise HTTPException(status_code=404, detail="user not found")
 
-    if payload.role is not None and payload.role not in VALID_ROLES:
-        raise HTTPException(status_code=400, detail=f"invalid role: {payload.role}")
+    stored_access_profile = user.get("access_profile")
+    normalized_stored_access_profile = normalize_access_profile(
+        user.get("role"),
+        stored_access_profile,
+        emit_warning=False,
+    )
+    effective_current_access_profile = stored_access_profile or "standard"
+    should_repair_access_profile = (
+        payload.role is None
+        and payload.access_profile is None
+        and normalized_stored_access_profile != effective_current_access_profile
+    )
+
+    next_role = payload.role if payload.role is not None else user["role"]
+    next_access_profile = (
+        payload.access_profile
+        if payload.access_profile is not None
+        else (
+            normalized_stored_access_profile
+            if should_repair_access_profile
+            else effective_current_access_profile
+        )
+    )
+    _validate_role_and_access_profile(next_role, next_access_profile)
+
+    if should_repair_access_profile:
+        logger.info(
+            "Auto-repaired dirty access_profile during user update: user_id=%s role=%r stored=%r repaired=%r",
+            user_id,
+            user.get("role"),
+            stored_access_profile,
+            next_access_profile,
+        )
 
     # Prevent admin from demoting themselves
     if user_id == current_user.user_id and payload.role and payload.role != "admin":
@@ -193,6 +250,12 @@ def update_user_endpoint(
     if payload.role is not None:
         updates.append("role = %s")
         params.append(payload.role)
+    if payload.access_profile is not None:
+        updates.append("access_profile = %s")
+        params.append(payload.access_profile)
+    elif should_repair_access_profile:
+        updates.append("access_profile = %s")
+        params.append(next_access_profile)
     if payload.display_name is not None:
         updates.append("display_name = %s")
         params.append(payload.display_name)
@@ -229,7 +292,10 @@ def update_user_endpoint(
         raise
 
     updated = get_user_by_id(conn, user_id)
-    return ok(_user_row_to_dict(updated))
+    response_payload = _user_row_to_dict(updated)
+    if should_repair_access_profile:
+        response_payload["access_profile_repaired"] = True
+    return ok(response_payload)
 
 
 @router.post("/{user_id}/reset-password")

@@ -2677,11 +2677,95 @@ export type FeatureFlags = {
 };
 
 const DEFAULT_FLAGS: FeatureFlags = { chat: false, chat_artifacts: false, mcp: false, skill_studio: false, studio_max_files: 8, scheduler: false };
+const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
+let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;
+let featureFlagsInflight: Promise<FeatureFlagsFetchResult> | null = null;
+
+export type FeatureFlagsFetchResult = {
+  flags: FeatureFlags;
+  available: boolean;
+  fromCache: boolean;
+};
+
+type ChatFeatureUnavailableContext = "login" | "enter";
+
+const CHAT_FEATURE_UNAVAILABLE_MESSAGES: Record<
+  ChatFeatureUnavailableContext,
+  { available: string; unavailable: string }
+> = {
+  login: {
+    available: "聊天功能暂未启用，已进入标准工作台。",
+    unavailable: "聊天功能暂时不可用，已进入标准工作台。",
+  },
+  enter: {
+    available: "聊天功能暂未启用，已返回工作台。",
+    unavailable: "聊天功能暂时不可用，已返回工作台。",
+  },
+};
+
+async function fetchFeatureFlagsFromApi(): Promise<FeatureFlags> {
+  const resp = await fetch(`${API_BASE}/features`, { cache: "no-store" });
+  if (!resp.ok) {
+    throw new Error(`failed to load feature flags: ${resp.status}`);
+  }
+  return resp.json();
+}
+
+export async function getFeatureFlagsResult(): Promise<FeatureFlagsFetchResult> {
+  const now = Date.now();
+  if (featureFlagsCache && featureFlagsCache.expiresAt > now) {
+    return { flags: featureFlagsCache.flags, available: true, fromCache: true };
+  }
+  if (featureFlagsInflight) {
+    return featureFlagsInflight;
+  }
+
+  const staleCache = featureFlagsCache;
+  featureFlagsInflight = fetchFeatureFlagsFromApi()
+    .then((flags) => {
+      featureFlagsCache = {
+        flags,
+        expiresAt: Date.now() + FEATURE_FLAGS_STALE_MS,
+      };
+      return { flags, available: true, fromCache: false };
+    })
+    .catch(() => {
+      if (staleCache) {
+        return { flags: staleCache.flags, available: true, fromCache: true };
+      }
+      return { flags: DEFAULT_FLAGS, available: false, fromCache: false };
+    })
+    .finally(() => {
+      featureFlagsInflight = null;
+    });
+
+  return featureFlagsInflight;
+}
+
+export function peekFeatureFlagsResult(): FeatureFlagsFetchResult | null {
+  const now = Date.now();
+  if (!featureFlagsCache || featureFlagsCache.expiresAt <= now) {
+    return null;
+  }
+  return {
+    flags: featureFlagsCache.flags,
+    available: true,
+    fromCache: true,
+  };
+}
 
 export async function getFeatureFlags(): Promise<FeatureFlags> {
-  const resp = await fetch(`${API_BASE}/features`);
-  if (!resp.ok) return DEFAULT_FLAGS;
-  return resp.json();
+  const result = await getFeatureFlagsResult();
+  return result.flags;
+}
+
+export function getChatFeatureUnavailableMessage(
+  result: FeatureFlagsFetchResult,
+  context: ChatFeatureUnavailableContext,
+): string {
+  return result.available
+    ? CHAT_FEATURE_UNAVAILABLE_MESSAGES[context].available
+    : CHAT_FEATURE_UNAVAILABLE_MESSAGES[context].unavailable;
 }
 
 /** Server-side feature flag fetch (no auth needed, no-store cache). Fail-closed on error. */
@@ -3953,6 +4037,8 @@ export type UserItem = {
   display_name: string | null;
   email: string | null;
   role: string;
+  access_profile: AccessProfile;
+  access_profile_repaired?: boolean;
   department: string | null;
   is_department_head: boolean;
   is_active: boolean;
@@ -3970,6 +4056,7 @@ export type CreateUserPayload = {
   username: string;
   password: string;
   role?: string;
+  access_profile?: AccessProfile;
   display_name?: string;
   email?: string;
   department?: string;
@@ -3978,6 +4065,7 @@ export type CreateUserPayload = {
 
 export type UpdateUserPayload = {
   role?: string;
+  access_profile?: AccessProfile;
   display_name?: string;
   email?: string;
   department?: string;
@@ -4030,9 +4118,64 @@ export type MeProfile = {
   display_name: string | null;
   email: string | null;
   role: string;
+  access_profile: AccessProfile;
   department: string | null;
   created_at: string;
 };
+
+const ACCESS_PROFILE_OPTION_CATALOG = [
+  {
+    value: "standard",
+    label: "标准工作台",
+    description: "登录后进入工作台首页。",
+    enabled: true,
+  },
+  {
+    value: "chat_first",
+    label: "聊天优先",
+    description: "登录后进入 Chat，保留原业务权限。",
+    enabled: true,
+  },
+  {
+    value: "chat_only",
+    label: "仅聊天",
+    description: "登录后进入 Chat，并限制其它工作台页面。",
+    enabled: false,
+  },
+] as const;
+
+type EnabledAccessProfileOption = Extract<
+  (typeof ACCESS_PROFILE_OPTION_CATALOG)[number],
+  { enabled: true }
+>;
+
+type ReservedAccessProfileOption = Extract<
+  (typeof ACCESS_PROFILE_OPTION_CATALOG)[number],
+  { enabled: false }
+>;
+
+export const ACCESS_PROFILE_OPTIONS = ACCESS_PROFILE_OPTION_CATALOG.filter(
+  (option) => option.enabled,
+) as ReadonlyArray<EnabledAccessProfileOption>;
+
+// Phase 2 reserve list: intentionally unused in Phase 1 UI, but kept here to
+// document future values next to the active catalog.
+export const RESERVED_ACCESS_PROFILE_OPTIONS = ACCESS_PROFILE_OPTION_CATALOG.filter(
+  (option) => !option.enabled,
+) as ReadonlyArray<ReservedAccessProfileOption>;
+
+export type AccessProfile = EnabledAccessProfileOption["value"];
+
+const ACCESS_PROFILE_VALUE_SET = new Set<string>(
+  ACCESS_PROFILE_OPTIONS.map((option) => option.value),
+);
+
+export function normalizeAccessProfile(value?: string | null): AccessProfile {
+  if (value && ACCESS_PROFILE_VALUE_SET.has(value)) {
+    return value as AccessProfile;
+  }
+  return "standard";
+}
 
 export async function getMe(): Promise<MeProfile> {
   return requestJson<MeProfile>("/auth/me");
