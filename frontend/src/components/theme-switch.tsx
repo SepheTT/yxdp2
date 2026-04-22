@@ -4,6 +4,7 @@ import { useTheme } from "next-themes"
 import { useEffect, useState } from "react"
 import { Moon, Sun, Monitor } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { cn } from "@/lib/utils"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 
-export function ThemeSwitch() {
+export function ThemeSwitch({ className }: { className?: string }) {
   const { theme, setTheme, forcedTheme } = useTheme()
   const [mounted, setMounted] = useState(false)
 
@@ -23,7 +24,7 @@ export function ThemeSwitch() {
 
   if (!mounted) {
     return (
-      <div className="ml-auto">
+      <div className={cn("ml-auto", className)}>
         <Button variant="ghost" size="icon" className="h-8 w-8" disabled>
           <Sun className="h-4 w-4" />
         </Button>
@@ -32,7 +33,7 @@ export function ThemeSwitch() {
   }
 
   return (
-    <div className="ml-auto">
+    <div className={cn("ml-auto", className)}>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" className="h-8 w-8">

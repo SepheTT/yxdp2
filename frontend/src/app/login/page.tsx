@@ -10,9 +10,15 @@ import {
   Shield,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import {
+  getChatFeatureUnavailableMessage,
+  getFeatureFlagsResult,
+  normalizeAccessProfile,
+} from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
 
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1"
@@ -74,10 +80,25 @@ function LoginPageInner() {
         username: data.username,
         display_name: data.display_name,
         role: data.role,
+        access_profile: normalizeAccessProfile(data.access_profile),
       });
       const next = searchParams.get("next");
-      const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
-      router.replace(safeNext);
+      const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "";
+      if (safeNext) {
+        router.replace(safeNext);
+        return;
+      }
+      const accessProfile = normalizeAccessProfile(data.access_profile);
+      let defaultRoute = "/";
+      if (accessProfile === "chat_first") {
+        const result = await getFeatureFlagsResult();
+        if (result.flags.chat) {
+          defaultRoute = "/chat";
+        } else {
+          toast.error(getChatFeatureUnavailableMessage(result, "login"));
+        }
+      }
+      router.replace(defaultRoute);
     } catch {
       setError("网络错误，请稍后重试");
     } finally {

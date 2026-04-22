@@ -16,7 +16,8 @@ import {
   X,
 } from "lucide-react";
 import {
-  getFeatureFlags,
+  getFeatureFlagsResult,
+  peekFeatureFlagsResult,
   listChatSessions,
   createChatSession,
   deleteChatSession,
@@ -28,7 +29,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { SidebarTrigger } from "@/components/ui/sidebar";
 import {
   Sheet,
   SheetContent,
@@ -64,15 +64,22 @@ function getChatSessionHref(session: ChatSession): string {
 type Props = {
   activeSessionId?: string | null;
   activeSessionFallbackHref?: string;
+  featureEnabled?: boolean;
 };
 
 export function ChatSessionSidebarNav({
   activeSessionId = null,
   activeSessionFallbackHref = "/chat",
+  featureEnabled,
 }: Props) {
   const router = useRouter();
   const pathname = usePathname();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [enabled, setEnabled] = useState<boolean | null>(() => {
+    if (typeof featureEnabled === "boolean") {
+      return featureEnabled;
+    }
+    return peekFeatureFlagsResult()?.flags.chat ?? null;
+  });
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -98,19 +105,24 @@ export function ChatSessionSidebarNav({
   }, []);
 
   useEffect(() => {
-    getFeatureFlags()
-      .then((flags) => {
-        setEnabled(flags.chat);
-        if (!flags.chat) return;
-        loadSessions();
-      })
-      .catch(() => {
-        setEnabled(false);
-      });
-  }, [loadSessions]);
+    if (typeof featureEnabled === "boolean") {
+      setEnabled(featureEnabled);
+      return;
+    }
+
+    let cancelled = false;
+    getFeatureFlagsResult().then((result) => {
+      if (cancelled) return;
+      setEnabled(result.flags.chat);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [featureEnabled]);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (enabled !== true) return;
     loadSessions();
     const timer = setTimeout(() => loadSessions(), 3000);
     return () => clearTimeout(timer);
@@ -463,8 +475,7 @@ export function ChatSessionSidebarNav({
       </div>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <div className="md:hidden absolute top-3 left-3 z-20 flex items-center gap-2">
-          <SidebarTrigger className="h-8 w-8" />
+        <div className="absolute left-3 top-3 z-20 md:hidden">
           <SheetTrigger asChild>
             <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full bg-white shadow-sm">
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Menu className="h-5 w-5" />}

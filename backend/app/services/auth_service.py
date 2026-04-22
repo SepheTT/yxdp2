@@ -16,6 +16,8 @@ from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 
 logger = logging.getLogger(__name__)
 
+VALID_ACCESS_PROFILES = frozenset({"standard", "chat_first"})
+
 # ── Password helpers ───────────────────────────────────────────────
 
 
@@ -66,6 +68,33 @@ def decode_jwt(token: str) -> Optional[dict]:
         return None
 
 
+def normalize_access_profile(
+    role: Optional[str],
+    access_profile: Optional[str],
+    *,
+    emit_warning: bool = True,
+) -> str:
+    """Clamp access_profile to the Phase 1 effective value returned to clients."""
+    # TODO(chat-only-phase2): revisit the admin clamp before allowing any
+    # non-standard admin access_profile combinations in later phases.
+    if role == "admin":
+        if emit_warning and access_profile not in {None, "standard"}:
+            logger.warning(
+                "Normalizing non-standard access_profile for admin user: %r -> 'standard'",
+                access_profile,
+            )
+        return "standard"
+    if access_profile in VALID_ACCESS_PROFILES:
+        return access_profile
+    if emit_warning and access_profile is not None:
+        logger.warning(
+            "Unknown access_profile %r for role %r; falling back to 'standard'",
+            access_profile,
+            role,
+        )
+    return "standard"
+
+
 # ── User lookup ────────────────────────────────────────────────────
 
 
@@ -73,7 +102,7 @@ def get_user_by_id(conn: Any, user_id: str) -> Optional[dict]:
     return fetch_one(
         conn,
         "SELECT user_id, username, display_name, email, password_hash, "
-        "role, department, is_department_head, is_active, created_at, updated_at "
+        "role, access_profile, department, is_department_head, is_active, created_at, updated_at "
         "FROM users WHERE user_id = %s",
         (user_id,),
     )
@@ -83,7 +112,7 @@ def get_user_by_username(conn: Any, username: str) -> Optional[dict]:
     return fetch_one(
         conn,
         "SELECT user_id, username, display_name, email, password_hash, "
-        "role, department, is_department_head, is_active, created_at, updated_at "
+        "role, access_profile, department, is_department_head, is_active, created_at, updated_at "
         "FROM users WHERE username = %s",
         (username,),
     )
@@ -113,6 +142,7 @@ def create_user(
     username: str,
     password: str,
     role: str = "member",
+    access_profile: str = "standard",
     display_name: Optional[str] = None,
     email: Optional[str] = None,
     user_id: Optional[str] = None,
@@ -123,8 +153,8 @@ def create_user(
     execute(
         conn,
         """INSERT INTO users(user_id, username, display_name, email,
-           password_hash, role, is_active, created_at, updated_at)
-           VALUES (%s, %s, %s, %s, %s, %s, true, %s, %s)""",
+           password_hash, role, access_profile, is_active, created_at, updated_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, true, %s, %s)""",
         (
             user_id,
             username,
@@ -132,6 +162,7 @@ def create_user(
             email,
             hash_password(password),
             role,
+            access_profile,
             now,
             now,
         ),

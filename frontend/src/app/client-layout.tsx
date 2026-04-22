@@ -12,6 +12,7 @@ import { AuthProvider, AuthGuard } from "@/lib/auth-context";
 export function ClientLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const isLoginPage = pathname === "/login";
+    const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
 
     // Login page: no sidebar, no auth guard
     if (isLoginPage) {
@@ -29,7 +30,26 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
         );
     }
 
-    // All routes: require auth (JWT or debug/legacy credential) + sidebar
+    // Chat routes: require auth, but use chat-specific shell instead of the global sidebar.
+    if (isChatRoute) {
+        return (
+            <QueryProvider>
+                <AppThemeProvider>
+                    <AuthProvider>
+                        <AuthGuard>
+                            <ToastProvider>
+                                {children}
+                                <GlobalSearchCommand />
+                                <Toaster richColors position="top-center" />
+                            </ToastProvider>
+                        </AuthGuard>
+                    </AuthProvider>
+                </AppThemeProvider>
+            </QueryProvider>
+        );
+    }
+
+    // All other routes: require auth (JWT or debug/legacy credential) + sidebar
     return (
         <QueryProvider>
             <AppThemeProvider>

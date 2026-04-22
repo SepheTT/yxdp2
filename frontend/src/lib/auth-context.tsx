@@ -15,6 +15,8 @@ import {
   setAuthToken,
   setUserId,
   getUserId,
+  normalizeAccessProfile,
+  type AccessProfile,
 } from "./api";
 
 const API_BASE = (
@@ -26,6 +28,7 @@ export interface AuthUser {
   username: string;
   display_name: string | null;
   role: string; // admin | member | viewer
+  access_profile: AccessProfile;
 }
 
 interface AuthContextType {
@@ -57,6 +60,20 @@ function hasAnyCredential(): boolean {
   return false;
 }
 
+function normalizeAuthUser(data: Partial<AuthUser> & {
+  user_id: string;
+  username: string;
+  role: string;
+}): AuthUser {
+  return {
+    user_id: data.user_id,
+    username: data.username,
+    display_name: data.display_name ?? null,
+    role: data.role,
+    access_profile: normalizeAccessProfile(data.access_profile),
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,7 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .then((r) => (r.ok ? r.json() : Promise.reject()))
         .then((json) => {
           const data = json?.data ?? json;
-          setUser(data);
+          if (!data?.user_id || !data?.username || !data?.role) {
+            throw new Error("invalid auth payload");
+          }
+          setUser(normalizeAuthUser(data));
           if (data?.user_id) setUserId(data.user_id);
         })
         .catch(() => {
@@ -93,7 +113,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((json) => {
         const data = json?.data ?? json;
-        setUser(data);
+        if (!data?.user_id || !data?.username || !data?.role) {
+          throw new Error("invalid auth payload");
+        }
+        setUser(normalizeAuthUser(data));
         if (data?.user_id) setUserId(data.user_id);
       })
       .catch(() => {
@@ -109,7 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearReviewDocumentSourceMetaCache();
     setAuthToken(token);
     setUserId(u.user_id);
-    setUser(u);
+    setUser(normalizeAuthUser(u));
   }, []);
 
   const logout = useCallback(() => {
