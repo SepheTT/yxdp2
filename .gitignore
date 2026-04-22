@@ -23,10 +23,18 @@ frontend/test-results/
 test-results/
 
 # Local DB and runtime data
+/app.db
+/app.db-wal
+/app.db-shm
+/app.sqlite
 backend/*.db
 backend/*.db-wal
 backend/*.db-shm
 backend/*.sqlite
+backend/storage/**/*.db
+backend/storage/**/*.db-wal
+backend/storage/**/*.db-shm
+backend/storage/**/*.sqlite
 storage/*.db
 storage/*.db-wal
 storage/*.db-shm
@@ -74,6 +82,17 @@ backend/.venv_old_39/
 # Build-time artifacts
 backend/docker-cli-bin
 releases/
+
+# Local DB / artifact backups produced by scripts/backup_skill_version.py etc.
+backups/
+
+# Local MCP / import / tmp workspace
+storage/mcp/
+storage/skill-imports/
+storage/tmp-render-check/
+
+# Local data export dumps
+data-export/
 
 # macOS
 .DS_Store
