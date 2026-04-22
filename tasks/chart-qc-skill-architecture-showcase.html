@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>病历质控 AI · 架构与能力全景</title>
+<style>
+  :root {
+    --ink: #0f172a;
+    --ink-soft: #475569;
+    --ink-muted: #94a3b8;
+    --line: #e2e8f0;
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --brand: #1e40af;
+    --brand-2: #0891b2;
+    --brand-soft: #eff6ff;
+    --ok: #059669;
+    --ok-soft: #d1fae5;
+    --warn: #d97706;
+    --warn-soft: #fef3c7;
+    --danger: #be123c;
+    --danger-soft: #ffe4e6;
+    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--ink);
+    font-family: "PingFang SC","Microsoft YaHei","Hiragino Sans GB",Helvetica,Arial,sans-serif;
+    font-size: 14px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1680px; margin: 0 auto; padding: 32px 40px 60px; }
+  h1, h2, h3 { margin: 0; color: var(--ink); letter-spacing: -0.01em; }
+  h1 { font-size: 30px; font-weight: 700; }
+  h2 { font-size: 18px; font-weight: 600; margin-bottom: 14px; }
+  h3 { font-size: 14px; font-weight: 600; }
+  p { margin: 0; color: var(--ink-soft); }
+
+  /* ── Hero ─────────────────────────────────────────── */
+  .hero { display: grid; grid-template-columns: 1.6fr 1fr; gap: 28px; align-items: stretch; margin-bottom: 28px; }
+  .hero-left { background: linear-gradient(135deg, #1e40af 0%, #0891b2 100%);
+    color: #fff; padding: 28px 30px; border-radius: 14px; box-shadow: var(--shadow); }
+  .hero-left .badge { display: inline-block; padding: 3px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.18); font-size: 11px; font-weight: 500; letter-spacing: 0.04em; margin-bottom: 12px; }
+  .hero-left h1 { color: #fff; }
+  .hero-left .subtitle { color: rgba(255,255,255,.85); font-size: 15px; margin-top: 8px; }
+  .hero-left .tagline { font-size: 13px; color: rgba(255,255,255,.78); margin-top: 14px; line-height: 1.7; }
+
+  .kpis { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  .kpi { background: var(--card); padding: 16px 18px; border-radius: 12px;
+    border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .kpi .num { font-size: 28px; font-weight: 700; color: var(--brand); letter-spacing: -0.02em; }
+  .kpi .num small { font-size: 14px; color: var(--brand-2); font-weight: 600; margin-left: 2px; }
+  .kpi .label { font-size: 12px; color: var(--ink-soft); margin-top: 4px; }
+
+  /* ── Section ─────────────────────────────────────── */
+  section { margin-bottom: 36px; }
+  .section-title { display: flex; align-items: baseline; gap: 12px; margin-bottom: 16px; }
+  .section-title h2 { margin: 0; }
+  .section-title .eyebrow { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--brand-2); }
+
+  /* ── Flow ────────────────────────────────────────── */
+  .flow { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+  .step { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 16px 14px; box-shadow: var(--shadow); position: relative; overflow: hidden; }
+  .step .step-idx { position: absolute; top: 12px; right: 14px; font-size: 11px; color: var(--ink-muted); font-weight: 600; }
+  .step .step-icon { width: 38px; height: 38px; border-radius: 10px;
+    background: var(--brand-soft); color: var(--brand); display: inline-flex;
+    align-items: center; justify-content: center; font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+  .step h3 { color: var(--ink); margin-bottom: 4px; }
+  .step .zh { font-size: 12.5px; color: var(--ink-soft); line-height: 1.55; margin-bottom: 8px; }
+  .step .tech { font-size: 11.5px; color: var(--ink-muted); line-height: 1.5;
+    border-top: 1px dashed var(--line); padding-top: 8px; font-family: "SF Mono","Consolas",monospace; }
+  .step-meta { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .chip { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px;
+    padding: 2px 7px; border-radius: 999px; font-weight: 500; }
+  .chip-c-low { background: #eff6ff; color: #1e40af; }
+  .chip-c-mid { background: #fef3c7; color: #b45309; }
+  .chip-c-high { background: #ffe4e6; color: #be123c; }
+  .chip-ok { background: var(--ok-soft); color: var(--ok); }
+  .chip-beta { background: #ecfccb; color: #4d7c0f; }
+  .chip-wip { background: var(--warn-soft); color: var(--warn); }
+  .chip-must { background: #f1f5f9; color: var(--ink); }
+
+  .step.accent { background: linear-gradient(180deg, #fffbeb 0%, #fff 55%); border-color: #fde68a; }
+  .step.accent .step-icon { background: #fef3c7; color: #b45309; }
+  .step.pillar { background: linear-gradient(180deg, #ecfeff 0%, #fff 55%); border-color: #a5f3fc; }
+  .step.pillar .step-icon { background: #cffafe; color: #0e7490; }
+
+  /* ── Dual track ──────────────────────────────────── */
+  .dual { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .track { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 22px 24px; box-shadow: var(--shadow); }
+  .track h2 { display: flex; align-items: center; gap: 10px; font-size: 17px; }
+  .track .track-tag { font-size: 10.5px; padding: 2px 8px; border-radius: 4px;
+    background: var(--brand-soft); color: var(--brand); font-weight: 600; letter-spacing: 0.04em; }
+  .track.inhalt .track-tag { background: #ecfeff; color: #0e7490; }
+  .track ul { list-style: none; padding: 0; margin: 12px 0 0; }
+  .track li { padding: 10px 0; border-top: 1px solid var(--line); display: grid;
+    grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; }
+  .track li:first-child { border-top: 0; }
+  .item-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--brand); }
+  .inhalt .item-dot { background: var(--brand-2); }
+  .item-name { font-weight: 600; font-size: 13.5px; color: var(--ink); }
+  .item-desc { font-size: 12px; color: var(--ink-soft); margin-top: 2px; }
+  .item-status { text-align: right; font-size: 10.5px; font-weight: 600; letter-spacing: 0.04em; }
+
+  /* ── Evidence trace example ──────────────────────── */
+  .trace { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+  .trace-card { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 22px 24px; box-shadow: var(--shadow); }
+  .finding { border: 1.5px solid #fecaca; border-radius: 10px; padding: 14px 16px; background: #fef2f2; margin-top: 10px; }
+  .finding .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .finding .tag { font-size: 10.5px; padding: 2px 8px; border-radius: 4px;
+    background: #dc2626; color: #fff; font-weight: 600; }
+  .finding .id { font-size: 11px; color: var(--ink-muted); font-family: "SF Mono","Consolas",monospace; }
+  .finding .field { font-weight: 700; font-size: 14px; margin-top: 6px; }
+  .finding .body { font-size: 12.5px; color: var(--ink-soft); margin-top: 8px; line-height: 1.6; }
+  .finding .chain { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #fca5a5; }
+  .finding .chain .row { display: grid; grid-template-columns: 80px 1fr; gap: 10px; font-size: 12px; padding: 3px 0; }
+  .finding .chain .key { color: var(--danger); font-weight: 600; }
+
+  .benefits { padding: 0; margin: 0; list-style: none; }
+  .benefits li { padding: 12px 0; border-top: 1px solid var(--line); display: grid;
+    grid-template-columns: 28px 1fr; gap: 10px; align-items: start; }
+  .benefits li:first-child { border-top: 0; }
+  .benefits .ic { width: 24px; height: 24px; border-radius: 6px; background: var(--ok-soft);
+    color: var(--ok); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .benefits .t { font-weight: 600; font-size: 13.5px; }
+  .benefits .d { font-size: 12px; color: var(--ink-soft); margin-top: 3px; }
+
+  /* ── Guardrails ──────────────────────────────────── */
+  .guards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .guard { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px; box-shadow: var(--shadow); }
+  .guard .g-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .guard .g-ic { width: 32px; height: 32px; border-radius: 8px; background: #eef2ff;
+    color: #4338ca; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 700; }
+  .guard h3 { font-size: 13.5px; }
+  .guard p { font-size: 12px; line-height: 1.6; }
+
+  /* ── Footer ──────────────────────────────────────── */
+  .foot { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center; color: var(--ink-muted); font-size: 11.5px; }
+  .legend { display: flex; gap: 14px; }
+  .legend-item { display: flex; align-items: center; gap: 6px; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 999px; }
+
+  @media print {
+    .page { padding: 16px; max-width: none; }
+    section { break-inside: avoid; }
+    .flow, .dual, .trace, .guards { break-inside: avoid; }
+    body { font-size: 11.5px; }
+  }
+  @media (max-width: 1280px) {
+    .flow { grid-template-columns: repeat(3, 1fr); }
+    .guards { grid-template-columns: repeat(2, 1fr); }
+    .hero { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Hero -->
+  <div class="hero">
+    <div class="hero-left">
+      <span class="badge">CLINICAL · AI AGENT · MEDICAL RECORD QC</span>
+      <h1>病历质控 AI 智能体</h1>
+      <div class="subtitle">从住院病历 PDF 到可追溯的结构化质控报告 — 形式质控 + 内涵质控一体化</div>
+      <div class="tagline">
+        基于《病历书写基本规范》《病历内涵质控规则》《病历质控评价指标》等标准，
+        自动识别 20+ 类住院文书，逐项完成 300+ 检查项判读，
+        每条问题均附原文证据片段 + 规则出处 + 整改建议，全过程可审计。
+      </div>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><div class="num">20<small>+</small></div><div class="label">类住院文书自动识别</div></div>
+      <div class="kpi"><div class="num">300<small>+</small></div><div class="label">检查项覆盖（形式 + 内涵）</div></div>
+      <div class="kpi"><div class="num">≥95<small>%</small></div><div class="label">结构识别准确率</div></div>
+      <div class="kpi"><div class="num">3<small>–5 分钟</small></div><div class="label">单份病历完成（人工需 1–2 小时）</div></div>
+    </div>
+  </div>
+
+  <!-- Flow -->
+  <section>
+    <div class="section-title">
+      <span class="eyebrow">Pipeline · 全流程</span>
+      <h2>从 PDF 上传到结构化报告的 10 步流水线</h2>
+    </div>
+    <div class="flow">
+
+      <div class="step">
+        <div class="step-idx">01</div>
+        <div class="step-icon">📥</div>
+        <h3>病历上传</h3>
+        <div class="zh">医生/质控员上传病历 PDF 到 Chat 会话。</div>
+        <div class="tech">大文件异步解析；支持 100+ 页病案；自动关联科室与患者 ID。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-low">复杂度·低</span>
+          <span class="chip chip-must">★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-idx">02</div>
+        <div class="step-icon">🔍</div>
+        <h3>OCR 智能解析</h3>
+        <div class="zh">多引擎路由：扫描件走版式 OCR，电子版走轻量解析，手写签名区特殊处理。</div>
+        <div class="tech">Zhipu GLM‑OCR + VLM 版式还原；按页自适应；保留表格/签名栏结构锚点。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-high">复杂度·高</span>
+          <span class="chip chip-must">★★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step accent">
+        <div class="step-idx">03</div>
+        <div class="step-icon">🧬</div>
+        <h3>文书结构识别</h3>
+        <div class="zh">自动切分为病案首页、入院记录、病程记录、上级医师查房、知情同意书、检查检验报告等 20+ 类文书。</div>
+        <div class="tech">正则骨架 + LLM 语义富化（Phase 1A）；每份实例带 char_pos 锚点可回溯到原文。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-high">复杂度·高</span>
+          <span class="chip chip-must">★★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-idx">04</div>
+        <div class="step-icon">📑</div>
+        <h3>副本与引用过滤</h3>
+        <div class="zh">识别"详见前述"类正文引用、同意书副本等，避免重复计入统计。</div>
+        <div class="tech">Phase 1B 守门员：4 信号文档去重（section_type + 位置 + 表单 token + matched_keyword）。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-mid">复杂度·中</span>
+          <span class="chip chip-must">★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-idx">05</div>
+        <div class="step-icon">🏷️</div>
+        <h3>报告子类推断</h3>
+        <div class="zh">检查报告自动判别为化验 / 微生物 / 影像 / 心电 / 病理 / 内镜；同意书自动判别为手术 / 麻醉 / 用药 / 输血 / 特检等。</div>
+        <div class="tech">Phase 2 LLM subtype inference，基于 instance_subtype_vocabulary 强约束枚举。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-mid">复杂度·中</span>
+          <span class="chip chip-must">★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step pillar">
+        <div class="step-idx">06</div>
+        <div class="step-icon">✂️</div>
+        <h3>检查项适用性裁剪</h3>
+        <div class="zh">心电图报告不跑病理项，化验单不跑影像项 — 每份文书只判"真该判"的项。</div>
+        <div class="tech">Effective Checklist Compiler：按 subtype 动态裁剪 applicable_subtypes；含 kill switch 与置信度回退。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-mid">复杂度·中</span>
+          <span class="chip chip-must">★★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step pillar">
+        <div class="step-idx">07</div>
+        <div class="step-icon">⚖️</div>
+        <h3>双轨质控判读</h3>
+        <div class="zh">形式质控用规则引擎（签名/日期/空字段确定性检测）；内涵质控用 LLM（诊疗合理性/病程衔接）。</div>
+        <div class="tech">Deterministic detector + LLM-driven reasoning；两轨结果在 assemble 层合并。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-high">复杂度·高</span>
+          <span class="chip chip-must">★★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-idx">08</div>
+        <div class="step-icon">🛡️</div>
+        <h3>契约守门员</h3>
+        <div class="zh">拒绝"已签却报 fail"、模板化占位描述、缺证据片段等 LLM 常见失误，保证每条结论都经得起复核。</div>
+        <div class="tech">P0 语义一致性 validator + Evidence-Constrained Runtime + 批内重复 detail 拦截。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-mid">复杂度·中</span>
+          <span class="chip chip-must">★★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-idx">09</div>
+        <div class="step-icon">🧾</div>
+        <h3>确定性装配</h3>
+        <div class="zh">由平台代码（非 LLM）按模板装配最终报告，保证格式稳定可复现。</div>
+        <div class="tech">assemble_report: 规则引用对齐 + rule_citation_registry + 严重度分级。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-low">复杂度·低</span>
+          <span class="chip chip-must">★★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="step-idx">10</div>
+        <div class="step-icon">📤</div>
+        <h3>结构化报告输出</h3>
+        <div class="zh">Markdown + Word + PDF 多格式导出；问题清单按文书聚合，支持评分汇总与部门下发。</div>
+        <div class="tech">report.md + python-docx; 审计字段 method_version / retrieval_trace 落盘每条记录。</div>
+        <div class="step-meta">
+          <span class="chip chip-c-low">复杂度·低</span>
+          <span class="chip chip-must">★★</span>
+          <span class="chip chip-ok">已支持</span>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Dual track -->
+  <section>
+    <div class="section-title">
+      <span class="eyebrow">Quality Dimensions · 双轨质控</span>
+      <h2>形式质控 × 内涵质控 — 覆盖《病历书写基本规范》《内涵质控规则》</h2>
+    </div>
+    <div class="dual">
+      <div class="track">
+        <h2>📋 形式质控<span class="track-tag">规则驱动 · 确定性</span></h2>
+        <ul>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">签名完整性</div><div class="item-desc">主治 / 副主任 / 主任 / 质控医师签名均到位；手术安全核查表签名与病案一致。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">日期与时限规范</div><div class="item-desc">首次病程 8 小时内完成、查房记录频次、出院时间匹配。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">字段非空 + 占位符拒绝</div><div class="item-desc">禁止"-" / "/" / 空白代替有效值；过敏药物、血型、婚姻状况等强制。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">ICD 编码规范</div><div class="item-desc">入院诊断 / 出院诊断疾病编码校验，编码与名称匹配。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">基本信息一致性</div><div class="item-desc">病案首页姓名、住院号、性别、年龄与各文书互相校对。</div></div>
+            <span class="item-status chip chip-beta">基础版</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">手术与麻醉字段对应</div><div class="item-desc">手术级别、I 助、切口等级、麻醉方式、麻醉医师逐项规范。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+        </ul>
+      </div>
+      <div class="track inhalt">
+        <h2>🧠 内涵质控<span class="track-tag">LLM 驱动 · 语义推理</span></h2>
+        <ul>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">诊疗计划合理性</div><div class="item-desc">首次病程的"诊疗计划"是否针对主要诊断、用药是否有指征。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">病程记录衔接</div><div class="item-desc">连续病程之间时间、病情变化、处理方案是否前后呼应。</div></div>
+            <span class="item-status chip chip-beta">基础版</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">医嘱 × 检查对应</div><div class="item-desc">医嘱开出的检查项是否都有对应报告回传；输血前检查是否齐全。</div></div>
+            <span class="item-status chip chip-wip">演进中</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">诊断依据链</div><div class="item-desc">主要诊断是否有症状、体征、检验、影像多维依据支撑。</div></div>
+            <span class="item-status chip chip-wip">演进中</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">知情同意符合度</div><div class="item-desc">同意书范围与实际操作是否一致（如"超说明书用药"必须有对应同意书）。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+          <li>
+            <span class="item-dot"></span>
+            <div><div class="item-name">上级医师查房规范</div><div class="item-desc">查房频次、上级医师意见独立性、疑难病例讨论记录完整性。</div></div>
+            <span class="item-status chip chip-ok">已支持</span>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Evidence trace -->
+  <section>
+    <div class="section-title">
+      <span class="eyebrow">Traceability · 可追溯</span>
+      <h2>每一条问题都附证据与规则出处 — 可审计、可整改</h2>
+    </div>
+    <div class="trace">
+      <div class="trace-card">
+        <h3>问题明细示例</h3>
+        <p style="margin-top:6px; font-size:12.5px;">以下是报告中一条典型问题的完整信息链，点到点可追溯。</p>
+        <div class="finding">
+          <div class="hd">
+            <span class="tag">严重缺陷</span>
+            <span class="id">CF-01 · 住院病案首页</span>
+          </div>
+          <div class="field">患者姓名未填写</div>
+          <div class="body">病案首页姓名字段为空白，不符合《病历书写基本规范》对首页必填项的要求。</div>
+          <div class="chain">
+            <div class="row"><span class="key">原文证据</span><span>"姓名：" （冒号后无内容）</span></div>
+            <div class="row"><span class="key">规则依据</span><span>《病历内涵质控规则》 规则0001</span></div>
+            <div class="row"><span class="key">定位</span><span>section_0 · 病案首页 · 第 1 页</span></div>
+            <div class="row"><span class="key">整改建议</span><span>补录患者姓名；核对门急诊病历与住院病案首页一致性。</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="trace-card">
+        <h3>交付价值</h3>
+        <ul class="benefits">
+          <li>
+            <span class="ic">✓</span>
+            <div><div class="t">每条问题均有原文证据</div><div class="d">拒绝"空头断言"，评审医师 30 秒就能核对原文；避免"AI 说了算"的质疑。</div></div>
+          </li>
+          <li>
+            <span class="ic">✓</span>
+            <div><div class="t">规则出处自动对齐</div><div class="d">引用《病历书写基本规范》《内涵质控规则》《质控评价指标》具体条款，支持规则库版本化管理。</div></div>
+          </li>
+          <li>
+            <span class="ic">✓</span>
+            <div><div class="t">严重度分级 + 科室聚合</div><div class="d">严重缺陷 / 一般缺陷 / 不适用分级，可按科室 / 主管医师汇总下发整改。</div></div>
+          </li>
+          <li>
+            <span class="ic">✓</span>
+            <div><div class="t">审计字段全链路</div><div class="d">method_version / compile_hash / retrieval_trace 落盘每条记录，满足等保与医保审计。</div></div>
+          </li>
+          <li>
+            <span class="ic">✓</span>
+            <div><div class="t">Word + PDF + Markdown 导出</div><div class="d">一键生成可下发的整改通知单；版式与医院现有质控报表保持一致。</div></div>
+          </li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Guardrails -->
+  <section>
+    <div class="section-title">
+      <span class="eyebrow">Safety & Governance · 架构保障</span>
+      <h2>四重守门员 — 让 AI 的每一条结论都"可查、可抵赖、可推翻"</h2>
+    </div>
+    <div class="guards">
+      <div class="guard">
+        <div class="g-head"><span class="g-ic">🛡️</span><h3>Evidence-Constrained Runtime</h3></div>
+        <p>非"insufficient_info"的结论若无证据 → 强制 blocked。没有证据的结论写不进报告，杜绝黑盒输出。</p>
+      </div>
+      <div class="guard">
+        <div class="g-head"><span class="g-ic">⚖️</span><h3>语义一致性 Validator</h3></div>
+        <p>拒绝"detail 说已签但 result=fail"、模板化占位、批内相同 detail 复用等 LLM 常见失误；错误反馈引导 LLM 正确修复。</p>
+      </div>
+      <div class="guard">
+        <div class="g-head"><span class="g-ic">🧬</span><h3>结构不变式</h3></div>
+        <p>文书切分由确定性代码负责，LLM 只做元数据富化，不得新增 / 删除 / 移动任何文书 —— 保证结果可复现。</p>
+      </div>
+      <div class="guard">
+        <div class="g-head"><span class="g-ic">🔒</span><h3>沙箱隔离 + 审计链路</h3></div>
+        <p>所有 LLM 工作在受限沙箱内完成，输出文件全量快照；run_event 全链路事件留存，任何一步可回放。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Capacity -->
+  <section>
+    <div class="section-title">
+      <span class="eyebrow">Capability Horizon · 能力演进</span>
+      <h2>近期规划 — 在稳定基线上持续扩展内涵质控深度</h2>
+    </div>
+    <div class="guards">
+      <div class="guard">
+        <div class="g-head"><span class="g-ic" style="background:#fef3c7;color:#b45309;">🩺</span><h3>确定性检测前移</h3></div>
+        <p>签名 / 日期 / 空字段 / 占位符等可机判字段从 LLM 手里拿出，由规则引擎直接判定，精度达 ≥95%。</p>
+      </div>
+      <div class="guard">
+        <div class="g-head"><span class="g-ic" style="background:#fef3c7;color:#b45309;">🧠</span><h3>跨文书一致性推理</h3></div>
+        <p>医嘱 × 检查对应 / 诊断依据链 / 病程时序一致性等跨文书内涵问题，由专项推理模型加持。</p>
+      </div>
+      <div class="guard">
+        <div class="g-head"><span class="g-ic" style="background:#fef3c7;color:#b45309;">📊</span><h3>科室级质控看板</h3></div>
+        <p>按医师 / 科室 / 病种聚合质控数据，支持趋势分析与跨期对比；对接 HIS 质控评分系统。</p>
+      </div>
+      <div class="guard">
+        <div class="g-head"><span class="g-ic" style="background:#fef3c7;color:#b45309;">🏥</span><h3>院级规则定制</h3></div>
+        <p>在卫健委通用标准之上，支持各医院自定义质控条款、阈值与扣分权重，满足等级评审特色要求。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <div class="foot">
+    <div>© 病历质控 AI · 架构与能力全景 · 2026 版</div>
+    <div class="legend">
+      <span class="legend-item"><span class="legend-dot" style="background:#059669"></span>已支持</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#4d7c0f"></span>基础版</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#d97706"></span>演进中</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#1e40af"></span>规则驱动</span>
+      <span class="legend-item"><span class="legend-dot" style="background:#0891b2"></span>LLM 驱动</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
