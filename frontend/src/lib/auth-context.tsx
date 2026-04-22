@@ -190,11 +190,18 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const adminRoute = isAdminRoute(pathname);
   const memberRoute = isMemberRoute(pathname);
+  const chatFirstOffChat =
+    user?.access_profile === "chat_first" && !pathname.startsWith("/chat");
 
   useEffect(() => {
     if (loading) return;
     if (!user && !hasAnyCredential()) {
       router.replace("/login");
+      return;
+    }
+    // chat_first users are locked to /chat; any other route bounces back.
+    if (chatFirstOffChat) {
+      router.replace("/chat");
       return;
     }
     // Role-based route guard: non-admin can't access admin pages
@@ -205,7 +212,7 @@ export function AuthGuard({ children }: { children: ReactNode }) {
     if (memberRoute && (!user || (ROLE_LEVEL[user.role] ?? 0) < 1)) {
       router.replace(user ? "/" : "/login");
     }
-  }, [adminRoute, memberRoute, loading, pathname, router, user]);
+  }, [adminRoute, memberRoute, chatFirstOffChat, loading, pathname, router, user]);
 
   if (loading) {
     return (
@@ -224,6 +231,16 @@ export function AuthGuard({ children }: { children: ReactNode }) {
   }
 
   if (memberRoute && (!user || (ROLE_LEVEL[user.role] ?? 0) < 1)) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      </div>
+    );
+  }
+
+  // chat_first users momentarily off /chat: show loader while the redirect
+  // above reroutes them. Prevents flashing the workbench UI.
+  if (chatFirstOffChat) {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
