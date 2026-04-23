@@ -1119,7 +1119,18 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   if (inv.state !== "result" && !chatStopped) {
     wasRunningRef.current = true;
   }
-  const isComplete = inv.state === "result" || (!!chatStopped && wasRunningRef.current);
+  // A run is also complete when the DB-side terminal state says so — this
+  // matters on page refresh: if the user Stop'd a run, hydrate brings back
+  // a tool_call without tool_result but runProgress.status is already
+  // cancelled. Without this check the spinner would keep spinning on
+  // re-open of the session.
+  const isRunTerminalByProgress =
+    runProgress?.status === "success"
+    || runProgress?.status === "failed"
+    || runProgress?.status === "cancelled";
+  const isComplete = inv.state === "result"
+    || (!!chatStopped && wasRunningRef.current)
+    || isRunTerminalByProgress;
   const resultText = useMemo(() => {
     if (!inv.result) return "";
     if (typeof inv.result === "string") return inv.result;
