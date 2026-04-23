@@ -12,6 +12,8 @@ export type RunProgressState = {
   runId: string;
   status?: string;
   events: RunProgressEvent[];
+  /** ISO 8601 timestamp of last heartbeat UPDATE (null when absent). */
+  last_heartbeat_at?: string | null;
 };
 
 export type RunProgressByToolCall = Record<string, RunProgressState>;

@@ -2859,6 +2859,8 @@ export type ChatInlineArtifact = {
 export type ChatSessionDetail = ChatSession & {
   messages: ApiChatMessage[];
   runProgressByToolCall?: Record<string, RunProgressState>;
+  /** Server's current UTC time (ISO 8601) — used for heartbeat age calc. */
+  server_now?: string;
 };
 
 /** Body for POST /chat/sessions/:id/messages */

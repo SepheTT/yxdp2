@@ -159,6 +159,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
+  // run_ids that have been flagged as stuck by the heartbeat watchdog
+  // (server_now - last_heartbeat_at > 45s while status is still running).
+  // Frontend-only — we do NOT write this back to the DB.
+  const [stuckRunIds, setStuckRunIds] = useState<Set<string>>(() => new Set());
   const autoOpenedRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
@@ -389,7 +393,32 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         if (cancelled) {
           return;
         }
-        setRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        const progressMap = full.runProgressByToolCall ?? {};
+        setRunProgressByToolCall(progressMap);
+
+        // Heartbeat watchdog: if a running run has not been beaten in >45s,
+        // flag it locally. We rely on server_now so we don't trust the
+        // client clock (timezone/skew). Absent server_now or
+        // last_heartbeat_at is treated as "no signal available" — safest
+        // default is to leave state as-is rather than fire a false alarm.
+        const serverNowRaw = full.server_now;
+        if (serverNowRaw) {
+          const serverNowMs = Date.parse(serverNowRaw);
+          if (!Number.isNaN(serverNowMs)) {
+            const stuck = new Set<string>();
+            for (const rp of Object.values(progressMap)) {
+              if (!rp || rp.status !== "running" || !rp.last_heartbeat_at) {
+                continue;
+              }
+              const beatMs = Date.parse(rp.last_heartbeat_at);
+              if (Number.isNaN(beatMs)) continue;
+              if (serverNowMs - beatMs > 45_000) {
+                stuck.add(rp.runId);
+              }
+            }
+            setStuckRunIds(stuck);
+          }
+        }
         // Only sync messages from DB when NOT actively streaming and NOT user-stopped.
         // Use statusRef to avoid stale closure values.
         const s = statusRef.current;
@@ -728,6 +757,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     onClick={() => { setStreamError(null); reload(); }}
                   >
                     重试
+                  </Button>
+                </div>
+              )}
+
+              {stuckRunIds.size > 0 && (
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
+                  <span>后端无响应，技能执行可能已中断（超过 45 秒未更新）。请刷新页面或新建对话。</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-warning-border bg-white text-warning-fg hover:bg-white"
+                    onClick={() => { window.location.reload(); }}
+                  >
+                    刷新
                   </Button>
                 </div>
               )}
