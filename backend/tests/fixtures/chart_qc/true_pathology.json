@@ -1,0 +1,19 @@
+{
+  "schema_version": "v1",
+  "fixture_id": "true_pathology",
+  "case_summary": "真病理报告微型样本",
+  "documents": [
+    {
+      "document_id": "doc-pathology-1",
+      "title": "病理诊断报告",
+      "subtype_hint": "pathology_report",
+      "text": "病理诊断：胃窦黏膜慢性炎伴肠化，未见明确恶性证据。"
+    }
+  ],
+  "expected_verdicts": {
+    "document_subtype": "pathology_report",
+    "formal_applicable_rules": ["ER-PATHOLOGY-SIGNOFF"],
+    "content_applicable_rules": ["ER-PATHOLOGY-FOLLOWUP"],
+    "cross_applicable_rules": []
+  }
+}

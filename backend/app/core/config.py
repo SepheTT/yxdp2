@@ -137,6 +137,15 @@ class Settings:
     deep_agent_tool_runtime_enabled: bool  # enable tool_runtime_v1 protocol
     deep_agent_tool_runtime_skill_allowlist: str  # comma-separated skill_id allowlist, empty = all
     document_section_llm_classifier_enabled: bool  # opt-in LLM section detection for tool_runtime prewarm
+    # Chart QC migration
+    qc_llm_mode: str  # live | record | replay
+    qc_llm_trace_dir: str
+    chart_qc_rule_gate_v2: bool
+    chart_qc_new_catalog: bool
+    chart_qc_catalog_shadow_eval: str  # off | shadow_run
+    chart_qc_compiler: str  # legacy | new_shadow | new_primary
+    chart_qc_project_to_review_runs: bool
+    chart_qc_read_source: str  # hybrid_w1 | qc_tables
     # Scheduler
     feature_scheduler: bool
     scheduler_max_tasks_per_user: int
@@ -203,6 +212,20 @@ def _load_env_file(path: Path) -> None:
 
 
 _VALID_RECOVERY_MODES = {"off", "insufficient_only", "full"}
+_VALID_QC_LLM_MODES = {"live", "record", "replay"}
+_VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
+_VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
+_VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
+
+
+def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> str:
+    value = (os.getenv(env_name, default) or "").strip().lower() or default
+    if value not in valid_values:
+        logging.getLogger("app.core.config").warning(
+            "%s='%s' invalid, falling back to '%s'", env_name, value, default
+        )
+        return default
+    return value
 
 
 def _validated_recovery_mode() -> str:
@@ -431,6 +454,28 @@ def _get_settings_cached() -> Settings:
         deep_agent_tool_runtime_enabled=os.getenv("DEEP_AGENT_TOOL_RUNTIME_ENABLED", "true").lower() in {"1", "true", "yes", "on"},
         deep_agent_tool_runtime_skill_allowlist=os.getenv("DEEP_AGENT_TOOL_RUNTIME_SKILL_ALLOWLIST", "").strip(),
         document_section_llm_classifier_enabled=os.getenv("DOCUMENT_SECTION_LLM_CLASSIFIER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        qc_llm_mode=_validated_enum_env("QC_LLM_MODE", "live", _VALID_QC_LLM_MODES),
+        qc_llm_trace_dir=os.getenv("QC_LLM_TRACE_DIR", "storage/llm_traces/").strip() or "storage/llm_traces/",
+        chart_qc_rule_gate_v2=os.getenv("CHART_QC_RULE_GATE_V2", "false").lower() in {"1", "true", "yes", "on"},
+        chart_qc_new_catalog=os.getenv("CHART_QC_NEW_CATALOG", "false").lower() in {"1", "true", "yes", "on"},
+        chart_qc_catalog_shadow_eval=_validated_enum_env(
+            "CHART_QC_CATALOG_SHADOW_EVAL",
+            "off",
+            _VALID_CHART_QC_CATALOG_SHADOW_EVAL,
+        ),
+        chart_qc_compiler=_validated_enum_env(
+            "CHART_QC_COMPILER",
+            "legacy",
+            _VALID_CHART_QC_COMPILER,
+        ),
+        chart_qc_project_to_review_runs=os.getenv(
+            "CHART_QC_PROJECT_TO_REVIEW_RUNS", "true"
+        ).lower() in {"1", "true", "yes", "on"},
+        chart_qc_read_source=_validated_enum_env(
+            "CHART_QC_READ_SOURCE",
+            "hybrid_w1",
+            _VALID_CHART_QC_READ_SOURCE,
+        ),
         feature_scheduler=os.getenv("FEATURE_SCHEDULER", "false").lower() in {"1", "true", "yes", "on"},
         scheduler_max_tasks_per_user=int(os.getenv("SCHEDULER_MAX_TASKS_PER_USER", "10")),
         scheduler_min_interval_seconds=int(os.getenv("SCHEDULER_MIN_INTERVAL_SECONDS", "300")),

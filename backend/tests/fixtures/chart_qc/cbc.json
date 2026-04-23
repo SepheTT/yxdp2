@@ -1,0 +1,19 @@
+{
+  "schema_version": "v1",
+  "fixture_id": "cbc",
+  "case_summary": "血常规报告微型样本",
+  "documents": [
+    {
+      "document_id": "doc-cbc-1",
+      "title": "血常规报告",
+      "subtype_hint": "lab_report",
+      "text": "血常规：WBC 18.5×10^9/L，Hb 88g/L，PLT 320×10^9/L。"
+    }
+  ],
+  "expected_verdicts": {
+    "document_subtype": "lab_report",
+    "formal_applicable_rules": ["ER-CBC-HEADER"],
+    "content_applicable_rules": ["ER-CBC-INFECTION-ANEMIA"],
+    "cross_applicable_rules": []
+  }
+}

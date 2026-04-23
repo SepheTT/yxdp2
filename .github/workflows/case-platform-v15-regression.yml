@@ -34,6 +34,14 @@ jobs:
       RETRIEVAL_STACK: pg_qdrant
       LLM_MOCK_MODE: "true"
       STORAGE_ROOT: ${{ github.workspace }}/storage-ci
+      QC_LLM_MODE: "live"
+      QC_LLM_TRACE_DIR: "storage/llm_traces/"
+      CHART_QC_RULE_GATE_V2: "false"
+      CHART_QC_NEW_CATALOG: "false"
+      CHART_QC_CATALOG_SHADOW_EVAL: "off"
+      CHART_QC_COMPILER: "legacy"
+      CHART_QC_PROJECT_TO_REVIEW_RUNS: "true"
+      CHART_QC_READ_SOURCE: "hybrid_w1"
     services:
       postgres:
         image: postgres:16-alpine
@@ -106,6 +114,23 @@ jobs:
           echo "Qdrant did not become ready in time" >&2
           exit 1
 
+      - name: Run chart-qc P0 unit tests
+        run: |
+          python3 -m unittest \
+            backend.tests.unit.test_chart_qc_flag_defaults \
+            backend.tests.unit.test_qc_llm_replay \
+            backend.tests.unit.test_chart_qc_micro_regression \
+            backend.tests.unit.test_chart_assets_schema_source_pages \
+            backend.tests.unit.test_chart_assets_schema_documents_rules \
+            backend.tests.unit.test_qc_run_overlay_schema \
+            backend.tests.unit.test_chart_assets_json_store \
+            backend.tests.unit.test_chart_assets_subtype_audit_contract \
+            backend.tests.unit.test_qc_run_manifest \
+            backend.tests.unit.test_dirty_preflight \
+            backend.tests.unit.test_qc_run_claim_lifecycle \
+            backend.tests.unit.test_chart_qc_router_preflight \
+            -v
+
       - name: Run Case Platform V1/V1.5 regression
         run: ./scripts/run-case-platform-v15-regression.sh
 
@@ -117,3 +142,23 @@ jobs:
           path: |
             /tmp/case-platform-v15-backend.log
             /tmp/case-platform-v15-frontend.log
+
+  qc-llm-replay:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Replay job intentionally skipped during P0
+        run: echo "qc llm replay CI is pending until replay traces are materialized"
+
+  chart-qc-micro-regression:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    env:
+      QC_LLM_MODE: "replay"
+      QC_LLM_TRACE_DIR: "storage/llm_traces/"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run chart-qc micro regression (allow fail during P0)
+        run: ./scripts/run_micro_regression.sh

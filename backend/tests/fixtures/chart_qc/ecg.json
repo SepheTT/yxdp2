@@ -1,0 +1,19 @@
+{
+  "schema_version": "v1",
+  "fixture_id": "ecg",
+  "case_summary": "心电图报告微型样本",
+  "documents": [
+    {
+      "document_id": "doc-ecg-1",
+      "title": "十二导联心电图",
+      "subtype_hint": "ecg_report",
+      "text": "心电图示窦性心律，偶发室早，QTc 460ms。建议结合用药评估。"
+    }
+  ],
+  "expected_verdicts": {
+    "document_subtype": "ecg_report",
+    "formal_applicable_rules": ["ER-ECG-HEADER"],
+    "content_applicable_rules": ["ER-QTC-MEDICATION-RISK"],
+    "cross_applicable_rules": []
+  }
+}

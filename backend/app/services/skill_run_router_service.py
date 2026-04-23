@@ -14,6 +14,8 @@ from app.llm.data_stream_format import (
     format_keepalive,
     format_text_delta,
 )
+from app.qc_runtime.capability import is_chart_qc_skill
+from app.qc_runtime.run_manifest import upsert_qc_run_overlay, write_run_manifest
 from app.schemas.reviews import CreateReviewRequest
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.general_run_event_service import list_general_run_events
@@ -152,6 +154,17 @@ def _ensure_general_engine_enabled() -> None:
         raise SkillRunRouteError(404, "general engine feature is disabled")
 
 
+def _assert_chart_qc_case_scope(skill: dict[str, Any] | None, runner_scope: str) -> None:
+    if is_chart_qc_skill(skill) and runner_scope != "case":
+        raise SkillRunRouteError(
+            422,
+            _error_detail(
+                "chart_qc_invalid_runner_scope",
+                "chart_qc skill 必须走 case runner，不能路由到 general 分支",
+            ),
+        )
+
+
 def _stringify_general_value(value: Any) -> str:
     if value is None:
         return ""
@@ -232,7 +245,9 @@ def _create_general_skill_run(
     *,
     user_id: str,
     is_admin: bool,
+    skill: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    _assert_chart_qc_case_scope(skill, "general")
     _ensure_general_engine_enabled()
     _validate_general_request(payload)
 
@@ -677,8 +692,9 @@ async def create_skill_run(
         raise SkillRunRouteError(404, f"skill not found: {payload.skill_id}")
 
     runner_scope = _resolve_runner_scope(skill)
+    _assert_chart_qc_case_scope(skill, runner_scope)
     if runner_scope == "general":
-        return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin)
+        return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill)
 
     _validate_case_request(payload)
     review_payload, case_id_override = _build_case_review_request(
@@ -697,6 +713,9 @@ async def create_skill_run(
         )
     except ValueError as exc:
         raise _map_case_skill_run_error(exc) from exc
+    if is_chart_qc_skill(skill):
+        overlay = upsert_qc_run_overlay(conn, review_run_id=run_id, run_type="full")
+        write_run_manifest(overlay)
     return {
         "run_id": run_id,
         "runner_scope": "case",
