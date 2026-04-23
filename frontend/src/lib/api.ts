@@ -1367,6 +1367,14 @@ export async function cancelSkillRun(
   });
 }
 
+export async function cancelChatRun(
+  runId: string,
+): Promise<{ ok: true; run_id: string; changed: boolean }> {
+  return requestJson(`/chat/runs/${runId}/cancel`, {
+    method: "POST",
+  });
+}
+
 export async function downloadReviewReport(runId: string, format: "pdf" | "markdown" | "doctor_markdown"): Promise<Blob> {
   const response = await fetch(`${API_BASE}/skill-runs/${runId}/export?format=${format}`, {
     headers: userHeaders(),

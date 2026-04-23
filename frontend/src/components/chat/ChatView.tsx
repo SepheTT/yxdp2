@@ -47,6 +47,7 @@ import {
   clearChatMessages,
   uploadChatFiles,
   getChatFileParseStatus,
+  cancelChatRun,
   type ChatModel,
   type ChatSession,
   type SkillItem,
@@ -343,6 +344,15 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     () => pickLatestActiveRunProgress(runProgressByToolCall),
     [runProgressByToolCall],
   );
+  // currentRunId: derived from runProgressByToolCall. Used by Stop to hit
+  // the cancel endpoint. We pick the first non-terminal entry, since there
+  // should only ever be one in-flight run_skill at a time in chat.
+  const currentRunId = useMemo<string | null>(() => {
+    const running = Object.values(runProgressByToolCall).find(
+      (rp) => rp && rp.status === "running",
+    );
+    return running?.runId ?? null;
+  }, [runProgressByToolCall]);
   const hasPendingRunSkillToolCall = useMemo(() => {
     return messages.some((message) =>
       message.role === "assistant"
@@ -734,8 +744,19 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
-              onStop={() => {
+              onStop={async () => {
                 userStoppedRef.current = true;
+                // Fire-and-forget cancel to the backend — this flips the
+                // general_runs.status to 'cancelled' so refreshed/polling
+                // clients see a terminal state. If it fails we still call
+                // stop() to break the local fetch.
+                if (currentRunId) {
+                  try {
+                    await cancelChatRun(currentRunId);
+                  } catch (err) {
+                    console.warn("cancelChatRun failed", err);
+                  }
+                }
                 stop();
                 // Clear attached files to prevent accidental empty re-submit
                 setAttachedFiles([]);
