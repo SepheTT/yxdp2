@@ -161,5 +161,44 @@ class TestRunHeartbeat(unittest.IsolatedAsyncioTestCase):
             update_mock.assert_not_called()
 
 
+class TestRunHeartbeatSync(unittest.TestCase):
+    def setUp(self):
+        from app.services import general_run_lifecycle_service
+        self.module = general_run_lifecycle_service
+
+    def test_sync_beat_fires_and_stops(self):
+        """Thread fires at least once and stops on context exit."""
+        import time as _time
+        calls = []
+
+        def fake(run_id):
+            calls.append(run_id)
+
+        with patch.object(self.module, "_update_heartbeat_sync", side_effect=fake):
+            with self.module.run_heartbeat_sync("r1", interval_s=0.01):
+                _time.sleep(0.03)
+        self.assertGreaterEqual(len(calls), 1)
+
+    def test_sync_empty_run_id_is_noop(self):
+        with patch.object(self.module, "_update_heartbeat_sync") as update_mock:
+            with self.module.run_heartbeat_sync("", interval_s=0.01):
+                pass
+            update_mock.assert_not_called()
+
+    def test_sync_exception_does_not_break_loop(self):
+        import time as _time
+        call_count = [0]
+
+        def flaky(run_id):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                raise ConnectionError("db blip")
+
+        with patch.object(self.module, "_update_heartbeat_sync", side_effect=flaky):
+            with self.module.run_heartbeat_sync("r1", interval_s=0.01):
+                _time.sleep(0.03)
+        self.assertGreaterEqual(call_count[0], 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,8 +20,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager, suppress
-from typing import AsyncIterator, Literal, Optional
+import threading
+from contextlib import asynccontextmanager, contextmanager, suppress
+from typing import AsyncIterator, Iterator, Literal, Optional
 
 from app.core.database import execute, fetch_one, get_conn, utc_now_iso
 from app.services.general_run_event_service import append_general_run_event
@@ -128,3 +129,45 @@ async def run_heartbeat(
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+
+@contextmanager
+def run_heartbeat_sync(
+    run_id: str,
+    interval_s: float = HEARTBEAT_INTERVAL_SECONDS,
+) -> Iterator[None]:
+    """Sync variant of run_heartbeat for code that runs in a thread pool
+    (e.g. general_task_service.run_skill_sync / _run_task).
+
+    Spawns a daemon thread that writes heartbeats until the stop event is
+    set on context exit. The thread exits promptly because Event.wait()
+    unblocks immediately when set().
+    """
+    if not run_id:
+        yield
+        return
+
+    stop_event = threading.Event()
+
+    def _beat() -> None:
+        while not stop_event.is_set():
+            try:
+                _update_heartbeat_sync(run_id)
+            except Exception:
+                logger.debug("heartbeat write failed for run_id=%s", run_id, exc_info=True)
+            # Returns True if stop was signaled, False if timed out — we use
+            # the timeout behavior as the interval between beats.
+            stop_event.wait(interval_s)
+
+    thread = threading.Thread(
+        target=_beat,
+        daemon=True,
+        name=f"heartbeat-{run_id[:8]}",
+    )
+    thread.start()
+    try:
+        yield
+    finally:
+        stop_event.set()
+        # Don't join — daemon thread will exit promptly. Avoiding the join
+        # keeps the caller from blocking if the heartbeat UPDATE is mid-flight.

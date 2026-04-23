@@ -547,9 +547,21 @@ def _execute_tool_with_persistence(
     This runs in the thread pool executor. Even if the SSE connection drops
     during execution, the result will be saved to chat_messages so it can
     be recovered on page refresh.
+
+    For run_skill tools, wraps execution in a heartbeat thread so the
+    frontend can detect hard crashes (OOM, kill -9, uvicorn reload) where
+    no terminal write ever happens. Non-run_skill tools skip heartbeat
+    (no associated general_runs row).
     """
+    from app.services.general_run_lifecycle_service import run_heartbeat_sync
+
+    run_id = None
+    if tool_name == "run_skill" and isinstance(context, dict):
+        run_id = context.get("_run_id_override")
+
     try:
-        result = executor_fn(args, context=context)
+        with run_heartbeat_sync(run_id or ""):
+            result = executor_fn(args, context=context)
     except Exception as exc:
         result = json.dumps({"error": str(exc)}, ensure_ascii=False)
 
@@ -1608,8 +1620,9 @@ async def _handle_pinned_skill_turn(
         last_progress_seq = 0
 
         def _run_skill_in_thread():
+            from app.services.general_run_lifecycle_service import run_heartbeat_sync
             try:
-                with get_conn() as conn:
+                with get_conn() as conn, run_heartbeat_sync(run_id_override):
                     _opts = {
                         "_source": "pinned_skill_chat",
                         "chat_session_id": session_id,
