@@ -356,7 +356,7 @@ def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, d
             progress_by_tool_call[tool_call_id] = entry
             continue
 
-        if entry["status"] in {"success", "failed"}:
+        if entry["status"] in {"success", "failed", "cancelled"}:
             seq = int(tool_call.get("seq") or 0)
             latest_terminal = (seq, tool_call, entry)
 

@@ -33,7 +33,7 @@ export function isTerminalRunProgressState(
   }
   const latest = getLatestRunProgressEvent(runProgress);
   const status = runProgress.status || latest?.status || "";
-  return ["done", "error", "success", "failed"].includes(status);
+  return ["done", "error", "success", "failed", "cancelled"].includes(status);
 }
 
 export function mergeRunProgressState(
