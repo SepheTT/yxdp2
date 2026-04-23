@@ -265,7 +265,7 @@ def _list_session_general_runs(
         """
         SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
                srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
-               gr.options_json
+               gr.options_json, gr.last_heartbeat_at
         FROM skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.runner_scope = 'general'
@@ -347,10 +347,12 @@ def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, d
         if run_id not in events_by_run_id:
             events_by_run_id[run_id] = list_general_run_events(conn, run_id)
 
+        heartbeat = run.get("last_heartbeat_at")
         entry = {
             "runId": run_id,
             "status": str(run.get("status") or "running"),
             "events": events_by_run_id[run_id],
+            "last_heartbeat_at": heartbeat.isoformat() if heartbeat else None,
         }
 
         if not tool_call.get("has_result"):
@@ -1317,11 +1319,16 @@ def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
         run_progress = _build_session_run_progress_by_tool_call(conn, session)
     session_payload = dict(session)
     metrics_raw = session_payload.pop("metrics_json", None)
+    # server_now lets the frontend compute heartbeat age without trusting
+    # the client clock (timezone drift / skew would otherwise mis-fire the
+    # 45s stuck-run alert). ISO 8601 UTC.
+    from datetime import datetime, timezone
     result = {
         **session_payload,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
         "runProgressByToolCall": run_progress,
+        "server_now": datetime.now(timezone.utc).isoformat(),
     }
     if s.chat_orchestration_v2:
         metrics = None
