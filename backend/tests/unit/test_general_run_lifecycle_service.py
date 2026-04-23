@@ -1,10 +1,12 @@
-"""Unit tests for general_run_lifecycle_service.mark_run_terminal.
+"""Unit tests for general_run_lifecycle_service.
 
-Pure unit tests — mock DB helpers, verify idempotent semantics and
-event emission are gated on winning the UPDATE race.
+mark_run_terminal: mock DB helpers, verify idempotent semantics.
+run_heartbeat: real asyncio loop, mocked UPDATE, verify task is
+cancelled cleanly on context exit (including exception paths).
 """
 from __future__ import annotations
 
+import asyncio
 import sys
 import unittest
 from pathlib import Path
@@ -94,6 +96,69 @@ class TestMarkRunTerminal(unittest.TestCase):
             self.mark("r1", "failed")
         sql = fetch_one_mock.call_args.args[1]
         self.assertIn("ended_at = COALESCE(ended_at,", sql)
+
+
+class TestRunHeartbeat(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from app.services import general_run_lifecycle_service
+        self.module = general_run_lifecycle_service
+
+    async def test_beat_called_at_least_once(self):
+        """Normal path: enter context, sleep past one interval, exit — UPDATE called."""
+        calls = []
+
+        def fake_update(run_id):
+            calls.append(run_id)
+
+        with patch.object(self.module, "_update_heartbeat_sync", side_effect=fake_update):
+            async with self.module.run_heartbeat("r1", interval_s=0.01):
+                await asyncio.sleep(0.05)
+        self.assertGreaterEqual(len(calls), 1)
+        self.assertEqual(calls[0], "r1")
+
+    async def test_task_cancelled_on_normal_exit(self):
+        """After context exits, the heartbeat task is done (cancelled, not leaking)."""
+        with patch.object(self.module, "_update_heartbeat_sync"):
+            async with self.module.run_heartbeat("r1", interval_s=0.01):
+                await asyncio.sleep(0.02)
+            # Any remaining tasks in the running loop besides this test?
+            pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            # Give the canceller a tick to finalize
+            await asyncio.sleep(0)
+            self.assertTrue(all(t.done() for t in pending))
+
+    async def test_task_cancelled_on_exception_exit(self):
+        """Exception inside context: finally still cancels heartbeat task."""
+        with patch.object(self.module, "_update_heartbeat_sync"):
+            with self.assertRaises(RuntimeError):
+                async with self.module.run_heartbeat("r1", interval_s=0.01):
+                    await asyncio.sleep(0.01)
+                    raise RuntimeError("boom")
+            # Context-manager finally must have cancelled the beat task
+            await asyncio.sleep(0)
+            pending = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            self.assertTrue(all(t.done() for t in pending))
+
+    async def test_update_exception_does_not_break_loop(self):
+        """If a single UPDATE raises, loop logs and continues — not a fatal."""
+        call_count = [0]
+
+        def flaky(run_id):
+            call_count[0] += 1
+            if call_count[0] == 1:
+                raise ConnectionError("db blip")
+
+        with patch.object(self.module, "_update_heartbeat_sync", side_effect=flaky):
+            async with self.module.run_heartbeat("r1", interval_s=0.01):
+                await asyncio.sleep(0.05)
+        self.assertGreaterEqual(call_count[0], 2)  # kept going after first failure
+
+    async def test_empty_run_id_yields_without_task(self):
+        """Empty run_id is a no-op wrapper — don't spin up a heartbeat task."""
+        with patch.object(self.module, "_update_heartbeat_sync") as update_mock:
+            async with self.module.run_heartbeat("", interval_s=0.01):
+                await asyncio.sleep(0.02)
+            update_mock.assert_not_called()
 
 
 if __name__ == "__main__":
