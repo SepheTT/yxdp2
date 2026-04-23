@@ -1,11 +1,13 @@
 # Chat Skill Run Liveness & Termination Hardening
 
-- **日期**：2026-04-23（v2，已按评审修正）
+- **日期**：2026-04-23（v3，已吸收两轮评审）
 - **状态**：待实施
 - **分支**：`fix/chat-run-liveness`
 - **Worktree**：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2-chat-run-liveness`
 
-> **修订说明**：v1 多处事实性错误（表名、失败路径缺失、terminal 状态集），本版按评审完整重写。
+> **修订说明**：
+> - v2：v1 多处事实性错误（表名、失败路径缺失、terminal 状态集），按评审完整重写
+> - v3：v2 的 `mark_run_terminal` 用错 helper（`execute` 返回 None 导致 changed 永远为 False），另外 4 处语义盲区（职责边界、`run_id_override` 作用域、finally 兜底机制、前端行号），按第二轮评审逐条吸收
 
 ---
 
@@ -28,8 +30,18 @@ chat 中执行 skill，以下场景前端会**永远显示"执行中"**，无法
 
 **现有 terminal 判定点**（全部要扩展到 `cancelled`）：
 - 后端 `chat.py:359` `_build_session_run_progress_by_tool_call`：`if entry["status"] in {"success", "failed"}`
-- 前端 `lib/run-progress.ts:36` `isTerminalRunProgressState`：`["done", "error", "success", "failed"]`
+- 前端 `lib/run-progress.ts:28` 起（`isTerminalRunProgressState` 定义），关键字面量在 `:36`：`["done", "error", "success", "failed"]`
 - 前端 `lib/api.ts:2047` — 已识别 `cancelled`（部分覆盖，但 terminal 主逻辑不识别）
+
+**现有 status 管理者**（`general_task_service._run_task`）：
+- `database_pg` / 该 service 在 skill run 生命周期各点已经写 `general_runs.status`：
+  - `:3128` 入口 → `'running'`
+  - `:3283` 完成 → `'success'` 或 `'failed'`
+  - `:3342` 异常 → `'failed'`
+- **含义**：对于 chat.py 里 `tc["name"] == "run_skill"` 的工具调用，**底层 run 的 status 是 service 层自己管的**，chat.py 不该重复写，否则就是职责越权 + 双写（幂等 UPDATE 能防数据损坏，但会造成事件表多一条冗余终态 event）。
+- 我们在 chat.py 里只有两件事要做：
+  1. **用户 Stop / 非 run_skill 工具异常**：这些场景 service 层没机会跑到 → chat.py 负责写终态
+  2. **所有失败路径**：补 SSE 侧的 `format_finish` + terminal `run_progress`（让活跃连接立刻看到终态）
 
 ---
 
@@ -108,9 +120,11 @@ run_skill 入口包一层 `async with run_heartbeat(run_id):`。
 
 **(c1) DB 状态流转（幂等，所有失败路径必须）**
 
-公共工具函数：
+公共工具函数（**注意：`execute()` 返回 None，不返回 row**，必须用 `fetch_one`）：
 
 ```python
+from app.core.database import fetch_one
+
 def mark_run_terminal(
     run_id: str,
     status: Literal["failed", "cancelled", "success"],
@@ -118,7 +132,7 @@ def mark_run_terminal(
 ) -> bool:
     """幂等标记 run 终态。首个写入者赢，后续 no-op。返回是否本次真的改了。"""
     with get_conn() as conn:
-        row = execute(
+        row = fetch_one(
             conn,
             """
             UPDATE general_runs
@@ -144,19 +158,56 @@ SSE 发送**不**幂等、**不**依赖 DB 写成功——两者并行。每条�
 
 ```python
 if timed_out:
-    mark_run_terminal(run_id_override, "failed", error_text="工具执行超时")
+    if tc["name"] == "run_skill" and run_id_override:
+        mark_run_terminal(run_id_override, "failed", error_text="工具执行超时")
     yield format_tool_result(tc["id"], timeout_result)
-    yield format_run_progress(tc["id"], run_id_override, [terminal_event])  # 可选
     yield format_finish("error")  # ← 关键：v1 漏了这行
     return
 ```
 
-**涉及落点**：
-- `chat.py:2186-2188`（client_disconnected）：DB 标记 `cancelled`；SSE 已断，只写 DB 即可
-- `chat.py:2190-2194`（timed_out）：DB 标记 `failed` + 补 `format_finish("error")`
-- `chat.py:2210-2217`（executor 异常 catch）：DB 标记 `failed`（现有 finish 会到 :2286）
-- `chat.py:1723-1728`（pinned skill 异常）：DB 标记 `failed` + 补 `format_run_progress` 终态事件
-- `chat.py:2249-2286`（generate 外层 try/except + finally）：**兜底**——无论上面漏没漏，出口处再调一次 `mark_run_terminal(run_id, "failed")`（幂等，不会覆盖已正确终态）
+**调用 `mark_run_terminal` 的前置条件**：`tc["name"] == "run_skill" and run_id_override`。非 run_skill 工具（如 `read_uploaded_file`）的异常不走这条路径——那些工具没有独立的 `general_runs` 记录。
+
+**涉及落点**（分两类）：
+
+| 路径 | SSE 补发 | DB 写终态？ |
+|------|---------|------------|
+| `chat.py:2186-2188`（client_disconnected） | 连接已断，不补 SSE | **是**（只有这里的 cancelled 是 chat.py 写的；但仍需 `active_run_ids` 里的每个 run_id 都标 cancelled） |
+| `chat.py:2190-2194`（timed_out） | 补 `format_finish("error")` | **是**（service 层只有等工具真的返回才写 status；超时没机会等到）|
+| `chat.py:2210-2217`（executor 异常 catch） | 现有 finish 会走到 `:2286`（可保持） | **否**——service 层 `_run_task` 异常路径自己会写 `:3342`。chat.py 这里**只补 SSE terminal 事件**，不写 DB |
+| `chat.py:1723-1728`（pinned skill 异常） | 有 `format_finish("error")`，补 `format_run_progress` terminal | **否**（同上，service 层负责） |
+| `chat.py:2249-2286` 外层 finally | 不动 | **兜底**——见下方 `active_run_ids` 机制 |
+
+**外层 finally 的 `active_run_ids` 机制**（评审 C 点）：
+
+`run_id_override` 是 for 循环内变量，外层 finally 作用域拿不到。且理论上一个 SSE 流可能连续多次 run_skill。改为在 `generate()` 函数级维护：
+
+```python
+async def generate():
+    active_run_ids: set[str] = set()  # 循环外、finally 能看到
+    try:
+        # ... 主循环 ...
+        for tc in tool_calls:
+            if tc["name"] == "run_skill":
+                run_id_override = ...
+                active_run_ids.add(run_id_override)
+                try:
+                    # ... 执行 ...
+                finally:
+                    # 工具这一轮结束（不论成功/超时/异常），从 active 集合移除
+                    active_run_ids.discard(run_id_override)
+        # ...
+    finally:
+        # 最后兜底：任何仍在 active 集合里的 run_id，说明 chat.py 层非正常退出
+        # 且 service 层也没来得及标——强行标 failed（幂等，若 service 已标就 no-op）
+        for run_id in list(active_run_ids):
+            try:
+                mark_run_terminal(run_id, "failed", error_text="stream abandoned")
+            except Exception:
+                logger.debug("finally mark failed for %s", run_id)
+        yield format_finish("error" if stream_error else "stop")
+```
+
+**幂等语义保证**：即使 service 层已经在 `_run_task` 出口标了 success/failed，外层 finally 的 `mark_run_terminal` 因为 `WHERE status = 'running'` 会 no-op，不会误覆盖。
 
 #### (d) Cancel endpoint
 
@@ -271,7 +322,7 @@ v1 的"内存态折叠"不够——刷新后 hydrate 从 DB 读回，cancelled �
 
 多条路径可能同时写（如 executor 异常 + 外层 finally 兜底）。SQL `WHERE status = 'running'` + `RETURNING run_id` 保证：第一个改成 terminal 的赢，后续 no-op，事件表也只追加一条终态 event。
 
-### 4.2 DB 层 vs SSE 层严格分开
+### 4.2 DB 层 vs SSE 层严格分开 + 职责边界
 
 v1 把两者混成"发终态"，评审指出得对。实际：
 
@@ -282,6 +333,14 @@ v1 把两者混成"发终态"，评审指出得对。实际：
 | SSE `format_run_progress` terminal | 连接仍活时（加快前端反应） | 连接已断时省略 |
 
 **优先保 DB 层**。SSE 只是锦上添花。
+
+**职责边界**（`chat.py` 写 status 的**唯一**两种场景）：
+
+1. **用户 Stop（`client_disconnected`）** —— service 层工具继续跑，但业务语义上用户已放弃 → chat.py 标 `cancelled`
+2. **工具超时（`timed_out`）** —— chat.py 提前放弃等 future，service 层的 `_run_task` 自己什么时候返回不一定 → chat.py 主动标 `failed`（service 那边的 UPDATE 会被幂等 WHERE 挡掉）
+3. **外层 finally 兜底** —— chat.py 异常导致没正常走到上面两条分支时的保险丝
+
+**其他所有情况**（executor 异常、pinned skill 异常、正常完成）—— service 层负责写 status，chat.py **不碰 DB**，只补 SSE 层的 `format_finish` + 可选的 terminal `run_progress` event。
 
 ### 4.3 Stop 语义 = 标记 cancelled，工具跑完，UI 标"残响"
 
@@ -350,10 +409,11 @@ v1 把两者混成"发终态"，评审指出得对。实际：
 ## 六、非目标
 
 - **不做** worker 级 cancellation token（P3）
-- **不做** 活跃 run 注册表
+- **不做** 活跃 run 注册表（`active_run_ids` 是 `generate()` 局部集合，不是全局注册表）
 - **不改** tool_call 600s 超时阈值
 - **不改** 前端 polling 3s 周期
 - **不在**持久化层拦截 Stop 后的 tool_result（仅前端加标签）
+- **不处理** nested runs（`general_runs.parent_run_id` 链）：`mark_run_terminal` 只标顶层 run，不级联 child。短期内 chat 里 run_skill 工具均为单层调用，后续若引入 nested 执行，再补级联逻辑
 
 ---
 
@@ -388,8 +448,10 @@ v1 说 1.5 天偏乐观但量级一致；真正的坑不在代码行数，而在
 | `asyncio.to_thread` 线程池耗尽（大量并发 run） | 默认线程池足够小并发；如果上生产监控发现压力，再改 `asyncpg` 真异步 |
 | server_now 字段老客户端不识别 | 后端可空返回，前端空值时跳过超时判定（安全降级） |
 | "已取消后返回"标签用户不理解 | tooltip 解释 + 文档说明 |
-| Stop → Retry 的 run_id 串台 | 心跳列按 run_id 定位，互不干扰；必测 |
+| Stop → Retry 的 run_id 串台 | `active_run_ids` 按 run_id 定位，互不干扰；必测 |
 | 现有 `cancel_requested_at` 有遗留数据 | 查一下现有数据是否有 stale 值；若有，不影响 UPDATE 语义（我们只关心 status） |
+| **与 `_run_task` 状态写入冲突** | 已在 §4.2 职责边界明确：chat.py 只写两类（Stop / 工具超时 / 兜底）；其他场景信任 service 层；幂等 WHERE 挡住了冗余写 |
+| **实施前校验点** | 真正开工前再 grep 一遍 `UPDATE general_runs.*status` 确认 service 层覆盖面和 chat.py 分工对齐，避免漏洞 |
 
 ### 回退
 
@@ -427,9 +489,9 @@ v1 说 1.5 天偏乐观但量级一致；真正的坑不在代码行数，而在
 
 ## 十、与评审意见的对照
 
-本版已处理评审 🔴 阻塞 + 🟡 盲区全部 6 条：
+### 第一轮评审（v1 → v2）—— 7 条全吸收
 
-| 评审点 | 本版处理 |
+| 评审点 | v2 处理 |
 |-------|---------|
 | 1. `chat_skill_runs` 不存在 | §1 / §3.1 全改为 `general_runs`；§1 明确列出真实表结构 |
 | 2. 超时漏发 `format_finish` | §1 场景 2 描述修正；§3.1(c2) 明确每条失败路径都要补 `format_finish` |
@@ -438,3 +500,14 @@ v1 说 1.5 天偏乐观但量级一致；真正的坑不在代码行数，而在
 | 5. `cancelled` 不在 terminal 集 | §1 列出两处判定点；§3.1(f) + §3.2(b) 明确修；§5 单测加断言 |
 | 6. 缺 Stop→刷新 / Stop→Retry 测试 | §5 手测清单新增两条 |
 | 7. 工作量 10min 太乐观 | §7 重新估算到 ~9-10h 一天 |
+
+### 第二轮评审（v2 → v3）—— 🔴 阻塞 1 条 + 🟡 盲区 4 条全吸收
+
+| 评审点 | v3 处理 |
+|-------|---------|
+| 🔴 `row = execute(...)` 永远 None（破坏幂等判定） | §3.1(c1) 改用 `fetch_one`，`database.py:101` 确认有该 helper |
+| 🟡 A. skill_run_router 异常路径已写 status，chat.py 不该双写 | §1 新增"现有 status 管理者"；§3.1(c2) 分类表明确 chat.py 只写两类场景；§4.2 职责边界明文规定 |
+| 🟡 B. `run_id_override` 仅 run_skill 有 | §3.1(c2) 所有 `mark_run_terminal` 调用加前置条件 `if tc["name"] == "run_skill" and run_id_override` |
+| 🟡 C. 外层 finally 拿不到 run_id | §3.1(c2) 新增 `active_run_ids: set[str]` 机制，在 `generate()` 函数级维护，finally 里遍历 |
+| 🟡 D. 前端 `isTerminalRunProgressState` 实际在 `:28` | §1 改为"定义在 :28 起，字面量在 :36" |
+| 额外：nested run 级联处理 | §6 非目标补一条，明确短期不级联 child run |
