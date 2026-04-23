@@ -26,6 +26,7 @@ from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
 from app.core.storage import FileResolverError, require_local_path, resolver_error_code
 from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_markup
+from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
 from app.services.trace_view_service import (
@@ -3845,65 +3846,75 @@ def _call_llm_raw_messages(
         preview = user_msgs[0][:100] if user_msgs else ""
         return f"[mock] General task response for: {preview}"
 
-    url = _normalize_chat_url(settings.llm_api_base)
+    effective_model = model or settings.llm_model_name
+    effective_temperature = temperature if temperature is not None else settings.llm_temperature
+    effective_max_tokens = max_tokens if max_tokens is not None else settings.llm_max_tokens
+    replay_adapter = ReplayLLMAdapter.from_settings(settings)
 
-    payload: dict[str, Any] = {
-        "model": model or settings.llm_model_name,
-        "messages": messages,
-        "temperature": temperature if temperature is not None else settings.llm_temperature,
-        "top_p": settings.llm_top_p,
-        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-    }
-    if getattr(settings, "llm_enable_thinking", False):
-        payload["enable_thinking"] = True
-    if settings.llm_reasoning_split:
-        payload["extra_body"] = {"reasoning_split": True}
+    def _invoke_live_llm() -> str:
+        url = _normalize_chat_url(settings.llm_api_base)
+        payload: dict[str, Any] = {
+            "model": effective_model,
+            "messages": messages,
+            "temperature": effective_temperature,
+            "top_p": settings.llm_top_p,
+            "max_tokens": effective_max_tokens,
+        }
+        if getattr(settings, "llm_enable_thinking", False):
+            payload["enable_thinking"] = True
+        if settings.llm_reasoning_split:
+            payload["extra_body"] = {"reasoning_split": True}
 
-    attempts = max(1, settings.llm_retry_attempts + 1)
-    resp: Optional[httpx.Response] = None
-    last_error: Optional[Exception] = None
+        attempts = max(1, settings.llm_retry_attempts + 1)
+        resp: Optional[httpx.Response] = None
+        last_error: Optional[Exception] = None
 
-    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
-        for attempt in range(attempts):
-            try:
-                resp = client.post(
-                    url,
-                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                    json=payload,
-                )
-                resp.raise_for_status()
-                last_error = None
-                break
-            except (
-                httpx.TimeoutException,
-                httpx.ConnectError,
-                httpx.RemoteProtocolError,
-                httpx.ReadError,
-            ) as exc:
-                last_error = exc
-                if attempt >= attempts - 1:
+        with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
+            for attempt in range(attempts):
+                try:
+                    resp = client.post(
+                        url,
+                        headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                        json=payload,
+                    )
+                    resp.raise_for_status()
+                    last_error = None
                     break
-                backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                time.sleep(min(backoff, 4.0))
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code >= 500:
+                except (
+                    httpx.TimeoutException,
+                    httpx.ConnectError,
+                    httpx.RemoteProtocolError,
+                    httpx.ReadError,
+                ) as exc:
                     last_error = exc
                     if attempt >= attempts - 1:
                         break
                     backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
                     time.sleep(min(backoff, 4.0))
-                else:
-                    raise
+                except httpx.HTTPStatusError as exc:
+                    if exc.response.status_code >= 500:
+                        last_error = exc
+                        if attempt >= attempts - 1:
+                            break
+                        backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
+                        time.sleep(min(backoff, 4.0))
+                    else:
+                        raise
 
-    if last_error is not None or resp is None:
-        raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
+        if last_error is not None or resp is None:
+            raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
 
-    data = resp.json()
-    text = data["choices"][0]["message"]["content"] or ""
+        data = resp.json()
+        text = data["choices"][0]["message"]["content"] or ""
+        return _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split).strip()
 
-    text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
-
-    return text.strip()
+    return replay_adapter.call(
+        messages=messages,
+        model=effective_model,
+        temperature=effective_temperature,
+        max_tokens=effective_max_tokens,
+        live_callable=_invoke_live_llm,
+    ).strip()
 
 
 # ─── Public aliases (for use by chat_tools.py) ──────────────────────
