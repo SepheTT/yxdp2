@@ -1,6 +1,6 @@
 # Chat Skill Run Liveness & Termination Hardening
 
-- **日期**：2026-04-23（v3，已吸收两轮评审）
+- **日期**：2026-04-23（v4，已吸收三轮评审）
 - **状态**：待实施
 - **分支**：`fix/chat-run-liveness`
 - **Worktree**：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2-chat-run-liveness`
@@ -8,6 +8,7 @@
 > **修订说明**：
 > - v2：v1 多处事实性错误（表名、失败路径缺失、terminal 状态集），按评审完整重写
 > - v3：v2 的 `mark_run_terminal` 用错 helper（`execute` 返回 None 导致 changed 永远为 False），另外 4 处语义盲区（职责边界、`run_id_override` 作用域、finally 兜底机制、前端行号），按第二轮评审逐条吸收
+> - v4：v3 里 disconnect 路径的标记语义矛盾（想标 cancelled 但 finally 硬编 failed），示例代码用位置参数与现有代码风格不一致，seq 竞态未说明，按第三轮评审一次性修掉
 
 ---
 
@@ -152,6 +153,8 @@ def mark_run_terminal(
 
 `_append_run_progress_terminal_event` 往 `general_run_events` 追加一条 `event_type = 'run_progress'`、`status = failed|cancelled|success` 的事件。这是**刷新场景**下前端能看到终态的唯一来源。
 
+**顺序约束**：先 UPDATE 赢（`WHERE status = 'running'` 保证只有一个赢家）再 INSERT event。由于幂等 `UPDATE` 已经卡住了并发，只有"赢家"分支才走到 INSERT，`seq` 按普通 MAX+1 计算即可，不会有 event 竞态。
+
 **(c2) SSE 层（仅当连接还活着时有意义）**
 
 SSE 发送**不**幂等、**不**依赖 DB 写成功——两者并行。每条失败分支：
@@ -160,8 +163,9 @@ SSE 发送**不**幂等、**不**依赖 DB 写成功——两者并行。每条�
 if timed_out:
     if tc["name"] == "run_skill" and run_id_override:
         mark_run_terminal(run_id_override, "failed", error_text="工具执行超时")
+        active_run_ids.discard(run_id_override)
     yield format_tool_result(tc["id"], timeout_result)
-    yield format_finish("error")  # ← 关键：v1 漏了这行
+    yield format_finish(finish_reason="error")  # ← 关键：v1 漏了这行；用 kwarg 与现有代码风格一致
     return
 ```
 
@@ -171,7 +175,7 @@ if timed_out:
 
 | 路径 | SSE 补发 | DB 写终态？ |
 |------|---------|------------|
-| `chat.py:2186-2188`（client_disconnected） | 连接已断，不补 SSE | **是**（只有这里的 cancelled 是 chat.py 写的；但仍需 `active_run_ids` 里的每个 run_id 都标 cancelled） |
+| `chat.py:2186-2188`（client_disconnected） | 连接已断，不补 SSE | **是**（标 `cancelled` + `active_run_ids.discard(run_id_override)`，**防止被外层 finally 的 `failed` 兜底覆盖语义**） |
 | `chat.py:2190-2194`（timed_out） | 补 `format_finish("error")` | **是**（service 层只有等工具真的返回才写 status；超时没机会等到）|
 | `chat.py:2210-2217`（executor 异常 catch） | 现有 finish 会走到 `:2286`（可保持） | **否**——service 层 `_run_task` 异常路径自己会写 `:3342`。chat.py 这里**只补 SSE terminal 事件**，不写 DB |
 | `chat.py:1723-1728`（pinned skill 异常） | 有 `format_finish("error")`，补 `format_run_progress` terminal | **否**（同上，service 层负责） |
@@ -183,29 +187,63 @@ if timed_out:
 
 ```python
 async def generate():
-    active_run_ids: set[str] = set()  # 循环外、finally 能看到
+    active_run_ids: set[str] = set()      # 循环外、finally 能看到
+    client_disconnected = False
     try:
         # ... 主循环 ...
         for tc in tool_calls:
             if tc["name"] == "run_skill":
                 run_id_override = ...
                 active_run_ids.add(run_id_override)
+
                 try:
                     # ... 执行 ...
+
+                    # —— 场景 1: 用户断开（Stop） ——
+                    if await request.is_disconnected():
+                        client_disconnected = True
+                        tool_future.cancel()
+                        if tc["name"] == "run_skill" and run_id_override:
+                            mark_run_terminal(
+                                run_id_override,
+                                "cancelled",
+                                error_text="client disconnected",
+                            )
+                            active_run_ids.discard(run_id_override)  # 防止外层 finally 重新标成 failed
+                        break  # 进入 `if client_disconnected: return`
+
+                    # —— 场景 2: 工具超时 ——
+                    if timed_out:
+                        if tc["name"] == "run_skill" and run_id_override:
+                            mark_run_terminal(
+                                run_id_override,
+                                "failed",
+                                error_text="工具执行超时",
+                            )
+                            active_run_ids.discard(run_id_override)
+                        yield format_tool_result(tc["id"], timeout_result)
+                        yield format_finish(finish_reason="error")
+                        return
+
+                    # ... 正常 / executor 异常：service 层管 status，此处不写 DB ...
                 finally:
-                    # 工具这一轮结束（不论成功/超时/异常），从 active 集合移除
+                    # 正常流程：服务层已写 status，从 active 集合移除避免兜底重复兜
                     active_run_ids.discard(run_id_override)
         # ...
     finally:
-        # 最后兜底：任何仍在 active 集合里的 run_id，说明 chat.py 层非正常退出
-        # 且 service 层也没来得及标——强行标 failed（幂等，若 service 已标就 no-op）
+        # 兜底：仍在 active 集合 → chat.py 异常抛飞，service 层也没标 → 强行 failed（幂等）
         for run_id in list(active_run_ids):
             try:
                 mark_run_terminal(run_id, "failed", error_text="stream abandoned")
             except Exception:
                 logger.debug("finally mark failed for %s", run_id)
-        yield format_finish("error" if stream_error else "stop")
+        yield format_finish(finish_reason="error" if stream_error else "stop")
 ```
+
+**关键约束**：
+- `client_disconnected` 分支**显式**标 `cancelled` + `discard`，语义点就地解决，不往外层推
+- 外层 finally 只处理"漏网"路径（异常抛飞），默认 `failed`
+- `format_finish` 全部用 `finish_reason=` kwarg，与现有 `chat.py:1491 / 1505 / 1721 / 1728 / 2286` 风格一致
 
 **幂等语义保证**：即使 service 层已经在 `_run_task` 出口标了 success/failed，外层 finally 的 `mark_run_terminal` 因为 `WHERE status = 'running'` 会 no-op，不会误覆盖。
 
@@ -361,8 +399,8 @@ v1 把两者混成"发终态"，评审指出得对。实际：
 ### 4.6 cancelled 要进 terminal 状态集
 
 **涉及两个判定点**：
-- 后端 `chat.py:359`
-- 前端 `lib/run-progress.ts:36`
+- 后端 `chat.py:359`（`in {"success", "failed"}`）
+- 前端 `lib/run-progress.ts:28` 起（函数定义），字面量在 `:36`（`["done", "error", "success", "failed"]`）—— 实施时按实际文件行号为准
 
 少改一处方案就失效。加到 §5 测试里必须各有一条覆盖。
 
@@ -501,7 +539,7 @@ v1 说 1.5 天偏乐观但量级一致；真正的坑不在代码行数，而在
 | 6. 缺 Stop→刷新 / Stop→Retry 测试 | §5 手测清单新增两条 |
 | 7. 工作量 10min 太乐观 | §7 重新估算到 ~9-10h 一天 |
 
-### 第二轮评审（v2 → v3）—— 🔴 阻塞 1 条 + 🟡 盲区 4 条全吸收
+### 第二轮评审（v2 → v3）—— 🔴 阻塞 1 条 + 🟡 盲区 4 条全吸收（+ 第三轮 v3 → v4 小瑕疵清理）
 
 | 评审点 | v3 处理 |
 |-------|---------|
@@ -511,3 +549,13 @@ v1 说 1.5 天偏乐观但量级一致；真正的坑不在代码行数，而在
 | 🟡 C. 外层 finally 拿不到 run_id | §3.1(c2) 新增 `active_run_ids: set[str]` 机制，在 `generate()` 函数级维护，finally 里遍历 |
 | 🟡 D. 前端 `isTerminalRunProgressState` 实际在 `:28` | §1 改为"定义在 :28 起，字面量在 :36" |
 | 额外：nested run 级联处理 | §6 非目标补一条，明确短期不级联 child run |
+
+### 第三轮评审（v3 → v4）—— 1 处逻辑矛盾 + 4 处小瑕疵全吸收
+
+| 评审点 | v4 处理 |
+|-------|---------|
+| 🟡 client_disconnected 应标 cancelled 但 finally 硬编 failed | §3.1(c2) 示例代码 disconnect 分支就地 `mark_run_terminal(..., "cancelled")` + `active_run_ids.discard(...)`，不走外层 finally |
+| 位置参数 `format_finish("error")` 与现有 kwarg 风格不一致 | 全部改 `format_finish(finish_reason="error")` |
+| §4.6 前端行号需明示"字面量" | §4.6 改为"定义在 :28 起，字面量在 :36" |
+| `_append_run_progress_terminal_event` 的 seq 竞态风险 | §3.1(c1) 补"顺序约束"段，说明幂等 UPDATE 已消除竞态 |
+| `run-progress.test.ts` 是否存在 | 验证已存在（2.9KB），§5 表述改为"验证 + 补断言" |
