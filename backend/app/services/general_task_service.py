@@ -1071,6 +1071,10 @@ def run_skill_sync(
 
         if runtime_mode == "workflow" and result.get("status") != "success":
             error_text = str(result.get("error") or "workflow execution failed")[:500]
+            # AND status = 'running' guard: if chat.py's cancel endpoint (or
+            # timeout path) already flipped this to cancelled/failed while we
+            # were executing, don't stomp it. First writer wins, matching
+            # mark_run_terminal's semantics.
             execute(
                 conn,
                 """UPDATE general_runs
@@ -1078,7 +1082,7 @@ def run_skill_sync(
                        duration_ms = %s, output_artifacts_json = %s,
                        warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
                        trace_version = %s, error_stage = %s
-                   WHERE run_id = %s""",
+                   WHERE run_id = %s AND status = 'running'""",
                 (
                     result.get("output", "")[:32000],
                     error_text,
@@ -1110,6 +1114,9 @@ def run_skill_sync(
                 workflow_trace=result.get("workflow_trace"),
             )
 
+        # Race note: if chat.py cancelled or timed out this run while we were
+        # executing, status is already cancelled/failed; AND status='running'
+        # lets the terminal marker stand.
         execute(
             conn,
             """UPDATE general_runs
@@ -1117,7 +1124,7 @@ def run_skill_sync(
                    agent_trace_json = %s, output_artifacts_json = %s,
                    sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
                    trace_json = %s, trace_version = %s
-               WHERE run_id = %s""",
+               WHERE run_id = %s AND status = 'running'""",
             (
                 result.get("output", "")[:32000],
                 ended_at,
@@ -1172,7 +1179,7 @@ def run_skill_sync(
                    SET status = 'failed', error_text = %s, ended_at = %s, duration_ms = %s,
                        error_stage = %s, agent_trace_json = %s,
                        trace_json = %s, trace_version = %s
-                   WHERE run_id = %s""",
+                   WHERE run_id = %s AND status = 'running'""",
                 (error_text, utc_now_iso(), duration_ms, "execution",
                  dumps_json(partial_trace) if partial_trace else None,
                  dumps_json(unified_trace) if unified_trace is not None else None,
@@ -3277,6 +3284,9 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 error_stage="execution" if final_status == "failed" else None,
             )
 
+            # Guard against late completion overwriting chat-layer terminal
+            # state (cancelled / failed from chat.py). AND status='running'
+            # enforces "first writer wins".
             execute(
                 conn,
                 """UPDATE general_runs
@@ -3285,7 +3295,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                        agent_trace_json = %s, output_artifacts_json = %s,
                        sandbox_session_id = %s, warnings_json = %s,
                        workflow_trace_json = %s, trace_json = %s, trace_version = %s
-                   WHERE run_id = %s""",
+                   WHERE run_id = %s AND status = 'running'""",
                 (
                     final_status,
                     result.get("output", "")[:32000],
@@ -3342,7 +3352,7 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                        SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s,
                            agent_trace_json = %s, workflow_trace_json = %s,
                            trace_json = %s, trace_version = %s
-                       WHERE run_id = %s""",
+                       WHERE run_id = %s AND status = 'running'""",
                     (str(exc)[:500], utc_now_iso(), "execution",
                      dumps_json(partial_trace) if partial_trace else None,
                      dumps_json(getattr(exc, "workflow_trace", None)) if getattr(exc, "workflow_trace", None) is not None else None,
