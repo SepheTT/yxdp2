@@ -2569,6 +2569,12 @@ def api_cancel_chat_run(
 ):
     """User-initiated Stop: mark a chat skill run as cancelled.
 
+    Scope: this endpoint only cancels runs that were started from chat
+    (i.e. options_json.chat_session_id is set). Non-chat runs — sandbox
+    tests, review pipelines, scheduled jobs — use their own cancel paths
+    (typically POST /skill-runs/{run_id}/cancel, which explicitly rejects
+    general runs).
+
     Does NOT interrupt the in-flight worker — tools continue running to
     natural completion. The run's terminal state flips to 'cancelled' so
     rehydrated sessions and polling see a terminal entry; tool_results
@@ -2577,13 +2583,26 @@ def api_cancel_chat_run(
     """
     run = fetch_one(
         conn,
-        "SELECT run_id, user_id, status FROM general_runs WHERE run_id = %s",
+        "SELECT run_id, user_id, status, options_json FROM general_runs WHERE run_id = %s",
         (run_id,),
     )
     if not run:
         raise HTTPException(status_code=404, detail="run not found")
     if run.get("user_id") != user_id:
         raise HTTPException(status_code=403, detail="无权取消该执行")
+
+    # Scope guard: only chat-initiated runs. Otherwise this endpoint would
+    # expose cancellation of arbitrary user-owned general_runs (sandbox,
+    # scheduled tasks, etc.) which have their own policy.
+    try:
+        options = json.loads(run.get("options_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        options = {}
+    if not options.get("chat_session_id"):
+        raise HTTPException(
+            status_code=400,
+            detail="该执行不是由 chat 发起的，请使用对应的取消接口",
+        )
 
     # Record the cancel intent regardless of terminal state (audit).
     execute(
