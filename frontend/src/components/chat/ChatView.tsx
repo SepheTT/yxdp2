@@ -71,6 +71,7 @@ import {
   parseRunSkillResult,
 } from "@/lib/run-skill-artifacts";
 import {
+  isToolInvocationComplete,
   mergeRunProgressByToolCall,
   pickLatestActiveRunProgress,
   type RunProgressEvent,
@@ -1119,18 +1120,14 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   if (inv.state !== "result" && !chatStopped) {
     wasRunningRef.current = true;
   }
-  // A run is also complete when the DB-side terminal state says so — this
-  // matters on page refresh: if the user Stop'd a run, hydrate brings back
-  // a tool_call without tool_result but runProgress.status is already
-  // cancelled. Without this check the spinner would keep spinning on
-  // re-open of the session.
-  const isRunTerminalByProgress =
-    runProgress?.status === "success"
-    || runProgress?.status === "failed"
-    || runProgress?.status === "cancelled";
-  const isComplete = inv.state === "result"
-    || (!!chatStopped && wasRunningRef.current)
-    || isRunTerminalByProgress;
+  // Keep derivation behind a pure helper so run-progress.test.ts can cover
+  // the refresh-with-terminal-run case without booting a DOM.
+  const isComplete = isToolInvocationComplete({
+    invocationState: inv.state,
+    chatStopped: !!chatStopped,
+    wasRunning: wasRunningRef.current,
+    runProgress,
+  });
   const resultText = useMemo(() => {
     if (!inv.result) return "";
     if (typeof inv.result === "string") return inv.result;

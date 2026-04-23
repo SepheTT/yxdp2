@@ -87,6 +87,33 @@ function getRunProgressSortKey(runProgress: RunProgressState): number {
   return latest?.seq ?? 0;
 }
 
+/**
+ * A tool invocation is "complete" if any of the following is true:
+ *   1. The SSE stream delivered a result payload (inv.state === "result"), OR
+ *   2. The chat was stopped while this tool was mid-flight in THIS session, OR
+ *   3. The DB-side run has reached a terminal status — critical on refresh
+ *      when wasRunning is reset but runProgressByToolCall still shows the
+ *      cancelled/failed state.
+ *
+ * Why all three: (1) is the happy path; (2) covers mid-run Stop where the
+ * tool_result hasn't persisted yet; (3) covers hydrate from DB where neither
+ * of the runtime signals is available.
+ */
+export function isToolInvocationComplete(params: {
+  invocationState: string;
+  chatStopped: boolean;
+  wasRunning: boolean;
+  runProgress?: RunProgressState | null;
+}): boolean {
+  if (params.invocationState === "result") return true;
+  if (params.chatStopped && params.wasRunning) return true;
+  const status = params.runProgress?.status;
+  if (status === "success" || status === "failed" || status === "cancelled") {
+    return true;
+  }
+  return false;
+}
+
 export function pickLatestActiveRunProgress(
   runProgressByToolCall: RunProgressByToolCall,
 ): { toolCallId: string; runProgress: RunProgressState } | null {

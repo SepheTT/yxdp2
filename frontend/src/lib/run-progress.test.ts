@@ -5,6 +5,7 @@
 import {
   getLatestRunProgressEvent,
   isTerminalRunProgressState,
+  isToolInvocationComplete,
   mergeRunProgressByToolCall,
   mergeRunProgressState,
   pickLatestActiveRunProgress,
@@ -130,6 +131,97 @@ test("pickLatestActiveRunProgress ignores cancelled runs", () => {
 
   const picked = pickLatestActiveRunProgress(current);
   assert(picked?.toolCallId === "tc-active");
+});
+
+// —— isToolInvocationComplete: R4/R6 regression tests ——
+
+test("isToolInvocationComplete: result state always wins", () => {
+  assert(isToolInvocationComplete({
+    invocationState: "result",
+    chatStopped: false,
+    wasRunning: false,
+  }) === true);
+});
+
+test("isToolInvocationComplete: mid-session Stop on still-running tool completes it", () => {
+  assert(isToolInvocationComplete({
+    invocationState: "call",
+    chatStopped: true,
+    wasRunning: true,
+  }) === true);
+});
+
+test("isToolInvocationComplete: mid-session Stop on a tool never seen running stays incomplete", () => {
+  // wasRunning is false when the tool card mounts after stop — this should
+  // not flip to complete just because chatStopped is true.
+  assert(isToolInvocationComplete({
+    invocationState: "call",
+    chatStopped: true,
+    wasRunning: false,
+  }) === false);
+});
+
+test("isToolInvocationComplete: refresh after Stop — cancelled runProgress marks complete even without tool_result", () => {
+  // R4 / R6 regression: pre-fix this returned false (spinner stuck).
+  assert(isToolInvocationComplete({
+    invocationState: "call",           // tool_result never persisted
+    chatStopped: false,                // new tab, no live stop
+    wasRunning: false,                 // fresh mount, no running history
+    runProgress: {
+      runId: "r-cancelled",
+      status: "cancelled",
+      events: [],
+    },
+  }) === true);
+});
+
+test("isToolInvocationComplete: refresh with failed runProgress marks complete", () => {
+  assert(isToolInvocationComplete({
+    invocationState: "call",
+    chatStopped: false,
+    wasRunning: false,
+    runProgress: {
+      runId: "r-failed",
+      status: "failed",
+      events: [],
+    },
+  }) === true);
+});
+
+test("isToolInvocationComplete: refresh with success runProgress marks complete", () => {
+  assert(isToolInvocationComplete({
+    invocationState: "call",
+    chatStopped: false,
+    wasRunning: false,
+    runProgress: {
+      runId: "r-success",
+      status: "success",
+      events: [],
+    },
+  }) === true);
+});
+
+test("isToolInvocationComplete: running runProgress stays incomplete", () => {
+  // Sanity: running tool in new session should still show spinner.
+  assert(isToolInvocationComplete({
+    invocationState: "call",
+    chatStopped: false,
+    wasRunning: false,
+    runProgress: {
+      runId: "r-running",
+      status: "running",
+      events: [],
+    },
+  }) === false);
+});
+
+test("isToolInvocationComplete: no runProgress + no stop signal stays incomplete", () => {
+  // Fresh live tool invocation in progress — should spin.
+  assert(isToolInvocationComplete({
+    invocationState: "call",
+    chatStopped: false,
+    wasRunning: true,
+  }) === false);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
