@@ -29,10 +29,12 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     create_engine,
     text,
 )
 from sqlalchemy.engine import Engine
+from sqlalchemy.dialects.postgresql import JSONB
 
 from app.core.config import get_settings, normalize_stored_path
 from app.core.storage import derive_storage_key_from_stored_path
@@ -492,6 +494,110 @@ review_case_files = Table(
     Index("idx_review_case_files_case_file", "case_id", "file_id"),
 )
 
+source_file = Table(
+    "source_file",
+    metadata,
+    Column("source_file_id", String, primary_key=True),
+    Column("storage_file_id", String, ForeignKey("files.file_id"), nullable=False),
+    Column("display_name", String, nullable=False, server_default=""),
+    Column("mime_type", String),
+    Column("page_count", Integer),
+    UniqueConstraint("storage_file_id", name="uq_source_file_storage_file_id"),
+)
+
+pdf_page = Table(
+    "pdf_page",
+    metadata,
+    Column("pdf_page_id", String, primary_key=True),
+    Column("source_file_id", String, ForeignKey("source_file.source_file_id"), nullable=False),
+    Column("page_number", Integer, nullable=False),
+    Column("raw_text", Text),
+    Column("ocr_text", Text),
+    Column("text_source", String),
+    UniqueConstraint("source_file_id", "page_number", name="uq_pdf_page_source_page"),
+    CheckConstraint(
+        "raw_text IS NOT NULL OR ocr_text IS NOT NULL",
+        name="ck_pdf_page_has_text",
+    ),
+)
+
+chart_document = Table(
+    "chart_document",
+    metadata,
+    Column("chart_document_id", String, primary_key=True),
+    Column("source_file_id", String, ForeignKey("source_file.source_file_id"), nullable=False),
+    Column("normalized_title", String, nullable=False, server_default=""),
+    Column("document_type", String),
+    Column("start_page", Integer, nullable=False),
+    Column("end_page", Integer, nullable=False),
+    Column("issued_at", String),
+    Column("page_spans", JSONB, nullable=False),
+    Column("text_hash", String),
+    UniqueConstraint(
+        "source_file_id",
+        "start_page",
+        "end_page",
+        "normalized_title",
+        name="uq_chart_document_instance",
+    ),
+    Index("idx_chart_document_text_hash", "text_hash"),
+)
+
+chart_section = Table(
+    "chart_section",
+    metadata,
+    Column("chart_section_id", String, primary_key=True),
+    Column("chart_document_id", String, ForeignKey("chart_document.chart_document_id"), nullable=False),
+    Column("section_order", Integer, nullable=False),
+    Column("section_title", String, nullable=False, server_default=""),
+    Column("section_type", String),
+    Column("page_spans", JSONB, nullable=False),
+    Column("section_text", Text),
+    Index("idx_chart_section_document_order", "chart_document_id", "section_order"),
+)
+
+document_subtype_audit = Table(
+    "document_subtype_audit",
+    metadata,
+    Column("subtype_audit_id", String, primary_key=True),
+    Column("chart_document_id", String, ForeignKey("chart_document.chart_document_id"), nullable=False),
+    Column("rule_based_subtype", String),
+    Column("llm_subtype", String),
+    Column("final_subtype", String),
+    Column("decision_source", String),
+    Column("audit_payload", JSONB),
+    UniqueConstraint("chart_document_id", name="uq_document_subtype_audit_document"),
+)
+
+qc_rule = Table(
+    "qc_rule",
+    metadata,
+    Column("rule_id", String, primary_key=True),
+    Column("rule_code", String, nullable=False),
+    Column("rule_name", String, nullable=False),
+    Column("qc_type", String, nullable=False),
+    Column("severity", String),
+    Column("applicability_scope", String, nullable=False),
+    Column("applicable_subtypes", JSONB),
+    Column("clinical_reviewer", String),
+    Column("is_active", Boolean, nullable=False, server_default="false"),
+    CheckConstraint(
+        "("
+        "  (applicability_scope = 'listed_subtypes'"
+        "   AND applicable_subtypes IS NOT NULL"
+        "   AND jsonb_typeof(applicable_subtypes) = 'array'"
+        "   AND jsonb_array_length(applicable_subtypes) > 0)"
+        "  OR"
+        "  (applicability_scope <> 'listed_subtypes' AND applicable_subtypes IS NULL)"
+        ")",
+        name="qc_rule_subtype_consistency",
+    ),
+    CheckConstraint(
+        "(is_active = FALSE) OR (clinical_reviewer IS NOT NULL AND btrim(clinical_reviewer) <> '')",
+        name="qc_rule_signoff_gate",
+    ),
+)
+
 review_runs = Table(
     "review_runs",
     metadata,
@@ -525,6 +631,28 @@ review_runs = Table(
     Column("trace_version", String),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
+)
+
+qc_run = Table(
+    "qc_run",
+    metadata,
+    Column("qc_run_id", String, primary_key=True),
+    Column("review_run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("source_file_id", String, ForeignKey("source_file.source_file_id")),
+    Column("run_type", String, nullable=False),
+    Column("schema_version", String),
+    Column("parser_version", String),
+    Column("rulebase_version", String),
+    Column("prompt_version", String),
+    Column("model_name", String),
+    Column("git_sha", String),
+    Column("branch", String),
+    Column("dirty_tree", Boolean, nullable=False, server_default="false"),
+    UniqueConstraint("review_run_id", name="uq_qc_run_review_run_id"),
+    CheckConstraint(
+        "run_type IN ('formal','content','cross','full','replay')",
+        name="qc_run_type_ck",
+    ),
 )
 
 review_run_events = Table(
