@@ -2537,6 +2537,44 @@ def _parse_workflow_trace_summary(run: dict) -> list[dict]:
     return items
 
 
+@router.post("/runs/{run_id}/cancel")
+def api_cancel_chat_run(
+    run_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+):
+    """User-initiated Stop: mark a chat skill run as cancelled.
+
+    Does NOT interrupt the in-flight worker — tools continue running to
+    natural completion. The run's terminal state flips to 'cancelled' so
+    rehydrated sessions and polling see a terminal entry; tool_results
+    that arrive after Stop are tagged as "post-cancel remnants" in the UI
+    (see plan §4.3).
+    """
+    run = fetch_one(
+        conn,
+        "SELECT run_id, user_id, status FROM general_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not run:
+        raise HTTPException(status_code=404, detail="run not found")
+    if run.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="无权取消该执行")
+
+    # Record the cancel intent regardless of terminal state (audit).
+    execute(
+        conn,
+        "UPDATE general_runs SET cancel_requested_at = NOW() "
+        "WHERE run_id = %s AND cancel_requested_at IS NULL",
+        (run_id,),
+    )
+    conn.commit()
+
+    # Idempotent: no-op if already terminal.
+    changed = mark_run_terminal(run_id, "cancelled", error_text="user_stop")
+    return {"ok": True, "run_id": run_id, "changed": changed}
+
+
 @router.get("/sessions/{session_id}/runs")
 def api_get_session_runs(
     session_id: str,
