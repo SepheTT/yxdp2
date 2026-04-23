@@ -1160,6 +1160,12 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
 
   const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || inv.toolName;
+  // "Post-cancel remnant" badge: a tool_result that arrived after the
+  // user Stop'd the run. Worker kept executing (we don't interrupt —
+  // see plan §4.3) so the result is technically valid data, but the
+  // run's terminal state is cancelled. We show everything, just tagged.
+  const isPostCancelRemnant = inv.toolName === "run_skill"
+    && runProgress?.status === "cancelled";
 
   // Determine if this is a run_skill result with formatted output
   const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && !!formattedOutput && !!formattedOutputType;
@@ -1178,6 +1184,15 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <span className="animate-spin">&#9696;</span>
           )}
           <span className="font-medium text-foreground">{toolLabel}</span>
+          {isPostCancelRemnant ? (
+            <Badge
+              variant="outline"
+              className="text-[10px] h-4 px-1 border-muted-foreground/30 text-muted-foreground"
+              title="该结果在用户取消执行后返回;底层工具继续运行至完成,结果仍被保留"
+            >
+              已取消后返回
+            </Badge>
+          ) : null}
           {isRunSkillStoredHtml || isRunSkillFormatted ? (
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
