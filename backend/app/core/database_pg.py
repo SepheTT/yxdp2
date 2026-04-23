@@ -786,6 +786,7 @@ general_runs = Table(
     Column("enqueued_at", DateTime(timezone=True)),
     Column("ended_at", String),
     Column("cancel_requested_at", DateTime(timezone=True)),
+    Column("last_heartbeat_at", DateTime(timezone=True)),
     Column("duration_ms", Integer),
     Column("created_at", String, nullable=False),
     Column("parent_run_id", String, ForeignKey("general_runs.run_id")),
@@ -1359,6 +1360,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (

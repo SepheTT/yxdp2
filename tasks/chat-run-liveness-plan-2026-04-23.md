@@ -1,7 +1,7 @@
 # Chat Skill Run Liveness & Termination Hardening
 
-- **日期**：2026-04-23（v4，已吸收三轮评审）
-- **状态**：待实施
+- **日期**：2026-04-23（v5，已吸收四轮评审）
+- **状态**：开工中
 - **分支**：`fix/chat-run-liveness`
 - **Worktree**：`/Users/ryan/Documents/dev/vscodeprjs/yxdp2-chat-run-liveness`
 
@@ -9,6 +9,7 @@
 > - v2：v1 多处事实性错误（表名、失败路径缺失、terminal 状态集），按评审完整重写
 > - v3：v2 的 `mark_run_terminal` 用错 helper（`execute` 返回 None 导致 changed 永远为 False），另外 4 处语义盲区（职责边界、`run_id_override` 作用域、finally 兜底机制、前端行号），按第二轮评审逐条吸收
 > - v4：v3 里 disconnect 路径的标记语义矛盾（想标 cancelled 但 finally 硬编 failed），示例代码用位置参数与现有代码风格不一致，seq 竞态未说明，按第三轮评审一次性修掉
+> - v5：v4 重构 `generate()` 引入两处新问题——外层 finally 里 yield `format_finish` 与场景内层的 yield 会双发，前端示例引用的 `currentRunId` state 不存在，按第四轮评审修掉
 
 ---
 
@@ -230,19 +231,25 @@ async def generate():
                     # 正常流程：服务层已写 status，从 active 集合移除避免兜底重复兜
                     active_run_ids.discard(run_id_override)
         # ...
+        # 正常路径出口 yield finish —— 维持在现有 :2286 位置
+        yield format_finish(finish_reason="error" if stream_error else "stop")
     finally:
-        # 兜底：仍在 active 集合 → chat.py 异常抛飞，service 层也没标 → 强行 failed（幂等）
+        # 外层 finally 只做 DB 兜底，**不 yield SSE**——避免与内层 finish 双发
+        # 双发会导致：useChat 消费一次后进入 finished 态，第二次 yield 在连接已断时
+        # 抛 anyio.ClosedResourceError 被 finally 吞掉，掩盖原始异常
         for run_id in list(active_run_ids):
             try:
                 mark_run_terminal(run_id, "failed", error_text="stream abandoned")
             except Exception:
                 logger.debug("finally mark failed for %s", run_id)
-        yield format_finish(finish_reason="error" if stream_error else "stop")
 ```
 
 **关键约束**：
 - `client_disconnected` 分支**显式**标 `cancelled` + `discard`，语义点就地解决，不往外层推
-- 外层 finally 只处理"漏网"路径（异常抛飞），默认 `failed`
+- 外层 finally **只做 DB 兜底，不 yield SSE**——SSE finish 的职责由各路径内层负责：
+  - 场景 1（disconnect）：连接已断，不发 finish
+  - 场景 2（timeout）：内层 `yield format_finish(finish_reason="error") + return`
+  - 正常 / executor 异常：走到 try 末尾的 `yield format_finish(...)`（现有 `:2286`）
 - `format_finish` 全部用 `finish_reason=` kwarg，与现有 `chat.py:1491 / 1505 / 1721 / 1728 / 2286` 风格一致
 
 **幂等语义保证**：即使 service 层已经在 `_run_task` 出口标了 success/failed，外层 finally 的 `mark_run_terminal` 因为 `WHERE status = 'running'` 会 no-op，不会误覆盖。
@@ -290,6 +297,18 @@ if entry["status"] in {"success", "failed", "cancelled"}:
 ### 3.2 Frontend
 
 #### (a) Stop 按钮接入 cancel
+
+**`currentRunId` 来源**：实测 `ChatView.tsx` 没有函数组件级的"当前活跃 run_id" state（`:312` 只有 useEffect 回调内的局部变量）。新增派生值：
+
+```ts
+// 从 runProgressByToolCall 派生：找状态为 running 的最新 entry 的 runId
+const currentRunId = useMemo(() => {
+  const running = Object.values(runProgressByToolCall).find(
+    (rp) => rp.status === "running"
+  );
+  return running?.runId ?? null;
+}, [runProgressByToolCall]);
+```
 
 `ChatView.tsx:737-742`：
 
@@ -559,3 +578,12 @@ v1 说 1.5 天偏乐观但量级一致；真正的坑不在代码行数，而在
 | §4.6 前端行号需明示"字面量" | §4.6 改为"定义在 :28 起，字面量在 :36" |
 | `_append_run_progress_terminal_event` 的 seq 竞态风险 | §3.1(c1) 补"顺序约束"段，说明幂等 UPDATE 已消除竞态 |
 | `run-progress.test.ts` 是否存在 | 验证已存在（2.9KB），§5 表述改为"验证 + 补断言" |
+
+### 第四轮评审（v4 → v5）—— 2 处新引入问题 + 2 处小瑕疵
+
+| 评审点 | v5 处理 |
+|-------|---------|
+| 🟡 外层 finally yield `format_finish` 与内层 yield 双发 | §3.1(c2) 外层 finally 改为**只做 DB 兜底**，SSE finish 由各路径内层负责；避免重复 yield 引起的 useChat 状态混乱 + `anyio.ClosedResourceError` 掩盖异常 |
+| 🟡 前端 `currentRunId` state 不存在 | §3.2(a) 新增 useMemo 派生：从 `runProgressByToolCall` 找 `status === "running"` 的 entry 派生出 runId |
+| Cancel endpoint 示例缺权限校验 | 开工时补 `user_id = Depends(get_user_id)` + 验证 session 所属权 |
+| §3.2(b) 行号硬编 `:36` | 保留 §4.6 的"以实际文件为准"注释兜底 |
