@@ -1,0 +1,19 @@
+{
+  "schema_version": "v1",
+  "fixture_id": "urinalysis",
+  "case_summary": "尿常规化验单微型样本",
+  "documents": [
+    {
+      "document_id": "doc-urinalysis-1",
+      "title": "尿常规报告",
+      "subtype_hint": "lab_report",
+      "text": "尿常规：蛋白(+)，白细胞 20/HP，亚硝酸盐(+)，建议结合感染症状判断。"
+    }
+  ],
+  "expected_verdicts": {
+    "document_subtype": "lab_report",
+    "formal_applicable_rules": ["ER-URINALYSIS-HEADER"],
+    "content_applicable_rules": ["ER-URINALYSIS-INFECTION"],
+    "cross_applicable_rules": []
+  }
+}
