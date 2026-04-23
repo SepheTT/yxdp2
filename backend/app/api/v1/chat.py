@@ -65,6 +65,7 @@ from app.services.chat_service import (
     update_session,
 )
 from app.services.general_run_event_service import list_general_run_events
+from app.services.general_run_lifecycle_service import mark_run_terminal
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
@@ -1724,6 +1725,21 @@ async def _handle_pinned_skill_turn(
         logger.exception("pinned skill turn error for session=%s", session_id)
         error_text = f"⚠️ 技能执行失败: {str(exc)[:200]}"
         _persist_error_text(error_text)
+        # Flush any terminal run_progress events the service layer wrote to
+        # general_run_events (status handled by _run_task:3342). Without this
+        # flush, the active SSE connection misses the terminal event and the
+        # client relies on the next polling cycle to notice the failure.
+        # chat.py does NOT write general_runs.status here — that belongs to
+        # the service layer (see §4.2 of the plan).
+        try:
+            with get_conn() as progress_conn:
+                progress_events = list_general_run_events(
+                    progress_conn, run_id_override, after_seq=last_progress_seq,
+                )
+            if progress_events:
+                yield format_run_progress(tool_call_id, run_id_override, progress_events)
+        except Exception:
+            logger.debug("pinned skill error-path progress flush failed for run_id=%s", run_id_override)
         yield format_text_delta(error_text)
         yield format_finish(finish_reason="error")
 
@@ -1959,6 +1975,12 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
         t0 = time.time()
         stream_error = False
         client_disconnected = False
+        # run_skill tools add their run_id here on entry and discard on exit.
+        # The outer finally iterates remaining ids and marks them failed as a
+        # last-resort safety net for paths where the service layer did not get
+        # a chance to write terminal status (e.g. chat.py exception abandons
+        # the stream mid-tool).
+        active_run_ids: set[str] = set()
 
         # Resolve effective model: session override > system_settings > env default
         from app.services.system_settings_service import get_effective_llm_model
@@ -2135,6 +2157,7 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                                 **tool_context,
                                 "_run_id_override": run_id_override,
                             }
+                            active_run_ids.add(run_id_override)
                         tool_future = asyncio.ensure_future(
                             loop.run_in_executor(
                                 _TOOL_EXECUTOR_POOL,
@@ -2185,13 +2208,48 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
                         if client_disconnected:
                             logger.info("Stopping generate() due to client disconnect")
+                            # User Stop semantics: mark the in-flight run as
+                            # cancelled so rehydrate/polling see a terminal
+                            # state. Discard from active set so the outer
+                            # finally does not overwrite to "failed".
+                            if tc["name"] == "run_skill" and run_id_override:
+                                try:
+                                    mark_run_terminal(
+                                        run_id_override,
+                                        "cancelled",
+                                        error_text="client disconnected",
+                                    )
+                                except Exception:
+                                    logger.debug(
+                                        "disconnect mark_run_terminal failed for run_id=%s",
+                                        run_id_override,
+                                    )
+                                active_run_ids.discard(run_id_override)
                             return
 
                         if timed_out:
-                            # Timeout: send SSE event only, don't persist, end this round
+                            # Timeout: mark run failed, flush SSE terminal events,
+                            # then yield finish("error") so useChat exits streaming.
+                            # Without the finish here, the outer try-end yield at
+                            # :2286 is unreachable (we return below) and the client
+                            # stays stuck in executing state.
+                            if tc["name"] == "run_skill" and run_id_override:
+                                try:
+                                    mark_run_terminal(
+                                        run_id_override,
+                                        "failed",
+                                        error_text="工具执行超时",
+                                    )
+                                except Exception:
+                                    logger.debug(
+                                        "timeout mark_run_terminal failed for run_id=%s",
+                                        run_id_override,
+                                    )
+                                active_run_ids.discard(run_id_override)
                             timeout_result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
                             yield format_tool_result(tc["id"], timeout_result)
-                            return  # End streaming — wrapper will persist real result later
+                            yield format_finish(finish_reason="error")
+                            return
 
                         if tc["name"] == "run_skill" and run_id_override:
                             try:
@@ -2215,6 +2273,14 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                                 ensure_ascii=False,
                             )
                             logger.exception("Tool %s execution failed", tc["name"])
+                        finally:
+                            # Tool completed (success or handled exception) — the
+                            # service layer (_run_task) has written terminal status.
+                            # Drop from active set so the outer finally does not
+                            # attempt a redundant mark (WHERE status='running'
+                            # would no-op anyway, but this is clearer).
+                            if tc["name"] == "run_skill" and run_id_override:
+                                active_run_ids.discard(run_id_override)
 
                     yield format_tool_result(tc["id"], result)
                     # tool_result already persisted by executor wrapper — no DB write here
@@ -2268,6 +2334,19 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     })
                 except Exception:
                     logger.debug("Failed to write failed generation metrics")
+        finally:
+            # Safety net: any run still in active_run_ids means the service
+            # layer did not get to write terminal status (e.g. chat.py raised
+            # mid-tool before our per-path mark_run_terminal calls). Strictly
+            # DB-only — do NOT yield SSE here, or we would double-send
+            # format_finish (internal paths already yield their own, and a
+            # duplicate yield on a torn-down connection raises
+            # anyio.ClosedResourceError which would mask the original error).
+            for run_id in list(active_run_ids):
+                try:
+                    mark_run_terminal(run_id, "failed", error_text="stream abandoned")
+                except Exception:
+                    logger.debug("outer finally mark_run_terminal failed for %s", run_id)
 
         # Write successful generation metrics
         if not stream_error and orch_v2:
