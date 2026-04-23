@@ -359,7 +359,7 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
         mock_fetch_one.return_value = {
             "skill_id": "sk-general",
             "skill_scope": "general",
-            "capability_type": "chart_qc",
+            "capability_type": "directory_query",
             "execution_profile": "general_flexible",
         }
         mock_create_general_task.return_value = {"run_id": "run-general-2", "status": "queued"}

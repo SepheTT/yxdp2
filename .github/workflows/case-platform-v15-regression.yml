@@ -34,6 +34,14 @@ jobs:
       RETRIEVAL_STACK: pg_qdrant
       LLM_MOCK_MODE: "true"
       STORAGE_ROOT: ${{ github.workspace }}/storage-ci
+      QC_LLM_MODE: "live"
+      QC_LLM_TRACE_DIR: "storage/llm_traces/"
+      CHART_QC_RULE_GATE_V2: "false"
+      CHART_QC_NEW_CATALOG: "false"
+      CHART_QC_CATALOG_SHADOW_EVAL: "off"
+      CHART_QC_COMPILER: "legacy"
+      CHART_QC_PROJECT_TO_REVIEW_RUNS: "true"
+      CHART_QC_READ_SOURCE: "hybrid_w1"
     services:
       postgres:
         image: postgres:16-alpine
