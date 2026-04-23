@@ -7,12 +7,20 @@ import { QueryProvider } from "@/components/query-provider";
 import { SidebarLayout } from "@/components/layout/sidebar-layout";
 import { GlobalSearchCommand } from "@/components/search/GlobalSearchCommand";
 import { AppThemeProvider } from "@/context/theme-provider";
-import { AuthProvider, AuthGuard } from "@/lib/auth-context";
+import { AuthProvider, AuthGuard, useAuth } from "@/lib/auth-context";
+
+function AppShell({ children }: { children: React.ReactNode }) {
+    const { user } = useAuth();
+    // chat_first 用户不套全局工作台 sidebar；chat layout 自带 ChatShellHeader + 会话列表
+    if (user?.access_profile === "chat_first") {
+        return <>{children}</>;
+    }
+    return <SidebarLayout>{children}</SidebarLayout>;
+}
 
 export function ClientLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const isLoginPage = pathname === "/login";
-    const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
 
     // Login page: no sidebar, no auth guard
     if (isLoginPage) {
@@ -30,33 +38,14 @@ export function ClientLayout({ children }: { children: React.ReactNode }) {
         );
     }
 
-    // Chat routes: require auth, but use chat-specific shell instead of the global sidebar.
-    if (isChatRoute) {
-        return (
-            <QueryProvider>
-                <AppThemeProvider>
-                    <AuthProvider>
-                        <AuthGuard>
-                            <ToastProvider>
-                                {children}
-                                <GlobalSearchCommand />
-                                <Toaster richColors position="top-center" />
-                            </ToastProvider>
-                        </AuthGuard>
-                    </AuthProvider>
-                </AppThemeProvider>
-            </QueryProvider>
-        );
-    }
-
-    // All other routes: require auth (JWT or debug/legacy credential) + sidebar
+    // Authenticated: AppShell 按 access_profile 决定是否套全局 SidebarLayout。
     return (
         <QueryProvider>
             <AppThemeProvider>
                 <AuthProvider>
                     <AuthGuard>
                         <ToastProvider>
-                            <SidebarLayout>{children}</SidebarLayout>
+                            <AppShell>{children}</AppShell>
                             <GlobalSearchCommand />
                             <Toaster richColors position="top-center" />
                         </ToastProvider>
