@@ -2228,22 +2228,26 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
                         if client_disconnected:
                             logger.info("Stopping generate() due to client disconnect")
-                            # User Stop semantics: mark the in-flight run as
-                            # cancelled so rehydrate/polling see a terminal
-                            # state. Discard from active set so the outer
-                            # finally does not overwrite to "failed".
+                            # Transport disconnect != user cancel. This fires
+                            # for tab closes, navigation, proxy drops, any
+                            # broken SSE connection. Marking cancelled here
+                            # would mis-audit these as user Stops and trigger
+                            # the "已取消后返回" badge for innocent refreshes.
+                            #
+                            # User Stop is signaled via the explicit
+                            # POST /chat/runs/{run_id}/cancel endpoint — by
+                            # the time is_disconnected() fires the endpoint
+                            # has already (or will shortly) flip status to
+                            # cancelled; we don't race it here.
+                            #
+                            # We also discard from active_run_ids so the
+                            # outer finally does not mark "failed / stream
+                            # abandoned" on a healthy run whose frontend just
+                            # disconnected. The worker keeps running and
+                            # writes its own terminal status; if the worker
+                            # itself crashes, the heartbeat watchdog catches
+                            # it (plan §2, P1).
                             if tc["name"] == "run_skill" and run_id_override:
-                                try:
-                                    mark_run_terminal(
-                                        run_id_override,
-                                        "cancelled",
-                                        error_text="client disconnected",
-                                    )
-                                except Exception:
-                                    logger.debug(
-                                        "disconnect mark_run_terminal failed for run_id=%s",
-                                        run_id_override,
-                                    )
                                 active_run_ids.discard(run_id_override)
                             return
 
