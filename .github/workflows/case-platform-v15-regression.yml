@@ -121,7 +121,8 @@ jobs:
             backend.tests.unit.test_qc_llm_replay \
             backend.tests.unit.test_chart_qc_micro_regression \
             backend.tests.unit.test_chart_assets_schema_source_pages \
-            backend.tests.unit.test_chart_assets_schema_documents_rules \
+            backend.tests.unit.test_chart_assets_schema_documents \
+            backend.tests.unit.test_chart_assets_schema_rules \
             backend.tests.unit.test_qc_run_overlay_schema \
             backend.tests.unit.test_chart_assets_json_store \
             backend.tests.unit.test_chart_assets_subtype_audit_contract \
@@ -162,3 +163,13 @@ jobs:
 
       - name: Run chart-qc micro regression (allow fail during P0)
         run: ./scripts/run_micro_regression.sh
+
+  chart-qc-rule-gate-v2:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run chart-qc rule gate A/B parity
+        run: bash scripts/run_micro_regression.sh --mode=ab
