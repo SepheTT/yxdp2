@@ -98,33 +98,18 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
     [sessionId],
   );
 
+  // Open an artifact using the panel data *constructed by the card* (which picks
+  // svg / code / html / markdown based on user intent). We only overlay fetched
+  // text + current_version here.
   const handleOpenArtifact = useCallback(
-    async (meta: ArtifactMeta) => {
+    async (meta: ArtifactMeta, intended: ArtifactPanelData) => {
       if (!onOpenArtifact) return;
-      // SVG detection: explicit content_type OR title ends in .svg (legacy rows
-      // from before _VALID_CONTENT_TYPES included "svg" got persisted as "code").
-      const isSvg =
-        meta.content_type === "svg" ||
-        (typeof meta.title === "string" && meta.title.toLowerCase().endsWith(".svg"));
       try {
         const content = await fetchArtifactContent(meta.artifact_id);
         onOpenArtifact({
-          id: meta.artifact_id,
-          artifactId: meta.artifact_id,
+          ...intended,
           currentVersion: content.version_number,
-          editable: meta.editable,
-          type: isSvg
-            ? "svg"
-            : meta.content_type === "html"
-              ? "html"
-              : meta.content_type === "markdown"
-                ? "markdown"
-                : meta.content_type === "text"
-                  ? "text"
-                  : "code",
           code: content.content_text,
-          language: isSvg ? "svg" : meta.content_type,
-          title: meta.title,
         });
       } catch (err) {
         if (err instanceof ApiRequestError && err.status === 403) {
@@ -194,7 +179,7 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
                       meta={_summaryToMeta(a)}
                       subtitle={_artifactSubtitle(a)}
                       previewable={a.previewable}
-                      onOpen={a.previewable ? () => handleOpenArtifact(_summaryToMeta(a)) : undefined}
+                      onOpen={a.previewable ? (intended) => handleOpenArtifact(_summaryToMeta(a), intended) : undefined}
                       onDownload={a.download_run_id && a.download_filename ? () => handleDownloadArtifact(a) : undefined}
                     />
                   ))}

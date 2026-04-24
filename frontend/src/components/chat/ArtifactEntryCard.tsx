@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Eye, FileCode2, FileText, Globe, FileType, Image as ImageIcon } from "lucide-react";
+import { Code2, Download, Eye, FileCode2, FileText, Globe, FileType, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ArtifactMeta } from "@/lib/api";
 import type { ArtifactPanelData } from "./ArtifactPanel";
@@ -59,9 +59,9 @@ export function ArtifactEntryCard({
   const Icon = _iconFor(meta, previewable);
   const isSvg = _isSvg(meta);
 
-  function handleClick() {
+  function _openAs(overrideType?: ArtifactPanelData["type"], overrideLanguage?: string) {
     if (!previewable || !onOpen) return;
-    const type: ArtifactPanelData["type"] = isSvg
+    const defaultType: ArtifactPanelData["type"] = isSvg
       ? "svg"
       : meta.content_type === "html"
         ? "html"
@@ -70,6 +70,7 @@ export function ArtifactEntryCard({
           : meta.content_type === "text"
             ? "text"
             : "code";
+    const type = overrideType ?? defaultType;
     onOpen({
       id: meta.artifact_id,
       artifactId: meta.artifact_id,
@@ -77,11 +78,14 @@ export function ArtifactEntryCard({
       editable: meta.editable,
       type,
       code: "", // ArtifactPanel will fetch latest content via fetchArtifactContent
-      language: isSvg ? "svg" : meta.content_type,
+      language: overrideLanguage ?? (isSvg ? "svg" : meta.content_type),
       title: meta.title,
-      interactive: meta.content_type === "html",
+      interactive: type === "html",
     });
   }
+
+  const handleClick = () => _openAs();
+  const handleViewSource = () => _openAs("code", "xml");
 
   const body = (
     <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -113,6 +117,19 @@ export function ArtifactEntryCard({
       ) : (
         body
       )}
+      {canPreview && isSvg ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+          onClick={handleViewSource}
+          aria-label="查看源代码"
+          title="查看源代码"
+        >
+          <Code2 className="h-4 w-4" />
+        </Button>
+      ) : null}
       {canPreview ? (
         <Button
           type="button"
