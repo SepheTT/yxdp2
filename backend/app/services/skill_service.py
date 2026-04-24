@@ -823,15 +823,17 @@ def list_skills(
         # Non-admin users don't see archived skills by default
         query += " AND status != 'archived'"
     if keyword:
+        # ILIKE: case-insensitive substring. Chinese is case-neutral so LIKE/ILIKE
+        # are equivalent for 中文, but English names/codes/tags benefit.
         query += (
-            " AND (skill_name LIKE %s OR skill_code LIKE %s"
+            " AND (skill_name ILIKE %s OR skill_code ILIKE %s"
             " OR skill_id IN ("
             "   SELECT sv2.skill_id FROM skill_versions sv2"
-            "   WHERE sv2.clinical_intent LIKE %s AND sv2.is_published = 1"
+            "   WHERE sv2.clinical_intent ILIKE %s AND sv2.is_published = 1"
             " )"
             " OR skill_id IN ("
             "   SELECT l2.skill_id FROM skill_market_listings l2"
-            "   WHERE l2.display_name LIKE %s OR l2.display_description LIKE %s OR l2.tags LIKE %s"
+            "   WHERE l2.display_name ILIKE %s OR l2.display_description ILIKE %s OR l2.tags ILIKE %s"
             " ))"
         )
         kw_pat = f"%{keyword}%"

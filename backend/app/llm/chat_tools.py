@@ -76,13 +76,19 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
                 "技能涵盖各种领域（通讯录、翻译、写作、数据分析、药学审查等）。"
                 "当用户的请求可能匹配某个已安装技能时，先调用此工具查看可用技能列表。"
                 "返回结果中 runnable=true 的技能可以用 run_skill 工具执行。"
+                "结果最多返回 100 条；若 _truncated=true 说明仍有更多，"
+                "应当用更具体的关键词（比如用户提到的技能名）再次搜索。"
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "keyword": {
                         "type": "string",
-                        "description": "可选关键词筛选，如 '抗菌' '头孢' 等",
+                        "description": (
+                            "可选关键词筛选；匹配 skill_name / skill_code / "
+                            "clinical_intent / 市场 display_name,tags，大小写不敏感。"
+                            "用户提到具体技能名时应直接填入该名称，不要绕路。"
+                        ),
                         "default": "",
                     },
                 },
@@ -326,8 +332,19 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
             ensure_ascii=False,
         )
 
+    # Filter out dev/test skills so they don't pollute the LLM's visible set.
+    # These are internal fixtures, not real skills a user would want to invoke.
+    def _is_dev_skill(row: Dict[str, Any]) -> bool:
+        name = (row.get("skill_name") or "").lower()
+        return name.startswith("test-") or name.startswith("restricted ")
+
+    visible_rows = [r for r in rows if not _is_dev_skill(r)]
+    total_in_db = len(visible_rows)
+    _CAP = 100
+    capped_rows = visible_rows[:_CAP]
+
     skills = []
-    for r in rows[:20]:  # Cap at 20
+    for r in capped_rows:
         entry: Dict[str, Any] = {
             "skill_name": r.get("skill_name", ""),
             "skill_code": r.get("skill_code", ""),
@@ -345,7 +362,12 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
     skills.sort(key=lambda s: (0 if s["runnable"] else 1))
 
     return json.dumps(
-        {"skills": skills, "total": len(skills)},
+        {
+            "skills": skills,
+            "total": len(skills),
+            "_total_in_db": total_in_db,
+            "_truncated": total_in_db > _CAP,
+        },
         ensure_ascii=False,
     )
 
