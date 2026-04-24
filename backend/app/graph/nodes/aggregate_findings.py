@@ -18,7 +18,7 @@ from app.schemas.reviews import AggregatedFindingItem
 
 logger = logging.getLogger(__name__)
 
-AGGREGATOR_VERSION = "v2.3.0"
+AGGREGATOR_VERSION = "v2.3.1"
 
 _MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -90,6 +90,14 @@ def _has_evidence(finding: dict[str, Any]) -> bool:
         if is_valid_evidence_item(item):
             return True
     return False
+
+
+def _is_suppressed_by_rule_gate(finding: dict[str, Any]) -> bool:
+    """Rule-gate suppressed findings stay in raw audit data but not report buckets."""
+    return (
+        finding.get("_suppressed_by_rule_gate") is True
+        or finding.get("suppressed_by_rule_gate") is True
+    )
 
 
 def _extract_primary_target_medication(finding: dict[str, Any]) -> str:
@@ -390,6 +398,9 @@ def aggregate_findings(state: GraphState) -> GraphState:
 
     # Step 1: Sort + dedupe (evidence-agnostic — dedupe BEFORE evidence check)
     for finding in findings:
+        if _is_suppressed_by_rule_gate(finding):
+            continue
+
         ft = finding.get("finding_type", "insufficient")
 
         if ft == "issue":
