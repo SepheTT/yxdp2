@@ -379,6 +379,8 @@ def _build_platform_finding(
     review_type: str,
     unit_name: str,
     unit_idx: int,
+    selected_section_ids: list[str] | None = None,
+    qc_verifier_context: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if result in ("pass", "na"):
         return None
@@ -392,17 +394,28 @@ def _build_platform_finding(
         "needs_plan": "needs_plan",
     }.get(result, "insufficient_info")
     title_text = cp_check or reasoning[:60] if reasoning else cp_id
-    return {
+    join_keys = _resolve_platform_join_keys(
+        selected_section_ids=selected_section_ids,
+        qc_verifier_context=qc_verifier_context,
+    )
+    trigger_condition = {
+        "checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity,
+        "rule_ref": cp_rule_ref, "reference": cp_reference, "source": cp_source,
+    }
+    if join_keys.get("_section_id"):
+        trigger_condition["section_id"] = join_keys["_section_id"]
+    if join_keys.get("_chart_document_id"):
+        trigger_condition["chart_document_id"] = join_keys["_chart_document_id"]
+    if join_keys.get("_source_file_id"):
+        trigger_condition["source_file_id"] = join_keys["_source_file_id"]
+    finding = {
         "finding_type": finding_type,
         "risk_level": _severity_to_risk(cp_severity),
         "confidence_score": _default_platform_confidence(result, cp_severity),
         "title": f"[{unit_name}] {cp_id}: {title_text}",
         "reasoning_path": reasoning,
         "recommendation": recommendation,
-        "trigger_conditions": [{
-            "checkpoint_id": cp_id, "check": cp_check, "severity": cp_severity,
-            "rule_ref": cp_rule_ref, "reference": cp_reference, "source": cp_source,
-        }],
+        "trigger_conditions": [trigger_condition],
         "evidence_queries": [str(h) for h in kb_query_hints if str(h).strip()],
         "dedupe_key": f"{unit_name}::{cp_id}",
         "review_type": review_type,
@@ -415,6 +428,38 @@ def _build_platform_finding(
         "_checkpoint_severity": cp_severity,
         "_checkpoint_evidence": "",
     }
+    finding.update(join_keys)
+    return finding
+
+
+def _resolve_platform_join_keys(
+    *,
+    selected_section_ids: list[str] | None,
+    qc_verifier_context: dict[str, Any] | None,
+) -> dict[str, str]:
+    context = qc_verifier_context if isinstance(qc_verifier_context, dict) else {}
+    if not context:
+        return {}
+    chart_document_by_section = context.get("chart_document_id_by_section_id")
+    source_file_by_section = context.get("source_file_id_by_section_id")
+    if not isinstance(chart_document_by_section, dict):
+        chart_document_by_section = {}
+    if not isinstance(source_file_by_section, dict):
+        source_file_by_section = {}
+    for raw_section_id in selected_section_ids or []:
+        section_id = str(raw_section_id or "").strip()
+        if not section_id:
+            continue
+        chart_document_id = str(chart_document_by_section.get(section_id) or "").strip()
+        source_file_id = str(source_file_by_section.get(section_id) or "").strip()
+        if chart_document_id or source_file_id:
+            join_keys: dict[str, str] = {"_section_id": section_id}
+            if chart_document_id:
+                join_keys["_chart_document_id"] = chart_document_id
+            if source_file_id:
+                join_keys["_source_file_id"] = source_file_id
+            return join_keys
+    return {}
 
 
 def _resolve_deterministic_checkpoint_results(
@@ -425,6 +470,7 @@ def _resolve_deterministic_checkpoint_results(
     review_type: str,
     unit_name: str,
     unit_idx: int,
+    qc_verifier_context: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
     normalized_results: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
@@ -473,6 +519,8 @@ def _resolve_deterministic_checkpoint_results(
             review_type=review_type,
             unit_name=unit_name,
             unit_idx=unit_idx,
+            selected_section_ids=selected_section_ids,
+            qc_verifier_context=qc_verifier_context,
         )
         if finding is not None:
             findings.append(finding)
@@ -515,6 +563,7 @@ def execute_review_unit_standalone(
     section_texts, section_ids, missing_required_roles = _select_sections(
         unit, section_files, role_map,
     )
+    qc_verifier_context = state.get("qc_verifier_context") if isinstance(state, dict) else None
 
     # --- Phase E: required section roles must all be covered (role-wise AND) ---
     # Configuration errors (unknown role) are caught at compile time by the
@@ -568,6 +617,7 @@ def execute_review_unit_standalone(
                 review_type=review_type,
                 unit_name=unit_name,
                 unit_idx=unit_idx,
+                qc_verifier_context=qc_verifier_context,
             )
         )
         if deterministic_results:
@@ -600,7 +650,15 @@ def execute_review_unit_standalone(
         )
         llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
         unit_llm_events.append(llm_event)
-        parsed = _parse_review_response(llm_response, batch_unit, review_type, unit_idx, checkpoints=batch_cps)
+        parsed = _parse_review_response(
+            llm_response,
+            batch_unit,
+            review_type,
+            unit_idx,
+            checkpoints=batch_cps,
+            selected_section_ids=section_ids,
+            qc_verifier_context=qc_verifier_context,
+        )
         if not parsed.get("parsed_ok", True):
             llm_event["parse_ok"] = False
         merged_results.extend(parsed.get("results") or [])
@@ -1387,8 +1445,16 @@ def _build_normalized_result(
     }
 
 
-def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int,
-                           checkpoints: list[dict] | None = None) -> dict[str, Any]:
+def _parse_review_response(
+    raw: str,
+    unit: dict,
+    review_type: str,
+    unit_idx: int,
+    checkpoints: list[dict] | None = None,
+    *,
+    selected_section_ids: list[str] | None = None,
+    qc_verifier_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
     unit_name = unit.get("unit_name", "")
     checkpoint_lookup = {
@@ -1480,16 +1546,21 @@ def _parse_review_response(raw: str, unit: dict, review_type: str, unit_idx: int
             kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
         )
         normalized_results.append(normalized)
+        cp_info_for_finding = dict(cp_info)
+        if cp_severity and not str(cp_info_for_finding.get("severity") or "").strip():
+            cp_info_for_finding["severity"] = cp_severity
         finding = _build_platform_finding(
             cp_id=cp_id,
             result=result,
             reasoning=reasoning,
             recommendation=recommendation,
             kb_query_hints=[str(h) for h in kb_query_hints if str(h).strip()],
-            cp_info=cp_info,
+            cp_info=cp_info_for_finding,
             review_type=review_type,
             unit_name=unit_name,
             unit_idx=unit_idx,
+            selected_section_ids=selected_section_ids,
+            qc_verifier_context=qc_verifier_context,
         )
         if finding is not None:
             findings.append(finding)

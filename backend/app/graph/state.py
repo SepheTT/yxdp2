@@ -45,6 +45,7 @@ class GraphState(TypedDict, total=False):
     skill_config_bundle: dict[str, dict[str, Any]]
     skill_authoring_bundle: dict[str, dict[str, Any]]
     document_sections_bundle: dict[str, dict[str, Any]]
+    qc_verifier_context: dict[str, Any]
     rule_citation_registry_bundle: dict[str, dict[str, list[dict[str, Any]]]]
     domain_profile_bundle: dict[str, dict[str, Any]]
     resolved_rule_assets: list[dict[str, Any]]
@@ -71,4 +72,5 @@ class GraphState(TypedDict, total=False):
     final_outcome: FinalOutcome
     errors: list[dict[str, Any]]
     warnings: list[dict[str, Any]]
+    metrics: dict[str, Any]
     flags: GraphFlags
