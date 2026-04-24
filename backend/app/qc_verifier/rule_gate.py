@@ -41,7 +41,64 @@ def check_evidence_integrity(
     kb_selected_doc_count: int,
     has_kb_evidence: bool,
 ) -> RuleGateVerdict:
-    raise NotImplementedError
+    if finding.get("finding_type") == "insufficient_info":
+        return RuleGateVerdict(action=actions.SKIP_BINDING)
+
+    if finding.get("_source_unit"):
+        return RuleGateVerdict(action=actions.SKIP_BINDING)
+
+    if len(evidence) == 0:
+        if evidence_spans:
+            reasoning_path = (
+                f"{finding.get('reasoning_path') or ''} "
+                "检索未命中知识库证据，已按病历内提取的证据段落保留结论。"
+            ).strip()
+            return RuleGateVerdict(
+                action=actions.ANNOTATE_HAS_EVIDENCE_SPANS,
+                reasoning_path=reasoning_path,
+            )
+        return RuleGateVerdict(
+            action=actions.APPLY_INSUFFICIENT_TEMPLATE,
+            reason="无可验证证据（检索与病历均未命中）",
+            cause="evidence_missing",
+            warning={
+                "node": "bind_evidence",
+                "message": f"finding {finding.get('finding_id')} has no evidence_spans and no evidence_links - degraded to insufficient",
+            },
+        )
+
+    if not has_kb_evidence:
+        scope = str(kb_scope or "").lower()
+        if scope in {"none", ""} or int(kb_candidate_count or 0) <= 0:
+            if bool(runtime_options.get("strict_mode", True)) and not bool(runtime_options.get("allow_case_only", False)):
+                return RuleGateVerdict(action=actions.HARD_BLOCK)
+            reasoning_path = (
+                f"{finding.get('reasoning_path') or ''} "
+                "当前运行未检索到可用知识库证据，已按病历证据输出待核验结论。"
+            ).strip()
+            return RuleGateVerdict(
+                action=actions.SOFT_DEGRADE_NO_KB,
+                reasoning_path=reasoning_path,
+            )
+        return RuleGateVerdict(
+            action=actions.HARD_BLOCK_WITH_WARNING,
+            warning={
+                "node": "bind_evidence",
+                "message": f"finding {finding.get('finding_id')} missing kb evidence",
+            },
+        )
+
+    if int(kb_available_doc_count or 0) >= 2 and int(kb_selected_doc_count or 0) < 2:
+        reasoning_path = (
+            f"{finding.get('reasoning_path') or ''} "
+            "当前指南依据来源偏单一，需补充至少2份不同指南文献后再定性。"
+        ).strip()
+        return RuleGateVerdict(
+            action=actions.SOFT_DEGRADE_SOURCE_SINGLE,
+            reasoning_path=reasoning_path,
+        )
+
+    return RuleGateVerdict(action=actions.PASS_THROUGH)
 
 
 def check_label_rewrite_policy(finding: dict[str, Any]) -> RuleGateVerdict:
