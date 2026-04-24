@@ -2178,6 +2178,22 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                                 "_run_id_override": run_id_override,
                             }
                             active_run_ids.add(run_id_override)
+                            # Announce run_id to the client immediately so a
+                            # Stop click during the brief window before the
+                            # first real progress event still has a target
+                            # for the cancel endpoint. Empty events; the
+                            # frontend's mergeRunProgressByToolCall accepts
+                            # status='running' as the announce payload.
+                            yield format_run_progress(
+                                tc["id"],
+                                run_id_override,
+                                [{
+                                    "seq": 0,
+                                    "event_type": "announce",
+                                    "status": "running",
+                                    "label": "已发起",
+                                }],
+                            )
                         tool_future = asyncio.ensure_future(
                             loop.run_in_executor(
                                 _TOOL_EXECUTOR_POOL,

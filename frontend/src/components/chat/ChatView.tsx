@@ -164,6 +164,12 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // (server_now - last_heartbeat_at > 45s while status is still running).
   // Frontend-only — we do NOT write this back to the DB.
   const [stuckRunIds, setStuckRunIds] = useState<Set<string>>(() => new Set());
+  // If the user clicks Stop before any run_progress event has arrived,
+  // currentRunId is null and the cancel endpoint can't be called. Set this
+  // flag so the next time a run_id appears (via SSE announce or DB poll)
+  // we retry the cancel automatically. Covers the sub-second window
+  // between run_skill dispatch and the row INSERT in general_runs.
+  const pendingCancelRef = useRef(false);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
@@ -358,6 +364,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     );
     return running?.runId ?? null;
   }, [runProgressByToolCall]);
+  // Retry cancel if Stop was clicked before currentRunId was known.
+  // Triggers when announce/poll finally surfaces a runId post-Stop.
+  useEffect(() => {
+    if (pendingCancelRef.current && currentRunId) {
+      pendingCancelRef.current = false;
+      cancelChatRun(currentRunId).catch((err) => {
+        console.warn("retry cancelChatRun failed", err);
+      });
+    }
+  }, [currentRunId]);
   const hasPendingRunSkillToolCall = useMemo(() => {
     return messages.some((message) =>
       message.role === "assistant"
@@ -792,14 +808,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                 userStoppedRef.current = true;
                 // Fire-and-forget cancel to the backend — this flips the
                 // general_runs.status to 'cancelled' so refreshed/polling
-                // clients see a terminal state. If it fails we still call
-                // stop() to break the local fetch.
+                // clients see a terminal state. If currentRunId isn't known
+                // yet (very early Stop, before announce/poll), record the
+                // intent so the useEffect below retries when run_id arrives.
                 if (currentRunId) {
                   try {
                     await cancelChatRun(currentRunId);
                   } catch (err) {
                     console.warn("cancelChatRun failed", err);
+                    // 404 may mean the row hasn't been inserted yet — register
+                    // pending so we retry once it appears.
+                    pendingCancelRef.current = true;
                   }
+                } else {
+                  pendingCancelRef.current = true;
                 }
                 stop();
                 // Clear attached files to prevent accidental empty re-submit
