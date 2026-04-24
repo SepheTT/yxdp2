@@ -90,6 +90,7 @@ backups/
 storage/mcp/
 storage/skill-imports/
 storage/tmp-render-check/
+storage/qc_rule_gate_ab/
 
 # Local data export dumps
 data-export/
