@@ -114,4 +114,3 @@ Rollback is limited to:
 - Remove the metric field from `GraphState`.
 - Remove the workflow metric helper and call.
 - Remove `backend/tests/unit/test_chart_qc_rule_gate_observability.py`.
-

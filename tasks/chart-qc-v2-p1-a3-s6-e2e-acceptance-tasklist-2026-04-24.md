@@ -117,4 +117,3 @@ Reviewers should check:
 Rollback is limited to:
 
 - Remove `backend/tests/unit/test_chart_qc_p1a3_e2e_acceptance.py`.
-

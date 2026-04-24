@@ -1,7 +1,7 @@
 # Chart QC V2 P1-A3 S1b Chart Asset Populator 派工任务单
 
-Version: v1  
-Date: 2026-04-24  
+Version: v1
+Date: 2026-04-24
 Branch: `refactor/chart-qc-v2-p1-a3`
 
 ## §0 范围声明

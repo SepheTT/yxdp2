@@ -1,8 +1,8 @@
 # Chart QC V2 P1-A3 Master Todolist
 
-生成日期：2026-04-24  
-版本：v4（R3 返修，含 R4 P2 小修）  
-目标分支：`refactor/chart-qc-v2-p1-a3`  
+生成日期：2026-04-24
+版本：v4（R3 返修，含 R4 P2 小修）
+目标分支：`refactor/chart-qc-v2-p1-a3`
 范围：只生成 master todolist；本文件不开发生产代码、不产 commit、不 push。
 
 ## §0 范围声明

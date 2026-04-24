@@ -157,4 +157,3 @@ Rollback is limited to:
 
 - Remove the three SQLAlchemy table definitions from `database_pg.py`.
 - Remove `backend/tests/unit/test_qc_finding_schema.py`.
-

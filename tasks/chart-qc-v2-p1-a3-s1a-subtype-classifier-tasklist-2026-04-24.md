@@ -1,8 +1,8 @@
 # Chart QC V2 P1-A3 S1a Subtype Classifier 派工任务单
 
-生成日期：2026-04-24  
-版本：v2（R1 返修）  
-目标分支：`refactor/chart-qc-v2-p1-a3`  
+生成日期：2026-04-24
+版本：v2（R1 返修）
+目标分支：`refactor/chart-qc-v2-p1-a3`
 任务定位：P1-A3 关键路径起点；只做 subtype classifier，不写 DB、不改 finding、不接 runtime。
 
 ## §0 范围声明

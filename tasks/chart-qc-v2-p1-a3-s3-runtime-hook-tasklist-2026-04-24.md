@@ -146,4 +146,3 @@ Rollback is limited to:
 - Remove the Chart QC hook helper from `finding_postprocess.py`.
 - Restore `_node_postprocess_findings(...)` to only call `postprocess_findings(findings)`.
 - Remove `backend/tests/unit/test_chart_qc_rule_gate_runtime_hook.py`.
-

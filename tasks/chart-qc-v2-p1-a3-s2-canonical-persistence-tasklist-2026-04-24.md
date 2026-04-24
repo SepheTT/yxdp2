@@ -156,4 +156,3 @@ Rollback is limited to:
 
 - Remove the canonical suppressed persistence helper and call from `workflow.py`.
 - Remove `backend/tests/unit/test_qc_finding_persistence.py`.
-
