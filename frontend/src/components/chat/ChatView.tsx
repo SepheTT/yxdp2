@@ -173,11 +173,21 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   //   { kind: "specific", runId: "..." }  Stop targets a specific run
   // Cleared on cancel success, on the targeted run reaching terminal state,
   // or on a fresh submit (so a leftover intent never bleeds into the next run).
+  //
+  // Maintained as both a ref (for stale-closure-free reads inside async
+  // callbacks) AND a state (so changes can drive shouldPoll — without this
+  // mirror, a Stop fired before any progress event arrived would never
+  // start polling and the cancel could never be retried).
   type PendingCancel =
     | { kind: "none" }
     | { kind: "any-running" }
     | { kind: "specific"; runId: string };
   const pendingCancelRef = useRef<PendingCancel>({ kind: "none" });
+  const [pendingCancelKind, setPendingCancelKind] = useState<PendingCancel["kind"]>("none");
+  const updatePendingCancel = useCallback((next: PendingCancel) => {
+    pendingCancelRef.current = next;
+    setPendingCancelKind(next.kind);
+  }, []);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
@@ -379,9 +389,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   useEffect(() => {
     const pending = pendingCancelRef.current;
     if (pending.kind === "any-running" && currentRunId) {
-      pendingCancelRef.current = { kind: "specific", runId: currentRunId };
+      updatePendingCancel({ kind: "specific", runId: currentRunId });
       cancelChatRun(currentRunId)
-        .then(() => { pendingCancelRef.current = { kind: "none" }; })
+        .then(() => { updatePendingCancel({ kind: "none" }); })
         .catch((err) => {
           console.warn("retry cancelChatRun failed (polling will retry)", err);
           // Intent stays as specific; polling-tick retry handles it.
@@ -405,8 +415,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     [messages],
   );
 
-  // Coarse boolean: should we poll? Avoids effect re-running on every progress object change.
-  const shouldPoll = !!activeRunProgress || hasPendingRunSkillToolCall;
+  // Coarse boolean: should we poll? Avoids effect re-running on every
+  // progress object change. pendingCancelKind keeps polling alive when a
+  // Stop click landed before any run_progress signal arrived — otherwise
+  // shouldPoll would be false and the polling-tick retry would never run.
+  const shouldPoll = !!activeRunProgress
+    || hasPendingRunSkillToolCall
+    || pendingCancelKind !== "none";
   useEffect(() => {
     if (!shouldPoll) {
       return;
@@ -448,10 +463,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           if (target) {
             if (target.status !== "running") {
               // Already terminal (success/failed/cancelled) — intent satisfied.
-              pendingCancelRef.current = { kind: "none" };
+              updatePendingCancel({ kind: "none" });
             } else {
               cancelChatRun(pending.runId)
-                .then(() => { pendingCancelRef.current = { kind: "none" }; })
+                .then(() => { updatePendingCancel({ kind: "none" }); })
                 .catch((err) => {
                   console.warn("polling-retry cancelChatRun failed", err);
                 });
@@ -464,9 +479,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           );
           if (target?.runId) {
             const targetRunId = target.runId;
-            pendingCancelRef.current = { kind: "specific", runId: targetRunId };
+            updatePendingCancel({ kind: "specific", runId: targetRunId });
             cancelChatRun(targetRunId)
-              .then(() => { pendingCancelRef.current = { kind: "none" }; })
+              .then(() => { updatePendingCancel({ kind: "none" }); })
               .catch((err) => {
                 console.warn("polling-retry cancelChatRun failed", err);
               });
@@ -538,7 +553,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       userStoppedRef.current = false;
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
-      pendingCancelRef.current = { kind: "none" };
+      updatePendingCancel({ kind: "none" });
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
@@ -873,19 +888,21 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   // Optimistic: claim this specific run as the cancel target
                   // FIRST, so a 404 here naturally falls through to retry
                   // (polling will see the same target.runId and try again).
-                  pendingCancelRef.current = { kind: "specific", runId: currentRunId };
+                  updatePendingCancel({ kind: "specific", runId: currentRunId });
                   try {
                     await cancelChatRun(currentRunId);
-                    pendingCancelRef.current = { kind: "none" };
+                    updatePendingCancel({ kind: "none" });
                   } catch (err) {
                     console.warn("cancelChatRun failed (will retry)", err);
                     // Leave specific intent — polling/effect retry covers it.
                   }
                 } else {
-                  // runId not yet known. The useEffect on currentRunId will
-                  // promote this to "specific" the moment announce/poll
-                  // surfaces a runId.
-                  pendingCancelRef.current = { kind: "any-running" };
+                  // runId not yet known. Mark as any-running; this also flips
+                  // pendingCancelKind state, which keeps shouldPoll true even
+                  // when no run_progress event has arrived yet — otherwise an
+                  // ultra-early Stop would never start polling and the cancel
+                  // would never be retried.
+                  updatePendingCancel({ kind: "any-running" });
                 }
                 stop();
                 // Clear attached files to prevent accidental empty re-submit
