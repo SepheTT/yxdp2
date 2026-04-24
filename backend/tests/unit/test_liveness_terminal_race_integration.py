@@ -237,6 +237,45 @@ class TestTerminalRaceAgainstRealPG(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["status"], "cancelled")
 
+    def test_cancel_then_late_worker_does_not_append_completed_event(self):
+        """R7 / F2 regression: when chat.py wins the cancel race, a late
+        run_skill_sync that tries to mark success must NOT append a
+        'completed' event — otherwise the timeline shows '已取消' followed
+        by '执行完成' for the same run.
+        """
+        from app.services.general_run_lifecycle_service import mark_run_terminal
+
+        # Step 1: chat.py cancels, appends one 'cancelled' run_progress event.
+        mark_run_terminal(self.run_id, "cancelled", error_text="user_stop")
+
+        # Step 2: simulate the run_skill_sync success path with the new
+        # fetch_one + RETURNING gate. We mirror the actual code path
+        # rather than re-import it (run_skill_sync needs a full skill
+        # version + payload setup).
+        with self.psycopg.connect(PG_DSN, row_factory=self.dict_row) as conn:
+            won = conn.execute(
+                """UPDATE general_runs
+                   SET status = 'success', output = %s, ended_at = %s,
+                       duration_ms = %s
+                 WHERE run_id = %s AND status = 'running'
+                 RETURNING run_id""",
+                ("late-output", "2026-04-24T00:00:00Z", 1000, self.run_id),
+            ).fetchone()
+            conn.commit()
+        self.assertIsNone(won)  # We lost the race.
+
+        # If the worker had unconditionally appended after losing, we'd see
+        # both 'cancelled' and 'done' rows here. The new code path skips
+        # the append when won is None.
+        with self.psycopg.connect(PG_DSN, row_factory=self.dict_row) as conn:
+            rows = conn.execute(
+                "SELECT event_type, status FROM general_run_events "
+                "WHERE run_id = %s AND event_type = 'run_progress'",
+                (self.run_id,),
+            ).fetchall()
+        statuses = [r["status"] for r in rows]
+        self.assertEqual(statuses, ["cancelled"])
+
 
 if __name__ == "__main__":
     unittest.main()

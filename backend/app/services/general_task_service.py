@@ -1071,18 +1071,19 @@ def run_skill_sync(
 
         if runtime_mode == "workflow" and result.get("status") != "success":
             error_text = str(result.get("error") or "workflow execution failed")[:500]
-            # AND status = 'running' guard: if chat.py's cancel endpoint (or
-            # timeout path) already flipped this to cancelled/failed while we
-            # were executing, don't stomp it. First writer wins, matching
-            # mark_run_terminal's semantics.
-            execute(
+            # AND status = 'running' guard + RETURNING: only the winning UPDATE
+            # appends the terminal event. If chat.py already wrote cancelled or
+            # failed, our UPDATE matches 0 rows and we skip the event so the
+            # timeline doesn't show "已取消" + "执行失败" for the same run.
+            won = fetch_one(
                 conn,
                 """UPDATE general_runs
                    SET status = 'failed', output = %s, error_text = %s, ended_at = %s,
                        duration_ms = %s, output_artifacts_json = %s,
                        warnings_json = %s, workflow_trace_json = %s, trace_json = %s,
                        trace_version = %s, error_stage = %s
-                   WHERE run_id = %s AND status = 'running'""",
+                   WHERE run_id = %s AND status = 'running'
+                   RETURNING run_id""",
                 (
                     result.get("output", "")[:32000],
                     error_text,
@@ -1098,16 +1099,22 @@ def run_skill_sync(
                 ),
             )
             conn.commit()
-            append_general_run_event(
-                conn,
-                run_id,
-                event_type="failed",
-                status="error",
-                label="执行失败",
-                detail=error_text,
-                payload={"error_stage": "execution"},
-            )
-            conn.commit()
+            if won is not None:
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="failed",
+                    status="error",
+                    label="执行失败",
+                    detail=error_text,
+                    payload={"error_stage": "execution"},
+                )
+                conn.commit()
+            else:
+                logger.info(
+                    "general_run %s already terminal before worker workflow-failed write; "
+                    "skipping redundant 'failed' event", run_id,
+                )
             raise _RecordedRunError(
                 error_text,
                 run_id=run_id,
@@ -1115,16 +1122,19 @@ def run_skill_sync(
             )
 
         # Race note: if chat.py cancelled or timed out this run while we were
-        # executing, status is already cancelled/failed; AND status='running'
-        # lets the terminal marker stand.
-        execute(
+        # executing, status is already cancelled/failed. RETURNING run_id +
+        # AND status='running' lets us detect "did we win the race?" — only
+        # the winner appends the 'completed' event. Otherwise the timeline
+        # would show '已取消' followed by '执行完成' for the same run.
+        won = fetch_one(
             conn,
             """UPDATE general_runs
                SET status = 'success', output = %s, ended_at = %s, duration_ms = %s,
                    agent_trace_json = %s, output_artifacts_json = %s,
                    sandbox_session_id = %s, warnings_json = %s, workflow_trace_json = %s,
                    trace_json = %s, trace_version = %s
-               WHERE run_id = %s AND status = 'running'""",
+               WHERE run_id = %s AND status = 'running'
+               RETURNING run_id""",
             (
                 result.get("output", "")[:32000],
                 ended_at,
@@ -1141,15 +1151,21 @@ def run_skill_sync(
         )
         conn.commit()
 
-        append_general_run_event(
-            conn,
-            run_id,
-            event_type="completed",
-            status="done",
-            label="执行完成",
-            payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
-        )
-        conn.commit()
+        if won is not None:
+            append_general_run_event(
+                conn,
+                run_id,
+                event_type="completed",
+                status="done",
+                label="执行完成",
+                payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
+            )
+            conn.commit()
+        else:
+            logger.info(
+                "general_run %s already terminal before worker success write; "
+                "skipping redundant 'completed' event", run_id,
+            )
 
         return {
             "output": result.get("output", ""),
@@ -1173,13 +1189,14 @@ def run_skill_sync(
                 workflow_trace=getattr(exc, "workflow_trace", None),
                 error_stage="execution",
             )
-            execute(
+            won = fetch_one(
                 conn,
                 """UPDATE general_runs
                    SET status = 'failed', error_text = %s, ended_at = %s, duration_ms = %s,
                        error_stage = %s, agent_trace_json = %s,
                        trace_json = %s, trace_version = %s
-                   WHERE run_id = %s AND status = 'running'""",
+                   WHERE run_id = %s AND status = 'running'
+                   RETURNING run_id""",
                 (error_text, utc_now_iso(), duration_ms, "execution",
                  dumps_json(partial_trace) if partial_trace else None,
                  dumps_json(unified_trace) if unified_trace is not None else None,
@@ -1187,16 +1204,22 @@ def run_skill_sync(
                  run_id),
             )
             conn.commit()
-            append_general_run_event(
-                conn,
-                run_id,
-                event_type="failed",
-                status="error",
-                label="执行失败",
-                detail=error_text,
-                payload={"error_stage": "execution"},
-            )
-            conn.commit()
+            if won is not None:
+                append_general_run_event(
+                    conn,
+                    run_id,
+                    event_type="failed",
+                    status="error",
+                    label="执行失败",
+                    detail=error_text,
+                    payload={"error_stage": "execution"},
+                )
+                conn.commit()
+            else:
+                logger.info(
+                    "general_run %s already terminal before worker exception write; "
+                    "skipping redundant 'failed' event", run_id,
+                )
         except Exception:
             logger.exception("Failed to record sync run failure for %s", run_id)
         setattr(exc, "run_id", run_id)
@@ -3285,9 +3308,10 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             )
 
             # Guard against late completion overwriting chat-layer terminal
-            # state (cancelled / failed from chat.py). AND status='running'
-            # enforces "first writer wins".
-            execute(
+            # state (cancelled / failed from chat.py). AND status='running' +
+            # RETURNING tells us whether we won — the worker's terminal event
+            # only fires when our UPDATE actually transitions the row.
+            won = fetch_one(
                 conn,
                 """UPDATE general_runs
                    SET status = %s, output = %s, ended_at = %s, duration_ms = %s,
@@ -3295,7 +3319,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                        agent_trace_json = %s, output_artifacts_json = %s,
                        sandbox_session_id = %s, warnings_json = %s,
                        workflow_trace_json = %s, trace_json = %s, trace_version = %s
-                   WHERE run_id = %s AND status = 'running'""",
+                   WHERE run_id = %s AND status = 'running'
+                   RETURNING run_id""",
                 (
                     final_status,
                     result.get("output", "")[:32000],
@@ -3314,26 +3339,32 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 ),
             )
             conn.commit()
-            if final_status == "success":
-                append_general_run_event(
-                    conn,
-                    run_id,
-                    event_type="completed",
-                    status="done",
-                    label="执行完成",
-                    payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
-                )
+            if won is not None:
+                if final_status == "success":
+                    append_general_run_event(
+                        conn,
+                        run_id,
+                        event_type="completed",
+                        status="done",
+                        label="执行完成",
+                        payload={"warnings": len(warnings), "artifacts": len(result.get("artifacts", []))},
+                    )
+                else:
+                    append_general_run_event(
+                        conn,
+                        run_id,
+                        event_type="failed",
+                        status="error",
+                        label="执行失败",
+                        detail=str(result.get("error") or "")[:500],
+                        payload={"error_stage": "execution"},
+                    )
+                conn.commit()
             else:
-                append_general_run_event(
-                    conn,
-                    run_id,
-                    event_type="failed",
-                    status="error",
-                    label="执行失败",
-                    detail=str(result.get("error") or "")[:500],
-                    payload={"error_stage": "execution"},
+                logger.info(
+                    "general_run %s already terminal before _run_task happy-path write; "
+                    "skipping redundant terminal event", run_id,
                 )
-            conn.commit()
             return
     except Exception as exc:
         logger.exception("General task %s failed", run_id)
@@ -3346,13 +3377,14 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 error_stage="execution",
             )
             with get_conn() as err_conn:
-                execute(
+                won = fetch_one(
                     err_conn,
                     """UPDATE general_runs
                        SET status = 'failed', error_text = %s, ended_at = %s, error_stage = %s,
                            agent_trace_json = %s, workflow_trace_json = %s,
                            trace_json = %s, trace_version = %s
-                       WHERE run_id = %s AND status = 'running'""",
+                       WHERE run_id = %s AND status = 'running'
+                       RETURNING run_id""",
                     (str(exc)[:500], utc_now_iso(), "execution",
                      dumps_json(partial_trace) if partial_trace else None,
                      dumps_json(getattr(exc, "workflow_trace", None)) if getattr(exc, "workflow_trace", None) is not None else None,
@@ -3361,16 +3393,22 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                      run_id),
                 )
                 err_conn.commit()
-                append_general_run_event(
-                    err_conn,
-                    run_id,
-                    event_type="failed",
-                    status="error",
-                    label="执行失败",
-                    detail=str(exc)[:500],
-                    payload={"error_stage": "execution"},
-                )
-                err_conn.commit()
+                if won is not None:
+                    append_general_run_event(
+                        err_conn,
+                        run_id,
+                        event_type="failed",
+                        status="error",
+                        label="执行失败",
+                        detail=str(exc)[:500],
+                        payload={"error_stage": "execution"},
+                    )
+                    err_conn.commit()
+                else:
+                    logger.info(
+                        "general_run %s already terminal before _run_task exception write; "
+                        "skipping redundant 'failed' event", run_id,
+                    )
         except Exception:
             logger.exception("Failed to mark general task %s as failed in DB", run_id)
 
