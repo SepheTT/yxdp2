@@ -123,3 +123,39 @@
 - 新接口遵循 REST：资源用名词复数 + HTTP 动词，动作用 `POST /resources/{id}/actions/{action}`。
 - 旧接口保持兼容，不做破坏性变更。
 - 信封格式 `{"success", "data", "error"}` 已是项目约定，保持一致即可，不必迁移到裸响应。
+
+### 幂等 UPDATE 要贯穿全链（L-01, from chat-run-liveness review）
+
+**问题**: 实施 chat-run-liveness 时，在 `mark_run_terminal` 里加了 `WHERE status = 'running'` 保证"第一个写入者赢"，但 service 层（`general_task_service.run_skill_sync` / `_run_task`）5 处终态 UPDATE **没有**这个 guard。结果：chat.py 写了 cancelled，worker 线程慢半拍写进来 `SET status = 'success'` 把 cancelled 覆盖了。审计态、UI 残响徽章、刷新行为全部失效。
+
+**规则**:
+- 一个 run 的 status 如果有**多条并发写入路径**（chat.py 取消 + service 层正常完成 + heartbeat 等），所有路径都必须带 `WHERE status = 'running'`（或等价 guard）。单点幂等不够。
+- 写终态的 UPDATE 视为 transition 动作而不是 set-value 动作。
+- 代码 review 时看到一个幂等 helper，立刻问"其它路径写同一列时也是幂等的吗？"
+
+### Transport 断开 ≠ 用户取消（L-02, from chat-run-liveness review）
+
+**问题**: FastAPI `request.is_disconnected()` 会因为 tab 关闭、页面跳转、proxy drop、网络抖动而触发。把这些当"用户 Stop"来标 `cancelled` 会污染审计和 UI。
+
+**规则**:
+- 用户意图（explicit intent）和 transport 事件（implicit event）必须用**不同的信号**区分。前者走独立 endpoint（/cancel）；后者只处理本地资源释放，不写业务态。
+- "连接断了"的正确响应通常是 release server resources，不写状态，让 worker 自然结束 + heartbeat 兜底。
+- 设计时自问：这个事件真的是"用户说停"，还是"网络断了"？两者处理方式必须不同。
+
+### Endpoint scope 要从 request path 推出，不能只靠 user_id（L-03, from chat-run-liveness review）
+
+**问题**: `/chat/runs/{run_id}/cancel` 只检查 `run.user_id == user_id`，导致任何 owned general_run（sandbox、scheduled task）都能从这个 endpoint 被取消。而同一 run_id 在 `/skill-runs/{run_id}/cancel` 已经明确拒绝 general run。两个 endpoint 策略不一致 → 绕过路径。
+
+**规则**:
+- Endpoint scope 必须主动 enforce，不能靠"用户不知道路径就不会调"。
+- URL prefix 暗示 scope（`/chat/...` 只处理 chat 发起的），就必须在 handler 里显式 filter（如 `options_json.chat_session_id is not None`）。
+- 同一资源在多个 endpoint 暴露时，策略必须统一或互斥——不能一个拒绝一个放行。
+
+### Rehydrate 态要覆盖所有终态来源（L-04, from chat-run-liveness review）
+
+**问题**: 前端 ToolInvocationCard 用 `inv.state === "result"` 或 `chatStopped && wasRunningRef` 判 isComplete，但忽略了 `runProgress.status`。页面刷新后 `wasRunningRef` 重置为 false，没有 tool_result 持久化的 cancelled/failed run 就永远转圈。
+
+**规则**:
+- 组件判"完成"时，列出所有可能的终态来源：live SSE event、持久化 message、独立 progress 表。任何一个说完成就算完成。
+- 特别注意 hydrate 路径：从 DB 读回的数据不会走 live event 流，所以依赖 runtime ref 的判定必须补 DB state 分支。
+- "这个判定在首次加载后还成立吗？"是自测 checklist 的固定一项。

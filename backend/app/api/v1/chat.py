@@ -65,6 +65,7 @@ from app.services.chat_service import (
     update_session,
 )
 from app.services.general_run_event_service import list_general_run_events
+from app.services.general_run_lifecycle_service import mark_run_terminal
 from app.schemas.auth import CurrentUser
 
 logger = logging.getLogger(__name__)
@@ -264,7 +265,7 @@ def _list_session_general_runs(
         """
         SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
                srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
-               gr.options_json
+               gr.options_json, gr.last_heartbeat_at
         FROM skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.runner_scope = 'general'
@@ -346,17 +347,19 @@ def _build_session_run_progress_by_tool_call(conn, session: dict) -> dict[str, d
         if run_id not in events_by_run_id:
             events_by_run_id[run_id] = list_general_run_events(conn, run_id)
 
+        heartbeat = run.get("last_heartbeat_at")
         entry = {
             "runId": run_id,
             "status": str(run.get("status") or "running"),
             "events": events_by_run_id[run_id],
+            "last_heartbeat_at": heartbeat.isoformat() if heartbeat else None,
         }
 
         if not tool_call.get("has_result"):
             progress_by_tool_call[tool_call_id] = entry
             continue
 
-        if entry["status"] in {"success", "failed"}:
+        if entry["status"] in {"success", "failed", "cancelled"}:
             seq = int(tool_call.get("seq") or 0)
             latest_terminal = (seq, tool_call, entry)
 
@@ -544,9 +547,21 @@ def _execute_tool_with_persistence(
     This runs in the thread pool executor. Even if the SSE connection drops
     during execution, the result will be saved to chat_messages so it can
     be recovered on page refresh.
+
+    For run_skill tools, wraps execution in a heartbeat thread so the
+    frontend can detect hard crashes (OOM, kill -9, uvicorn reload) where
+    no terminal write ever happens. Non-run_skill tools skip heartbeat
+    (no associated general_runs row).
     """
+    from app.services.general_run_lifecycle_service import run_heartbeat_sync
+
+    run_id = None
+    if tool_name == "run_skill" and isinstance(context, dict):
+        run_id = context.get("_run_id_override")
+
     try:
-        result = executor_fn(args, context=context)
+        with run_heartbeat_sync(run_id or ""):
+            result = executor_fn(args, context=context)
     except Exception as exc:
         result = json.dumps({"error": str(exc)}, ensure_ascii=False)
 
@@ -1316,11 +1331,16 @@ def api_get_session(session_id: str, user_id: str = Depends(get_user_id)):
         run_progress = _build_session_run_progress_by_tool_call(conn, session)
     session_payload = dict(session)
     metrics_raw = session_payload.pop("metrics_json", None)
+    # server_now lets the frontend compute heartbeat age without trusting
+    # the client clock (timezone drift / skew would otherwise mis-fire the
+    # 45s stuck-run alert). ISO 8601 UTC.
+    from datetime import datetime, timezone
     result = {
         **session_payload,
         "messages": ui_msgs,
         "artifactsEnabled": artifacts_on,
         "runProgressByToolCall": run_progress,
+        "server_now": datetime.now(timezone.utc).isoformat(),
     }
     if s.chat_orchestration_v2:
         metrics = None
@@ -1600,8 +1620,9 @@ async def _handle_pinned_skill_turn(
         last_progress_seq = 0
 
         def _run_skill_in_thread():
+            from app.services.general_run_lifecycle_service import run_heartbeat_sync
             try:
-                with get_conn() as conn:
+                with get_conn() as conn, run_heartbeat_sync(run_id_override):
                     _opts = {
                         "_source": "pinned_skill_chat",
                         "chat_session_id": session_id,
@@ -1724,6 +1745,21 @@ async def _handle_pinned_skill_turn(
         logger.exception("pinned skill turn error for session=%s", session_id)
         error_text = f"⚠️ 技能执行失败: {str(exc)[:200]}"
         _persist_error_text(error_text)
+        # Flush any terminal run_progress events the service layer wrote to
+        # general_run_events (status handled by _run_task:3342). Without this
+        # flush, the active SSE connection misses the terminal event and the
+        # client relies on the next polling cycle to notice the failure.
+        # chat.py does NOT write general_runs.status here — that belongs to
+        # the service layer (see §4.2 of the plan).
+        try:
+            with get_conn() as progress_conn:
+                progress_events = list_general_run_events(
+                    progress_conn, run_id_override, after_seq=last_progress_seq,
+                )
+            if progress_events:
+                yield format_run_progress(tool_call_id, run_id_override, progress_events)
+        except Exception:
+            logger.debug("pinned skill error-path progress flush failed for run_id=%s", run_id_override)
         yield format_text_delta(error_text)
         yield format_finish(finish_reason="error")
 
@@ -1959,6 +1995,12 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
         t0 = time.time()
         stream_error = False
         client_disconnected = False
+        # run_skill tools add their run_id here on entry and discard on exit.
+        # The outer finally iterates remaining ids and marks them failed as a
+        # last-resort safety net for paths where the service layer did not get
+        # a chance to write terminal status (e.g. chat.py exception abandons
+        # the stream mid-tool).
+        active_run_ids: set[str] = set()
 
         # Resolve effective model: session override > system_settings > env default
         from app.services.system_settings_service import get_effective_llm_model
@@ -2135,6 +2177,23 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                                 **tool_context,
                                 "_run_id_override": run_id_override,
                             }
+                            active_run_ids.add(run_id_override)
+                            # Announce run_id to the client immediately so a
+                            # Stop click during the brief window before the
+                            # first real progress event still has a target
+                            # for the cancel endpoint. Empty events; the
+                            # frontend's mergeRunProgressByToolCall accepts
+                            # status='running' as the announce payload.
+                            yield format_run_progress(
+                                tc["id"],
+                                run_id_override,
+                                [{
+                                    "seq": 0,
+                                    "event_type": "announce",
+                                    "status": "running",
+                                    "label": "已发起",
+                                }],
+                            )
                         tool_future = asyncio.ensure_future(
                             loop.run_in_executor(
                                 _TOOL_EXECUTOR_POOL,
@@ -2185,13 +2244,52 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
 
                         if client_disconnected:
                             logger.info("Stopping generate() due to client disconnect")
+                            # Transport disconnect != user cancel. This fires
+                            # for tab closes, navigation, proxy drops, any
+                            # broken SSE connection. Marking cancelled here
+                            # would mis-audit these as user Stops and trigger
+                            # the "已取消后返回" badge for innocent refreshes.
+                            #
+                            # User Stop is signaled via the explicit
+                            # POST /chat/runs/{run_id}/cancel endpoint — by
+                            # the time is_disconnected() fires the endpoint
+                            # has already (or will shortly) flip status to
+                            # cancelled; we don't race it here.
+                            #
+                            # We also discard from active_run_ids so the
+                            # outer finally does not mark "failed / stream
+                            # abandoned" on a healthy run whose frontend just
+                            # disconnected. The worker keeps running and
+                            # writes its own terminal status; if the worker
+                            # itself crashes, the heartbeat watchdog catches
+                            # it (plan §2, P1).
+                            if tc["name"] == "run_skill" and run_id_override:
+                                active_run_ids.discard(run_id_override)
                             return
 
                         if timed_out:
-                            # Timeout: send SSE event only, don't persist, end this round
+                            # Timeout: mark run failed, flush SSE terminal events,
+                            # then yield finish("error") so useChat exits streaming.
+                            # Without the finish here, the outer try-end yield at
+                            # :2286 is unreachable (we return below) and the client
+                            # stays stuck in executing state.
+                            if tc["name"] == "run_skill" and run_id_override:
+                                try:
+                                    mark_run_terminal(
+                                        run_id_override,
+                                        "failed",
+                                        error_text="工具执行超时",
+                                    )
+                                except Exception:
+                                    logger.debug(
+                                        "timeout mark_run_terminal failed for run_id=%s",
+                                        run_id_override,
+                                    )
+                                active_run_ids.discard(run_id_override)
                             timeout_result = json.dumps({"error": "工具执行超时"}, ensure_ascii=False)
                             yield format_tool_result(tc["id"], timeout_result)
-                            return  # End streaming — wrapper will persist real result later
+                            yield format_finish(finish_reason="error")
+                            return
 
                         if tc["name"] == "run_skill" and run_id_override:
                             try:
@@ -2215,6 +2313,14 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                                 ensure_ascii=False,
                             )
                             logger.exception("Tool %s execution failed", tc["name"])
+                        finally:
+                            # Tool completed (success or handled exception) — the
+                            # service layer (_run_task) has written terminal status.
+                            # Drop from active set so the outer finally does not
+                            # attempt a redundant mark (WHERE status='running'
+                            # would no-op anyway, but this is clearer).
+                            if tc["name"] == "run_skill" and run_id_override:
+                                active_run_ids.discard(run_id_override)
 
                     yield format_tool_result(tc["id"], result)
                     # tool_result already persisted by executor wrapper — no DB write here
@@ -2268,6 +2374,19 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     })
                 except Exception:
                     logger.debug("Failed to write failed generation metrics")
+        finally:
+            # Safety net: any run still in active_run_ids means the service
+            # layer did not get to write terminal status (e.g. chat.py raised
+            # mid-tool before our per-path mark_run_terminal calls). Strictly
+            # DB-only — do NOT yield SSE here, or we would double-send
+            # format_finish (internal paths already yield their own, and a
+            # duplicate yield on a torn-down connection raises
+            # anyio.ClosedResourceError which would mask the original error).
+            for run_id in list(active_run_ids):
+                try:
+                    mark_run_terminal(run_id, "failed", error_text="stream abandoned")
+                except Exception:
+                    logger.debug("outer finally mark_run_terminal failed for %s", run_id)
 
         # Write successful generation metrics
         if not stream_error and orch_v2:
@@ -2456,6 +2575,63 @@ def _parse_workflow_trace_summary(run: dict) -> list[dict]:
             "duration_ms": step.get("duration_ms"),
         })
     return items
+
+
+@router.post("/runs/{run_id}/cancel")
+def api_cancel_chat_run(
+    run_id: str,
+    conn=Depends(get_db),
+    user_id: str = Depends(get_user_id),
+):
+    """User-initiated Stop: mark a chat skill run as cancelled.
+
+    Scope: this endpoint only cancels runs that were started from chat
+    (i.e. options_json.chat_session_id is set). Non-chat runs — sandbox
+    tests, review pipelines, scheduled jobs — use their own cancel paths
+    (typically POST /skill-runs/{run_id}/cancel, which explicitly rejects
+    general runs).
+
+    Does NOT interrupt the in-flight worker — tools continue running to
+    natural completion. The run's terminal state flips to 'cancelled' so
+    rehydrated sessions and polling see a terminal entry; tool_results
+    that arrive after Stop are tagged as "post-cancel remnants" in the UI
+    (see plan §4.3).
+    """
+    run = fetch_one(
+        conn,
+        "SELECT run_id, user_id, status, options_json FROM general_runs WHERE run_id = %s",
+        (run_id,),
+    )
+    if not run:
+        raise HTTPException(status_code=404, detail="run not found")
+    if run.get("user_id") != user_id:
+        raise HTTPException(status_code=403, detail="无权取消该执行")
+
+    # Scope guard: only chat-initiated runs. Otherwise this endpoint would
+    # expose cancellation of arbitrary user-owned general_runs (sandbox,
+    # scheduled tasks, etc.) which have their own policy.
+    try:
+        options = json.loads(run.get("options_json") or "{}")
+    except (json.JSONDecodeError, TypeError):
+        options = {}
+    if not options.get("chat_session_id"):
+        raise HTTPException(
+            status_code=400,
+            detail="该执行不是由 chat 发起的，请使用对应的取消接口",
+        )
+
+    # Record the cancel intent regardless of terminal state (audit).
+    execute(
+        conn,
+        "UPDATE general_runs SET cancel_requested_at = NOW() "
+        "WHERE run_id = %s AND cancel_requested_at IS NULL",
+        (run_id,),
+    )
+    conn.commit()
+
+    # Idempotent: no-op if already terminal.
+    changed = mark_run_terminal(run_id, "cancelled", error_text="user_stop")
+    return {"ok": True, "run_id": run_id, "changed": changed}
 
 
 @router.get("/sessions/{session_id}/runs")

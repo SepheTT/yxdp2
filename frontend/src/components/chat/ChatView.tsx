@@ -47,6 +47,7 @@ import {
   clearChatMessages,
   uploadChatFiles,
   getChatFileParseStatus,
+  cancelChatRun,
   type ChatModel,
   type ChatSession,
   type SkillItem,
@@ -70,6 +71,7 @@ import {
   parseRunSkillResult,
 } from "@/lib/run-skill-artifacts";
 import {
+  isToolInvocationComplete,
   mergeRunProgressByToolCall,
   pickLatestActiveRunProgress,
   type RunProgressEvent,
@@ -158,6 +160,44 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // Artifact feature flag — from session response (no extra /features fetch)
   const chatArtifactsEnabled = session.artifactsEnabled ?? false;
   const [runProgressByToolCall, setRunProgressByToolCall] = useState<Record<string, RunProgressState>>(initialRunProgressByToolCall);
+  // run_ids that have been flagged as stuck by the heartbeat watchdog
+  // (server_now - last_heartbeat_at > 45s while status is still running).
+  // Frontend-only — we do NOT write this back to the DB.
+  const [stuckRunIds, setStuckRunIds] = useState<Set<string>>(() => new Set());
+  // Pending-cancel state machine. A boolean was insufficient: it could
+  // (a) get cleared before cancel succeeded, and (b) leak across runs
+  // (cancelling whichever run happened to be running when polling tried
+  // again). Track an explicit kind:
+  //   { kind: "none" }                    no Stop pending
+  //   { kind: "any-running" }             Stop fired before any runId known
+  //   { kind: "specific", runId: "..." }  Stop targets a specific run
+  // Cleared on cancel success, on the targeted run reaching terminal state,
+  // or on a fresh submit (so a leftover intent never bleeds into the next run).
+  //
+  // Maintained as both a ref (for stale-closure-free reads inside async
+  // callbacks) AND a state (so changes can drive shouldPoll — without this
+  // mirror, a Stop fired before any progress event arrived would never
+  // start polling and the cancel could never be retried).
+  type PendingCancel =
+    | { kind: "none" }
+    | { kind: "any-running" }
+    | { kind: "specific"; runId: string };
+  const pendingCancelRef = useRef<PendingCancel>({ kind: "none" });
+  const [pendingCancelKind, setPendingCancelKind] = useState<PendingCancel["kind"]>("none");
+  const updatePendingCancel = useCallback((next: PendingCancel) => {
+    pendingCancelRef.current = next;
+    setPendingCancelKind(next.kind);
+  }, []);
+  // A slow cancelChatRun(A) can resolve AFTER the user has submitted run B
+  // and Stop'd it. The naive `.then(() => clear)` would wipe B's intent.
+  // This helper only clears the intent when it still refers to the same
+  // run the cancel call was issued against.
+  const clearPendingCancelIfMatches = useCallback((runId: string) => {
+    const cur = pendingCancelRef.current;
+    if (cur.kind === "specific" && cur.runId === runId) {
+      updatePendingCancel({ kind: "none" });
+    }
+  }, [updatePendingCancel]);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
@@ -343,6 +383,32 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     () => pickLatestActiveRunProgress(runProgressByToolCall),
     [runProgressByToolCall],
   );
+  // currentRunId: derived from runProgressByToolCall. Used by Stop to hit
+  // the cancel endpoint. We pick the first non-terminal entry, since there
+  // should only ever be one in-flight run_skill at a time in chat.
+  const currentRunId = useMemo<string | null>(() => {
+    const running = Object.values(runProgressByToolCall).find(
+      (rp) => rp && rp.status === "running",
+    );
+    return running?.runId ?? null;
+  }, [runProgressByToolCall]);
+  // When a runId first arrives after a Stop-before-runId, promote intent
+  // to "specific" and try cancel. Don't clear the flag until cancel
+  // actually succeeds — a 404 here means the row hasn't been INSERTed
+  // yet, polling will retry.
+  useEffect(() => {
+    const pending = pendingCancelRef.current;
+    if (pending.kind === "any-running" && currentRunId) {
+      const targetRunId = currentRunId;
+      updatePendingCancel({ kind: "specific", runId: targetRunId });
+      cancelChatRun(targetRunId)
+        .then(() => clearPendingCancelIfMatches(targetRunId))
+        .catch((err) => {
+          console.warn("retry cancelChatRun failed (polling will retry)", err);
+          // Intent stays as specific; polling-tick retry handles it.
+        });
+    }
+  }, [currentRunId]);
   const hasPendingRunSkillToolCall = useMemo(() => {
     return messages.some((message) =>
       message.role === "assistant"
@@ -360,8 +426,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     [messages],
   );
 
-  // Coarse boolean: should we poll? Avoids effect re-running on every progress object change.
-  const shouldPoll = !!activeRunProgress || hasPendingRunSkillToolCall;
+  // Coarse boolean: should we poll? Avoids effect re-running on every
+  // progress object change. pendingCancelKind keeps polling alive when a
+  // Stop click landed before any run_progress signal arrived — otherwise
+  // shouldPoll would be false and the polling-tick retry would never run.
+  const shouldPoll = !!activeRunProgress
+    || hasPendingRunSkillToolCall
+    || pendingCancelKind !== "none";
   useEffect(() => {
     if (!shouldPoll) {
       return;
@@ -379,7 +450,81 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         if (cancelled) {
           return;
         }
-        setRunProgressByToolCall(full.runProgressByToolCall ?? {});
+        const progressMap = full.runProgressByToolCall ?? {};
+        setRunProgressByToolCall(progressMap);
+
+        // Pending-cancel retry on each poll tick.
+        //
+        // For a "specific" intent we retry only the originally-targeted runId
+        // — never the run that happens to be running right now. That prevents
+        // a stale intent from cancelling a later run the user did NOT Stop.
+        // If the target run has already reached a terminal state (worker
+        // finished before retry succeeded) the intent is satisfied and gets
+        // cleared. If the target row isn't in the map yet (still pre-INSERT)
+        // we leave the intent alone for the next tick.
+        //
+        // For an "any-running" intent (Stop happened before the runId was
+        // known and the [currentRunId] effect hasn't promoted it yet — rare
+        // race) we capture the first running runId as the target and retry.
+        const pending = pendingCancelRef.current;
+        if (pending.kind === "specific") {
+          const target = Object.values(progressMap).find(
+            (rp) => rp && rp.runId === pending.runId,
+          );
+          if (target) {
+            if (target.status !== "running") {
+              // Already terminal (success/failed/cancelled) — intent satisfied.
+              // Use the matches-helper so a stale "any-running" or different
+              // specific intent doesn't get wiped here.
+              clearPendingCancelIfMatches(pending.runId);
+            } else {
+              const targetRunId = pending.runId;
+              cancelChatRun(targetRunId)
+                .then(() => clearPendingCancelIfMatches(targetRunId))
+                .catch((err) => {
+                  console.warn("polling-retry cancelChatRun failed", err);
+                });
+            }
+          }
+          // target absent → row not yet inserted; wait for next tick.
+        } else if (pending.kind === "any-running") {
+          const target = Object.values(progressMap).find(
+            (rp) => rp && rp.runId && rp.status === "running",
+          );
+          if (target?.runId) {
+            const targetRunId = target.runId;
+            updatePendingCancel({ kind: "specific", runId: targetRunId });
+            cancelChatRun(targetRunId)
+              .then(() => clearPendingCancelIfMatches(targetRunId))
+              .catch((err) => {
+                console.warn("polling-retry cancelChatRun failed", err);
+              });
+          }
+        }
+
+        // Heartbeat watchdog: if a running run has not been beaten in >45s,
+        // flag it locally. We rely on server_now so we don't trust the
+        // client clock (timezone/skew). Absent server_now or
+        // last_heartbeat_at is treated as "no signal available" — safest
+        // default is to leave state as-is rather than fire a false alarm.
+        const serverNowRaw = full.server_now;
+        if (serverNowRaw) {
+          const serverNowMs = Date.parse(serverNowRaw);
+          if (!Number.isNaN(serverNowMs)) {
+            const stuck = new Set<string>();
+            for (const rp of Object.values(progressMap)) {
+              if (!rp || rp.status !== "running" || !rp.last_heartbeat_at) {
+                continue;
+              }
+              const beatMs = Date.parse(rp.last_heartbeat_at);
+              if (Number.isNaN(beatMs)) continue;
+              if (serverNowMs - beatMs > 45_000) {
+                stuck.add(rp.runId);
+              }
+            }
+            setStuckRunIds(stuck);
+          }
+        }
         // Only sync messages from DB when NOT actively streaming and NOT user-stopped.
         // Use statusRef to avoid stale closure values.
         const s = statusRef.current;
@@ -420,6 +565,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       setStreamError(null);
       userStoppedRef.current = false;
+      // Drop any leftover Stop intent — a new submit should NEVER inherit
+      // a pending cancel from a prior run that we couldn't reach in time.
+      updatePendingCancel({ kind: "none" });
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
@@ -721,6 +869,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   </Button>
                 </div>
               )}
+
+              {stuckRunIds.size > 0 && (
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-warning-border bg-warning-bg px-4 py-3 text-sm text-warning-fg">
+                  <span>后端无响应，技能执行可能已中断（超过 45 秒未更新）。请刷新页面或新建对话。</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="border-warning-border bg-white text-warning-fg hover:bg-white"
+                    onClick={() => { window.location.reload(); }}
+                  >
+                    刷新
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -734,8 +896,32 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               onInputChange={handleInputChange}
               onSubmit={wrappedHandleSubmit}
               onKeyDown={handleKeyDown}
-              onStop={() => {
+              onStop={async () => {
                 userStoppedRef.current = true;
+                if (currentRunId) {
+                  // Optimistic: claim this specific run as the cancel target
+                  // FIRST, so a 404 here naturally falls through to retry
+                  // (polling will see the same target.runId and try again).
+                  const targetRunId = currentRunId;
+                  updatePendingCancel({ kind: "specific", runId: targetRunId });
+                  try {
+                    await cancelChatRun(targetRunId);
+                    // Only clear if the intent still refers to OUR runId — a
+                    // slow await for a previous Stop must not wipe a fresher
+                    // Stop the user just made on a different run.
+                    clearPendingCancelIfMatches(targetRunId);
+                  } catch (err) {
+                    console.warn("cancelChatRun failed (will retry)", err);
+                    // Leave specific intent — polling/effect retry covers it.
+                  }
+                } else {
+                  // runId not yet known. Mark as any-running; this also flips
+                  // pendingCancelKind state, which keeps shouldPoll true even
+                  // when no run_progress event has arrived yet — otherwise an
+                  // ultra-early Stop would never start polling and the cancel
+                  // would never be retried.
+                  updatePendingCancel({ kind: "any-running" });
+                }
                 stop();
                 // Clear attached files to prevent accidental empty re-submit
                 setAttachedFiles([]);
@@ -1055,7 +1241,14 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   if (inv.state !== "result" && !chatStopped) {
     wasRunningRef.current = true;
   }
-  const isComplete = inv.state === "result" || (!!chatStopped && wasRunningRef.current);
+  // Keep derivation behind a pure helper so run-progress.test.ts can cover
+  // the refresh-with-terminal-run case without booting a DOM.
+  const isComplete = isToolInvocationComplete({
+    invocationState: inv.state,
+    chatStopped: !!chatStopped,
+    wasRunning: wasRunningRef.current,
+    runProgress,
+  });
   const resultText = useMemo(() => {
     if (!inv.result) return "";
     if (typeof inv.result === "string") return inv.result;
@@ -1096,6 +1289,12 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
   }, [inv.state, inv.toolName, inv.toolCallId, parsedResult, onOpenArtifact, autoOpenedRef, hydratedRef]);
 
   const toolLabel = TOOL_DISPLAY_NAMES[inv.toolName] || inv.toolName;
+  // "Post-cancel remnant" badge: a tool_result that arrived after the
+  // user Stop'd the run. Worker kept executing (we don't interrupt —
+  // see plan §4.3) so the result is technically valid data, but the
+  // run's terminal state is cancelled. We show everything, just tagged.
+  const isPostCancelRemnant = inv.toolName === "run_skill"
+    && runProgress?.status === "cancelled";
 
   // Determine if this is a run_skill result with formatted output
   const isRunSkillFormatted = inv.toolName === "run_skill" && isComplete && !!formattedOutput && !!formattedOutputType;
@@ -1114,6 +1313,15 @@ const ToolInvocationCard = React.memo(function ToolInvocationCard({
             <span className="animate-spin">&#9696;</span>
           )}
           <span className="font-medium text-foreground">{toolLabel}</span>
+          {isPostCancelRemnant ? (
+            <Badge
+              variant="outline"
+              className="text-[10px] h-4 px-1 border-muted-foreground/30 text-muted-foreground"
+              title="该结果在用户取消执行后返回;底层工具继续运行至完成,结果仍被保留"
+            >
+              已取消后返回
+            </Badge>
+          ) : null}
           {isRunSkillStoredHtml || isRunSkillFormatted ? (
             <Badge variant="secondary" className="text-[10px] h-4 px-1">
               {parsedResult?.skill_name}
