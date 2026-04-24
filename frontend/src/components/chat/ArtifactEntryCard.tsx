@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileCode2, FileText, Globe, FileType } from "lucide-react";
+import { Download, FileCode2, FileText, Globe, FileType, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ArtifactMeta } from "@/lib/api";
 import type { ArtifactPanelData } from "./ArtifactPanel";
@@ -13,17 +13,27 @@ type ArtifactEntryCardProps = {
   onDownload?: () => void;
 };
 
-function _iconFor(contentType: ArtifactMeta["content_type"], previewable: boolean) {
+/** SVG detection — explicit content_type OR title ends in .svg (legacy data may
+ *  have content_type="code" from before _VALID_CONTENT_TYPES included "svg"). */
+function _isSvg(meta: ArtifactMeta): boolean {
+  if (meta.content_type === "svg") return true;
+  return typeof meta.title === "string" && meta.title.toLowerCase().endsWith(".svg");
+}
+
+function _iconFor(meta: ArtifactMeta, previewable: boolean) {
   if (!previewable) return FileType;
+  if (_isSvg(meta)) return ImageIcon;
+  const contentType = meta.content_type;
   if (contentType === "markdown") return FileText;
   if (contentType === "html") return Globe;
   if (contentType === "code") return FileCode2;
   return FileType; // text
 }
 
-function _typeLabel(contentType: ArtifactMeta["content_type"], previewable: boolean): string {
+function _typeLabel(meta: ArtifactMeta, previewable: boolean): string {
   if (!previewable) return "File";
-  switch (contentType) {
+  if (_isSvg(meta)) return "SVG";
+  switch (meta.content_type) {
     case "markdown":
       return "Markdown";
     case "html":
@@ -46,25 +56,28 @@ export function ArtifactEntryCard({
   onOpen,
   onDownload,
 }: ArtifactEntryCardProps) {
-  const Icon = _iconFor(meta.content_type, previewable);
+  const Icon = _iconFor(meta, previewable);
+  const isSvg = _isSvg(meta);
 
   function handleClick() {
     if (!previewable || !onOpen) return;
+    const type: ArtifactPanelData["type"] = isSvg
+      ? "svg"
+      : meta.content_type === "html"
+        ? "html"
+        : meta.content_type === "markdown"
+          ? "markdown"
+          : meta.content_type === "text"
+            ? "text"
+            : "code";
     onOpen({
       id: meta.artifact_id,
       artifactId: meta.artifact_id,
       currentVersion: meta.current_version,
       editable: meta.editable,
-      type:
-        meta.content_type === "html"
-          ? "html"
-          : meta.content_type === "markdown"
-            ? "markdown"
-            : meta.content_type === "text"
-              ? "text"
-              : "code",
+      type,
       code: "", // ArtifactPanel will fetch latest content via fetchArtifactContent
-      language: meta.content_type,
+      language: isSvg ? "svg" : meta.content_type,
       title: meta.title,
       interactive: meta.content_type === "html",
     });
@@ -78,7 +91,7 @@ export function ArtifactEntryCard({
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium text-foreground">{meta.title}</div>
         <div className="truncate text-xs text-muted-foreground">
-          {_typeLabel(meta.content_type, previewable)}
+          {_typeLabel(meta, previewable)}
           {subtitle ? ` · ${subtitle}` : ""}
         </div>
       </div>
