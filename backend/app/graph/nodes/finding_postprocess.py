@@ -133,6 +133,9 @@ def sync_finding_surface_with_type(finding: dict[str, Any]) -> None:
     UI can show contradictory signals such as a needs_plan badge with an
     inline `[issue]` conclusion.
     """
+    if finding.get("_suppressed_by_rule_gate") is True or finding.get("suppressed_by_rule_gate") is True:
+        return
+
     finding_type = normalize_finding_type(str(finding.get("finding_type") or "insufficient"))
     finding["finding_type"] = finding_type
     expected_label = _VISIBLE_LABEL_BY_TYPE.get(finding_type)
@@ -249,6 +252,18 @@ def _apply_rule_gate_verdict(finding: dict[str, Any], verdict: RuleGateVerdict) 
         return
     if verdict.action == rule_actions.TAG_INSUFFICIENT_INDICATOR:
         finding["_insufficient_indicator"] = True
+        return
+    if verdict.action == rule_actions.SUPPRESS:
+        finding["verifier_status"] = "suppressed"
+        finding["status"] = "na"
+        finding["suppressed_reason"] = verdict.suppressed_reason or verdict.cause
+        finding["_suppressed_by_rule_gate"] = True
+        finding["suppressed_by_rule_gate"] = True
+        finding["pre_suppress_finding_type"] = finding.get("finding_type")
+        finding["suppressed_original_reasoning_path"] = finding.get("reasoning_path")
+        finding["suppressed_original_conclusion"] = finding.get("conclusion")
+        finding["suppressed_original_recommendation"] = finding.get("recommendation")
+        finding["blocked"] = False
         return
     raise ValueError(f"unsupported rule gate action for finding_postprocess: {verdict.action}")
 
