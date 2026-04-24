@@ -493,7 +493,7 @@ class ReviewWorkflow:
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (review_run_id) DO UPDATE SET
               source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
-              schema_version = EXCLUDED.schema_version
+              schema_version = COALESCE(qc_run.schema_version, EXCLUDED.schema_version)
             """,
             (
                 qc_run_id,

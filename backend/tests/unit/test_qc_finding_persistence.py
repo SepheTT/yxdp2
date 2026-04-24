@@ -91,6 +91,11 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertTrue(any("INSERT INTO qc_finding(" in sql for sql in sqls))
         self.assertTrue(any("INSERT INTO qc_evidence(" in sql for sql in sqls))
         self.assertTrue(any("INSERT INTO qc_finding_targets(" in sql for sql in sqls))
+        qc_run_sql = next(sql for sql in sqls if "INSERT INTO qc_run" in sql)
+        self.assertIn(
+            "schema_version = COALESCE(qc_run.schema_version, EXCLUDED.schema_version)",
+            qc_run_sql,
+        )
 
         qc_finding_call = next(call for call in mock_execute.call_args_list if "INSERT INTO qc_finding(" in str(call.args[1]))
         params = qc_finding_call.args[2]
