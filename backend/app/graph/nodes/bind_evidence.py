@@ -6,6 +6,8 @@ from app.graph.domain_profile import DomainProfile
 from app.graph.evidence_utils import is_valid_evidence_item
 from app.graph.nodes.finding_postprocess import _apply_insufficient_template
 from app.graph.state import GraphState
+from app.qc_verifier import _actions as rule_actions
+from app.qc_verifier.rule_gate import check_evidence_integrity
 from app.tools.bind_evidence import bind_evidence
 
 
@@ -47,39 +49,10 @@ def bind_evidence_node(state: GraphState) -> GraphState:
                     if dp.is_in_domain(quote) is False:
                         ev["_cross_domain"] = True
 
-        if finding.get("finding_type") == "insufficient_info":
-            continue
-
-        # Platform reasoning_units findings: checkpoint IS the rule basis,
-        # KB evidence is supplementary, not a gate. Skip degradation logic.
-        if finding.get("_source_unit"):
-            continue
-
-        if len(evidence) == 0:
-            # Check evidence_spans from structured trigger_conditions
-            trigger = finding.get("trigger_conditions")
-            evidence_spans = []
-            if isinstance(trigger, dict):
-                evidence_spans = trigger.get("evidence_spans") or []
-
-            if evidence_spans:
-                # Has evidence_spans but no retrieval evidence_links —
-                # keep original finding_type, just annotate.
-                finding["reasoning_path"] = (
-                    f"{finding.get('reasoning_path') or ''} "
-                    "检索未命中知识库证据，已按病历内提取的证据段落保留结论。"
-                ).strip()
-            else:
-                # Both evidence_spans AND evidence_links empty → degrade
-                _apply_insufficient_template(finding, "无可验证证据（检索与病历均未命中）", cause="evidence_missing")
-                state.setdefault("warnings", []).append(
-                    {
-                        "node": "bind_evidence",
-                        "message": f"finding {finding.get('finding_id')} has no evidence_spans and no evidence_links — degraded to insufficient",
-                    }
-                )
-            continue
-
+        trigger = finding.get("trigger_conditions")
+        evidence_spans = []
+        if isinstance(trigger, dict):
+            evidence_spans = trigger.get("evidence_spans") or []
         has_kb_evidence = any(
             is_valid_evidence_item(item) and str(item.get("source_scope") or "").lower() == "kb"
             for item in evidence
@@ -95,39 +68,49 @@ def bind_evidence_node(state: GraphState) -> GraphState:
                 and _doc_title_key(str(item.get("doc_title") or ""))
             }
         )
+        kb_scope = str((trace_item or {}).get("kb_scope") or "").lower()
+        kb_candidate_count = int((trace_item or {}).get("kb_candidate_count") or 0)
+        runtime_opts = state.get("runtime_options") or {}
+        verdict = check_evidence_integrity(
+            finding,
+            evidence_spans,
+            evidence,
+            runtime_opts,
+            kb_scope=kb_scope,
+            kb_candidate_count=kb_candidate_count,
+            kb_available_doc_count=kb_available_doc_count,
+            kb_selected_doc_count=kb_selected_doc_count,
+            has_kb_evidence=has_kb_evidence,
+        )
 
-        if not has_kb_evidence:
-            kb_scope = str((trace_item or {}).get("kb_scope") or "").lower()
-            kb_candidate_count = int((trace_item or {}).get("kb_candidate_count") or 0)
-            if kb_scope in {"none", ""} or kb_candidate_count <= 0:
-                runtime_opts = state.get("runtime_options") or {}
-                if runtime_opts.get("strict_mode", True) and not runtime_opts.get("allow_case_only", False):
-                    finding["blocked"] = True
-                    flags["blocked"] = True
-                    continue
-                # Soft degrade: keep flow runnable without hard block
-                finding["reasoning_path"] = (
-                    f"{finding.get('reasoning_path') or ''} 当前运行未检索到可用知识库证据，已按病历证据输出待核验结论。"
-                ).strip()
-                if finding.get("finding_type") in ("reasonable", "ok"):
-                    finding["finding_type"] = "insufficient"
-                finding["risk_level"] = finding.get("risk_level") or "medium"
-                continue
-
+        if verdict.action == rule_actions.SKIP_BINDING:
+            continue
+        if verdict.action == rule_actions.ANNOTATE_HAS_EVIDENCE_SPANS:
+            finding["reasoning_path"] = verdict.reasoning_path
+            continue
+        if verdict.action == rule_actions.APPLY_INSUFFICIENT_TEMPLATE:
+            _apply_insufficient_template(finding, verdict.reason or "信息不足", cause=verdict.cause or "evidence_missing")
+            if verdict.warning:
+                state.setdefault("warnings", []).append(verdict.warning)
+            continue
+        if verdict.action == rule_actions.HARD_BLOCK:
             finding["blocked"] = True
             flags["blocked"] = True
-            state.setdefault("warnings", []).append(
-                {
-                    "node": "bind_evidence",
-                    "message": f"finding {finding.get('finding_id')} missing kb evidence",
-                }
-            )
             continue
-
-        if kb_available_doc_count >= 2 and kb_selected_doc_count < 2:
-            finding["reasoning_path"] = (
-                f"{finding.get('reasoning_path') or ''} 当前指南依据来源偏单一，需补充至少2份不同指南文献后再定性。"
-            ).strip()
+        if verdict.action == rule_actions.HARD_BLOCK_WITH_WARNING:
+            finding["blocked"] = True
+            flags["blocked"] = True
+            if verdict.warning:
+                state.setdefault("warnings", []).append(verdict.warning)
+            continue
+        if verdict.action == rule_actions.SOFT_DEGRADE_NO_KB:
+            finding["reasoning_path"] = verdict.reasoning_path
+            if finding.get("finding_type") in ("reasonable", "ok"):
+                finding["finding_type"] = "insufficient"
+            finding["risk_level"] = finding.get("risk_level") or "medium"
+            continue
+        if verdict.action == rule_actions.SOFT_DEGRADE_SOURCE_SINGLE:
+            finding["reasoning_path"] = verdict.reasoning_path
             if finding.get("finding_type") in ("reasonable", "ok"):
                 finding["finding_type"] = "insufficient"
             if str(finding.get("risk_level") or "").lower() == "low":
