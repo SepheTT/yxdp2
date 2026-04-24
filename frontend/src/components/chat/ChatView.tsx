@@ -109,6 +109,7 @@ function nextBatchId() {
 export interface ChatViewHandle {
   openArtifact: (data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => void;
   closeArtifact: () => void;
+  closeFiles: () => void;
   scrollToToolCall: (toolCallId: string) => void;
 }
 
@@ -126,6 +127,9 @@ interface ChatViewProps {
   readOnlyNotice?: string;
   onRunHistoryOpen?: () => void;
   onArtifactOpen?: () => void;
+  /** Called whenever SessionFilesPanel open-state changes; parent uses it to
+   *  close sibling panels (RunHistoryDrawer) so the two never overlap. */
+  onFilesPanelOpenChange?: (open: boolean) => void;
 }
 
 export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatView({
@@ -142,6 +146,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   readOnlyNotice,
   onRunHistoryOpen,
   onArtifactOpen,
+  onFilesPanelOpenChange,
 }, ref) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -151,7 +156,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   const [referencedFiles, setReferencedFiles] = useState<ReferencedFile[]>([]);
   const [refPickerOpen, setRefPickerOpen] = useState(false);
   const { artifactData, isLargeScreen, isOpen: artifactOpen, openArtifact: _rawOpenArtifact, closeArtifact } = useArtifactPanel();
-  const [filesPanelOpen, setFilesPanelOpen] = useState(false);
+  const [filesPanelOpen, _setFilesPanelOpenRaw] = useState(false);
+  // Wrap setFilesPanelOpen to notify parent (mutex with RunHistoryDrawer)
+  const setFilesPanelOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
+    _setFilesPanelOpenRaw((prev) => {
+      const resolved = typeof next === "function" ? (next as (p: boolean) => boolean)(prev) : next;
+      if (resolved !== prev) onFilesPanelOpenChange?.(resolved);
+      return resolved;
+    });
+  }, [onFilesPanelOpenChange]);
+  const closeFiles = useCallback(() => { setFilesPanelOpen(false); }, [setFilesPanelOpen]);
   // Wrap openArtifact to notify parent (so it can close RunHistoryDrawer)
   const openArtifact = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
     _rawOpenArtifact(data);
@@ -205,6 +219,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   useImperativeHandle(ref, () => ({
     openArtifact,
     closeArtifact,
+    closeFiles,
     scrollToToolCall: (toolCallId: string) => {
       const el = scrollRef.current?.querySelector(`[data-tool-call-id="${toolCallId}"]`);
       if (el) {
@@ -214,7 +229,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         setTimeout(() => el.classList.remove("ring-2", "ring-primary/50"), 2000);
       }
     },
-  }), [openArtifact, closeArtifact]);
+  }), [openArtifact, closeArtifact, closeFiles]);
 
   // Track user-initiated stop to prevent polling from restoring pending tool calls
   const userStoppedRef = useRef(false);

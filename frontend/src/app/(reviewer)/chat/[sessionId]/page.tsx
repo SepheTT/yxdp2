@@ -74,10 +74,16 @@ export default function ChatSessionPage() {
     };
   }, [sessionId]);
 
-  // RunHistoryDrawer handlers — close artifact when opening drawer, vice versa
+  // RunHistoryDrawer handlers — close sibling panels (artifact + files) when opening drawer
   const handleOpenRunHistory = useCallback(() => {
     chatViewRef.current?.closeArtifact();
+    chatViewRef.current?.closeFiles();
     setRunHistoryOpen(true);
+  }, []);
+
+  // Files panel open → close run history drawer (keep the two mutually exclusive)
+  const handleFilesPanelOpenChange = useCallback((open: boolean) => {
+    if (open) setRunHistoryOpen(false);
   }, []);
 
   const handleOpenArtifactFromHistory = useCallback((data: import("@/components/chat/ArtifactPanel").ArtifactPanelData) => {
@@ -136,6 +142,7 @@ export default function ChatSessionPage() {
         onSessionUpdate={handleSessionUpdate}
         onRunHistoryOpen={handleOpenRunHistory}
         onArtifactOpen={() => setRunHistoryOpen(false)}
+        onFilesPanelOpenChange={handleFilesPanelOpenChange}
       />
       <RunHistoryDrawer
         sessionId={sessionId}
