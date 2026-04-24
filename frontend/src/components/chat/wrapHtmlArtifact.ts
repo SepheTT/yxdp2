@@ -114,6 +114,16 @@ body {
   width: max-content;
   min-width: 100%;
 }
+/* Slide decks declare their own 100vw/100vh layout; don't stretch the fit-root
+   to max-content (which would expose horizontal deck layouts like #deck{width:10000vw})
+   and don't run transform-scale on them (which would shrink everything to a thin strip). */
+#artifact-fit-root[data-artifact-mode="slides"] {
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100vh !important;
+  overflow: hidden !important;
+  transform: none !important;
+}
 #artifact-fit-root,
 #artifact-fit-root * {
   box-sizing: border-box;
@@ -234,8 +244,23 @@ const SLIDE_RUNTIME_SCRIPT = `
   var root = document.getElementById('artifact-fit-root') || document.body;
   var raf = null;
 
+  // Slide decks that declare data-artifact-mode="slides" opt out of fit-to-width scaling.
+  // Reason: these layouts use horizontal-stack decks (e.g. #deck{width:10000vw}) whose
+  // naturalWidth would collapse the scale factor to ~0 and shrink the whole page to a
+  // tiny strip. Slides are meant to fill the iframe viewport at 100vw/100vh; let the
+  // page's own CSS handle it and just report a 16:9 height for the parent iframe.
+  var isSlideDeck = !!(root && root.getAttribute && root.getAttribute('data-artifact-mode') === 'slides');
+
   function fitToWidth() {
     if (!root) return { height: document.body.scrollHeight, scale: 1 };
+    if (isSlideDeck) {
+      var vw = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1);
+      // Target 16:9 for a slide deck; floor at 480 so it stays usable on narrow panels.
+      var h = Math.max(Math.round(vw * 9 / 16), 480);
+      document.body.style.height = h + 'px';
+      document.body.style.overflowX = 'hidden';
+      return { height: h, scale: 1 };
+    }
     root.style.transform = 'scale(1)';
     root.style.width = 'max-content';
     var viewportWidth = Math.max(document.documentElement.clientWidth || 0, window.innerWidth || 0, 1);
