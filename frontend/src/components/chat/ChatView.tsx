@@ -164,12 +164,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   // (server_now - last_heartbeat_at > 45s while status is still running).
   // Frontend-only — we do NOT write this back to the DB.
   const [stuckRunIds, setStuckRunIds] = useState<Set<string>>(() => new Set());
-  // If the user clicks Stop before any run_progress event has arrived,
-  // currentRunId is null and the cancel endpoint can't be called. Set this
-  // flag so the next time a run_id appears (via SSE announce or DB poll)
-  // we retry the cancel automatically. Covers the sub-second window
-  // between run_skill dispatch and the row INSERT in general_runs.
-  const pendingCancelRef = useRef(false);
+  // Pending-cancel state machine. A boolean was insufficient: it could
+  // (a) get cleared before cancel succeeded, and (b) leak across runs
+  // (cancelling whichever run happened to be running when polling tried
+  // again). Track an explicit kind:
+  //   { kind: "none" }                    no Stop pending
+  //   { kind: "any-running" }             Stop fired before any runId known
+  //   { kind: "specific", runId: "..." }  Stop targets a specific run
+  // Cleared on cancel success, on the targeted run reaching terminal state,
+  // or on a fresh submit (so a leftover intent never bleeds into the next run).
+  type PendingCancel =
+    | { kind: "none" }
+    | { kind: "any-running" }
+    | { kind: "specific"; runId: string };
+  const pendingCancelRef = useRef<PendingCancel>({ kind: "none" });
   const autoOpenedRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
@@ -364,14 +372,20 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     );
     return running?.runId ?? null;
   }, [runProgressByToolCall]);
-  // Retry cancel if Stop was clicked before currentRunId was known.
-  // Triggers when announce/poll finally surfaces a runId post-Stop.
+  // When a runId first arrives after a Stop-before-runId, promote intent
+  // to "specific" and try cancel. Don't clear the flag until cancel
+  // actually succeeds — a 404 here means the row hasn't been INSERTed
+  // yet, polling will retry.
   useEffect(() => {
-    if (pendingCancelRef.current && currentRunId) {
-      pendingCancelRef.current = false;
-      cancelChatRun(currentRunId).catch((err) => {
-        console.warn("retry cancelChatRun failed", err);
-      });
+    const pending = pendingCancelRef.current;
+    if (pending.kind === "any-running" && currentRunId) {
+      pendingCancelRef.current = { kind: "specific", runId: currentRunId };
+      cancelChatRun(currentRunId)
+        .then(() => { pendingCancelRef.current = { kind: "none" }; })
+        .catch((err) => {
+          console.warn("retry cancelChatRun failed (polling will retry)", err);
+          // Intent stays as specific; polling-tick retry handles it.
+        });
     }
   }, [currentRunId]);
   const hasPendingRunSkillToolCall = useMemo(() => {
@@ -413,25 +427,47 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         const progressMap = full.runProgressByToolCall ?? {};
         setRunProgressByToolCall(progressMap);
 
-        // Pending-cancel retry: a previous Stop click landed before the
-        // general_runs row was inserted, so cancelChatRun returned 404 and
-        // pendingCancelRef stayed true. The useEffect on [currentRunId] won't
-        // fire because the runId string didn't change (announce already set
-        // it). Each polling tick is our retry opportunity — once the row
-        // exists in DB, polling sees it and we retry the cancel call here.
-        if (pendingCancelRef.current) {
+        // Pending-cancel retry on each poll tick.
+        //
+        // For a "specific" intent we retry only the originally-targeted runId
+        // — never the run that happens to be running right now. That prevents
+        // a stale intent from cancelling a later run the user did NOT Stop.
+        // If the target run has already reached a terminal state (worker
+        // finished before retry succeeded) the intent is satisfied and gets
+        // cleared. If the target row isn't in the map yet (still pre-INSERT)
+        // we leave the intent alone for the next tick.
+        //
+        // For an "any-running" intent (Stop happened before the runId was
+        // known and the [currentRunId] effect hasn't promoted it yet — rare
+        // race) we capture the first running runId as the target and retry.
+        const pending = pendingCancelRef.current;
+        if (pending.kind === "specific") {
+          const target = Object.values(progressMap).find(
+            (rp) => rp && rp.runId === pending.runId,
+          );
+          if (target) {
+            if (target.status !== "running") {
+              // Already terminal (success/failed/cancelled) — intent satisfied.
+              pendingCancelRef.current = { kind: "none" };
+            } else {
+              cancelChatRun(pending.runId)
+                .then(() => { pendingCancelRef.current = { kind: "none" }; })
+                .catch((err) => {
+                  console.warn("polling-retry cancelChatRun failed", err);
+                });
+            }
+          }
+          // target absent → row not yet inserted; wait for next tick.
+        } else if (pending.kind === "any-running") {
           const target = Object.values(progressMap).find(
             (rp) => rp && rp.runId && rp.status === "running",
           );
           if (target?.runId) {
             const targetRunId = target.runId;
+            pendingCancelRef.current = { kind: "specific", runId: targetRunId };
             cancelChatRun(targetRunId)
-              .then(() => {
-                pendingCancelRef.current = false;
-              })
+              .then(() => { pendingCancelRef.current = { kind: "none" }; })
               .catch((err) => {
-                // Still 404 — leave the flag, try again next poll. Other
-                // errors (5xx, network) likewise retry.
                 console.warn("polling-retry cancelChatRun failed", err);
               });
           }
@@ -500,6 +536,9 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       setStreamError(null);
       userStoppedRef.current = false;
+      // Drop any leftover Stop intent — a new submit should NEVER inherit
+      // a pending cancel from a prior run that we couldn't reach in time.
+      pendingCancelRef.current = { kind: "none" };
       // allowEmptySubmit: when user attaches files or references but types no text,
       // useChat would silently skip without this option.
       const hasAttachments = attachedFiles.some((f) => f.fileId && !f.error);
@@ -830,22 +869,23 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               onKeyDown={handleKeyDown}
               onStop={async () => {
                 userStoppedRef.current = true;
-                // Fire-and-forget cancel to the backend — this flips the
-                // general_runs.status to 'cancelled' so refreshed/polling
-                // clients see a terminal state. If currentRunId isn't known
-                // yet (very early Stop, before announce/poll), record the
-                // intent so the useEffect below retries when run_id arrives.
                 if (currentRunId) {
+                  // Optimistic: claim this specific run as the cancel target
+                  // FIRST, so a 404 here naturally falls through to retry
+                  // (polling will see the same target.runId and try again).
+                  pendingCancelRef.current = { kind: "specific", runId: currentRunId };
                   try {
                     await cancelChatRun(currentRunId);
+                    pendingCancelRef.current = { kind: "none" };
                   } catch (err) {
-                    console.warn("cancelChatRun failed", err);
-                    // 404 may mean the row hasn't been inserted yet — register
-                    // pending so we retry once it appears.
-                    pendingCancelRef.current = true;
+                    console.warn("cancelChatRun failed (will retry)", err);
+                    // Leave specific intent — polling/effect retry covers it.
                   }
                 } else {
-                  pendingCancelRef.current = true;
+                  // runId not yet known. The useEffect on currentRunId will
+                  // promote this to "specific" the moment announce/poll
+                  // surfaces a runId.
+                  pendingCancelRef.current = { kind: "any-running" };
                 }
                 stop();
                 // Clear attached files to prevent accidental empty re-submit
