@@ -413,6 +413,30 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
         const progressMap = full.runProgressByToolCall ?? {};
         setRunProgressByToolCall(progressMap);
 
+        // Pending-cancel retry: a previous Stop click landed before the
+        // general_runs row was inserted, so cancelChatRun returned 404 and
+        // pendingCancelRef stayed true. The useEffect on [currentRunId] won't
+        // fire because the runId string didn't change (announce already set
+        // it). Each polling tick is our retry opportunity — once the row
+        // exists in DB, polling sees it and we retry the cancel call here.
+        if (pendingCancelRef.current) {
+          const target = Object.values(progressMap).find(
+            (rp) => rp && rp.runId && rp.status === "running",
+          );
+          if (target?.runId) {
+            const targetRunId = target.runId;
+            cancelChatRun(targetRunId)
+              .then(() => {
+                pendingCancelRef.current = false;
+              })
+              .catch((err) => {
+                // Still 404 — leave the flag, try again next poll. Other
+                // errors (5xx, network) likewise retry.
+                console.warn("polling-retry cancelChatRun failed", err);
+              });
+          }
+        }
+
         // Heartbeat watchdog: if a running run has not been beaten in >45s,
         // flag it locally. We rely on server_now so we don't trust the
         // client clock (timezone/skew). Absent server_now or
