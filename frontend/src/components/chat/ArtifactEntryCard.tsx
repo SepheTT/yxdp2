@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileCode2, FileText, Globe, FileType, Image as ImageIcon } from "lucide-react";
+import { Download, Eye, FileCode2, FileText, Globe, FileType, Image as ImageIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ArtifactMeta } from "@/lib/api";
 import type { ArtifactPanelData } from "./ArtifactPanel";
@@ -98,9 +98,11 @@ export function ArtifactEntryCard({
     </div>
   );
 
+  const canPreview = previewable && !!onOpen;
+
   return (
     <div className="group flex items-center gap-2 rounded-[12px] border border-border bg-white px-3 py-2.5">
-      {previewable && onOpen ? (
+      {canPreview ? (
         <button
           type="button"
           onClick={handleClick}
@@ -111,6 +113,19 @@ export function ArtifactEntryCard({
       ) : (
         body
       )}
+      {canPreview ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="h-8 w-8 shrink-0 p-0 text-muted-foreground hover:text-foreground"
+          onClick={handleClick}
+          aria-label="预览 artifact"
+          title="预览"
+        >
+          <Eye className="h-4 w-4" />
+        </Button>
+      ) : null}
       {onDownload ? (
         <Button
           type="button"
