@@ -57,11 +57,14 @@ def _format_size_label(size_bytes: int) -> str:
 
 
 def build_skill_output_summary(*, artifact_type: str, size_bytes: int) -> str:
-    type_label = "HTML" if artifact_type == "html" else artifact_type.upper()
+    type_label = {
+        "html": "HTML",
+        "svg": "SVG",
+    }.get(artifact_type, artifact_type.upper())
     size_label = _format_size_label(size_bytes)
     return (
         f"[技能已成功生成 {type_label} 产物（约 {size_label}），产物已直接展示给用户。"
-        "请在下一条消息中简要说明已完成，不要重复调用同一技能，也不要尝试输出产物内容——"
+        "请在下一条消息中简要说明已完成,不要重复调用同一技能,也不要尝试输出产物内容——"
         "UI 已经显示，重复调用只会浪费资源。]"
     )
 
@@ -85,9 +88,16 @@ def _filter_response_artifacts(
     return filtered
 
 
-def select_existing_html_artifact(
+_STORED_ARTIFACT_CONFIGS: tuple[dict[str, Any], ...] = (
+    {"exts": (".html", ".htm"), "kind": "stored_html", "artifact_type": "html"},
+    {"exts": (".svg",),           "kind": "stored_svg",  "artifact_type": "svg"},
+)
+
+
+def _select_stored_artifact(
     skill_name: str,
     run_result: dict[str, Any],
+    config: dict[str, Any],
 ) -> Optional[dict[str, Any]]:
     run_id = str(run_result.get("run_id") or "")
     if not run_id:
@@ -95,16 +105,22 @@ def select_existing_html_artifact(
 
     for art in (run_result.get("artifacts") or []):
         rel_path = str(art.get("path") or art.get("name") or "").strip()
-        if not rel_path or not rel_path.lower().endswith(".html"):
+        if not rel_path:
+            continue
+        lower = rel_path.lower()
+        if not any(lower.endswith(ext) for ext in config["exts"]):
             continue
         file_path = _artifact_path(run_id, rel_path)
         if file_path is None or not file_path.is_file():
             continue
         size_bytes = int(art.get("size_bytes") or file_path.stat().st_size or 0)
-        summary = build_skill_output_summary(artifact_type="html", size_bytes=size_bytes)
+        summary = build_skill_output_summary(
+            artifact_type=config["artifact_type"],
+            size_bytes=size_bytes,
+        )
         return {
-            "kind": "stored_html",
-            "artifact_type": "html",
+            "kind": config["kind"],
+            "artifact_type": config["artifact_type"],
             "title": f"{skill_name} 输出",
             "run_id": run_id,
             "filename": rel_path,
@@ -113,6 +129,20 @@ def select_existing_html_artifact(
             "source": "artifact_file",
         }
     return None
+
+
+def select_existing_html_artifact(
+    skill_name: str,
+    run_result: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    return _select_stored_artifact(skill_name, run_result, _STORED_ARTIFACT_CONFIGS[0])
+
+
+def select_existing_svg_artifact(
+    skill_name: str,
+    run_result: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    return _select_stored_artifact(skill_name, run_result, _STORED_ARTIFACT_CONFIGS[1])
 
 
 def persist_stdout_html_artifact(run_id: str, html_text: str, *, title: str) -> dict[str, Any]:
@@ -138,6 +168,8 @@ def _guess_run_file_content_type(rel_path: str) -> str:
     lower = rel_path.lower()
     if lower.endswith(".html") or lower.endswith(".htm"):
         return "html"
+    if lower.endswith(".svg"):
+        return "svg"
     if lower.endswith(".md") or lower.endswith(".markdown"):
         return "markdown"
     if lower.endswith(".txt"):
@@ -231,9 +263,9 @@ def bridge_run_artifacts_to_session(
 
     # 1) file-type artifacts (artifact_file / stdout_html / artifacts[])
     inline = tool_result_payload.get("inline_artifact")
-    if isinstance(inline, dict) and inline.get("kind") == "stored_html":
+    if isinstance(inline, dict) and inline.get("kind") in ("stored_html", "stored_svg"):
         _persist(
-            content_type="html",
+            content_type=str(inline.get("artifact_type") or "html"),
             title=str(inline.get("title") or f"{skill_name} 输出"),
             path=str(inline.get("filename") or "_chat_output.html"),
             size_bytes=(int(inline["size_bytes"]) if isinstance(inline.get("size_bytes"), (int, float)) else None),
@@ -260,7 +292,7 @@ def bridge_run_artifacts_to_session(
     # When an HTML/Markdown stored_html/file artifact is already persisted above,
     # avoid double-indexing the same content as __output__.
     has_file_artifact = bool(
-        (isinstance(inline, dict) and inline.get("kind") == "stored_html")
+        (isinstance(inline, dict) and inline.get("kind") in ("stored_html", "stored_svg"))
         or (tool_result_payload.get("artifacts") or [])
     )
     if (
@@ -312,6 +344,8 @@ def build_skill_tool_result(
     original_output_format = _detect_output_format(output)
 
     inline_artifact = select_existing_html_artifact(skill_name, run_result)
+    if inline_artifact is None:
+        inline_artifact = select_existing_svg_artifact(skill_name, run_result)
     if inline_artifact is None and original_output_format == "html" and len(output) > html_threshold_chars and run_id:
         try:
             inline_artifact = persist_stdout_html_artifact(

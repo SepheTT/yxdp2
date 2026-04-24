@@ -2846,8 +2846,8 @@ export type ApiChatMessage = {
 };
 
 export type ChatInlineArtifact = {
-  kind: "stored_html";
-  artifact_type: "html";
+  kind: "stored_html" | "stored_svg";
+  artifact_type: "html" | "svg";
   title: string;
   run_id: string;
   filename: string;

@@ -21,7 +21,7 @@ export type RunSkillResultPayload = {
 
 export type RunSkillPanelData = {
   id: string;
-  type: "html" | "markdown";
+  type: "html" | "markdown" | "svg";
   code: string;
   language: string;
   title?: string;
@@ -60,6 +60,15 @@ export function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifac
     && typeof candidate.filename === "string";
 }
 
+export function isStoredSvgArtifact(value: unknown): value is ChatInlineArtifact {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<ChatInlineArtifact>;
+  return candidate.kind === "stored_svg"
+    && candidate.artifact_type === "svg"
+    && typeof candidate.run_id === "string"
+    && typeof candidate.filename === "string";
+}
+
 function _firstMeta(parsedResult: RunSkillResultPayload | null): ArtifactMeta | null {
   if (!parsedResult || !parsedResult.artifact_metas) return null;
   return parsedResult.artifact_metas[0] || null;
@@ -80,6 +89,24 @@ export function buildRunSkillPanelData(
       language: "html",
       title: parsedResult.inline_artifact.title || parsedResult.skill_name || "技能输出",
       interactive: true,
+      artifactId: meta?.artifact_id,
+      currentVersion: meta?.current_version,
+      editable: meta?.editable,
+      storedArtifact: {
+        runId: parsedResult.inline_artifact.run_id,
+        filename: parsedResult.inline_artifact.filename,
+        summary: parsedResult.inline_artifact.summary,
+      },
+    };
+  }
+
+  if (isStoredSvgArtifact(parsedResult.inline_artifact)) {
+    return {
+      id: `skill-${toolCallId}`,
+      type: "svg",
+      code: "",
+      language: "svg",
+      title: parsedResult.inline_artifact.title || parsedResult.skill_name || "技能输出",
       artifactId: meta?.artifact_id,
       currentVersion: meta?.current_version,
       editable: meta?.editable,

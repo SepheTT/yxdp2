@@ -75,7 +75,7 @@ const PANEL_MAX_CHARS = 200_000;
 export type ArtifactPanelData = {
   id: string;
   /** v5: "text" added to the union — previewed as plain <pre>, not CodeArtifact */
-  type: "code" | "html" | "markdown" | "text";
+  type: "code" | "html" | "markdown" | "text" | "svg";
   code: string;
   language: string;
   title?: string;
@@ -250,9 +250,9 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     }
   }, [baseVersion, data.artifactId, editedContent, isPersistedArtifact, usePlateEdit]);
 
-  // Load stored HTML artifact
+  // Load stored HTML or SVG artifact
   useEffect(() => {
-    if (!data.storedArtifact || data.type !== "html" || isPersistedArtifact) {
+    if (!data.storedArtifact || (data.type !== "html" && data.type !== "svg") || isPersistedArtifact) {
       setIsStoredLoading(false);
       return;
     }
@@ -309,7 +309,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
 
   // Download original version (sourceContent)
   const handleDownloadOriginal = useCallback(async () => {
-    const extMap: Record<string, string> = { html: "html", markdown: "md" };
+    const extMap: Record<string, string> = { html: "html", markdown: "md", svg: "svg" };
     const ext = extMap[data.type] || data.language || "txt";
     const filename = data.title
       ? `${data.title}.${ext}`
@@ -334,7 +334,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
     const content = (usePlateEdit && plateApiRef.current)
       ? plateApiRef.current.serializeToMarkdown()
       : editedContent;
-    const extMap: Record<string, string> = { html: "html", markdown: "md" };
+    const extMap: Record<string, string> = { html: "html", markdown: "md", svg: "svg" };
     const ext = extMap[data.type] || data.language || "txt";
     const filename = data.title
       ? `${data.title} (已编辑).${ext}`
@@ -375,6 +375,7 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
   const rawExt =
     data.type === "html" ? "html"
     : data.type === "markdown" ? "md"
+    : data.type === "svg" ? "svg"
     : data.type === "text" ? "txt"
     : (data.language || "txt");
 
@@ -554,6 +555,15 @@ export function ArtifactPanel({ data, onClose }: ArtifactPanelProps) {
             style={{ minHeight: "400px", height: data.interactive ? `${panelHeight}px` : "100%" }}
             sandbox={data.interactive ? "allow-scripts" : ""}
             title={data.interactive ? "Artifact Preview" : "HTML Preview"}
+          />
+        ) : data.type === "svg" ? (
+          <iframe
+            key={displayCode.length}
+            srcDoc={`<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline';"><style>html,body{margin:0;padding:0;height:100%;display:flex;align-items:center;justify-content:center;background:transparent;overflow:auto}svg{max-width:100%;max-height:100%;width:auto;height:auto;display:block}</style></head><body>${displayCode}</body></html>`}
+            className="w-full border-0 bg-card flex-1"
+            style={{ minHeight: "400px", height: "100%" }}
+            sandbox=""
+            title="SVG Preview"
           />
         ) : data.type === "markdown" ? (
           usePlateEdit && isEditing ? (
