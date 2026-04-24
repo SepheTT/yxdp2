@@ -76,7 +76,7 @@ class ArtifactValidationError(Exception):
 
 # ─── Content-type helpers ───────────────────────────────────────────
 
-_VALID_CONTENT_TYPES = {"markdown", "html", "code", "text"}
+_VALID_CONTENT_TYPES = {"markdown", "html", "code", "text", "svg"}
 
 
 def normalize_content_type(value: Optional[str]) -> str:
@@ -96,7 +96,7 @@ def derive_artifact_capabilities(
     if not source_path or source_path == OUTPUT_PSEUDO_PATH:
         return True, True
 
-    if normalized in {"html", "markdown", "text"}:
+    if normalized in {"html", "markdown", "text", "svg"}:
         return True, True
 
     suffix = Path(source_path).suffix.lower()

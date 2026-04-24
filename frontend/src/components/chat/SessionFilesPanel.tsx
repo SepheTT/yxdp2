@@ -101,6 +101,11 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
   const handleOpenArtifact = useCallback(
     async (meta: ArtifactMeta) => {
       if (!onOpenArtifact) return;
+      // SVG detection: explicit content_type OR title ends in .svg (legacy rows
+      // from before _VALID_CONTENT_TYPES included "svg" got persisted as "code").
+      const isSvg =
+        meta.content_type === "svg" ||
+        (typeof meta.title === "string" && meta.title.toLowerCase().endsWith(".svg"));
       try {
         const content = await fetchArtifactContent(meta.artifact_id);
         onOpenArtifact({
@@ -108,8 +113,9 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
           artifactId: meta.artifact_id,
           currentVersion: content.version_number,
           editable: meta.editable,
-          type:
-            meta.content_type === "html"
+          type: isSvg
+            ? "svg"
+            : meta.content_type === "html"
               ? "html"
               : meta.content_type === "markdown"
                 ? "markdown"
@@ -117,7 +123,7 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
                   ? "text"
                   : "code",
           code: content.content_text,
-          language: meta.content_type,
+          language: isSvg ? "svg" : meta.content_type,
           title: meta.title,
         });
       } catch (err) {

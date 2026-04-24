@@ -2790,7 +2790,7 @@ export async function getFeatureFlagsServerSide(): Promise<FeatureFlags> {
 
 // ─── Chat ────────────────────────────────────────────────────────────
 
-export type ArtifactContentType = "markdown" | "html" | "code" | "text";
+export type ArtifactContentType = "markdown" | "html" | "code" | "text" | "svg";
 
 export type ArtifactSourceType = "ai_generated" | "job_run";
 
