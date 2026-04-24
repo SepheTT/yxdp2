@@ -46,6 +46,7 @@ class GraphState(TypedDict, total=False):
     skill_authoring_bundle: dict[str, dict[str, Any]]
     document_sections_bundle: dict[str, dict[str, Any]]
     qc_verifier_context: dict[str, Any]
+    catalog_shadow: dict[str, Any]
     rule_citation_registry_bundle: dict[str, dict[str, list[dict[str, Any]]]]
     domain_profile_bundle: dict[str, dict[str, Any]]
     resolved_rule_assets: list[dict[str, Any]]

@@ -1,0 +1,81 @@
+version: chart_subtypes_v1
+subtypes:
+  - code: pathology_report
+    title_patterns:
+      - "病理"
+      - "patholog"
+    field_patterns:
+      - "病理诊断"
+      - "镜下所见"
+    specificity_rank: 90
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    notes: "Migrated from P1-A3 classifier."
+  - code: ecg_report
+    title_patterns:
+      - "心电"
+      - "十二导联"
+      - "动态心电"
+      - "(?<![A-Za-z])ecg(?![A-Za-z])"
+      - "(?<![A-Za-z])ekg(?![A-Za-z])"
+      - "holter"
+    field_patterns:
+      - "心电"
+      - "十二导联"
+      - "动态心电"
+      - "(?<![A-Za-z])ecg(?![A-Za-z])"
+      - "(?<![A-Za-z])ekg(?![A-Za-z])"
+      - "holter"
+    specificity_rank: 80
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    notes: "Migrated from P1-A3 classifier."
+  - code: imaging_report
+    title_patterns:
+      - "(?<![A-Za-z])ct(?![A-Za-z])"
+      - "(?<![A-Za-z])mri?(?![A-Za-z])"
+      - "X\\s*线|X\\s*光"
+      - "超声|B\\s*超|彩超"
+      - "影像|放射|胸片|平扫|增强扫描"
+      - "胃镜|肠镜|内镜|支气管镜"
+    field_patterns:
+      - "(?<![A-Za-z])ct(?![A-Za-z])"
+      - "(?<![A-Za-z])mri?(?![A-Za-z])"
+      - "X\\s*线|X\\s*光"
+      - "超声|B\\s*超|彩超"
+      - "影像|放射|胸片|平扫|增强扫描"
+      - "胃镜|肠镜|内镜|支气管镜"
+    specificity_rank: 70
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    notes: "Migrated from P1-A3 classifier."
+  - code: lab_report
+    title_patterns:
+      - "血常规|尿常规|便常规|粪便常规"
+      - "化验|检验结果|laboratory|(?<![A-Za-z])lab(?![A-Za-z])"
+      - "血生化|生化|肝功能|肾功能|凝血|电解质"
+      - "白细胞|血红蛋白|血小板|尿蛋白|亚硝酸盐"
+      - "(?<![A-Za-z])wbc(?![A-Za-z])|(?<![A-Za-z])hb(?![A-Za-z])|(?<![A-Za-z])plt(?![A-Za-z])"
+      - "(?<![A-Za-z])crp(?![A-Za-z])|(?<![A-Za-z])pct(?![A-Za-z])|D-?二聚体"
+    field_patterns:
+      - "血常规|尿常规|便常规|粪便常规"
+      - "化验|检验结果|laboratory|(?<![A-Za-z])lab(?![A-Za-z])"
+      - "血生化|生化|肝功能|肾功能|凝血|电解质"
+      - "白细胞|血红蛋白|血小板|尿蛋白|亚硝酸盐"
+      - "(?<![A-Za-z])wbc(?![A-Za-z])|(?<![A-Za-z])hb(?![A-Za-z])|(?<![A-Za-z])plt(?![A-Za-z])"
+      - "(?<![A-Za-z])crp(?![A-Za-z])|(?<![A-Za-z])pct(?![A-Za-z])|D-?二聚体"
+    specificity_rank: 60
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    notes: "Migrated from P1-A3 classifier."
+  - code: microbiology_report
+    title_patterns:
+      - "微生物|培养|药敏"
+      - "microbiolog|culture|susceptibility"
+    field_patterns:
+      - "微生物|培养|药敏"
+      - "microbiolog|culture|susceptibility"
+    specificity_rank: 65
+    is_active: false
+    clinical_reviewer: "pending"
+    notes: "Foundation vocabulary entry kept inactive in Phase C v1."

@@ -3,6 +3,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from app.chart_parser.subtype_router import route_chart_document_subtype
+from app.core.config import get_settings
+
 CLASSIFIER_VERSION = "v1"
 
 _TITLE_FIELDS = ("normalized_title", "document_title", "title")
@@ -116,6 +119,9 @@ def classify_chart_document_subtype(document: dict[str, Any]) -> dict[str, Any]:
     ``subtype_hint`` is intentionally ignored because fixtures use it as
     ground truth for assertions, not as classifier input.
     """
+    if get_settings().chart_qc_new_catalog:
+        return route_chart_document_subtype(document)
+
     title, title_field = _title_value(document)
     if not title:
         return _unknown_payload(reason="missing_title_fields", title_field=None)

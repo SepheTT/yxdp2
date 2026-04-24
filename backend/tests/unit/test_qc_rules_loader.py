@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.qc_rules import loader
+
+
+def _rule_yaml(
+    *,
+    rule_code: str = "ER-TEMP",
+    qc_type: str = "form_qc",
+    is_active: bool = True,
+    clinical_reviewer: str = "legacy_p1_a3",
+    extra: str = "",
+) -> str:
+    return f"""
+version: chart_qc_rules_v1
+rules:
+  - rule_code: {rule_code}
+    qc_type: {qc_type}
+    rule_name: temp
+    rule_summary: temp
+    severity: minor
+    applicability:
+      scope: listed_subtypes
+      subtypes: [pathology_report]
+      unknown_behavior: na
+    is_active: {str(is_active).lower()}
+    clinical_reviewer: "{clinical_reviewer}"
+{extra}
+"""
+
+
+class TestQcRulesLoader(unittest.TestCase):
+    def test_valid_seed_catalog_loads(self) -> None:
+        catalog = loader.load_active_catalog(include_inactive=True)
+
+        self.assertEqual(catalog["version"], "chart_qc_rules_v1")
+        self.assertRegex(catalog["catalog_hash"], r"^[0-9a-f]{16}$")
+        self.assertGreaterEqual(len(catalog["active_rules"]), 1)
+        self.assertGreaterEqual(len(catalog["inactive_rules"]), 1)
+
+    def test_active_only_vs_include_inactive(self) -> None:
+        active_only = loader.load_active_catalog(include_inactive=False)
+        with_inactive = loader.load_active_catalog(include_inactive=True)
+
+        self.assertEqual(active_only["inactive_rules"], [])
+        self.assertGreater(len(with_inactive["inactive_rules"]), 0)
+
+    def test_catalog_paths_are_package_anchored_and_sorted(self) -> None:
+        paths = loader._catalog_paths()  # noqa: SLF001
+
+        self.assertEqual(paths, sorted(paths, key=lambda path: path.name))
+        self.assertEqual(paths[0].parent, Path(loader.__file__).parent / "catalog")
+
+    def test_catalog_hash_is_deterministic_and_changes_with_file_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "a.yaml"
+            path.write_text(_rule_yaml(), encoding="utf-8")
+            first = loader._compute_catalog_hash([path])  # noqa: SLF001
+            self.assertEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
+            path.write_text(_rule_yaml(rule_code="ER-TEMP-2"), encoding="utf-8")
+            self.assertNotEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
+
+    def test_na_is_suppressed_without_reason_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(extra="    na_is_suppressed: true\n"),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_invalid_qc_type_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(qc_type="cross"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_duplicate_active_rule_code_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(rule_code="ER-DUP"), encoding="utf-8")
+            (root / "b.yaml").write_text(_rule_yaml(rule_code="ER-DUP"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_active_pending_reviewer_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(is_active=True, clinical_reviewer="pending"),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_augment_skill_bundle_is_pure_and_uses_catalog_rules(self) -> None:
+        original = {"rules": [{"rule_id": "legacy"}], "name": "chart"}
+        catalog = {"version": "v", "catalog_hash": "h", "active_rules": [{"rule_code": "ER-A"}], "inactive_rules": []}
+
+        augmented = loader.augment_skill_bundle(original, catalog)
+
+        self.assertEqual(original, {"rules": [{"rule_id": "legacy"}], "name": "chart"})
+        self.assertEqual(augmented["rules"], [{"rule_id": "legacy"}])
+        self.assertEqual(augmented["catalog_rules"], [{"rule_code": "ER-A"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
+

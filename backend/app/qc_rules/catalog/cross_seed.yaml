@@ -1,0 +1,30 @@
+version: chart_qc_rules_v1
+rules:
+  - rule_code: ER-CROSS-SEED
+    qc_type: cross_document_qc
+    rule_name: 跨文书规则种子
+    rule_summary: 验证跨文书规则 schema 可承载 required_documents
+    severity: minor
+    applicability:
+      scope: listed_subtypes
+      subtypes: [pathology_report]
+      unknown_behavior: na
+    bundle_type: document_pair
+    required_documents: [pathology_report, lab_report]
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    shadow_only_reason: "Schema seed; Phase C v1 does not run live cross-document evaluation."
+  - rule_code: ER-CROSS-INACTIVE-SEED
+    qc_type: cross_document_qc
+    rule_name: 跨文书 inactive 种子
+    rule_summary: 验证 inactive cross-document rule loading
+    severity: minor
+    applicability:
+      scope: listed_subtypes
+      subtypes: [ecg_report]
+      unknown_behavior: na
+    bundle_type: document_pair
+    required_documents: [ecg_report, lab_report]
+    is_active: false
+    clinical_reviewer: "pending"
+    shadow_only_reason: "Loader branch coverage seed."

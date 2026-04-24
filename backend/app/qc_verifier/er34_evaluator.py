@@ -43,4 +43,31 @@ def evaluate_chart_qc_rule_gate_v2(
             warning=_warning_payload(finding, "er34_subtype_unknown_report"),
         )
 
+    return evaluate_er34_with_subtype(
+        finding,
+        subtype,
+        enabled=enabled,
+        context=qc_verifier_context,
+    )
+
+
+def evaluate_er34_with_subtype(
+    finding: dict[str, Any],
+    subtype: str | None,
+    *,
+    enabled: bool = True,
+    context: dict[str, Any] | None = None,
+) -> RuleGateVerdict:
+    """Evaluate ER-34 when the caller already resolved the document subtype.
+
+    The shadow catalog path may synthesize a finding-shaped payload from a
+    chart document when no real candidate finding exists. ``context`` is kept
+    for future pure helper inputs and intentionally does not trigger subtype
+    lookup here.
+    """
+    _ = context
+    if not enabled:
+        return RuleGateVerdict(action=actions.PASS_THROUGH)
+    if not is_er34_finding(finding):
+        return RuleGateVerdict(action=actions.PASS_THROUGH)
     return check_er34_hard_gate(finding, subtype)

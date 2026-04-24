@@ -1,0 +1,29 @@
+version: chart_qc_rules_v1
+rules:
+  - rule_code: ER-34
+    qc_type: form_qc
+    rule_name: 病理诊断报告单完整性
+    rule_summary: 病理号、标本、镜下所见、病理诊断、病理医师签名五要素齐备
+    severity: major
+    applicability:
+      scope: listed_subtypes
+      subtypes: [pathology_report]
+      unknown_behavior: na
+    na_is_suppressed: true
+    na_suppressed_reason: er34_subtype_not_applicable
+    is_active: false
+    clinical_reviewer: "pending"
+    shadow_only_reason: "Phase C seed for loader and shadow hard-gate wiring."
+  - rule_code: ER-PATHOLOGY-SIGNOFF-SEED
+    qc_type: form_qc
+    rule_name: 病理报告签名种子规则
+    rule_summary: 病理报告应具备医师签名字段
+    severity: minor
+    applicability:
+      scope: listed_subtypes
+      subtypes: [pathology_report]
+      unknown_behavior: na
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    shadow_only_reason: "Schema seed; Phase C v1 leaves catalog_rules inert."
+

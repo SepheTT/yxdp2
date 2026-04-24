@@ -66,4 +66,6 @@ app = [
   "chart_platform/presets/sections/*.json",
   "chart_platform/presets/facts_contracts/*/*.json",
   "chart_platform/presets/report_templates/*.json",
+  "chart_parser/vocab/*.yaml",
+  "qc_rules/catalog/*.yaml",
 ]
