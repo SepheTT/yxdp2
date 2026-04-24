@@ -4,8 +4,10 @@ import logging
 import re
 from typing import Any
 
+from app.core.config import get_settings
 from app.core.database import fetch_one, loads_json
 from app.graph.state import GraphState
+from app.qc_rules.loader import augment_skill_bundle, load_active_catalog
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
@@ -590,6 +592,13 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                         "row_source": row_source,
                     }
                 )
+
+    if get_settings().chart_qc_new_catalog:
+        catalog = load_active_catalog(include_inactive=False)
+        for review_type, dsl in list(skill_dsl_bundle.items()):
+            meta = skill_meta_bundle.get(review_type) or {}
+            if meta.get("capability_type") == "chart_qc":
+                skill_dsl_bundle[review_type] = augment_skill_bundle(dsl, catalog)
 
     # Build domain profiles for cross-disease filtering
     from app.graph.domain_profile import build_domain_profile

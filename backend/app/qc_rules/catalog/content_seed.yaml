@@ -1,0 +1,27 @@
+version: chart_qc_rules_v1
+rules:
+  - rule_code: ER-CONTENT-SEED
+    qc_type: content_qc
+    rule_name: 内容规则种子
+    rule_summary: 验证内容类规则 schema 可承载 subtype applicability
+    severity: minor
+    applicability:
+      scope: listed_subtypes
+      subtypes: [lab_report]
+      unknown_behavior: na
+    is_active: true
+    clinical_reviewer: "legacy_p1_a3"
+    shadow_only_reason: "Schema seed; Phase C v1 does not run live content evaluation."
+  - rule_code: ER-CONTENT-INACTIVE-SEED
+    qc_type: content_qc
+    rule_name: 内容规则 inactive 种子
+    rule_summary: 验证 inactive rule loading
+    severity: minor
+    applicability:
+      scope: listed_subtypes
+      subtypes: [imaging_report]
+      unknown_behavior: na
+    is_active: false
+    clinical_reviewer: "pending"
+    shadow_only_reason: "Loader branch coverage seed."
+

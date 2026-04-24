@@ -24,6 +24,7 @@ from app.graph.nodes.chunk_and_index import chunk_and_index
 from app.graph.nodes.derive_skill_views import derive_skill_views
 from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
+from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
 from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
 from app.graph.nodes.build_document_sections import build_document_sections
@@ -248,6 +249,7 @@ class ReviewWorkflow:
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
         graph.add_node("assess_findings", _wrap("assess_findings", assess_findings_with_llm))
         graph.add_node("postprocess_findings", _wrap("postprocess_findings", _node_postprocess_findings))
+        graph.add_node("evaluate_catalog_shadow", _wrap("evaluate_catalog_shadow", evaluate_catalog_shadow))
         graph.add_node("aggregate_findings", _wrap("aggregate_findings", aggregate_findings))
         graph.add_node("generate_report", _wrap("generate_report", generate_report))
         graph.add_node("finalize", _wrap("finalize", node_finalize))
@@ -314,7 +316,8 @@ class ReviewWorkflow:
         graph.add_edge("blocked_kb", "finalize")
         graph.add_edge("bind_evidence", "assess_findings")
         graph.add_edge("assess_findings", "postprocess_findings")
-        graph.add_edge("postprocess_findings", "aggregate_findings")
+        graph.add_edge("postprocess_findings", "evaluate_catalog_shadow")
+        graph.add_edge("evaluate_catalog_shadow", "aggregate_findings")
         graph.add_edge("aggregate_findings", "generate_report")
         graph.add_edge("generate_report", "finalize")
         graph.add_edge("finalize", END)
