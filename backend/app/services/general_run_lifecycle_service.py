@@ -47,10 +47,22 @@ def mark_run_terminal(
 
     Returns True if this call actually changed the DB (winner), False if the
     run was already terminal (no-op).
+
+    Critical: the terminal UPDATE and the run_progress event are written in
+    SEPARATE transactions / connections. If they shared a connection and
+    append_general_run_event raised a real psycopg error, the conn would
+    enter an aborted-transaction state — the try/except would absorb the
+    Python exception, but `with get_conn()` exit would attempt commit, the
+    aborted txn would silently roll back, and the UPDATE would be lost. By
+    committing the UPDATE first (via its own `with` block exit) then doing
+    a fresh connection for the event append, a failed append only loses
+    the event row, never the terminal status.
     """
     if not run_id:
         return False
 
+    # Step 1: terminal UPDATE in its own transaction. Pool context exit
+    # commits on success.
     with get_conn() as conn:
         row = fetch_one(
             conn,
@@ -64,22 +76,27 @@ def mark_run_terminal(
             """,
             (status, error_text, utc_now_iso(), run_id),
         )
-        changed = row is not None
-        if changed:
-            try:
+    changed = row is not None
+
+    # Step 2: best-effort event append on a separate connection. The
+    # terminal status is already committed and durable; a failure here
+    # only loses the run_progress event row.
+    if changed:
+        try:
+            with get_conn() as event_conn:
                 append_general_run_event(
-                    conn,
+                    event_conn,
                     run_id,
                     event_type="run_progress",
                     status=status,
                     label=_STATUS_LABELS.get(status, status),
                     detail=error_text or "",
                 )
-            except Exception:
-                logger.exception(
-                    "mark_run_terminal: failed to append terminal event for run_id=%s status=%s",
-                    run_id, status,
-                )
+        except Exception:
+            logger.exception(
+                "mark_run_terminal: failed to append terminal event for run_id=%s status=%s",
+                run_id, status,
+            )
     return changed
 
 

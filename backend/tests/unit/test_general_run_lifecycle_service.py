@@ -89,6 +89,35 @@ class TestMarkRunTerminal(unittest.TestCase):
             changed = self.mark("r1", "failed")
         self.assertTrue(changed)  # Winner status preserved; event loss is best-effort
 
+    def test_update_and_event_use_separate_connections(self):
+        """The UPDATE and event INSERT must run in separate `with get_conn()`
+        blocks (separate transactions). Otherwise a real psycopg error during
+        append would leave the txn aborted; the UPDATE's commit would silently
+        fail and the terminal state would be lost. This test asserts get_conn
+        is entered exactly twice for a winning mark — once per logical txn.
+        """
+        get_conn_p, fetch_one_p, event_p, _ = self._patch_db({"run_id": "r1"})
+        with get_conn_p as get_conn_mock, fetch_one_p, event_p:
+            self.mark("r1", "cancelled", error_text="user_stop")
+        # MagicMock with return_value=cm: each get_conn() call returns the
+        # same CM. Calling get_conn twice means we entered/exited it twice.
+        # Inspect __enter__ rather than the call_count of get_conn itself
+        # since the CM is the same instance.
+        cm = get_conn_mock.return_value
+        self.assertEqual(cm.__enter__.call_count, 2)
+        self.assertEqual(cm.__exit__.call_count, 2)
+
+    def test_loser_does_not_open_event_connection(self):
+        """If the UPDATE matched zero rows we never even open a connection
+        for the event append — keeps the no-op cheap and avoids any chance
+        of writing a stale event."""
+        get_conn_p, fetch_one_p, event_p, _ = self._patch_db(None)
+        with get_conn_p as get_conn_mock, fetch_one_p, event_p:
+            self.mark("r1", "failed")
+        cm = get_conn_mock.return_value
+        # Only the UPDATE conn was acquired.
+        self.assertEqual(cm.__enter__.call_count, 1)
+
     def test_sql_uses_coalesce_on_ended_at(self):
         """ended_at should use COALESCE — don't clobber if already set."""
         get_conn_p, fetch_one_p, event_p, _ = self._patch_db({"run_id": "r1"})
