@@ -188,6 +188,16 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     pendingCancelRef.current = next;
     setPendingCancelKind(next.kind);
   }, []);
+  // A slow cancelChatRun(A) can resolve AFTER the user has submitted run B
+  // and Stop'd it. The naive `.then(() => clear)` would wipe B's intent.
+  // This helper only clears the intent when it still refers to the same
+  // run the cancel call was issued against.
+  const clearPendingCancelIfMatches = useCallback((runId: string) => {
+    const cur = pendingCancelRef.current;
+    if (cur.kind === "specific" && cur.runId === runId) {
+      updatePendingCancel({ kind: "none" });
+    }
+  }, [updatePendingCancel]);
   const autoOpenedRef = useRef<Set<string>>(new Set());
   const canManageDefaultSkill = session.session_type !== "pinned_skill";
 
@@ -389,9 +399,10 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   useEffect(() => {
     const pending = pendingCancelRef.current;
     if (pending.kind === "any-running" && currentRunId) {
-      updatePendingCancel({ kind: "specific", runId: currentRunId });
-      cancelChatRun(currentRunId)
-        .then(() => { updatePendingCancel({ kind: "none" }); })
+      const targetRunId = currentRunId;
+      updatePendingCancel({ kind: "specific", runId: targetRunId });
+      cancelChatRun(targetRunId)
+        .then(() => clearPendingCancelIfMatches(targetRunId))
         .catch((err) => {
           console.warn("retry cancelChatRun failed (polling will retry)", err);
           // Intent stays as specific; polling-tick retry handles it.
@@ -463,10 +474,13 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
           if (target) {
             if (target.status !== "running") {
               // Already terminal (success/failed/cancelled) — intent satisfied.
-              updatePendingCancel({ kind: "none" });
+              // Use the matches-helper so a stale "any-running" or different
+              // specific intent doesn't get wiped here.
+              clearPendingCancelIfMatches(pending.runId);
             } else {
-              cancelChatRun(pending.runId)
-                .then(() => { updatePendingCancel({ kind: "none" }); })
+              const targetRunId = pending.runId;
+              cancelChatRun(targetRunId)
+                .then(() => clearPendingCancelIfMatches(targetRunId))
                 .catch((err) => {
                   console.warn("polling-retry cancelChatRun failed", err);
                 });
@@ -481,7 +495,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
             const targetRunId = target.runId;
             updatePendingCancel({ kind: "specific", runId: targetRunId });
             cancelChatRun(targetRunId)
-              .then(() => { updatePendingCancel({ kind: "none" }); })
+              .then(() => clearPendingCancelIfMatches(targetRunId))
               .catch((err) => {
                 console.warn("polling-retry cancelChatRun failed", err);
               });
@@ -888,10 +902,14 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   // Optimistic: claim this specific run as the cancel target
                   // FIRST, so a 404 here naturally falls through to retry
                   // (polling will see the same target.runId and try again).
-                  updatePendingCancel({ kind: "specific", runId: currentRunId });
+                  const targetRunId = currentRunId;
+                  updatePendingCancel({ kind: "specific", runId: targetRunId });
                   try {
-                    await cancelChatRun(currentRunId);
-                    updatePendingCancel({ kind: "none" });
+                    await cancelChatRun(targetRunId);
+                    // Only clear if the intent still refers to OUR runId — a
+                    // slow await for a previous Stop must not wipe a fresher
+                    // Stop the user just made on a different run.
+                    clearPendingCancelIfMatches(targetRunId);
                   } catch (err) {
                     console.warn("cancelChatRun failed (will retry)", err);
                     // Leave specific intent — polling/effect retry covers it.
