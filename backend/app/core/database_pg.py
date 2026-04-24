@@ -655,6 +655,22 @@ qc_run = Table(
     ),
 )
 
+qc_projection_manifest = Table(
+    "qc_projection_manifest",
+    metadata,
+    Column("review_run_id", String, ForeignKey("review_runs.run_id", ondelete="CASCADE"), primary_key=True, nullable=False),
+    Column("kind", String, primary_key=True, nullable=False),
+    Column("last_qc_run_id", String, ForeignKey("qc_run.qc_run_id", ondelete="RESTRICT"), nullable=False),
+    Column("projected_finding_ids", JSONB, nullable=False),
+    Column("projected_evidence_ids", JSONB, nullable=False),
+    Column("projected_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "kind IN ('primary','shadow')",
+        name="ck_qc_projection_manifest_kind",
+    ),
+    Index("idx_qc_projection_manifest_last_qc_run", "last_qc_run_id"),
+)
+
 qc_finding = Table(
     "qc_finding",
     metadata,
