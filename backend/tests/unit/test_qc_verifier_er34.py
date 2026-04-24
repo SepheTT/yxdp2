@@ -29,7 +29,15 @@ class TestEr34Gate(unittest.TestCase):
                 self.assertEqual(verdict.cause, "er34_hard_gate_fail")
                 self.assertEqual(verdict.suppressed_reason, "er34_subtype_not_applicable")
 
+    def test_active_checkpoint_fields_are_er34(self):
+        for finding in (
+            {"_checkpoint_id": "ER-34"},
+            {"trigger_conditions": [{"checkpoint_id": "ER-34"}]},
+        ):
+            with self.subTest(finding=finding):
+                verdict = check_er34_hard_gate(finding, "lab_report")
+                self.assertEqual(verdict.action, _actions.SUPPRESS)
+
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Dict, List, Literal, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # Deprecated: prefer skill_ids for new code paths.
 # Kept for backward compatibility with graph internals and legacy API callers.
@@ -158,6 +158,8 @@ class AggregatedFindingItem(BaseModel):
 
     Used for persistence (aggregated_findings_json) and doctor report rendering.
     """
+    model_config = ConfigDict(extra="ignore")
+
     rule_id: str = ""
     finding_id: str = ""
     finding_type: str = "insufficient"
@@ -183,6 +185,14 @@ class AggregatedFindingItem(BaseModel):
     source_unit_idx: Optional[int] = None
     checkpoint_id: Optional[str] = None
     checkpoint_severity: Optional[str] = None
+    status: Optional[str] = None
+    verifier_status: Optional[str] = None
+    suppressed_reason: Optional[str] = None
+    pre_suppress_finding_type: Optional[str] = None
+    suppressed_original_reasoning_path: Optional[str] = None
+    suppressed_original_conclusion: Optional[str] = None
+    suppressed_original_recommendation: Optional[str] = None
+    suppressed_by_rule_gate: Optional[bool] = None
 
 
 class ExportFormat(BaseModel):

@@ -171,5 +171,5 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Run chart-qc rule gate A/B parity
+      - name: Run chart-qc rule gate A/B contract
         run: bash scripts/run_micro_regression.sh --mode=ab
