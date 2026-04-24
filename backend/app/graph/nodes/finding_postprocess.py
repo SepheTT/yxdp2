@@ -8,53 +8,17 @@ from __future__ import annotations
 import re
 from typing import Any
 
-# Keywords that indicate reasoning says "compliant" despite label saying otherwise.
-# NOTE: Avoid bare "合理" to prevent false match on "不合理".
-_COMPLIANT_KEYWORDS = re.compile(
-    r"(方案正确|符合指南|符合规范|处理恰当|用药恰当|方案恰当|处置合理|合规|无异常|"
-    r"总体合理|基本合理|可认为合理|结论合理|判断合理|方案合理|处理合理|用药合理)",
+from app.qc_verifier import _actions as rule_actions
+from app.qc_verifier.rule_gate import (
+    RuleGateVerdict,
+    _NEGATION_IN_ISSUE as _RULE_GATE_NEGATION_IN_ISSUE,
+    check_info_check_policy,
+    check_label_rewrite_policy,
+    check_rule_applicability,
+    clamp_severity_confidence,
 )
 
-# Counter-signals that should block compliant downgrade.
-_NON_COMPLIANT_INDICATORS = re.compile(
-    r"(不合理|不恰当|不规范|不合规|不符合|禁忌|冲突|风险升高|错误|问题)",
-)
-
-# Keywords that indicate reasoning says insufficient despite label saying needs_plan
-_INSUFFICIENT_INDICATORS = re.compile(
-    r"(信息不足|无法判定|证据链不完整|缺乏.*依据|无法确定|缺失.*关键|缺少.*信息)"
-)
-
-# ── Label-text strong consistency gate (PR1-A) ──
-# Strong issue semantics that should NOT appear in needs_plan findings
-_STRONG_ISSUE_IN_NEEDS_PLAN = re.compile(
-    r"(判定不合理|判定为不合理|明确不合理|禁忌冲突|禁忌症冲突|明确不推荐|"
-    r"严重冲突|用药错误|方案错误|必须停用|立即停药)"
-)
-
-# Insufficient semantics that should NOT appear in issue findings
-_INSUFFICIENT_IN_ISSUE = re.compile(
-    r"(信息不足无法判定|无法判定|证据不足以定性|缺乏.*判定依据|"
-    r"现有信息不足|无法确定是否合理|尚无法判定)"
-)
-
-# Negation semantics in issue findings — issue text that contradicts the issue label
-_NEGATION_IN_ISSUE = re.compile(
-    r"(未构成.*(?:冲突|风险|禁忌)|"
-    r"未见.*(?:冲突|风险|禁忌|不合理)|"
-    r"不支持.*(?:命中|判定|结论)|"
-    r"不足以.*(?:定性|判定|认定)|"
-    r"尚不能.*(?:认定|判定|确认)|"
-    r"暂未发现.*(?:冲突|禁忌|问题))"
-)
-
-# Strong risk keywords — if present alongside negation, do NOT downgrade
-# (e.g., "虽然未见A冲突，但存在出血高风险")
-# NOTE: "禁忌" excluded because it overlaps with negation targets
-# (e.g., "暂未发现禁忌问题" is a negation, not a standalone risk indicator)
-_STRONG_RISK_KEYWORDS = re.compile(
-    r"(出血|严重冲突|必须停药|立即停药|高风险|致命)"
-)
+_NEGATION_IN_ISSUE = _RULE_GATE_NEGATION_IN_ISSUE
 
 # Replacement map: strong issue wording → neutral wording for needs_plan
 _ISSUE_TO_NEUTRAL_MAP = [
@@ -70,12 +34,6 @@ _ISSUE_TO_NEUTRAL_MAP = [
     ("必须停用", "建议评估是否需要调整"),
     ("立即停药", "建议评估是否需要调整"),
 ]
-
-# Keywords that indicate a need for plan/supplement (→ compliant_incomplete)
-_NEEDS_PLAN_KEYWORDS = re.compile(
-    r"(需补充|需明确|需完善|缺.*计划|缺.*方案|缺.*记录|缺.*随访|建议补充|建议明确|建议完善|未注明|"
-    r"出院.*未.*明确|疗程.*未.*明确|转换.*未.*明确|停药.*未.*明确)",
-)
 
 # Some clinical units already reason correctly in free text ("this should be
 # needs_plan because the direction exists but the timing/threshold is vague"),
@@ -251,6 +209,50 @@ def _apply_insufficient_template(finding: dict[str, Any], reason: str, *, cause:
     sync_finding_surface_with_type(finding)
 
 
+def _apply_rule_gate_verdict(finding: dict[str, Any], verdict: RuleGateVerdict) -> None:
+    """Apply a qc_verifier verdict using this module's legacy side effects."""
+    if verdict.action == rule_actions.PASS_THROUGH:
+        return
+    if verdict.action == rule_actions.APPLY_INSUFFICIENT_TEMPLATE:
+        _apply_insufficient_template(
+            finding,
+            verdict.reason or "信息不足",
+            cause=verdict.cause or "unclassified",
+        )
+        if verdict.target_risk_level:
+            finding["risk_level"] = verdict.target_risk_level
+        return
+    if verdict.action == rule_actions.UPGRADE_TO_ISSUE:
+        if verdict.target_finding_type:
+            finding["finding_type"] = verdict.target_finding_type
+        if verdict.reclassified_from is not None:
+            finding["_reclassified_from"] = verdict.reclassified_from
+        return
+    if verdict.action == rule_actions.DOWNGRADE_TO_NEEDS_PLAN:
+        if verdict.target_finding_type:
+            finding["finding_type"] = verdict.target_finding_type
+        if verdict.target_risk_level:
+            finding["risk_level"] = verdict.target_risk_level
+        if verdict.reclassified_from is not None:
+            finding["_reclassified_from"] = verdict.reclassified_from
+        return
+    if verdict.action == rule_actions.SANITIZE_WORDING:
+        _sanitize_strong_issue_wording(finding)
+        return
+    if verdict.action == rule_actions.SET_RISK_LEVEL:
+        if verdict.target_risk_level:
+            finding["risk_level"] = verdict.target_risk_level
+        return
+    if verdict.action == rule_actions.CLAMP_CONFIDENCE_FLOOR:
+        if verdict.confidence_floor is not None:
+            finding["confidence_score"] = verdict.confidence_floor
+        return
+    if verdict.action == rule_actions.TAG_INSUFFICIENT_INDICATOR:
+        finding["_insufficient_indicator"] = True
+        return
+    raise ValueError(f"unsupported rule gate action for finding_postprocess: {verdict.action}")
+
+
 # Clinical fact keywords — if reasoning contains NONE of these, it's likely a template
 _CLINICAL_FACT_KEYWORDS = re.compile(
     r"(Hb|血红蛋白|血小板|PLT|INR|APTT|潜血|NIHSS|DSA|CTA|MRA|MRI|CT|"
@@ -343,14 +345,7 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
         _correct_label_mismatch(finding)
 
         # Step 6: Enforce info_check constraints
-        rule_type = finding.get("rule_type", "medication_review")
-        if rule_type == "info_check":
-            if finding["finding_type"] == "issue":
-                finding["finding_type"] = "insufficient"
-            if finding["finding_type"] == "insufficient":
-                _apply_insufficient_template(finding, "信息核查项不产出问题判定", cause="policy_blocked")
-            if finding.get("risk_level") == "high":
-                finding["risk_level"] = "medium"
+        _apply_rule_gate_verdict(finding, check_info_check_policy(finding))
 
         # Step 7: Enforce mutual exclusivity
         _enforce_mutual_exclusivity(finding)
@@ -466,8 +461,14 @@ def _recover_needs_plan_from_reasoning(finding: dict[str, Any]) -> None:
     if not (explicit_recovery or implicit_recovery):
         return
 
-    finding["finding_type"] = "needs_plan"
-    finding["_reclassified_from"] = "insufficient"
+    _apply_rule_gate_verdict(
+        finding,
+        RuleGateVerdict(
+            action=rule_actions.DOWNGRADE_TO_NEEDS_PLAN,
+            target_finding_type="needs_plan",
+            reclassified_from="insufficient",
+        ),
+    )
     finding.pop("insufficient_cause", None)
     finding["missing_fact"] = None
     if not finding.get("action_item"):
@@ -478,65 +479,24 @@ def _recover_needs_plan_from_reasoning(finding: dict[str, Any]) -> None:
         first_line = raw_reasoning.splitlines()[0].strip()
         if first_line:
             finding["conclusion"] = first_line[:80]
-    if str(finding.get("risk_level") or "").lower() == "low":
-        finding["risk_level"] = "medium"
-    confidence = float(finding.get("confidence_score") or 0.0)
-    if confidence < 0.45:
-        finding["confidence_score"] = 0.45
+    # Two sequential calls: the util returns a single action per call and is
+    # priority-based. First pass hits SET_RISK_LEVEL when risk == 'low'; second
+    # pass (after risk has been clamped) falls through to the confidence branch
+    # and hits CLAMP_CONFIDENCE_FLOOR if confidence_score < 0.45. This mirrors
+    # the two independent ifs at legacy finding_postprocess L481-L485 (risk +
+    # confidence). Do not collapse into a single call.
+    _apply_rule_gate_verdict(finding, clamp_severity_confidence(finding, on_recovery="needs_plan_recovery"))
+    _apply_rule_gate_verdict(finding, clamp_severity_confidence(finding, on_recovery="needs_plan_recovery"))
 
 
 def _correct_label_mismatch(finding: dict[str, Any]) -> None:
     """Detect and correct cases where reasoning says compliant but label says otherwise."""
-    ft = finding.get("finding_type", "")
-    reasoning = finding.get("reasoning_path", "")
-    recommendation = finding.get("recommendation", "")
-    conclusion = finding.get("conclusion", "")
-    combined_text = f"{reasoning} {recommendation} {conclusion}"
+    rewrite_verdict = check_label_rewrite_policy(finding)
+    _apply_rule_gate_verdict(finding, rewrite_verdict)
+    if rewrite_verdict.action != rule_actions.TAG_INSUFFICIENT_INDICATOR and finding.get("finding_type") == "needs_plan":
+        _apply_rule_gate_verdict(finding, check_label_rewrite_policy(finding))
 
-    has_non_compliant = bool(_NON_COMPLIANT_INDICATORS.search(combined_text))
-
-    if ft == "issue":
-        # If reasoning says "合理/方案正确" → downgrade to needs_plan
-        if (not has_non_compliant) and _COMPLIANT_KEYWORDS.search(combined_text):
-            finding["finding_type"] = "needs_plan"
-            if finding.get("risk_level") == "high":
-                finding["risk_level"] = "medium"
-        # If reasoning says "需补充/需明确" → should be needs_plan
-        elif _NEEDS_PLAN_KEYWORDS.search(combined_text):
-            finding["finding_type"] = "needs_plan"
-
-    # needs_plan with insufficient indicators → tag only (deferred to aggregate)
-    if finding.get("finding_type") == "needs_plan":
-        if _INSUFFICIENT_INDICATORS.search(combined_text):
-            finding["_insufficient_indicator"] = True
-
-    # ── Label-text strong consistency gate (PR1-A) ──
-    ft = finding.get("finding_type", "")
-
-    # needs_plan with strong issue semantics → upgrade if has valid dual-source evidence, else sanitize
-    if ft == "needs_plan" and _STRONG_ISSUE_IN_NEEDS_PLAN.search(combined_text):
-        from app.graph.evidence_utils import has_valid_case_and_kb
-        has_case, has_kb = has_valid_case_and_kb(finding)
-        if has_case and has_kb:
-            finding["finding_type"] = "issue"
-            finding["_reclassified_from"] = "needs_plan"
-        else:
-            _sanitize_strong_issue_wording(finding)
-
-    # issue with insufficient semantics → downgrade to needs_plan
-    if finding.get("finding_type") == "issue" and _INSUFFICIENT_IN_ISSUE.search(combined_text):
-        finding["finding_type"] = "needs_plan"
-        finding["_reclassified_from"] = "issue"
-        if finding.get("risk_level") == "high":
-            finding["risk_level"] = "medium"
-
-    # issue with negation semantics (but no strong risk keywords) → downgrade to needs_plan
-    if finding.get("finding_type") == "issue" and _NEGATION_IN_ISSUE.search(combined_text):
-        if not _STRONG_RISK_KEYWORDS.search(combined_text):
-            finding["finding_type"] = "needs_plan"
-            finding["_reclassified_from"] = "issue"
-            if finding.get("risk_level") == "high":
-                finding["risk_level"] = "medium"
+    _apply_rule_gate_verdict(finding, check_rule_applicability(finding))
 
     _recover_needs_plan_from_reasoning(finding)
 
