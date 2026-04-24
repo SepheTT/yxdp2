@@ -9,6 +9,7 @@ import re
 from typing import Any
 
 from app.qc_verifier import _actions as rule_actions
+from app.qc_verifier.er34_evaluator import evaluate_chart_qc_rule_gate_v2
 from app.qc_verifier.rule_gate import (
     RuleGateVerdict,
     _NEGATION_IN_ISSUE as _RULE_GATE_NEGATION_IN_ISSUE,
@@ -304,6 +305,29 @@ def _is_template_reasoning(finding: dict[str, Any]) -> bool:
                 return True
 
     return False
+
+
+def apply_chart_qc_rule_gate_v2_to_findings(
+    findings: list[dict[str, Any]],
+    *,
+    enabled: bool,
+    qc_verifier_context: dict[str, Any] | None = None,
+    warnings: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Apply the Chart QC rule-gate runtime hook after generic postprocessing."""
+    for finding in findings:
+        if finding.get("blocked") is True:
+            continue
+
+        verdict = evaluate_chart_qc_rule_gate_v2(
+            finding,
+            enabled=enabled,
+            qc_verifier_context=qc_verifier_context,
+        )
+        if verdict.warning and warnings is not None:
+            warnings.append(verdict.warning)
+        _apply_rule_gate_verdict(finding, verdict)
+    return findings
 
 
 

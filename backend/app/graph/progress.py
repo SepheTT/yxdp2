@@ -20,6 +20,8 @@ NODE_LABELS: dict[str, str] = {
     "chunk_and_index": "分段索引",
     "extract_patient_facts": "提取患者信息",
     "load_skill_version": "加载 Skill 版本",
+    "build_document_sections": "识别病历文书",
+    "populate_chart_assets": "写入病历文书索引",
     "run_skill_reasoning": "执行 Skill 推理",
     "retrieve_evidence": "检索证据",
     "bind_evidence": "绑定证据",
@@ -32,13 +34,15 @@ NODE_LABELS: dict[str, str] = {
     "blocked_skills": "缺少已发布 Skill",
 }
 
-# Ordered list of main-path nodes for progress bar (12 nodes total)
+# Ordered list of main-path nodes for progress bar.
 MAIN_NODE_ORDER: list[str] = [
     "ingest_case",
     "parse_pdf",
     "chunk_and_index",
     "extract_patient_facts",
     "load_skill_version",
+    "build_document_sections",
+    "populate_chart_assets",
     "run_skill_reasoning",
     "retrieve_evidence",
     "bind_evidence",
@@ -59,7 +63,7 @@ PHASE_GROUPS: list[dict] = [
     {
         "phase": 2,
         "label": "提取患者信息",
-        "nodes": ["extract_patient_facts", "load_skill_version"],
+        "nodes": ["extract_patient_facts", "load_skill_version", "build_document_sections", "populate_chart_assets"],
     },
     {
         "phase": 3,

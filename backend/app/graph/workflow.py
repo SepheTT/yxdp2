@@ -8,11 +8,13 @@ execution model using LangGraph's StateGraph. This enables:
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from langgraph.graph import END, StateGraph
 
+from app.core.config import get_settings
 from app.core.database import execute, fetch_one, utc_now_iso
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.audit_persist import audit_persist
@@ -26,11 +28,12 @@ from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
 from app.graph.nodes.build_document_sections import build_document_sections
 from app.graph.nodes.build_extension_facts import build_extension_facts
-from app.graph.nodes.finding_postprocess import postprocess_findings
+from app.graph.nodes.finding_postprocess import apply_chart_qc_rule_gate_v2_to_findings, postprocess_findings
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
 from app.graph.nodes.parse_pdf import parse_pdf
+from app.graph.nodes.populate_chart_assets import populate_chart_assets
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
 from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
@@ -38,6 +41,10 @@ from app.graph.nodes.run_reasoning_units import run_reasoning_units
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
 from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
+
+logger = logging.getLogger(__name__)
+
+CHART_QC_RULE_GATE_SCHEMA_VERSION = "chart_qc_v2_p1_a3"
 
 
 # ─── Node wrappers ───────────────────────────────────────────────────
@@ -109,8 +116,35 @@ def _node_postprocess_findings(state: GraphState) -> GraphState:
     """Apply structural validation and normalization to findings."""
     findings = state.get("findings") or []
     if findings:
-        state["findings"] = postprocess_findings(findings)
+        processed = postprocess_findings(findings)
+        state["findings"] = apply_chart_qc_rule_gate_v2_to_findings(
+            processed,
+            enabled=get_settings().chart_qc_rule_gate_v2,
+            qc_verifier_context=state.get("qc_verifier_context"),
+            warnings=state.setdefault("warnings", []),
+        )
+    _record_rule_gate_v2_metrics(state)
     return state
+
+
+def _record_rule_gate_v2_metrics(state: GraphState) -> None:
+    if not get_settings().chart_qc_rule_gate_v2 or not state.get("qc_verifier_context"):
+        return
+
+    findings = state.get("findings") or []
+    suppressed_count = sum(
+        1
+        for finding in findings
+        if finding.get("_suppressed_by_rule_gate") is True
+        or finding.get("suppressed_by_rule_gate") is True
+    )
+    metrics = state.setdefault("metrics", {})
+    metrics["rule_gate_v2_suppressed_count"] = suppressed_count
+    logger.info(
+        "chart_qc_rule_gate_v2 metric run_id=%s rule_gate_v2_suppressed_count=%d",
+        state.get("run_id"),
+        suppressed_count,
+    )
 
 
 # ─── Workflow Builder ────────────────────────────────────────────────
@@ -167,6 +201,9 @@ class ReviewWorkflow:
         def node_build_document_sections(state: GraphState) -> GraphState:
             return build_document_sections(state, conn)
 
+        def node_populate_chart_assets(state: GraphState) -> GraphState:
+            return populate_chart_assets(state, conn)
+
         def node_build_extension_facts(state: GraphState) -> GraphState:
             return build_extension_facts(state)
 
@@ -199,6 +236,7 @@ class ReviewWorkflow:
         graph.add_node("extract_clinical_facts_v1", _wrap("extract_clinical_facts_v1", node_extract_clinical_facts))
         graph.add_node("load_skill_version", _wrap("load_skill_version", node_load_skill_version))
         graph.add_node("build_document_sections", _wrap("build_document_sections", node_build_document_sections))
+        graph.add_node("populate_chart_assets", _wrap("populate_chart_assets", node_populate_chart_assets))
         graph.add_node("build_extension_facts", _wrap("build_extension_facts", node_build_extension_facts))
         graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
@@ -241,7 +279,8 @@ class ReviewWorkflow:
             {"blocked": "blocked_skills", "continue": "build_document_sections"},
         )
         graph.add_edge("blocked_skills", "finalize")
-        graph.add_edge("build_document_sections", "build_extension_facts")
+        graph.add_edge("build_document_sections", "populate_chart_assets")
+        graph.add_edge("populate_chart_assets", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
         def _select_reasoning_engine(state: GraphState) -> str:
             """Route reasoning based on whether any review_type uses platform mode.
@@ -302,6 +341,7 @@ class ReviewWorkflow:
         import uuid
 
         findings = state.get("findings", [])
+        persisted_findings: list[tuple[dict[str, Any], str]] = []
         has_source_scope = True
         # Keep persistence idempotent for the same run in case finalize is re-entered.
         execute(
@@ -314,6 +354,7 @@ class ReviewWorkflow:
         for item in findings:
             raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
             finding_id = f"{state['run_id']}::{raw_finding_id}"
+            persisted_findings.append((item, finding_id))
             execute(
                 self.conn,
                 """
@@ -369,6 +410,8 @@ class ReviewWorkflow:
                     ),
                 )
 
+        self._persist_rule_gate_qc_rows(state, persisted_findings)
+
         # Persist aggregated findings + missing_facts_raw (dual-track)
         agg = state.get("aggregated_findings") or []
         mfr = state.get("missing_facts_raw") or {}
@@ -382,3 +425,304 @@ class ReviewWorkflow:
                     state["run_id"],
                 ),
             )
+
+    def _persist_rule_gate_qc_rows(
+        self,
+        state: GraphState,
+        persisted_findings: list[tuple[dict[str, Any], str]],
+    ) -> None:
+        import json
+
+        if not get_settings().chart_qc_rule_gate_v2:
+            return
+
+        run_id = str(state.get("run_id") or "").strip()
+        if not run_id:
+            return
+
+        suppressed = [
+            (item, persisted_finding_id)
+            for item, persisted_finding_id in persisted_findings
+            if self._is_rule_gate_suppressed(item)
+        ]
+
+        execute(
+            self.conn,
+            """
+            DELETE FROM qc_evidence
+            WHERE qc_finding_id IN (
+              SELECT qc_finding_id FROM qc_finding
+              WHERE review_run_id = %s AND suppressed_by_rule_gate = TRUE
+            )
+            """,
+            (run_id,),
+        )
+        execute(
+            self.conn,
+            """
+            DELETE FROM qc_finding_targets
+            WHERE qc_finding_id IN (
+              SELECT qc_finding_id FROM qc_finding
+              WHERE review_run_id = %s AND suppressed_by_rule_gate = TRUE
+            )
+            """,
+            (run_id,),
+        )
+        execute(
+            self.conn,
+            "DELETE FROM qc_finding WHERE review_run_id = %s AND suppressed_by_rule_gate = TRUE",
+            (run_id,),
+        )
+        if not suppressed:
+            return
+
+        existing_qc_run = fetch_one(
+            self.conn,
+            "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s",
+            (run_id,),
+        )
+        qc_run_id = str((existing_qc_run or {}).get("qc_run_id") or "").strip() or f"{run_id}::qc"
+        now = utc_now_iso()
+        execute(
+            self.conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, source_file_id, run_type,
+              schema_version, parser_version, rulebase_version,
+              prompt_version, model_name, git_sha, branch, dirty_tree
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (review_run_id) DO UPDATE SET
+              source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
+              schema_version = COALESCE(qc_run.schema_version, EXCLUDED.schema_version)
+            """,
+            (
+                qc_run_id,
+                run_id,
+                self._first_source_file_id(suppressed),
+                "full",
+                CHART_QC_RULE_GATE_SCHEMA_VERSION,
+                state.get("parser_version"),
+                state.get("rulebase_version"),
+                state.get("prompt_version"),
+                state.get("model_name"),
+                state.get("git_sha"),
+                state.get("branch"),
+                bool(state.get("dirty_tree", False)),
+            ),
+        )
+
+        for item, qc_finding_id in suppressed:
+            chart_document_id = self._first_text(
+                item.get("chart_document_id"),
+                item.get("_chart_document_id"),
+            )
+            chart_section_id = self._first_text(
+                item.get("chart_section_id"),
+                item.get("section_id"),
+                item.get("_section_id"),
+            )
+            source_file_id = self._first_text(item.get("source_file_id"), item.get("_source_file_id"))
+            subject_ref = self._first_text(
+                item.get("subject_ref"),
+                chart_document_id,
+                chart_section_id,
+                source_file_id,
+                item.get("finding_id"),
+            )
+            execute(
+                self.conn,
+                """
+                INSERT INTO qc_finding(
+                  qc_finding_id, qc_run_id, review_run_id, qc_type,
+                  rule_id, rule_code, rule_name, rule_summary,
+                  subject_type, subject_ref, chart_document_id, chart_section_id,
+                  source_file_id, bundle_fingerprint, severity, status,
+                  verifier_status, suppressed_reason, finding_title, finding_detail,
+                  recommended_action, confidence, pre_suppress_finding_type,
+                  suppressed_original_reasoning_path, suppressed_original_conclusion,
+                  suppressed_original_recommendation, suppressed_by_rule_gate,
+                  finding_payload, created_at, updated_at
+                ) VALUES (
+                  %s, %s, %s, %s,
+                  %s, %s, %s, %s,
+                  %s, %s, %s, %s,
+                  %s, %s, %s, %s,
+                  %s, %s, %s, %s,
+                  %s, %s, %s,
+                  %s, %s,
+                  %s, %s,
+                  %s::jsonb, %s, %s
+                )
+                """,
+                (
+                    qc_finding_id,
+                    qc_run_id,
+                    run_id,
+                    self._first_text(item.get("qc_type"), "form_qc"),
+                    item.get("qc_rule_id"),
+                    self._rule_code_for_finding(item),
+                    self._rule_name_for_finding(item),
+                    item.get("rule_summary"),
+                    self._first_text(item.get("subject_type"), "document"),
+                    subject_ref,
+                    chart_document_id,
+                    chart_section_id,
+                    source_file_id,
+                    item.get("bundle_fingerprint"),
+                    self._first_text(item.get("severity"), item.get("risk_level")),
+                    "na",
+                    "suppressed",
+                    item.get("suppressed_reason"),
+                    self._first_text(item.get("title"), item.get("finding_title"), item.get("conclusion")),
+                    item.get("reasoning_path"),
+                    item.get("recommendation"),
+                    item.get("confidence_score"),
+                    item.get("pre_suppress_finding_type"),
+                    item.get("suppressed_original_reasoning_path"),
+                    item.get("suppressed_original_conclusion"),
+                    item.get("suppressed_original_recommendation"),
+                    True,
+                    json.dumps(item, ensure_ascii=False, default=str),
+                    now,
+                    now,
+                ),
+            )
+            self._persist_qc_evidence_for_finding(
+                item,
+                qc_finding_id=qc_finding_id,
+                fallback_source_file_id=source_file_id,
+                fallback_chart_document_id=chart_document_id,
+                fallback_chart_section_id=chart_section_id,
+            )
+            self._persist_qc_targets_for_finding(
+                item,
+                qc_finding_id=qc_finding_id,
+                fallback_source_file_id=source_file_id,
+            )
+
+    def _persist_qc_evidence_for_finding(
+        self,
+        item: dict[str, Any],
+        *,
+        qc_finding_id: str,
+        fallback_source_file_id: str | None,
+        fallback_chart_document_id: str | None,
+        fallback_chart_section_id: str | None,
+    ) -> None:
+        import json
+
+        for idx, evidence in enumerate(item.get("evidence") or [], start=1):
+            if not isinstance(evidence, dict):
+                continue
+            execute(
+                self.conn,
+                """
+                INSERT INTO qc_evidence(
+                  qc_evidence_id, qc_finding_id, source_file_id,
+                  chart_document_id, chart_section_id, source_kind,
+                  source_id, source_chunk_id, page_number, quote_text,
+                  evidence_payload, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                """,
+                (
+                    f"{qc_finding_id}::qcev::{idx}",
+                    qc_finding_id,
+                    self._first_text(evidence.get("source_file_id"), fallback_source_file_id),
+                    self._first_text(evidence.get("chart_document_id"), fallback_chart_document_id),
+                    self._first_text(evidence.get("chart_section_id"), fallback_chart_section_id),
+                    evidence.get("source_kind"),
+                    evidence.get("source_id"),
+                    evidence.get("source_chunk_id"),
+                    evidence.get("page_number") or evidence.get("page_no"),
+                    evidence.get("quote_text") or evidence.get("quote"),
+                    json.dumps(evidence, ensure_ascii=False, default=str),
+                    utc_now_iso(),
+                ),
+            )
+
+    def _persist_qc_targets_for_finding(
+        self,
+        item: dict[str, Any],
+        *,
+        qc_finding_id: str,
+        fallback_source_file_id: str | None,
+    ) -> None:
+        import json
+
+        targets = item.get("qc_finding_targets") or item.get("targets") or []
+        if not isinstance(targets, list):
+            return
+        for idx, target in enumerate(targets, start=1):
+            if not isinstance(target, dict):
+                continue
+            execute(
+                self.conn,
+                """
+                INSERT INTO qc_finding_targets(
+                  qc_finding_target_id, qc_finding_id, chart_document_id,
+                  chart_section_id, source_file_id, target_role,
+                  target_payload, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                """,
+                (
+                    f"{qc_finding_id}::target::{idx}",
+                    qc_finding_id,
+                    self._first_text(target.get("chart_document_id"), target.get("_chart_document_id")),
+                    self._first_text(target.get("chart_section_id"), target.get("section_id"), target.get("_section_id")),
+                    self._first_text(target.get("source_file_id"), target.get("_source_file_id"), fallback_source_file_id),
+                    self._first_text(target.get("target_role"), target.get("role"), "primary"),
+                    json.dumps(target, ensure_ascii=False, default=str),
+                    utc_now_iso(),
+                ),
+            )
+
+    @staticmethod
+    def _is_rule_gate_suppressed(item: dict[str, Any]) -> bool:
+        return item.get("_suppressed_by_rule_gate") is True or item.get("suppressed_by_rule_gate") is True
+
+    @staticmethod
+    def _first_text(*values: Any) -> str | None:
+        for value in values:
+            text = str(value or "").strip()
+            if text:
+                return text
+        return None
+
+    def _first_source_file_id(self, suppressed: list[tuple[dict[str, Any], str]]) -> str | None:
+        for item, _persisted_finding_id in suppressed:
+            source_file_id = self._first_text(item.get("source_file_id"), item.get("_source_file_id"))
+            if source_file_id:
+                return source_file_id
+        return None
+
+    def _rule_code_for_finding(self, item: dict[str, Any]) -> str:
+        for key in ("_checkpoint_id", "rule_code", "checkpoint_id", "rule_id"):
+            value = self._first_text(item.get(key))
+            if value:
+                return value
+        for trigger in self._iter_trigger_dicts(item):
+            for key in ("checkpoint_id", "rule_code", "rule_id"):
+                value = self._first_text(trigger.get(key))
+                if value:
+                    return value
+        return "unknown"
+
+    def _rule_name_for_finding(self, item: dict[str, Any]) -> str | None:
+        value = self._first_text(item.get("rule_name"))
+        if value:
+            return value
+        for trigger in self._iter_trigger_dicts(item):
+            value = self._first_text(trigger.get("title"), trigger.get("rule_name"))
+            if value:
+                return value
+        return None
+
+    @staticmethod
+    def _iter_trigger_dicts(item: dict[str, Any]):
+        trigger_conditions = item.get("trigger_conditions")
+        if isinstance(trigger_conditions, dict):
+            yield trigger_conditions
+        elif isinstance(trigger_conditions, list):
+            for trigger in trigger_conditions:
+                if isinstance(trigger, dict):
+                    yield trigger
