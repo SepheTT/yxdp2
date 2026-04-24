@@ -250,7 +250,20 @@ def clamp_severity_confidence(finding: dict[str, Any], *, on_recovery: str) -> R
 
 
 def is_finding_skippable_for_llm_assess(finding: dict[str, Any]) -> bool:
-    raise NotImplementedError
+    return finding.get("finding_type") == "insufficient_info" or bool(finding.get("_source_unit"))
+
+
+_RISK_ORDER = {"low": 1, "medium": 2, "high": 3}
+
+
+def _max_risk(base: str | None, candidate: str | None) -> str | None:
+    left = str(base or "").lower()
+    right = str(candidate or "").lower()
+    if left not in _RISK_ORDER:
+        return right or base
+    if right not in _RISK_ORDER:
+        return left or candidate
+    return left if _RISK_ORDER[left] >= _RISK_ORDER[right] else right
 
 
 def merge_risk(
@@ -260,4 +273,7 @@ def merge_risk(
     *,
     local_high_preserves_unreasonable: bool = True,
 ) -> str:
-    raise NotImplementedError
+    # ``local_high_preserves_unreasonable`` documents the protected legacy case.
+    # Type selection remains in the caller; risk still follows the legacy max rule.
+    _ = local_high_preserves_unreasonable
+    return str(_max_risk(current, _max_risk(local, llm)) or current or local or llm or "medium")

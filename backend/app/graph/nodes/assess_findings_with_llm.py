@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.graph.state import GraphState
 from app.llm.guardrails import apply_output_guardrails, summarize_guardrail_results
 from app.llm.integration import llm_assess_medication_finding
+from app.qc_verifier.rule_gate import is_finding_skippable_for_llm_assess, merge_risk
 
 
 RISK_ORDER = {"low": 1, "medium": 2, "high": 3}
@@ -804,7 +805,7 @@ def _merge_assessment(
             merged_type = "unreasonable"
         if current_type == "insufficient_info":
             merged_type = "insufficient_info"
-        merged_risk = _max_risk(current_risk, local_risk)
+        merged_risk = merge_risk(current_risk, local_risk, "")
         return {
             "finding_type": merged_type,
             "risk_level": merged_risk,
@@ -827,7 +828,7 @@ def _merge_assessment(
     if current_type == "insufficient_info":
         merged_type = "insufficient_info"
 
-    merged_risk = _max_risk(current_risk, _max_risk(local_risk, llm_risk))
+    merged_risk = merge_risk(current_risk, local_risk, llm_risk)
 
     llm_reasoning = _sanitize_llm_text(llm_result.get("reasoning_path"))
     llm_recommendation = _sanitize_llm_text(llm_result.get("recommendation"))
@@ -866,11 +867,9 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
     remote_calls = 0
 
     for finding in state.get("findings", []):
-        if finding.get("finding_type") == "insufficient_info":
-            continue
         # Platform reasoning_units findings already have structured reasoning —
-        # skip LLM re-assessment to preserve the original reasoning_path
-        if finding.get("_source_unit"):
+        # skip LLM re-assessment to preserve the original reasoning_path.
+        if is_finding_skippable_for_llm_assess(finding):
             continue
         evidence = finding.get("evidence") or []
         if not evidence:
