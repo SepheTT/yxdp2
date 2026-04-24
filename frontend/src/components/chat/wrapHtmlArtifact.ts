@@ -41,7 +41,9 @@ function _normalizeRootAttrs(rawAttrs: string): string {
 }
 
 function _looksLikeDeck(bodyHtml: string): boolean {
-  const hasDeckRoot = /\bclass\s*=\s*["'][^"']*\bdeck\b[^"']*["']/i.test(bodyHtml);
+  // Accept class="deck" or id="deck" — LLMs commonly emit <div id="deck">; both are
+  // semantically the same root marker here.
+  const hasDeckRoot = /\b(?:class|id)\s*=\s*["'][^"']*\bdeck\b[^"']*["']/i.test(bodyHtml);
   const slideCount = (bodyHtml.match(/\bclass\s*=\s*["'][^"']*\bslide\b[^"']*["']/gi) || []).length;
   return hasDeckRoot && slideCount >= 2;
 }
