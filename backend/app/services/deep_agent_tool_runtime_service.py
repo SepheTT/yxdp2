@@ -1042,7 +1042,7 @@ def _build_tool_runtime_prompt(
         "- /work — 工作目录（可写）\n"
         "- /output — 结果目录（可写）\n"
         f"{'- 已启用联网，可进行 HTTP 请求' if agent_policy.get('network_enabled') else '- 不能联网，不能额外安装包'}\n"
-        f"- 最多 {agent_policy.get('max_steps', 12)} 个工具步骤\n"
+        f"- 最多 {agent_policy.get('max_steps', 60)} 个工具步骤\n"
     )
     constrained_section = _build_constrained_html_section(strategy)
     return env_rules + tool_rules + constrained_section
@@ -1146,7 +1146,7 @@ def run_tool_runtime_agent(
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
     timeout = settings.sandbox_timeout_seconds
-    max_steps = int(agent_policy.get("max_steps", 12) or 12)
+    max_steps = int(agent_policy.get("max_steps", 60) or 60)
 
     input_dir = stage_input_files(run_id, bound_files, runtime_files=runtime_files)
     run_staged_dir = Path(settings.sandbox_staged_dir) / run_id

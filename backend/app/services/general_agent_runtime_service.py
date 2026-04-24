@@ -687,7 +687,7 @@ def run_deep_agent(
     """
     settings = get_settings()
     image = agent_policy.get("sandbox_image") or settings.sandbox_image
-    max_steps = agent_policy.get("max_steps", 12)
+    max_steps = agent_policy.get("max_steps", 60)
     timeout = settings.sandbox_timeout_seconds
     warnings: list[str] = []
 
