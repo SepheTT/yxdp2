@@ -239,6 +239,39 @@ class TestQcFindingPersistence(unittest.TestCase):
 
     @patch("app.graph.workflow.fetch_one", return_value=None)
     @patch("app.graph.workflow.execute")
+    def test_flag_true_with_zero_suppressed_clears_prior_rule_gate_qc_rows(self, mock_execute, mock_fetch_one) -> None:
+        state = {
+            "run_id": "run-zero-suppressed",
+            "findings": [
+                {
+                    "finding_id": "f-pathology",
+                    "finding_type": "issue",
+                    "risk_level": "medium",
+                    "_checkpoint_id": "ER-34",
+                    "trigger_conditions": [{"checkpoint_id": "ER-34"}],
+                    "reasoning_path": "pathology pass-through",
+                    "recommendation": "keep visible",
+                    "evidence": [],
+                }
+            ],
+            "aggregated_findings": [],
+            "missing_facts_raw": {},
+        }
+
+        with self._rule_gate_env(True):
+            self._workflow()._persist_findings(state)
+
+        sqls = [str(call.args[1]) for call in mock_execute.call_args_list]
+        self.assertTrue(any("DELETE FROM qc_evidence" in sql for sql in sqls))
+        self.assertTrue(any("DELETE FROM qc_finding_targets" in sql for sql in sqls))
+        self.assertTrue(any("DELETE FROM qc_finding WHERE review_run_id" in sql for sql in sqls))
+        self.assertFalse(any("INSERT INTO qc_run" in sql for sql in sqls))
+        self.assertFalse(any("INSERT INTO qc_finding(" in sql for sql in sqls))
+        self.assertFalse(any("INSERT INTO qc_evidence(" in sql for sql in sqls))
+        mock_fetch_one.assert_not_called()
+
+    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.execute")
     def test_s2_sql_does_not_introduce_forbidden_canonical_paths(self, mock_execute, _mock_fetch_one) -> None:
         state = {
             "run_id": "run-forbidden",

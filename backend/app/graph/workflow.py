@@ -445,8 +445,6 @@ class ReviewWorkflow:
             for item, persisted_finding_id in persisted_findings
             if self._is_rule_gate_suppressed(item)
         ]
-        if not suppressed:
-            return
 
         execute(
             self.conn,
@@ -475,6 +473,8 @@ class ReviewWorkflow:
             "DELETE FROM qc_finding WHERE review_run_id = %s AND suppressed_by_rule_gate = TRUE",
             (run_id,),
         )
+        if not suppressed:
+            return
 
         existing_qc_run = fetch_one(
             self.conn,
