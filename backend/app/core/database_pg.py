@@ -629,6 +629,8 @@ review_runs = Table(
     Column("skill_snapshot_json", Text),
     Column("trace_json", Text),
     Column("trace_version", String),
+    Column("selected_skills_json", Text),
+    Column("catalog_snapshot_hash", String),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
 )
@@ -637,7 +639,7 @@ qc_run = Table(
     "qc_run",
     metadata,
     Column("qc_run_id", String, primary_key=True),
-    Column("review_run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("review_run_id", String, ForeignKey("review_runs.run_id", ondelete="CASCADE"), nullable=False),
     Column("source_file_id", String, ForeignKey("source_file.source_file_id")),
     Column("run_type", String, nullable=False),
     Column("schema_version", String),
@@ -648,10 +650,24 @@ qc_run = Table(
     Column("git_sha", String),
     Column("branch", String),
     Column("dirty_tree", Boolean, nullable=False, server_default="false"),
+    Column("skill_id", String, ForeignKey("skills.skill_id")),
+    Column("capability_type", String, server_default="chart_qc"),
+    Column("status", String, server_default="pending"),
+    Column("sequence_no", Integer, server_default="0"),
+    Column("started_at", DateTime(timezone=True)),
+    Column("completed_at", DateTime(timezone=True)),
+    Column("error_text", Text),
+    Column("attempt_no", Integer, server_default="1"),
+    Column("is_active", Boolean, server_default="true"),
+    Column("superseded_by", String, ForeignKey("qc_run.qc_run_id")),
     UniqueConstraint("review_run_id", name="uq_qc_run_review_run_id"),
     CheckConstraint(
         "run_type IN ('formal','content','cross','full','replay')",
         name="qc_run_type_ck",
+    ),
+    CheckConstraint(
+        "(status IS NULL) OR (status IN ('pending','running','succeeded','failed','cancelled'))",
+        name="ck_case_skill_run_status",
     ),
 )
 
@@ -880,15 +896,26 @@ findings = Table(
     Column("recommendation", Text),
     Column("confidence_score", Float),
     Column("blocked", Integer, nullable=False, server_default="0"),
+    Column("case_skill_run_id", String, ForeignKey("qc_run.qc_run_id")),
+    Column("capability_type", String),
+    Column("source", String, server_default="llm"),
+    Column("evidence_status", String, server_default="anchored"),
+    Column("parent_finding_id", String, ForeignKey("findings.finding_id", ondelete="SET NULL")),
+    Column("severity", String),
+    Column("title", Text),
+    Column("payload_json", Text),
     Column("created_at", String, nullable=False),
     Index("idx_findings_run_id", "run_id"),
+    Index("idx_findings_case_skill_run", "case_skill_run_id"),
+    Index("idx_findings_capability", "capability_type"),
+    Index("idx_findings_evidence_status", "evidence_status"),
 )
 
 evidence_links = Table(
     "evidence_links",
     metadata,
     Column("evidence_id", String, primary_key=True),
-    Column("finding_id", String, ForeignKey("findings.finding_id"), nullable=False),
+    Column("finding_id", String, ForeignKey("findings.finding_id")),
     Column("doc_title", String),
     Column("doc_version", String),
     Column("page_no", Integer),
@@ -896,12 +923,20 @@ evidence_links = Table(
     Column("quote_text", Text),
     Column("source_scope", String),
     Column("source_kind", String),
+    Column("source_subkind", String),
     Column("source_id", String),
     Column("source_chunk_id", String),
+    Column("chart_document_id", String, ForeignKey("chart_document.chart_document_id")),
+    Column("chart_section_id", String, ForeignKey("chart_section.chart_section_id")),
+    Column("kb_chunk_id", String),
+    Column("anchor_owner_kind", String),
+    Column("anchor_owner_id", String),
     Column("retrieval_score", Float),
     Column("is_cross_domain", Boolean, server_default="false"),
     Column("created_at", String, nullable=False),
     Index("idx_evidence_links_finding_id", "finding_id"),
+    Index("idx_evidence_links_anchor_owner", "anchor_owner_kind", "anchor_owner_id"),
+    Index("idx_evidence_links_chart_section", "chart_section_id"),
     Index(
         "idx_evidence_links_source_ref",
         "source_kind",
@@ -923,10 +958,73 @@ audit_runs = Table(
     Column("retrieval_trace_json", Text),
     Column("final_report_hash", String),
     Column("insufficient_judgement_count", Integer, nullable=False, server_default="0"),
+    Column("evidence_status_breakdown_json", Text),
     Column("evidence_link_rate", Float),
     Column("error_type", String),
     Column("created_at", String, nullable=False),
     Index("idx_audit_runs_run_id", "run_id"),
+)
+
+catalog_load_events = Table(
+    "catalog_load_events",
+    metadata,
+    Column("event_id", String, primary_key=True),
+    Column("source_file", String),
+    Column("rule_code", String),
+    Column("level", String, nullable=False),
+    Column("reason", Text),
+    Column("snapshot_accepted", Boolean, nullable=False, server_default="false"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Index("idx_catalog_load_events_created_at", "created_at"),
+    Index("idx_catalog_load_events_rule", "rule_code", "level"),
+)
+
+artifact_template = Table(
+    "artifact_template",
+    metadata,
+    Column("template_id", String, primary_key=True),
+    Column("artifact_kind", String, nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("schema_json", Text, nullable=False),
+    Column("render_config_json", Text),
+    Column("is_current", Boolean, nullable=False, server_default="false"),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    UniqueConstraint("artifact_kind", "version", name="uq_artifact_template_kind_version"),
+    Index(
+        "uq_artifact_template_current",
+        "artifact_kind",
+        unique=True,
+        postgresql_where=text("is_current = TRUE"),
+    ),
+)
+
+review_artifact = Table(
+    "review_artifact",
+    metadata,
+    Column("artifact_id", String, primary_key=True),
+    Column("review_run_id", String, ForeignKey("review_runs.run_id"), nullable=False),
+    Column("case_skill_run_id", String, ForeignKey("qc_run.qc_run_id", ondelete="CASCADE"), nullable=False),
+    Column("artifact_kind", String, nullable=False),
+    Column("template_id", String, ForeignKey("artifact_template.template_id")),
+    Column("title", String),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("content_json", Text, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_review_artifact_review_run", "review_run_id"),
+    Index("idx_review_artifact_case_skill_run", "case_skill_run_id"),
+)
+
+artifact_block_evidence = Table(
+    "artifact_block_evidence",
+    metadata,
+    Column("block_evidence_id", String, primary_key=True),
+    Column("artifact_id", String, ForeignKey("review_artifact.artifact_id", ondelete="CASCADE"), nullable=False),
+    Column("block_id", String, nullable=False),
+    Column("evidence_id", String, ForeignKey("evidence_links.evidence_id")),
+    Column("created_at", String, nullable=False),
+    Index("idx_artifact_block_evidence_artifact", "artifact_id"),
 )
 
 review_document_access_log = Table(
@@ -1659,6 +1757,240 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS visibility_scope VARCHAR DEFAULT 'system'",
         # PR5: skill_ids dual-stack transition
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_ids_json TEXT",
+        # General skill platform v1 PR1: additive schema, keeping legacy writers alive.
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS selected_skills_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS catalog_snapshot_hash VARCHAR",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS skill_id VARCHAR REFERENCES skills(skill_id)",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS capability_type VARCHAR DEFAULT 'chart_qc'",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS status VARCHAR DEFAULT 'pending'",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS sequence_no INTEGER DEFAULT 0",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS error_text TEXT",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS attempt_no INTEGER DEFAULT 1",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS superseded_by VARCHAR REFERENCES qc_run(qc_run_id)",
+        """DO $$ BEGIN
+            ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS qc_run_review_run_id_fkey;
+            ALTER TABLE qc_run
+              ADD CONSTRAINT qc_run_review_run_id_fkey
+              FOREIGN KEY (review_run_id) REFERENCES review_runs(run_id) ON DELETE CASCADE;
+        END $$""",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS case_skill_run_id VARCHAR REFERENCES qc_run(qc_run_id)",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS capability_type VARCHAR",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS source VARCHAR DEFAULT 'llm'",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS evidence_status VARCHAR DEFAULT 'anchored'",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS parent_finding_id VARCHAR REFERENCES findings(finding_id) ON DELETE SET NULL",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS severity VARCHAR",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS title TEXT",
+        "ALTER TABLE findings ADD COLUMN IF NOT EXISTS payload_json TEXT",
+        "ALTER TABLE evidence_links ALTER COLUMN finding_id DROP NOT NULL",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_subkind VARCHAR",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS chart_document_id VARCHAR REFERENCES chart_document(chart_document_id)",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS chart_section_id VARCHAR REFERENCES chart_section(chart_section_id)",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS kb_chunk_id VARCHAR",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS anchor_owner_kind VARCHAR",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS anchor_owner_id VARCHAR",
+        "ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS evidence_status_breakdown_json TEXT",
+        """CREATE TABLE IF NOT EXISTS catalog_load_events (
+           event_id VARCHAR PRIMARY KEY,
+           source_file VARCHAR,
+           rule_code VARCHAR,
+           level VARCHAR NOT NULL,
+           reason TEXT,
+           snapshot_accepted BOOLEAN NOT NULL DEFAULT FALSE,
+           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_catalog_load_events_created_at ON catalog_load_events(created_at)",
+        "CREATE INDEX IF NOT EXISTS idx_catalog_load_events_rule ON catalog_load_events(rule_code, level)",
+        """CREATE TABLE IF NOT EXISTS artifact_template (
+           template_id VARCHAR PRIMARY KEY,
+           artifact_kind VARCHAR NOT NULL,
+           version INTEGER NOT NULL,
+           schema_json TEXT NOT NULL,
+           render_config_json TEXT,
+           is_current BOOLEAN NOT NULL DEFAULT FALSE,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL,
+           CONSTRAINT uq_artifact_template_kind_version UNIQUE(artifact_kind, version)
+        )""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_artifact_template_current
+           ON artifact_template(artifact_kind) WHERE is_current = TRUE""",
+        """CREATE TABLE IF NOT EXISTS review_artifact (
+           artifact_id VARCHAR PRIMARY KEY,
+           review_run_id VARCHAR NOT NULL REFERENCES review_runs(run_id),
+           case_skill_run_id VARCHAR NOT NULL REFERENCES qc_run(qc_run_id) ON DELETE CASCADE,
+           artifact_kind VARCHAR NOT NULL,
+           template_id VARCHAR REFERENCES artifact_template(template_id),
+           title VARCHAR,
+           status VARCHAR NOT NULL DEFAULT 'draft',
+           content_json TEXT NOT NULL,
+           created_at VARCHAR NOT NULL,
+           updated_at VARCHAR NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_review_artifact_review_run ON review_artifact(review_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_review_artifact_case_skill_run ON review_artifact(case_skill_run_id)",
+        """CREATE TABLE IF NOT EXISTS artifact_block_evidence (
+           block_evidence_id VARCHAR PRIMARY KEY,
+           artifact_id VARCHAR NOT NULL REFERENCES review_artifact(artifact_id) ON DELETE CASCADE,
+           block_id VARCHAR NOT NULL,
+           evidence_id VARCHAR REFERENCES evidence_links(evidence_id),
+           created_at VARCHAR NOT NULL
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_artifact_block_evidence_artifact ON artifact_block_evidence(artifact_id)",
+        "CREATE INDEX IF NOT EXISTS idx_findings_case_skill_run ON findings(case_skill_run_id)",
+        "CREATE INDEX IF NOT EXISTS idx_findings_capability ON findings(capability_type)",
+        "CREATE INDEX IF NOT EXISTS idx_findings_evidence_status ON findings(evidence_status)",
+        "CREATE INDEX IF NOT EXISTS idx_evidence_links_anchor_owner ON evidence_links(anchor_owner_kind, anchor_owner_id)",
+        "CREATE INDEX IF NOT EXISTS idx_evidence_links_chart_section ON evidence_links(chart_section_id)",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_case_skill_run_attempt
+           ON qc_run(review_run_id, skill_id, attempt_no)""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_case_skill_run_active
+           ON qc_run(review_run_id, skill_id)
+           WHERE is_active = TRUE""",
+        """UPDATE qc_run
+           SET capability_type = COALESCE(capability_type, 'chart_qc'),
+               status = COALESCE(status, 'pending'),
+               sequence_no = COALESCE(sequence_no, 0),
+               attempt_no = COALESCE(attempt_no, 1),
+               is_active = COALESCE(is_active, TRUE)""",
+        """INSERT INTO qc_run(
+             qc_run_id, review_run_id, run_type, schema_version, dirty_tree,
+             capability_type, status, sequence_no, attempt_no, is_active
+           )
+           SELECT CONCAT(f.run_id, '::legacy-csr'), f.run_id, 'full', 'v1_pr1', FALSE,
+                  COALESCE(s.capability_type, 'legacy_case_review'), 'succeeded', 0, 1, TRUE
+           FROM (SELECT DISTINCT run_id FROM findings WHERE case_skill_run_id IS NULL) f
+           LEFT JOIN review_runs rr ON rr.run_id = f.run_id
+           LEFT JOIN skills s ON s.skill_id = rr.primary_skill_id
+           WHERE NOT EXISTS (SELECT 1 FROM qc_run qr WHERE qr.review_run_id = f.run_id)""",
+        """UPDATE findings f
+           SET case_skill_run_id = COALESCE(f.case_skill_run_id, qr.qc_run_id),
+               capability_type = COALESCE(f.capability_type, qr.capability_type, s.capability_type, 'legacy_case_review'),
+               source = COALESCE(f.source, 'llm'),
+               evidence_status = COALESCE(
+                   f.evidence_status,
+                   CASE
+                     WHEN COALESCE(f.blocked, 0) <> 0 THEN 'blocked'
+                     WHEN EXISTS (SELECT 1 FROM evidence_links ev WHERE ev.finding_id = f.finding_id) THEN 'anchored'
+                     WHEN f.finding_type IN ('insufficient_info', 'insufficient') THEN 'needs_evidence'
+                     ELSE 'needs_evidence'
+                   END
+               )
+           FROM review_runs rr
+           LEFT JOIN qc_run qr ON qr.review_run_id = rr.run_id
+           LEFT JOIN skills s ON s.skill_id = rr.primary_skill_id
+           WHERE rr.run_id = f.run_id
+             AND (
+               f.case_skill_run_id IS NULL
+               OR f.capability_type IS NULL
+               OR f.source IS NULL
+               OR f.evidence_status IS NULL
+             )""",
+        """UPDATE findings
+           SET payload_json = COALESCE(payload_json, jsonb_build_object('legacy_original_finding_type', finding_type)::text),
+               finding_type = 'insufficient_info'
+           WHERE evidence_status = 'needs_evidence'
+             AND COALESCE(blocked, 0) = 0
+             AND finding_type NOT IN ('insufficient_info', 'insufficient')""",
+        """UPDATE evidence_links
+           SET anchor_owner_kind = COALESCE(anchor_owner_kind, CASE WHEN finding_id IS NOT NULL THEN 'finding' ELSE anchor_owner_kind END),
+               anchor_owner_id = COALESCE(anchor_owner_id, finding_id)
+           WHERE anchor_owner_kind IS NULL OR anchor_owner_id IS NULL""",
+        """UPDATE review_runs rr
+           SET selected_skills_json = (
+             SELECT jsonb_agg(jsonb_build_object(
+               'skill_id', sid,
+               'skill_version_id', NULL,
+               'version_label', NULL,
+               'capability_type', COALESCE((SELECT s.capability_type FROM skills s WHERE s.skill_id = sid), 'legacy_case_review'),
+               'sequence_no', idx - 1,
+               'attempt_no', 1
+             ))::text
+             FROM jsonb_array_elements_text(rr.skill_ids_json::jsonb) WITH ORDINALITY AS arr(sid, idx)
+           )
+           WHERE rr.selected_skills_json IS NULL
+             AND rr.skill_ids_json IS NOT NULL
+             AND rr.status IN ('success', 'failed', 'blocked', 'cancelled')""",
+        """DO $$ BEGIN
+            ALTER TABLE review_runs DROP CONSTRAINT IF EXISTS ck_review_runs_status;
+            ALTER TABLE review_runs
+              ADD CONSTRAINT ck_review_runs_status
+              CHECK (status IN ('enqueueing','queued','running','success','failed','cancelled','blocked','partial_failed'));
+        END $$""",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_case_skill_run_status'
+                  AND conrelid = 'qc_run'::regclass
+            ) THEN
+                ALTER TABLE qc_run
+                  ADD CONSTRAINT ck_case_skill_run_status
+                  CHECK (status IS NULL OR status IN ('pending','running','succeeded','failed','cancelled'));
+            END IF;
+        END $$""",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_findings_evidence_status'
+                  AND conrelid = 'findings'::regclass
+            ) THEN
+                ALTER TABLE findings
+                  ADD CONSTRAINT ck_findings_evidence_status
+                  CHECK (evidence_status IS NULL OR evidence_status IN ('anchored','needs_evidence','observation_unanchored','blocked'));
+            END IF;
+        END $$""",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conname = 'ck_evidence_anchor_owner'
+                  AND conrelid = 'evidence_links'::regclass
+            ) THEN
+                ALTER TABLE evidence_links
+                  ADD CONSTRAINT ck_evidence_anchor_owner
+                  CHECK (
+                    (anchor_owner_kind IS NULL AND anchor_owner_id IS NULL)
+                    OR
+                    (anchor_owner_kind IN ('finding','artifact_block') AND anchor_owner_id IS NOT NULL)
+                  );
+            END IF;
+        END $$""",
+        "ALTER TABLE qc_run ALTER COLUMN capability_type SET NOT NULL",
+        "ALTER TABLE qc_run ALTER COLUMN status SET NOT NULL",
+        "ALTER TABLE qc_run ALTER COLUMN sequence_no SET NOT NULL",
+        "ALTER TABLE qc_run ALTER COLUMN attempt_no SET NOT NULL",
+        "ALTER TABLE qc_run ALTER COLUMN is_active SET NOT NULL",
+        "ALTER TABLE findings ALTER COLUMN case_skill_run_id SET NOT NULL",
+        "ALTER TABLE findings ALTER COLUMN capability_type SET NOT NULL",
+        "ALTER TABLE findings ALTER COLUMN source SET NOT NULL",
+        "ALTER TABLE findings ALTER COLUMN evidence_status SET NOT NULL",
+        "ALTER TABLE evidence_links ALTER COLUMN anchor_owner_kind SET NOT NULL",
+        "ALTER TABLE evidence_links ALTER COLUMN anchor_owner_id SET NOT NULL",
+        """CREATE OR REPLACE VIEW case_skill_run AS
+           SELECT
+             qc_run_id AS case_skill_run_id,
+             review_run_id,
+             source_file_id,
+             run_type,
+             schema_version,
+             parser_version,
+             rulebase_version AS catalog_hash,
+             prompt_version,
+             model_name,
+             git_sha,
+             branch,
+             dirty_tree,
+             skill_id,
+             capability_type,
+             status,
+             sequence_no,
+             started_at,
+             completed_at,
+             error_text,
+             attempt_no,
+             is_active,
+             superseded_by
+           FROM qc_run""",
         # PR-B4: platform context columns on review_runs
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS platform_context_json TEXT",
         # PR-A2b: case_document_sections cache table

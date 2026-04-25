@@ -25,13 +25,15 @@ export const SKILL_RUN_STATUS_META: Record<RunStatus, SkillRunStatusMeta> = {
   running: { badge: "info", label: "运行中", order: 2 },
   cancel_requested: { badge: "warning", label: "取消中", order: 3 },
   success: { badge: "success", label: "成功", order: 4 },
-  blocked: { badge: "warning", label: "阻断", order: 5 },
-  failed: { badge: "danger", label: "失败", order: 6 },
-  cancelled: { badge: "secondary", label: "已取消", order: 7 },
+  partial_failed: { badge: "warning", label: "部分失败", order: 5 },
+  blocked: { badge: "warning", label: "阻断", order: 6 },
+  failed: { badge: "danger", label: "失败", order: 7 },
+  cancelled: { badge: "secondary", label: "已取消", order: 8 },
 };
 
 export const TERMINAL_SKILL_RUN_STATUSES: ReadonlySet<RunStatus> = new Set([
   "success",
+  "partial_failed",
   "failed",
   "blocked",
   "cancelled",

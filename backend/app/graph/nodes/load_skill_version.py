@@ -403,6 +403,7 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
 
 def load_skill_version(state: GraphState, conn) -> GraphState:
     versions: list[str] = []
+    version_bundle: list[dict[str, Any]] = []
     skill_ids: list[str] = []
     skill_dsl_bundle: dict[str, dict] = {}
     skill_meta_bundle: dict[str, dict] = {}
@@ -444,6 +445,16 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
         skill_ids.append(str(row["skill_id"]))
         versions.append(str(row["version_label"]))
+        version_bundle.append(
+            {
+                "review_type": review_type,
+                "skill_id": str(row.get("skill_id") or ""),
+                "skill_version_id": str(row.get("skill_version_id") or ""),
+                "version_label": str(row.get("version_label") or ""),
+                "capability_type": str(row.get("capability_type") or "") or None,
+                "row_source": row_source,
+            }
+        )
         dsl = loads_json(row.get("compiled_dsl_json"), {}) if row.get("compiled_dsl_json") else {}
         # Normalize rules with group defaults and overrides
         if isinstance(dsl.get("rules"), list):
@@ -608,6 +619,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         domain_profile_bundle[review_type] = dp.to_dict()
 
     state["skill_versions_used"] = versions
+    state["skill_version_bundle"] = version_bundle
     state["skill_ids_used"] = skill_ids
     state["case_basic"] = case_basic
     state["skill_dsl_bundle"] = skill_dsl_bundle

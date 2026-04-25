@@ -29,7 +29,7 @@ from app.services.visibility_policy import visibility_where
 _logger = logging.getLogger(__name__)
 
 
-_TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled"}
+_TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled", "partial_failed"}
 _ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
 _ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
 
@@ -1177,19 +1177,24 @@ def validate_and_prepare_graph_input(
     """
     if not skill_ids:
         raise ValueError("skill_ids cannot be empty")
+    normalized_skill_ids = [str(item or "").strip() for item in skill_ids if str(item or "").strip()]
+    if len(normalized_skill_ids) != len(skill_ids):
+        raise ValueError("skill_ids cannot contain empty values")
+    if len(normalized_skill_ids) != len(set(normalized_skill_ids)):
+        raise ValueError("skill_ids cannot contain duplicates")
 
     vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="s")
 
-    placeholders = ",".join(["%s"] * len(skill_ids))
+    placeholders = ",".join(["%s"] * len(normalized_skill_ids))
     rows = fetch_all(
         conn,
         f"SELECT s.skill_id, s.applicable_review_type, s.execution_profile "
         f"FROM skills s WHERE s.skill_id IN ({placeholders}) AND ({vis_sql})",
-        tuple(skill_ids) + tuple(vis_params),
+        tuple(normalized_skill_ids) + tuple(vis_params),
     )
 
     found_ids = {r["skill_id"] for r in rows}
-    denied = set(skill_ids) - found_ids
+    denied = set(normalized_skill_ids) - found_ids
     if denied:
         raise ValueError(f"no access to skills: {denied}")
 
@@ -1199,14 +1204,15 @@ def validate_and_prepare_graph_input(
         if r["applicable_review_type"] == "general_task":
             raise ValueError(f"skill {r['skill_id']} is a general task skill")
 
-    review_types = [r["applicable_review_type"] for r in rows]
+    by_id = {str(r["skill_id"]): r for r in rows}
+    review_types = [by_id[skill_id]["applicable_review_type"] for skill_id in normalized_skill_ids]
     if len(review_types) != len(set(review_types)):
         raise ValueError("cannot select multiple skills with the same analysis type")
 
     # Validate published versions
-    _assert_selected_skills(conn, skill_ids, review_types)
+    _assert_selected_skills(conn, normalized_skill_ids, review_types)
 
-    return review_types, skill_ids
+    return review_types, normalized_skill_ids
 
 
 def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_types: list[str]) -> list[str]:
@@ -1525,6 +1531,85 @@ def _resolve_review_approval_and_dept(conn, selected_skill_ids: list[str], user_
     return approval_status, department_id
 
 
+def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) -> list[dict[str, Any]]:
+    """Freeze selected skill metadata for v1 orchestration.
+
+    PR1 stores this on review_runs.selected_skills_json while the legacy
+    workflow still runs. PR2 consumes the same snapshot instead of resolving
+    latest skill versions inside worker retry paths.
+    """
+    if not selected_skill_ids:
+        return []
+    placeholders = ",".join(["%s"] * len(selected_skill_ids))
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT s.skill_id,
+               COALESCE(s.capability_type, 'legacy_case_review') AS capability_type,
+               latest.skill_version_id,
+               latest.version_label
+        FROM skills s
+        LEFT JOIN LATERAL (
+            SELECT sv.skill_version_id, sv.version_label
+            FROM skill_versions sv
+            WHERE sv.skill_id = s.skill_id
+            ORDER BY
+                CASE WHEN sv.is_published = 1 THEN 0 ELSE 1 END,
+                sv.created_at DESC,
+                sv.skill_version_id DESC
+            LIMIT 1
+        ) AS latest ON TRUE
+        WHERE s.skill_id IN ({placeholders})
+        """,
+        tuple(selected_skill_ids),
+    )
+    by_id = {str(row.get("skill_id")): row for row in rows}
+    snapshots: list[dict[str, Any]] = []
+    for sequence_no, skill_id in enumerate(selected_skill_ids):
+        row = by_id.get(str(skill_id)) or {}
+        snapshots.append(
+            {
+                "skill_id": skill_id,
+                "skill_version_id": row.get("skill_version_id"),
+                "version_label": row.get("version_label"),
+                "capability_type": row.get("capability_type") or "legacy_case_review",
+                "sequence_no": sequence_no,
+                "attempt_no": 1,
+            }
+        )
+    return snapshots
+
+
+def _split_skill_version_bundle(raw: Any) -> tuple[list[str], list[dict[str, Any]]]:
+    """Return legacy display labels plus structured v1 skill-version rows.
+
+    audit_runs.skill_version_bundle_json is intentionally dual-format during
+    PR1: older rows store a string list, newer rows store dict rows. The API
+    keeps skill_versions_used as string[] so existing exports/UI keep working.
+    """
+    if isinstance(raw, str):
+        raw = loads_json(raw, [])
+    if isinstance(raw, dict):
+        entries = raw.get("items") if isinstance(raw.get("items"), list) else [raw]
+    elif isinstance(raw, list):
+        entries = raw
+    else:
+        entries = []
+
+    labels: list[str] = []
+    bundle: list[dict[str, Any]] = []
+    for item in entries:
+        if isinstance(item, dict):
+            row = dict(item)
+            bundle.append(row)
+            label = row.get("version_label") or row.get("skill_version_id") or row.get("skill_id")
+            if label:
+                labels.append(str(label))
+        elif item is not None:
+            labels.append(str(item))
+    return labels, bundle
+
+
 def _normalize_case_version(value: Any) -> int:
     try:
         parsed = int(value)
@@ -1595,6 +1680,7 @@ def create_review(
     case_id_override: Optional[str] = None,
 ) -> tuple[str, str]:
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
+    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1647,16 +1733,17 @@ def create_review(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
@@ -1743,6 +1830,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     processing happens asynchronously in the background worker.
     """
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
+    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1791,15 +1879,16 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
@@ -1873,6 +1962,7 @@ async def create_review_queued(
 ) -> tuple[str, str]:
     """Create a case review run and hand it off to the durable ARQ queue."""
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
+    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1923,16 +2013,17 @@ async def create_review_queued(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "enqueueing",
@@ -2114,6 +2205,7 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
         case_version=case_version,
         user_id=effective_user_id,
         review_types=loads_json(run["review_types_json"], []),
+        selected_skills=loads_json(run.get("selected_skills_json"), []),
         runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
         files=case_files,
@@ -2408,6 +2500,9 @@ def get_review_detail(
         "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
         (run_id,),
     )
+    skill_version_labels, skill_version_bundle = _split_skill_version_bundle(
+        audit["skill_version_bundle_json"] if audit else []
+    )
 
     detail = {
         "run_id": run_id,
@@ -2428,7 +2523,8 @@ def get_review_detail(
             if audit and audit.get("model_name")
             else get_settings().default_model_name
         ),
-        "skill_versions_used": loads_json(audit["skill_version_bundle_json"], []) if audit else [],
+        "skill_versions_used": skill_version_labels,
+        "skill_version_bundle": skill_version_bundle,
         "kb_snapshot_id": audit["kb_snapshot_id"] if audit else None,
         "created_at": run.get("created_at"),
         "started_at": run.get("started_at"),

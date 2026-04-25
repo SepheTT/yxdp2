@@ -288,7 +288,7 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(run_id)
         self.assertGreaterEqual(mock_execute.call_count, 2)
         self.assertIn("INSERT INTO review_runs", mock_execute.call_args_list[0].args[1])
-        self.assertEqual(mock_execute.call_args_list[0].args[2][6], "enqueueing")
+        self.assertEqual(mock_execute.call_args_list[0].args[2][7], "enqueueing")
         self.assertIn("UPDATE review_runs", mock_execute.call_args_list[1].args[1])
         self.assertEqual(mock_execute.call_args_list[1].args[2][0], "queued")
         self.assertEqual(conn.commit.call_count, 3)

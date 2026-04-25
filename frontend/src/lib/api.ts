@@ -17,6 +17,7 @@ export type RunStatus =
   | "running"
   | "cancel_requested"
   | "success"
+  | "partial_failed"
   | "failed"
   | "blocked"
   | "cancelled";
@@ -192,6 +193,14 @@ export type ReviewDetail = {
   warnings?: Array<Record<string, unknown>>;
   model_info: string;
   skill_versions_used: string[];
+  skill_version_bundle?: Array<{
+    review_type?: string | null;
+    skill_id?: string | null;
+    skill_version_id?: string | null;
+    version_label?: string | null;
+    capability_type?: string | null;
+    row_source?: string | null;
+  }>;
   kb_snapshot_id?: string | null;
   created_at?: string | null;
   started_at?: string | null;

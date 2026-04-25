@@ -351,12 +351,133 @@ class ReviewWorkflow:
             audit_persist(state, self.conn)
             return finalize_run(state, self.conn, self._started_at)
 
+    def _get_or_create_default_case_skill_run(self, state: GraphState) -> dict[str, Any]:
+        """PR1 compatibility bridge: legacy workflow findings need a case_skill_run owner.
+
+        The physical table is still qc_run in PR1; case_skill_run is an updatable view.
+        Old workflow paths are single-attempt, so this helper creates/reuses one default
+        row per review_run while PR2 introduces first-class multi-skill orchestration.
+        """
+        run_id = str(state["run_id"])
+        existing = fetch_one(
+            self.conn,
+            """
+            SELECT qc_run_id AS case_skill_run_id, qc_run_id, skill_id, capability_type
+            FROM qc_run
+            WHERE review_run_id = %s
+            ORDER BY is_active DESC, sequence_no ASC, attempt_no DESC, qc_run_id ASC
+            LIMIT 1
+            """,
+            (run_id,),
+        )
+        if existing:
+            return existing
+
+        skill_id, capability_type = self._default_skill_identity(state)
+        qc_run_id = f"{run_id}::legacy-csr"
+        execute(
+            self.conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, source_file_id, run_type,
+              schema_version, parser_version, rulebase_version,
+              prompt_version, model_name, git_sha, branch, dirty_tree,
+              skill_id, capability_type, status, sequence_no, attempt_no, is_active
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (review_run_id) DO UPDATE SET
+              source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
+              capability_type = COALESCE(qc_run.capability_type, EXCLUDED.capability_type),
+              status = COALESCE(qc_run.status, EXCLUDED.status),
+              sequence_no = COALESCE(qc_run.sequence_no, EXCLUDED.sequence_no),
+              attempt_no = COALESCE(qc_run.attempt_no, EXCLUDED.attempt_no),
+              is_active = COALESCE(qc_run.is_active, EXCLUDED.is_active)
+            """,
+            (
+                qc_run_id,
+                run_id,
+                self._first_state_source_file_id(state),
+                "full",
+                "v1_pr1",
+                state.get("parser_version"),
+                state.get("rulebase_version"),
+                state.get("prompt_version"),
+                state.get("model_name"),
+                state.get("git_sha"),
+                state.get("branch"),
+                bool(state.get("dirty_tree", False)),
+                skill_id,
+                capability_type,
+                "succeeded",
+                0,
+                1,
+                True,
+            ),
+        )
+        return fetch_one(
+            self.conn,
+            """
+            SELECT qc_run_id AS case_skill_run_id, qc_run_id, skill_id, capability_type
+            FROM qc_run WHERE review_run_id = %s
+            """,
+            (run_id,),
+        ) or {"case_skill_run_id": qc_run_id, "qc_run_id": qc_run_id, "skill_id": skill_id, "capability_type": capability_type}
+
+    def _default_skill_identity(self, state: GraphState) -> tuple[str | None, str]:
+        skill_ids = state.get("skill_ids_used") or []
+        skill_id = str(skill_ids[0]).strip() if skill_ids else ""
+        meta_bundle = state.get("skill_meta_bundle") or {}
+        capability_type = ""
+        if skill_id:
+            for meta in meta_bundle.values():
+                if isinstance(meta, dict) and str(meta.get("skill_id") or "").strip() == skill_id:
+                    capability_type = str(meta.get("capability_type") or "").strip()
+                    break
+        if not capability_type:
+            for meta in meta_bundle.values():
+                if isinstance(meta, dict):
+                    capability_type = str(meta.get("capability_type") or "").strip()
+                    if capability_type:
+                        if not skill_id:
+                            skill_id = str(meta.get("skill_id") or "").strip()
+                        break
+        if not capability_type:
+            capability_type = "legacy_case_review"
+        return (skill_id or None), capability_type
+
+    def _first_state_source_file_id(self, state: GraphState) -> str | None:
+        for item in state.get("files") or []:
+            source_file_id = str((item or {}).get("source_file_id") or "").strip()
+            if source_file_id:
+                return source_file_id
+        return None
+
+    @staticmethod
+    def _evidence_status_for_finding(item: dict[str, Any]) -> str:
+        if item.get("blocked", False):
+            return "blocked"
+        if item.get("evidence"):
+            return "anchored"
+        if item.get("finding_type") in {"insufficient_info", "insufficient"}:
+            return "needs_evidence"
+        if item.get("source") == "ai_observation" or item.get("observation_unanchored"):
+            return "observation_unanchored"
+        return "needs_evidence"
+
+    @staticmethod
+    def _finding_payload(item: dict[str, Any]) -> dict[str, Any]:
+        payload = dict(item)
+        payload.pop("evidence", None)
+        return payload
+
     def _persist_findings(self, state: GraphState) -> None:
         import json
         import uuid
 
         findings = state.get("findings", [])
         persisted_findings: list[tuple[dict[str, Any], str]] = []
+        case_skill_run = self._get_or_create_default_case_skill_run(state)
+        case_skill_run_id = str(case_skill_run.get("case_skill_run_id") or case_skill_run.get("qc_run_id"))
+        capability_type = str(case_skill_run.get("capability_type") or "legacy_case_review")
         has_source_scope = True
         # Keep persistence idempotent for the same run in case finalize is re-entered.
         execute(
@@ -376,8 +497,9 @@ class ReviewWorkflow:
                 INSERT INTO findings(
                   finding_id, run_id, finding_type, risk_level,
                   trigger_conditions_json, reasoning_path, recommendation,
-                  confidence_score, blocked, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  confidence_score, blocked, case_skill_run_id, capability_type,
+                  source, evidence_status, severity, title, payload_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     finding_id,
@@ -389,6 +511,13 @@ class ReviewWorkflow:
                     item.get("recommendation"),
                     item.get("confidence_score"),
                     1 if item.get("blocked", False) else 0,
+                    case_skill_run_id,
+                    str(item.get("capability_type") or capability_type),
+                    str(item.get("source") or item.get("finding_source") or "llm"),
+                    self._evidence_status_for_finding(item),
+                    item.get("severity") or item.get("risk_level"),
+                    item.get("title") or item.get("finding_title") or item.get("summary"),
+                    json.dumps(self._finding_payload(item), ensure_ascii=False),
                     utc_now_iso(),
                 ),
             )
@@ -404,8 +533,9 @@ class ReviewWorkflow:
                       evidence_id, finding_id, doc_title, doc_version,
                       page_no, paragraph_id, quote_text, source_scope,
                       source_kind, source_id, source_chunk_id, retrieval_score,
-                      is_cross_domain, created_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                      is_cross_domain, source_subkind, chart_document_id, chart_section_id,
+                      kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         evidence_id,
@@ -421,6 +551,12 @@ class ReviewWorkflow:
                         evidence.get("source_chunk_id"),
                         evidence.get("retrieval_score"),
                         bool(evidence.get("_cross_domain")),
+                        evidence.get("source_subkind"),
+                        evidence.get("chart_document_id"),
+                        evidence.get("chart_section_id"),
+                        evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                        "finding",
+                        finding_id,
                         utc_now_iso(),
                     ),
                 )
