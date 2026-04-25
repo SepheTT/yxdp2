@@ -1018,7 +1018,7 @@ def _ensure_case_skill_run_access(
 
 def _derive_case_detail_status(review_row: dict[str, Any], progress: dict[str, Any] | None) -> str:
     persisted_status = str(review_row.get("status") or "queued").strip() or "queued"
-    if persisted_status in {"success", "failed", "blocked", "cancelled"}:
+    if persisted_status in {"success", "partial_failed", "failed", "blocked", "cancelled"}:
         return persisted_status
 
     events = (progress or {}).get("events") if isinstance(progress, dict) else None
@@ -1032,7 +1032,7 @@ def _derive_case_detail_status(review_row: dict[str, Any], progress: dict[str, A
         return last_status or "success"
     if last_type == "error":
         return "failed"
-    if last_status in {"success", "failed", "blocked"}:
+    if last_status in {"success", "partial_failed", "failed", "blocked"}:
         return last_status
     return "running"
 
@@ -1128,7 +1128,7 @@ async def cancel_skill_run(
 
     current_status = str(review_row.get("status") or "").strip() or "queued"
     already_requested = bool(str(review_row.get("cancel_requested_at") or "").strip())
-    if current_status in {"success", "failed", "blocked", "cancelled"}:
+    if current_status in {"success", "partial_failed", "failed", "blocked", "cancelled"}:
         return {
             "run_id": run_id,
             "runner_scope": "case",
@@ -1144,10 +1144,10 @@ async def cancel_skill_run(
         SET cancel_requested_at = %s
         WHERE run_id = %s
           AND cancel_requested_at IS NULL
-          AND status NOT IN (%s, %s, %s, %s)
+          AND status NOT IN (%s, %s, %s, %s, %s)
         RETURNING run_id
         """,
-        (requested_at, run_id, "success", "failed", "blocked", "cancelled"),
+        (requested_at, run_id, "success", "partial_failed", "failed", "blocked", "cancelled"),
     ))
     if won_cancel:
         await _abort_review_workflow_job(get_settings().redis_url, run_id)
@@ -1166,7 +1166,7 @@ async def cancel_skill_run(
             "runner_scope": "case",
             "status": (
                 "cancel_requested"
-                if refreshed_cancel_requested and refreshed_status not in {"success", "failed", "blocked", "cancelled"}
+                if refreshed_cancel_requested and refreshed_status not in {"success", "partial_failed", "failed", "blocked", "cancelled"}
                 else refreshed_status
             ),
             "cancel_requested": refreshed_cancel_requested or already_requested,

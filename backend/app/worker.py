@@ -349,9 +349,9 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                 SET status = %s,
                     ended_at = %s
                 WHERE run_id = %s
-                  AND status NOT IN (%s, %s, %s, %s)
+                  AND status NOT IN (%s, %s, %s, %s, %s)
                 """,
-                ("cancelled", cancelled_at, rid, "success", "failed", "blocked", "cancelled"),
+                ("cancelled", cancelled_at, rid, "success", "partial_failed", "failed", "blocked", "cancelled"),
             )
             append_review_run_event(
                 conn,
