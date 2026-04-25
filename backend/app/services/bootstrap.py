@@ -20,6 +20,7 @@ DEFAULT_SKILLS = [
 
 SEED_MEDICATION_ANALYSIS_REVIEW_TYPE = "medication_analysis_case_review"
 SEED_CHART_QC_REVIEW_TYPE = "chart_qc_case_review"
+SEED_PHARMA_EDUCATION_REVIEW_TYPE = "pharma_education_case_review"
 
 SAMPLE_SKILLS = [
     {
@@ -28,7 +29,7 @@ SAMPLE_SKILLS = [
         "skill_category": "drug",
         "applicable_review_type": SEED_MEDICATION_ANALYSIS_REVIEW_TYPE,
         "skill_scope": "case",
-        "capability_type": "medication_analysis",
+        "capability_type": "pharma_analysis",
         "execution_profile": "medical_strict",
         "clinical_intent": "对病例当前用药做总览，结合诊断、检验和风险线索给出证据约束下的重点问题。",
         "logic_notes": "V1 样板：依赖 patient_facts、clinical_facts_v1 和 reference_kb；V1.5 可消费 run-local derived views。",
@@ -72,7 +73,7 @@ SAMPLE_SKILLS = [
         },
         "compiled_dsl": {
             "domain_profile": {
-                "primary_domain": "medication_analysis",
+                "primary_domain": "pharma_analysis",
                 "required_topics": ["用药", "适应证", "禁忌证", "剂量", "疗程", "检验"],
                 "medication_classes": ["当前用药", "高风险药物"],
                 "evidence_intents": ["用药总览", "高风险问题", "调整建议"],
@@ -88,6 +89,86 @@ SAMPLE_SKILLS = [
                     "severity": "medium",
                     "rule_type": "decision",
                     "retrieval_query_template": "用药 适应证 禁忌证 剂量 疗程 检验 风险 指南 推荐",
+                }
+            ],
+        },
+        "entry_shell_policy": "case_workspace",
+    },
+    {
+        "skill_code": "sample-case-pharma-education-v1",
+        "skill_name": "用药教育卡（样板）",
+        "skill_category": "drug",
+        "applicable_review_type": SEED_PHARMA_EDUCATION_REVIEW_TYPE,
+        "skill_scope": "case",
+        "capability_type": "pharma_education",
+        "execution_profile": "medical_strict",
+        "clinical_intent": "基于病例诊断、当前用药和参考知识生成面向患者/医生沟通的用药教育要点。",
+        "logic_notes": "V1 样板：先走 case skill 通路输出结构化 artifact 草稿；后续 PR 接 review_artifact 持久化。",
+        "input_schema": {},
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "artifact_kind": {"type": "string"},
+                "title": {"type": "string"},
+                "sections": {"type": "array", "items": {"type": "object"}},
+            },
+        },
+        "skill_config": {
+            "clinical_domains": ["pharma_education"],
+            "required_case_views": ["patient_facts", "clinical_typing", "missing_critical_info"],
+            "required_assets": ["reference_kb"],
+            "run_contract": {
+                "needs_case": True,
+                "supports_case_upload": True,
+                "needs_data_source": False,
+                "needs_kb_selector": True,
+                "needs_rule_selector": False,
+            },
+            "derived_views": {
+                "enabled": True,
+                "optional_views": ["medication_timeline_draft", "clinical_phase_draft"],
+                "persistence": "run_local",
+            },
+            "evidence_policy": {
+                "priority": ["case_chunk", "reference_kb"],
+            },
+            "artifact_contract": {
+                "emits_artifact": True,
+                "artifact_kind": "pharma_education_card",
+                "template_id": "seed-pharma-education-card-v1",
+            },
+            "ui_manifest": {
+                "display_name": "用药教育卡",
+                "short_description": "根据病例和知识库生成可审阅的用药教育要点。",
+                "badges": ["病例分析", "教育材料", "需要知识库"],
+                "empty_state_hint": "请选择病例后运行，平台会生成教育卡草稿供医生审核。",
+            },
+        },
+        "compiled_dsl": {
+            "domain_profile": {
+                "primary_domain": "pharma_education",
+                "required_topics": ["用药教育", "注意事项", "不良反应", "复诊提醒"],
+                "evidence_intents": ["教育要点", "风险提示", "随访建议"],
+                "confidence": 0.65,
+            },
+            "artifact": {
+                "artifact_kind": "pharma_education_card",
+                "sections": [
+                    {"section_id": "medication_purpose", "title": "为什么用这些药"},
+                    {"section_id": "safety_tips", "title": "用药安全提醒"},
+                    {"section_id": "follow_up", "title": "复诊与监测"},
+                ],
+            },
+            "rules": [
+                {
+                    "rule_id": "seed_pharma_education_card",
+                    "checkpoint": "生成病例相关的用药教育要点",
+                    "condition": "结合病例诊断、当前用药、检验风险和参考知识，生成患者可理解的教育内容。",
+                    "action": "输出教育卡标题、分段内容、证据来源和需要医生复核的提示。",
+                    "emits_artifact": True,
+                    "severity": "low",
+                    "rule_type": "artifact",
+                    "retrieval_query_template": "用药教育 注意事项 不良反应 复诊 监测 患者宣教",
                 }
             ],
         },
@@ -654,6 +735,7 @@ def _ensure_seed_reference_kb(
     table_name = get_retrieval_chunks_table()
     chunk_text = (
         "样板参考依据：用药分析需结合当前用药、适应证、禁忌证、剂量、疗程和检验结果综合判断；"
+        "用药教育需结合诊断、当前用药、不良反应和复诊监测要点生成可审阅材料；"
         "病历质控需检查主诉、现病史、过敏史和关键文书完整性，并明确需人工复核项。"
     )
     execute(
@@ -1042,6 +1124,7 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
         now=now,
         skill_ids=[
             sample_skill_ids["sample-case-medication-analysis-v1"],
+            sample_skill_ids["sample-case-pharma-education-v1"],
             sample_skill_ids["sample-case-chart-qc-v1"],
         ],
         ensure_retrieval_schema=ensure_retrieval_schema,

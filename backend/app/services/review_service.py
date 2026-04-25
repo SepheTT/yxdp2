@@ -1159,6 +1159,7 @@ def _assert_review_types(review_types: list[str]) -> None:
         "ppi_medication_review",
         "antibiotic_medication_review",
         "medication_analysis_case_review",
+        "pharma_education_case_review",
         "chart_qc_case_review",
     }
     if not review_types:

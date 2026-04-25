@@ -17,6 +17,7 @@ from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.bootstrap import (
     SEED_CHART_QC_REVIEW_TYPE,
     SEED_MEDICATION_ANALYSIS_REVIEW_TYPE,
+    SEED_PHARMA_EDUCATION_REVIEW_TYPE,
     SAMPLE_SKILLS,
     ensure_seed_data,
 )
@@ -86,12 +87,17 @@ class SampleSkillBootstrapTests(unittest.TestCase):
 
     def test_seed_sample_skills_expose_expected_run_config(self) -> None:
         medication_skill = self._get_skill("sample-case-medication-analysis-v1")
+        education_skill = self._get_skill("sample-case-pharma-education-v1")
         chart_skill = self._get_skill("sample-case-chart-qc-v1")
         directory_skill = self._get_skill("sample-general-directory-query-v1")
 
         self.assertEqual(medication_skill["skill_scope"], "case")
-        self.assertEqual(medication_skill["capability_type"], "medication_analysis")
+        self.assertEqual(medication_skill["capability_type"], "pharma_analysis")
         self.assertEqual(medication_skill["applicable_review_type"], SEED_MEDICATION_ANALYSIS_REVIEW_TYPE)
+
+        self.assertEqual(education_skill["skill_scope"], "case")
+        self.assertEqual(education_skill["capability_type"], "pharma_education")
+        self.assertEqual(education_skill["applicable_review_type"], SEED_PHARMA_EDUCATION_REVIEW_TYPE)
 
         self.assertEqual(chart_skill["skill_scope"], "case")
         self.assertEqual(chart_skill["capability_type"], "chart_qc")
@@ -138,6 +144,8 @@ class SampleSkillBootstrapTests(unittest.TestCase):
     def test_seed_case_resources_auto_resolve_for_sample_skills(self) -> None:
         medication_skill = self._get_skill("sample-case-medication-analysis-v1")
         medication_version = self._get_published_version(medication_skill["skill_id"])
+        education_skill = self._get_skill("sample-case-pharma-education-v1")
+        education_version = self._get_published_version(education_skill["skill_id"])
         chart_skill = self._get_skill("sample-case-chart-qc-v1")
         chart_version = self._get_published_version(chart_skill["skill_id"])
 
@@ -171,6 +179,16 @@ class SampleSkillBootstrapTests(unittest.TestCase):
                 case_id="case-seed-2",
                 case_version=1,
             )
+            education_resources = resolve_case_skill_resources(
+                conn,
+                skill_row=education_skill,
+                version_row=education_version,
+                patient_facts=patient_facts,
+                clinical_facts=clinical_facts,
+                runtime_options={"skill_run_context": {}},
+                case_id="case-seed-3",
+                case_version=1,
+            )
 
         self.assertTrue(medication_resources["reference_scope"]["doc_ids"])
         self.assertFalse(
@@ -181,6 +199,10 @@ class SampleSkillBootstrapTests(unittest.TestCase):
         self.assertTrue(chart_resources["resolved_rule_assets"])
         self.assertFalse(
             any(item.get("asset") in {"reference_kb", "rule_assets"} for item in chart_resources["errors"])
+        )
+        self.assertTrue(education_resources["reference_scope"]["doc_ids"])
+        self.assertFalse(
+            any(item.get("asset") == "reference_kb" for item in education_resources["errors"])
         )
 
     def test_seed_directory_sample_data_table_is_queryable(self) -> None:
@@ -202,19 +224,24 @@ class SampleSkillBootstrapTests(unittest.TestCase):
 
     def test_seed_case_sample_skills_keep_actionable_rules(self) -> None:
         medication_skill = self._get_skill("sample-case-medication-analysis-v1")
+        education_skill = self._get_skill("sample-case-pharma-education-v1")
         chart_skill = self._get_skill("sample-case-chart-qc-v1")
         medication_version = self._get_published_version(medication_skill["skill_id"])
+        education_version = self._get_published_version(education_skill["skill_id"])
         chart_version = self._get_published_version(chart_skill["skill_id"])
 
         medication_dsl = medication_version.get("compiled_dsl_json") or "{}"
+        education_dsl = education_version.get("compiled_dsl_json") or "{}"
         chart_dsl = chart_version.get("compiled_dsl_json") or "{}"
 
         import json
 
         medication_rules = json.loads(medication_dsl).get("rules", [])
+        education_rules = json.loads(education_dsl).get("rules", [])
         chart_rules = json.loads(chart_dsl).get("rules", [])
 
         self.assertTrue(any(rule.get("emits_finding") is True for rule in medication_rules))
+        self.assertTrue(any(rule.get("emits_artifact") is True for rule in education_rules))
         self.assertTrue(any(rule.get("emits_finding") is True for rule in chart_rules))
 
     def test_seed_sample_skills_route_through_new_skill_runs_entry(self) -> None:
