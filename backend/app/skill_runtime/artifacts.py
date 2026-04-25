@@ -29,6 +29,8 @@ def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[
         for item in (state.get("platform_document_outputs") or [])
         if isinstance(item, dict)
     ]
+    if not outputs:
+        return []
 
     case_skill_runs = _active_case_skill_runs(conn, review_run_id)
     if not case_skill_runs:
