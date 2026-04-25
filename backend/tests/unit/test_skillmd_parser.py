@@ -202,7 +202,7 @@ class TestParseSkillMd(unittest.TestCase):
     def test_non_chart_pipeline_warns_on_chart_qc_private_step(self):
         result = parse_skill_md(_DECLARATIVE_BAD_PRIVATE_STEP_MD)
         self.assertTrue(
-            any("populate_chart_assets is chart_qc-only" in warning for warning in result.warnings)
+            any("populate_chart_assets is only supported for: chart_qc" in warning for warning in result.warnings)
         )
 
 
