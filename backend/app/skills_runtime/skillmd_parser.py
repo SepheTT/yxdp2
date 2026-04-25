@@ -111,6 +111,12 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
         skill_config = dict(overrides.get("skill_config") or {})
         skill_config["pipeline"] = pipeline
         overrides["skill_config"] = skill_config
+        effective_capability = capability_type or _str_field(frontmatter, "capability")
+        if effective_capability and effective_capability != "chart_qc":
+            if any(item.get("step") == "populate_chart_assets" for item in pipeline):
+                warnings.append(
+                    "populate_chart_assets is chart_qc-only; non-chart skills should use shared document sections"
+                )
 
     # Review type
     review_type = (

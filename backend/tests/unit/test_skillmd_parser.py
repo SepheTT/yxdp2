@@ -93,6 +93,21 @@ pipeline:
 # Review
 """
 
+_DECLARATIVE_BAD_PRIVATE_STEP_MD = """\
+---
+name: Medication Analysis
+description: Review medication risks
+skill_scope: case
+capability_type: pharma_analysis
+pipeline:
+  - parse_pdf
+  - populate_chart_assets
+  - catalog_evaluate
+---
+
+# Review
+"""
+
 
 class TestParseSkillMd(unittest.TestCase):
     """Test parse_skill_md for various SKILL.md formats."""
@@ -182,6 +197,12 @@ class TestParseSkillMd(unittest.TestCase):
         self.assertEqual(
             result.overrides["skill_config"]["pipeline"],
             result.pipeline,
+        )
+
+    def test_non_chart_pipeline_warns_on_chart_qc_private_step(self):
+        result = parse_skill_md(_DECLARATIVE_BAD_PRIVATE_STEP_MD)
+        self.assertTrue(
+            any("populate_chart_assets is chart_qc-only" in warning for warning in result.warnings)
         )
 
 
