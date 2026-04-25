@@ -916,6 +916,100 @@ class TestReviewWorkerFailureRecoveryDb(unittest.TestCase):
                 execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_b,))
                 conn.commit()
 
+    @patch("app.worker.run_engine_workflow")
+    def test_execute_review_workflow_sync_runs_active_retry_attempt(self, mock_run_engine_workflow) -> None:
+        from app.worker import _execute_review_workflow_sync
+
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        skill_a = f"skill-a-{uuid.uuid4()}"
+        skill_b = f"skill-b-{uuid.uuid4()}"
+        selected_skills = [
+            {
+                "skill_id": skill_a,
+                "skill_version_id": "sv-a",
+                "version_label": "A v1",
+                "capability_type": "chart_qc",
+                "sequence_no": 0,
+                "attempt_no": 1,
+            },
+            {
+                "skill_id": skill_b,
+                "skill_version_id": "sv-b",
+                "version_label": "B v1",
+                "capability_type": "pharma_analysis",
+                "sequence_no": 1,
+                "attempt_no": 1,
+            },
+        ]
+        mock_run_engine_workflow.return_value = {"status": "success", "final_outcome": "normal"}
+
+        with get_conn() as conn:
+            _insert_skill(conn, skill_a, capability_type="chart_qc")
+            _insert_skill(conn, skill_b, capability_type="pharma_analysis")
+            _insert_review_case(conn, case_id)
+            _insert_review_run(conn, run_id, case_id, selected_skills=selected_skills)
+            execute(
+                conn,
+                """
+                INSERT INTO qc_run(
+                  qc_run_id, review_run_id, run_type, skill_id, capability_type,
+                  status, sequence_no, attempt_no, is_active, superseded_by
+                ) VALUES
+                  (%s, %s, 'full', %s, 'chart_qc', 'succeeded', 0, 1, TRUE, NULL),
+                  (%s, %s, 'full', %s, 'pharma_analysis', 'failed', 1, 1, FALSE, %s),
+                  (%s, %s, 'full', %s, 'pharma_analysis', 'pending', 1, 2, TRUE, NULL)
+                """,
+                (
+                    f"{run_id}::{skill_a}::attempt-1",
+                    run_id,
+                    skill_a,
+                    f"{run_id}::{skill_b}::attempt-1",
+                    run_id,
+                    skill_b,
+                    f"{run_id}::{skill_b}::attempt-2",
+                    f"{run_id}::{skill_b}::attempt-2",
+                    run_id,
+                    skill_b,
+                ),
+            )
+            conn.commit()
+
+        try:
+            result = _execute_review_workflow_sync(run_id)
+
+            self.assertEqual(result["status"], "success")
+            self.assertEqual(mock_run_engine_workflow.call_count, 1)
+            state = mock_run_engine_workflow.call_args.args[2]
+            self.assertEqual(state["current_skill_id"], skill_b)
+            self.assertEqual(state["current_case_skill_run_id"], f"{run_id}::{skill_b}::attempt-2")
+            with get_conn() as conn:
+                rows = fetch_all(
+                    conn,
+                    """
+                    SELECT skill_id, attempt_no, status, is_active
+                    FROM case_skill_run
+                    WHERE review_run_id = %s
+                    ORDER BY skill_id ASC, attempt_no ASC
+                    """,
+                    (run_id,),
+                )
+
+            self.assertEqual(
+                [(row["skill_id"], row["attempt_no"], row["status"], bool(row["is_active"])) for row in rows],
+                [
+                    (skill_a, 1, "succeeded", True),
+                    (skill_b, 1, "failed", False),
+                    (skill_b, 2, "succeeded", True),
+                ],
+            )
+        finally:
+            _cleanup_review_fixture(run_id, case_id)
+            with get_conn() as conn:
+                execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_a,))
+                execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_b,))
+                conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

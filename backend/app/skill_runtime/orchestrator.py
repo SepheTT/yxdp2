@@ -93,10 +93,10 @@ def ensure_initial_case_skill_runs(
 ) -> list[dict[str, Any]]:
     """Create attempt_no=1 rows once; on retry/re-entry, return existing rows."""
     selected = _validate_selected_skills(selected_skills)
-    existing = fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+    existing = fetch_case_skill_runs(conn, review_run_id, is_active=True)
     if existing:
         _mark_stale_running_pending(conn, review_run_id)
-        return fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+        return fetch_case_skill_runs(conn, review_run_id, is_active=True)
 
     for item in sorted(selected, key=lambda row: int(row["sequence_no"])):
         case_skill_run_id = _case_skill_run_id(review_run_id, str(item["skill_id"]), 1)
@@ -126,7 +126,7 @@ def ensure_initial_case_skill_runs(
                 True,
             ),
         )
-    return fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+    return fetch_case_skill_runs(conn, review_run_id, is_active=True)
 
 
 def create_retry_case_skill_run_attempt(
