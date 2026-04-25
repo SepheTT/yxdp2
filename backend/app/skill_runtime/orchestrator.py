@@ -22,6 +22,39 @@ def selected_skills_for_review(conn: Any, review_run_id: str) -> list[dict[str, 
     raise ValueError("selected_skills_json is required for v1 orchestration")
 
 
+def freeze_catalog_snapshot_for_review(conn: Any, review_run_id: str) -> str | None:
+    """Freeze the active catalog hash once per review run.
+
+    A review must not switch catalog snapshots halfway through multi-skill
+    execution or per-skill retry. New reviews can pick up a newer catalog hash.
+    """
+    row = fetch_one(
+        conn,
+        "SELECT catalog_snapshot_hash FROM review_runs WHERE run_id = %s",
+        (review_run_id,),
+    )
+    existing = str((row or {}).get("catalog_snapshot_hash") or "").strip()
+    if existing:
+        return existing
+
+    from app.qc_rules.loader import load_active_catalog
+
+    catalog = load_active_catalog(include_inactive=False)
+    catalog_hash = str(catalog.get("catalog_hash") or "").strip() or None
+    if not catalog_hash:
+        return None
+    execute(
+        conn,
+        """
+        UPDATE review_runs
+           SET catalog_snapshot_hash = COALESCE(catalog_snapshot_hash, %s)
+         WHERE run_id = %s
+        """,
+        (catalog_hash, review_run_id),
+    )
+    return catalog_hash
+
+
 def fetch_case_skill_runs(
     conn: Any,
     review_run_id: str,

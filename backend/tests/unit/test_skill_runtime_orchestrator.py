@@ -59,6 +59,29 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
         self.assertEqual(mock_fetch.call_count, 2)
         self.assertIn("worker_restart_resume", mock_execute.call_args.args[1])
 
+    def test_freeze_catalog_snapshot_reuses_existing_hash(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        with patch.object(orchestrator, "fetch_one", return_value={"catalog_snapshot_hash": "hash-1"}), \
+             patch.object(orchestrator, "execute") as mock_execute, \
+             patch("app.qc_rules.loader.load_active_catalog") as mock_load:
+            result = orchestrator.freeze_catalog_snapshot_for_review(object(), "rr")
+
+        self.assertEqual(result, "hash-1")
+        mock_execute.assert_not_called()
+        mock_load.assert_not_called()
+
+    def test_freeze_catalog_snapshot_writes_new_hash_once(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        with patch.object(orchestrator, "fetch_one", return_value={"catalog_snapshot_hash": None}), \
+             patch.object(orchestrator, "execute") as mock_execute, \
+             patch("app.qc_rules.loader.load_active_catalog", return_value={"catalog_hash": "hash-2"}):
+            result = orchestrator.freeze_catalog_snapshot_for_review(object(), "rr")
+
+        self.assertEqual(result, "hash-2")
+        self.assertIn("catalog_snapshot_hash", mock_execute.call_args.args[1])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -37,6 +37,7 @@ from app.services.review_service import (
 from app.services.sandbox_arq_utils import get_arq_redis_settings
 from app.skill_runtime.orchestrator import (
     ensure_initial_case_skill_runs,
+    freeze_catalog_snapshot_for_review,
     mark_active_case_skill_runs_terminal,
     mark_case_skill_runs_running,
 )
@@ -215,11 +216,12 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
         case_skill_runs: list[dict[str, Any]] = []
         try:
             if selected_skills:
+                catalog_hash = freeze_catalog_snapshot_for_review(conn, rid)
                 case_skill_runs = ensure_initial_case_skill_runs(
                     conn,
                     rid,
                     selected_skills,
-                    catalog_hash=str(state.get("catalog_snapshot_hash") or state.get("rulebase_version") or "") or None,
+                    catalog_hash=catalog_hash,
                 )
                 case_skill_run_ids = [
                     str(row.get("case_skill_run_id") or "")
