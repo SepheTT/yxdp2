@@ -295,6 +295,40 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertIn("sv.skill_version_id = %s", sql)
         self.assertEqual(params, ("stroke_medication_review", "skill-1", "ver-frozen"))
 
+    def test_medical_markdown_import_passes_skill_config_to_version(self) -> None:
+        from app.services import skill_service
+
+        captured_payload: dict = {}
+
+        def _capture_version(_conn, _skill_id, payload):
+            captured_payload.update(payload)
+            return "ver-1"
+
+        with (
+            patch.object(skill_service, "_create_skill_with_retry", return_value=("skill-1", "code-1")),
+            patch.object(skill_service, "create_skill_version", side_effect=_capture_version),
+            patch.object(skill_service, "compile_version", return_value={"validation_result": "pass", "validation_messages": []}),
+            patch.object(skill_service, "_write_import_source_file", return_value=("file-1", "/tmp/skill.md")),
+            patch.object(skill_service, "_create_auto_sandbox_run_for_import", return_value=True),
+        ):
+            skill_service._create_medical_skill(
+                object(),
+                "skill.md",
+                "# 用药分析\n\n若存在风险则提示。",
+                None,
+                {
+                    "skill_config": {
+                        "pipeline_plan_status": "valid",
+                        "pipeline_plan": {"steps": [{"step": "llm_reason"}]},
+                    },
+                    "applicable_review_type": "stroke_medication_review",
+                    "capability_type": "pharma_analysis",
+                },
+            )
+
+        self.assertEqual(captured_payload["skill_config"]["pipeline_plan_status"], "valid")
+        self.assertEqual(captured_payload["skill_config"]["pipeline_plan"]["steps"][0]["step"], "llm_reason")
+
     def test_load_skill_version_blocks_non_actionable_without_override(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
 
