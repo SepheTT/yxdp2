@@ -229,6 +229,28 @@ export type ReviewDetail = {
   trace_version?: string | null;
 };
 
+export type CaseSkillRunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
+
+export type CaseSkillRun = {
+  case_skill_run_id: string;
+  review_run_id?: string;
+  skill_id?: string | null;
+  capability_type?: string | null;
+  status: CaseSkillRunStatus;
+  sequence_no: number;
+  attempt_no: number;
+  is_active: boolean;
+  superseded_by?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  error_text?: string | null;
+  catalog_hash?: string | null;
+};
+
+export type CaseSkillRunsResponse = {
+  case_skill_runs: CaseSkillRun[];
+};
+
 export type ReviewKbEvidenceChunkPreview = {
   evidence_id: string;
   source_kind: "kb";
@@ -1168,6 +1190,17 @@ export async function listSkillRuns(query: ReviewQuery): Promise<ReviewListRespo
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
   return requestJson<ReviewDetail>(`/skill-runs/${runId}/case-detail`);
+}
+
+export async function getReviewCaseSkillRuns(
+  runId: string,
+  includeSuperseded = false,
+): Promise<CaseSkillRunsResponse> {
+  return requestJson<CaseSkillRunsResponse>(
+    withQuery(`/reviews/${runId}/case-skill-runs`, {
+      include_superseded: includeSuperseded ? "true" : undefined,
+    }),
+  );
 }
 
 export async function getReviewKbEvidenceChunkPreview(
