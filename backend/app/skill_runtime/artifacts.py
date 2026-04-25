@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from typing import Any
+
+from app.core.database import execute, fetch_all, utc_now_iso
+
+
+_UNIT_ARTIFACT_KIND = {
+    "education": "pharma_education_card",
+    "summary": "case_summary",
+}
+
+
+def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[str]:
+    """Persist platform document outputs as review artifacts.
+
+    The legacy graph can produce document-style outputs for summary/education
+    units. V1 keeps those outputs doctor-visible by projecting them into the
+    first-class review_artifact table, scoped to the owning case_skill_run.
+    """
+    review_run_id = str(state.get("run_id") or "").strip()
+    if not review_run_id:
+        return []
+
+    outputs = [
+        item
+        for item in (state.get("platform_document_outputs") or [])
+        if isinstance(item, dict)
+    ]
+
+    case_skill_runs = _active_case_skill_runs(conn, review_run_id)
+    if not case_skill_runs:
+        return []
+
+    by_skill_id = {
+        str(row.get("skill_id")): row
+        for row in case_skill_runs
+        if row.get("skill_id")
+    }
+    by_capability: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in case_skill_runs:
+        capability_type = str(row.get("capability_type") or "").strip()
+        if capability_type:
+            by_capability[capability_type].append(row)
+
+    selected_skill_by_review_type = _selected_skill_by_review_type(state)
+    artifact_contract_by_review_type = _artifact_contract_by_review_type(state)
+
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    artifact_owner_ids = set(_artifact_capable_case_skill_run_ids(
+        selected_skill_by_review_type=selected_skill_by_review_type,
+        artifact_contract_by_review_type=artifact_contract_by_review_type,
+        by_skill_id=by_skill_id,
+    ))
+
+    for output in outputs:
+        target = _target_case_skill_run(
+            output,
+            selected_skill_by_review_type=selected_skill_by_review_type,
+            artifact_contract_by_review_type=artifact_contract_by_review_type,
+            by_skill_id=by_skill_id,
+            by_capability=by_capability,
+            default_case_skill_run=case_skill_runs[0],
+        )
+        if not target:
+            continue
+        target_id = str(target.get("case_skill_run_id") or "").strip()
+        if not target_id:
+            continue
+        artifact_owner_ids.add(target_id)
+        groups[target_id].append(output)
+
+    for case_skill_run_id in artifact_owner_ids:
+        _delete_case_skill_run_artifacts(conn, case_skill_run_id)
+
+    persisted_ids: list[str] = []
+    for case_skill_run_id, group_outputs in groups.items():
+        for index, output in enumerate(group_outputs, start=1):
+            row = _artifact_row(
+                review_run_id=review_run_id,
+                case_skill_run_id=case_skill_run_id,
+                output=output,
+                index=index,
+                artifact_contract_by_review_type=artifact_contract_by_review_type,
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO review_artifact(
+                  artifact_id, review_run_id, case_skill_run_id, artifact_kind,
+                  template_id, title, status, content_json, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    row["artifact_id"],
+                    row["review_run_id"],
+                    row["case_skill_run_id"],
+                    row["artifact_kind"],
+                    row["template_id"],
+                    row["title"],
+                    row["status"],
+                    json.dumps(row["content_json"], ensure_ascii=False, default=str),
+                    row["created_at"],
+                    row["updated_at"],
+                ),
+            )
+            persisted_ids.append(row["artifact_id"])
+
+    return persisted_ids
+
+
+def _active_case_skill_runs(conn: Any, review_run_id: str) -> list[dict[str, Any]]:
+    return [
+        dict(row)
+        for row in fetch_all(
+            conn,
+            """
+            SELECT case_skill_run_id, review_run_id, skill_id, capability_type,
+                   sequence_no, attempt_no, is_active
+              FROM case_skill_run
+             WHERE review_run_id = %s
+               AND is_active = TRUE
+             ORDER BY sequence_no ASC, attempt_no ASC, case_skill_run_id ASC
+            """,
+            (review_run_id,),
+        )
+    ]
+
+
+def _selected_skill_by_review_type(state: dict[str, Any]) -> dict[str, str]:
+    selected: dict[str, str] = {}
+    for item in state.get("selected_skills") or []:
+        if not isinstance(item, dict):
+            continue
+        review_type = str(item.get("review_type") or "").strip()
+        skill_id = str(item.get("skill_id") or "").strip()
+        if review_type and skill_id:
+            selected[review_type] = skill_id
+    if selected:
+        return selected
+
+    meta_bundle = state.get("skill_meta_bundle") or {}
+    if isinstance(meta_bundle, dict):
+        for review_type, meta in meta_bundle.items():
+            if not isinstance(meta, dict):
+                continue
+            skill_id = str(meta.get("skill_id") or "").strip()
+            if review_type and skill_id:
+                selected[str(review_type)] = skill_id
+    return selected
+
+
+def _artifact_contract_by_review_type(state: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    contracts: dict[str, dict[str, Any]] = {}
+    config_bundle = state.get("skill_config_bundle") or {}
+    if isinstance(config_bundle, dict):
+        for review_type, config in config_bundle.items():
+            if not isinstance(config, dict):
+                continue
+            contract = config.get("artifact_contract")
+            if isinstance(contract, dict) and contract.get("emits_artifact"):
+                contracts[str(review_type)] = dict(contract)
+
+    dsl_bundle = state.get("skill_dsl_bundle") or {}
+    if isinstance(dsl_bundle, dict):
+        for review_type, dsl in dsl_bundle.items():
+            if str(review_type) in contracts or not isinstance(dsl, dict):
+                continue
+            artifact = dsl.get("artifact")
+            if isinstance(artifact, dict):
+                contracts[str(review_type)] = {
+                    "emits_artifact": True,
+                    "artifact_kind": artifact.get("artifact_kind"),
+                    "template_id": artifact.get("template_id"),
+                }
+    return contracts
+
+
+def _artifact_capable_case_skill_run_ids(
+    *,
+    selected_skill_by_review_type: dict[str, str],
+    artifact_contract_by_review_type: dict[str, dict[str, Any]],
+    by_skill_id: dict[str, dict[str, Any]],
+) -> list[str]:
+    ids: list[str] = []
+    for review_type in artifact_contract_by_review_type:
+        skill_id = selected_skill_by_review_type.get(review_type)
+        row = by_skill_id.get(str(skill_id or ""))
+        case_skill_run_id = str((row or {}).get("case_skill_run_id") or "").strip()
+        if case_skill_run_id:
+            ids.append(case_skill_run_id)
+    return ids
+
+
+def _target_case_skill_run(
+    output: dict[str, Any],
+    *,
+    selected_skill_by_review_type: dict[str, str],
+    artifact_contract_by_review_type: dict[str, dict[str, Any]],
+    by_skill_id: dict[str, dict[str, Any]],
+    by_capability: dict[str, list[dict[str, Any]]],
+    default_case_skill_run: dict[str, Any],
+) -> dict[str, Any] | None:
+    review_type = str(output.get("review_type") or "").strip()
+    if review_type:
+        skill_id = selected_skill_by_review_type.get(review_type)
+        if skill_id and skill_id in by_skill_id:
+            return by_skill_id[skill_id]
+
+    capability_type = _capability_for_output(output, artifact_contract_by_review_type.get(review_type))
+    if capability_type:
+        rows = by_capability.get(capability_type) or []
+        if len(rows) == 1:
+            return rows[0]
+
+    return default_case_skill_run
+
+
+def _capability_for_output(output: dict[str, Any], contract: dict[str, Any] | None) -> str | None:
+    explicit = str(output.get("capability_type") or "").strip()
+    if explicit:
+        return explicit
+    unit_type = str(output.get("unit_type") or "").strip()
+    artifact_kind = str(
+        output.get("artifact_kind")
+        or ((output.get("output") or {}) if isinstance(output.get("output"), dict) else {}).get("artifact_kind")
+        or (contract or {}).get("artifact_kind")
+        or _UNIT_ARTIFACT_KIND.get(unit_type, "")
+    )
+    if artifact_kind == "pharma_education_card" or unit_type == "education":
+        return "pharma_education"
+    return None
+
+
+def _artifact_row(
+    *,
+    review_run_id: str,
+    case_skill_run_id: str,
+    output: dict[str, Any],
+    index: int,
+    artifact_contract_by_review_type: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    review_type = str(output.get("review_type") or "").strip()
+    contract = artifact_contract_by_review_type.get(review_type) or {}
+    raw_content = output.get("output")
+    content = dict(raw_content) if isinstance(raw_content, dict) else {"value": raw_content}
+    unit_type = str(output.get("unit_type") or "").strip()
+    artifact_kind = str(
+        content.get("artifact_kind")
+        or output.get("artifact_kind")
+        or contract.get("artifact_kind")
+        or _UNIT_ARTIFACT_KIND.get(unit_type, "review_artifact")
+    )
+    title = str(
+        content.get("title")
+        or output.get("title")
+        or output.get("unit_name")
+        or artifact_kind
+    )
+    content.setdefault("artifact_kind", artifact_kind)
+    content.setdefault("title", title)
+    content.setdefault(
+        "source",
+        {
+            "unit_name": output.get("unit_name"),
+            "unit_type": output.get("unit_type"),
+            "review_type": output.get("review_type"),
+        },
+    )
+    now = utc_now_iso()
+    return {
+        "artifact_id": f"{review_run_id}::{case_skill_run_id}::artifact::{index}",
+        "review_run_id": review_run_id,
+        "case_skill_run_id": case_skill_run_id,
+        "artifact_kind": artifact_kind,
+        "template_id": content.get("template_id") or output.get("template_id") or contract.get("template_id"),
+        "title": title,
+        "status": "blocked" if output.get("error") else "draft",
+        "content_json": content,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def _delete_case_skill_run_artifacts(conn: Any, case_skill_run_id: str) -> None:
+    execute(
+        conn,
+        """
+        DELETE FROM artifact_block_evidence
+         WHERE artifact_id IN (
+           SELECT artifact_id FROM review_artifact WHERE case_skill_run_id = %s
+         )
+        """,
+        (case_skill_run_id,),
+    )
+    execute(
+        conn,
+        "DELETE FROM review_artifact WHERE case_skill_run_id = %s",
+        (case_skill_run_id,),
+    )

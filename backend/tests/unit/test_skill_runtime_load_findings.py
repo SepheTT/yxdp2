@@ -54,6 +54,30 @@ class SkillRuntimeLoadFindingsTests(unittest.TestCase):
         self.assertEqual(row["version_label"], "A v1")
         self.assertEqual(row["review_type"], "stroke_medication_review")
 
+    @patch("app.skill_runtime.load_findings.fetch_all")
+    def test_load_review_artifacts_filters_active_attempts_and_parses_content(self, mock_fetch_all) -> None:
+        from app.skill_runtime.load_findings import load_review_artifacts
+
+        mock_fetch_all.return_value = [
+            {
+                "artifact_id": "art-1",
+                "review_run_id": "rr-1",
+                "case_skill_run_id": "csr-1",
+                "artifact_kind": "pharma_education_card",
+                "template_id": "tpl-1",
+                "title": "用药教育卡",
+                "status": "draft",
+                "content_json": '{"sections":[{"title":"安全提醒"}]}',
+                "created_at": "2026-04-26T00:00:00Z",
+                "updated_at": "2026-04-26T00:00:00Z",
+            }
+        ]
+
+        result = load_review_artifacts(object(), "rr-1")
+
+        self.assertIn("csr.is_active = TRUE", mock_fetch_all.call_args.args[1])
+        self.assertEqual(result[0]["content_json"]["sections"][0]["title"], "安全提醒")
+
 
 if __name__ == "__main__":
     unittest.main()

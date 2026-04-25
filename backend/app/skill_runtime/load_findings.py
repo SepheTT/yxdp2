@@ -119,7 +119,12 @@ def load_review_artifacts(
         """,
         (review_run_id,),
     )
-    return [dict(row) for row in rows]
+    shaped: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        item["content_json"] = loads_json(item.get("content_json"), item.get("content_json"))
+        shaped.append(item)
+    return shaped
 
 
 def _fetch_evidence_for_findings(conn: Any, finding_ids: list[str]) -> dict[str, list[dict[str, Any]]]:

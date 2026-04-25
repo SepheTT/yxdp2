@@ -580,6 +580,9 @@ class ReviewWorkflow:
                     ),
                 )
 
+        from app.skill_runtime.artifacts import persist_platform_document_outputs
+
+        persist_platform_document_outputs(self.conn, state)
         self._persist_rule_gate_qc_rows(state, persisted_findings)
 
         # Persist aggregated findings + missing_facts_raw (dual-track)
