@@ -1172,7 +1172,8 @@ def validate_and_prepare_graph_input(
     1. All skills exist and user has access
     2. Only analysis-type skills (execution_profile='medical_strict',
        applicable_review_type != 'general_task')
-    3. Each applicable_review_type at most once
+    3. Multiple skills may share one applicable_review_type. The legacy
+       review_types list is deduped while v1 execution remains skill_id-based.
     4. Each skill has a published version
     """
     if not skill_ids:
@@ -1205,9 +1206,13 @@ def validate_and_prepare_graph_input(
             raise ValueError(f"skill {r['skill_id']} is a general task skill")
 
     by_id = {str(r["skill_id"]): r for r in rows}
-    review_types = [by_id[skill_id]["applicable_review_type"] for skill_id in normalized_skill_ids]
-    if len(review_types) != len(set(review_types)):
-        raise ValueError("cannot select multiple skills with the same analysis type")
+    review_types: list[str] = []
+    seen_review_types: set[str] = set()
+    for skill_id in normalized_skill_ids:
+        review_type = str(by_id[skill_id]["applicable_review_type"])
+        if review_type not in seen_review_types:
+            seen_review_types.add(review_type)
+            review_types.append(review_type)
 
     # Validate published versions
     _assert_selected_skills(conn, normalized_skill_ids, review_types)
@@ -1220,8 +1225,10 @@ def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_typ
     seen: set[str] = set()
     for raw in selected_skill_ids or []:
         skill_id = str(raw or "").strip()
-        if not skill_id or skill_id in seen:
+        if not skill_id:
             continue
+        if skill_id in seen:
+            raise ValueError("selected_skill_ids cannot contain duplicates")
         seen.add(skill_id)
         normalized.append(skill_id)
 
@@ -1545,6 +1552,7 @@ def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) 
         conn,
         f"""
         SELECT s.skill_id,
+               s.applicable_review_type,
                COALESCE(s.capability_type, 'legacy_case_review') AS capability_type,
                latest.skill_version_id,
                latest.version_label
@@ -1573,6 +1581,7 @@ def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) 
                 "skill_version_id": row.get("skill_version_id"),
                 "version_label": row.get("version_label"),
                 "capability_type": row.get("capability_type") or "legacy_case_review",
+                "review_type": row.get("applicable_review_type"),
                 "sequence_no": sequence_no,
                 "attempt_no": 1,
             }
