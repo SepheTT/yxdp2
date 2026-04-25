@@ -29,6 +29,14 @@ class TestQcFindingPersistence(unittest.TestCase):
     def _workflow(self) -> ReviewWorkflow:
         return ReviewWorkflow(conn=object())
 
+    def _existing_case_skill_run(self, run_id: str = "run-s2") -> dict[str, Any]:
+        return {
+            "case_skill_run_id": f"{run_id}::qc",
+            "qc_run_id": f"{run_id}::qc",
+            "skill_id": "chart-qc",
+            "capability_type": "chart_qc",
+        }
+
     def _suppressed_finding(self, **overrides: Any) -> dict[str, Any]:
         finding: dict[str, Any] = {
             "finding_id": "f-er34",
@@ -73,9 +81,10 @@ class TestQcFindingPersistence(unittest.TestCase):
         finding.update(overrides)
         return finding
 
-    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
-    def test_synthetic_suppressed_finding_writes_canonical_qc_rows(self, mock_execute, _mock_fetch_one) -> None:
+    def test_synthetic_suppressed_finding_writes_canonical_qc_rows(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-s2")
         state = {
             "run_id": "run-s2",
             "findings": [self._suppressed_finding()],
@@ -127,9 +136,10 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertEqual(evidence_params[8], 3)
         self.assertEqual(evidence_params[9], "病理报告记录。")
 
-    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
-    def test_canonical_delete_happens_before_reinsert_for_same_run_idempotency(self, mock_execute, _mock_fetch_one) -> None:
+    def test_canonical_delete_happens_before_reinsert_for_same_run_idempotency(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-idempotent")
         state = {
             "run_id": "run-idempotent",
             "findings": [self._suppressed_finding(finding_id="f-idempotent")],
@@ -153,8 +163,10 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertLess(delete_targets_idx, insert_run_idx)
         self.assertLess(delete_finding_idx, insert_finding_idx)
 
+    @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
-    def test_no_sentinel_does_not_insert_qc_finding_and_keeps_legacy_writes(self, mock_execute) -> None:
+    def test_no_sentinel_does_not_insert_qc_finding_and_keeps_legacy_writes(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-legacy")
         state = {
             "run_id": "run-legacy",
             "findings": [
@@ -194,6 +206,7 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertFalse(any("DELETE FROM qc_finding WHERE review_run_id" in sql for sql in sqls))
         self.assertFalse(any("INSERT INTO qc_finding(" in sql for sql in sqls))
         self.assertFalse(any("INSERT INTO qc_evidence(" in sql for sql in sqls))
+        self.assertTrue(any("DELETE FROM findings WHERE case_skill_run_id" in sql for sql in sqls))
 
         legacy_finding_call = next(call for call in mock_execute.call_args_list if "INSERT INTO findings(" in str(call.args[1]))
         legacy_params = legacy_finding_call.args[2]
@@ -214,9 +227,10 @@ class TestQcFindingPersistence(unittest.TestCase):
         )
         self.assertEqual(json.loads(aggregate_update_call.args[2][0]), [{"finding_id": "f-legacy"}])
 
-    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
-    def test_flag_false_does_not_delete_or_insert_rule_gate_qc_rows(self, mock_execute, _mock_fetch_one) -> None:
+    def test_flag_false_does_not_delete_or_insert_rule_gate_qc_rows(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-flag-false")
         state = {
             "run_id": "run-flag-false",
             "findings": [self._suppressed_finding()],
@@ -237,9 +251,10 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertTrue(any("INSERT INTO findings(" in sql for sql in sqls))
         self.assertTrue(any("UPDATE review_runs SET aggregated_findings_json" in sql for sql in sqls))
 
-    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
     def test_flag_true_with_zero_suppressed_clears_prior_rule_gate_qc_rows(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-zero-suppressed")
         state = {
             "run_id": "run-zero-suppressed",
             "findings": [
@@ -268,11 +283,12 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertFalse(any("INSERT INTO qc_run" in sql for sql in sqls))
         self.assertFalse(any("INSERT INTO qc_finding(" in sql for sql in sqls))
         self.assertFalse(any("INSERT INTO qc_evidence(" in sql for sql in sqls))
-        mock_fetch_one.assert_not_called()
+        mock_fetch_one.assert_called()
 
-    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
-    def test_s2_sql_does_not_introduce_forbidden_canonical_paths(self, mock_execute, _mock_fetch_one) -> None:
+    def test_s2_sql_does_not_introduce_forbidden_canonical_paths(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-forbidden")
         state = {
             "run_id": "run-forbidden",
             "findings": [self._suppressed_finding()],

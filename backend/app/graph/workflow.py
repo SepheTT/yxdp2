@@ -496,13 +496,15 @@ class ReviewWorkflow:
         case_skill_run_id = str(case_skill_run.get("case_skill_run_id") or case_skill_run.get("qc_run_id"))
         capability_type = str(case_skill_run.get("capability_type") or "legacy_case_review")
         has_source_scope = True
-        # Keep persistence idempotent for the same run in case finalize is re-entered.
+        # Keep persistence idempotent for the current skill attempt. Do not
+        # delete sibling skills or superseded attempts; retry/audit views rely
+        # on those historical rows staying available.
         execute(
             self.conn,
-            "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE run_id = %s)",
-            (state["run_id"],),
+            "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE case_skill_run_id = %s)",
+            (case_skill_run_id,),
         )
-        execute(self.conn, "DELETE FROM findings WHERE run_id = %s", (state["run_id"],))
+        execute(self.conn, "DELETE FROM findings WHERE case_skill_run_id = %s", (case_skill_run_id,))
 
         for item in findings:
             raw_finding_id = item.get("finding_id") or str(uuid.uuid4())

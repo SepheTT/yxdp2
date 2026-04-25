@@ -554,8 +554,17 @@ class TestMergeKeyFallback(unittest.TestCase):
 
 
 class TestWorkflowEvidenceIdPersistence(unittest.TestCase):
+    @patch(
+        "app.graph.workflow.fetch_one",
+        return_value={
+            "case_skill_run_id": "run-x::qc",
+            "qc_run_id": "run-x::qc",
+            "skill_id": "chart-qc",
+            "capability_type": "chart_qc",
+        },
+    )
     @patch("app.graph.workflow.execute")
-    def test_persist_findings_namespaces_evidence_ids_per_run(self, mock_execute) -> None:
+    def test_persist_findings_namespaces_evidence_ids_per_run(self, mock_execute, _mock_fetch_one) -> None:
         from app.graph.workflow import ReviewWorkflow
 
         state = {
