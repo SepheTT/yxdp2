@@ -467,6 +467,7 @@ export type SkillRunConfigV2 = {
 
 export type SkillRunCreatePayload = {
   skill_id: string;
+  skill_ids?: string[];
   case_id?: string;
   input_files?: string[];
   general_input?: Record<string, unknown>;

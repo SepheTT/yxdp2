@@ -393,6 +393,7 @@ def _build_case_review_request(
 ) -> tuple[CreateReviewRequest, str | None]:
     options = dict(payload.runtime_options.options or {})
     runtime_options = _build_case_runtime_options(payload)
+    selected_skill_ids = _case_skill_ids_for_payload(payload)
 
     if str(payload.case_id or "").strip():
         case_row = _load_case_for_skill_run(
@@ -408,7 +409,7 @@ def _build_case_review_request(
                 file_ids=[],
                 source_type=_normalize_case_source_type(case_row.get("source_type")),
                 visit_date=case_row.get("visit_date"),
-                skill_ids=[payload.skill_id],
+                skill_ids=selected_skill_ids,
                 patient_context=loads_json(case_row.get("patient_context_json"), {}),
                 runtime_options=runtime_options,
             ),
@@ -425,12 +426,25 @@ def _build_case_review_request(
             file_ids=list(payload.input_files),
             source_type=source_type,
             visit_date=options.get("visit_date"),
-            skill_ids=[payload.skill_id],
+            skill_ids=selected_skill_ids,
             patient_context=_extract_case_patient_context(options),
             runtime_options=runtime_options,
         ),
         None,
     )
+
+
+def _case_skill_ids_for_payload(payload: SkillRunCreateRequest) -> list[str]:
+    selected: list[str] = []
+    for raw in [payload.skill_id, *(payload.skill_ids or [])]:
+        skill_id = str(raw or "").strip()
+        if not skill_id:
+            continue
+        if skill_id not in selected:
+            selected.append(skill_id)
+    if not selected:
+        raise SkillRunRouteError(422, _error_detail("invalid_case_run_request", "skill_id is required"))
+    return selected
 
 
 def _map_case_skill_run_error(exc: ValueError) -> SkillRunRouteError:
