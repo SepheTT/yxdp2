@@ -277,6 +277,24 @@ class SkillImportPipelineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             _sanitize_debug_override_runtime(runtime)
 
+    def test_find_selected_skill_uses_frozen_skill_version_id(self) -> None:
+        from app.graph.nodes import load_skill_version as node
+
+        expected = {"skill_id": "skill-1", "skill_version_id": "ver-frozen"}
+        with patch.object(node, "fetch_one", return_value=expected) as mock_fetch:
+            row = node._find_selected_published_skill(
+                object(),
+                "stroke_medication_review",
+                ["skill-1"],
+                {"skill-1": "ver-frozen"},
+            )
+
+        self.assertEqual(row, expected)
+        sql = mock_fetch.call_args.args[1]
+        params = mock_fetch.call_args.args[2]
+        self.assertIn("sv.skill_version_id = %s", sql)
+        self.assertEqual(params, ("stroke_medication_review", "skill-1", "ver-frozen"))
+
     def test_load_skill_version_blocks_non_actionable_without_override(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
 

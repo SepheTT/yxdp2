@@ -308,11 +308,65 @@ def _normalize_selected_skill_ids(state: GraphState) -> list[str]:
     return selected
 
 
+def _selected_skill_version_by_id(state: GraphState) -> dict[str, str]:
+    selected = state.get("selected_skills")
+    if not isinstance(selected, list):
+        return {}
+    versions: dict[str, str] = {}
+    for item in selected:
+        if not isinstance(item, dict):
+            continue
+        skill_id = str(item.get("skill_id") or "").strip()
+        version_id = str(item.get("skill_version_id") or "").strip()
+        if skill_id and version_id:
+            versions[skill_id] = version_id
+    return versions
+
+
 def _find_selected_published_skill(
-    conn, review_type: str, selected_skill_ids: list[str]
+    conn,
+    review_type: str,
+    selected_skill_ids: list[str],
+    selected_skill_version_by_id: dict[str, str] | None = None,
 ) -> dict | None:
     if not selected_skill_ids:
         return None
+    selected_skill_version_by_id = selected_skill_version_by_id or {}
+    pinned_skill_ids = [
+        skill_id
+        for skill_id in selected_skill_ids
+        if str(selected_skill_version_by_id.get(skill_id) or "").strip()
+    ]
+    if pinned_skill_ids:
+        pinned_skill_id = pinned_skill_ids[0]
+        pinned_version_id = str(selected_skill_version_by_id[pinned_skill_id]).strip()
+        return fetch_one(
+            conn,
+            """
+            SELECT s.skill_id, s.skill_code, s.execution_profile,
+                   s.skill_scope, s.capability_type,
+                   sv.skill_version_id, sv.version_label,
+                   sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
+                   sv.section_schema_json, sv.facts_contract_json,
+                   sv.report_template_json, sv.authoring_meta_json,
+                   sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+                   sv.clinical_intent, sv.logic_notes,
+                   COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
+            FROM skill_versions sv
+            JOIN skills s ON s.skill_id = sv.skill_id
+            LEFT JOIN (
+              SELECT skill_id, COUNT(1) AS bound_doc_count
+              FROM skill_kb_bindings
+              WHERE enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')
+              GROUP BY skill_id
+            ) kb ON kb.skill_id = s.skill_id
+            WHERE s.applicable_review_type = %s
+              AND s.skill_id = %s
+              AND sv.skill_version_id = %s
+            LIMIT 1
+            """,
+            (review_type, pinned_skill_id, pinned_version_id),
+        )
     placeholders = ",".join("%s" for _ in selected_skill_ids)
     return fetch_one(
         conn,
@@ -419,6 +473,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
     resolved_data_sources: list[dict[str, Any]] = []
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]] = {}
     selected_skill_ids = _normalize_selected_skill_ids(state)
+    selected_skill_version_by_id = _selected_skill_version_by_id(state)
     case_basic = {
         "case_id": str(state.get("case_id") or ""),
         "case_version": int(state.get("case_version") or 1),
@@ -426,7 +481,12 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
     for review_type in state.get("review_types", []):
         row_source = "auto"
-        row = _find_selected_published_skill(conn, review_type, selected_skill_ids)
+        row = _find_selected_published_skill(
+            conn,
+            review_type,
+            selected_skill_ids,
+            selected_skill_version_by_id,
+        )
         if row:
             row_source = "selected"
         if not row:
