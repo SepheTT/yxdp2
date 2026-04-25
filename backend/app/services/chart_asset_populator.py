@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import copy
 from pathlib import Path
 from typing import Any
 
@@ -388,4 +389,27 @@ def populate_chart_assets(conn: Any, state: GraphState) -> GraphState:
         dict(state.get("qc_verifier_context") or {}),
         _build_context(persisted_documents),
     )
+    state["chart_assets"] = {
+        "source_files": copy.deepcopy(payloads["source_files"]),
+        "chart_documents": copy.deepcopy(persisted_documents),
+        "subtype_audit_by_chart_document_id": _subtype_audit_by_chart_document_id(persisted_documents),
+        "context": copy.deepcopy(state["qc_verifier_context"]),
+    }
     return state
+
+
+def _subtype_audit_by_chart_document_id(documents: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    audit_by_doc: dict[str, dict[str, Any]] = {}
+    for document in documents:
+        chart_document_id = _clean(document.get("chart_document_id"))
+        if not chart_document_id:
+            continue
+        subtype = document.get("subtype") if isinstance(document.get("subtype"), dict) else {}
+        audit_by_doc[chart_document_id] = {
+            "rule_based_subtype": subtype.get("rule_based_subtype"),
+            "llm_subtype": subtype.get("llm_subtype"),
+            "final_subtype": subtype.get("final_subtype"),
+            "decision_source": subtype.get("decision_source"),
+            "audit_payload": copy.deepcopy(subtype.get("audit_payload") or {}),
+        }
+    return audit_by_doc

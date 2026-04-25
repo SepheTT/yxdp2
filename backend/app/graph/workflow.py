@@ -29,12 +29,15 @@ from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
 from app.graph.nodes.build_document_sections import build_document_sections
 from app.graph.nodes.build_extension_facts import build_extension_facts
+from app.graph.nodes.build_report_inputs import build_report_inputs
+from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
 from app.graph.nodes.finding_postprocess import apply_chart_qc_rule_gate_v2_to_findings, postprocess_findings
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
 from app.graph.nodes.parse_pdf import parse_pdf
 from app.graph.nodes.populate_chart_assets import populate_chart_assets
+from app.graph.nodes.project_compiler_shadow import project_compiler_shadow
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
 from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
@@ -208,6 +211,9 @@ class ReviewWorkflow:
         def node_build_extension_facts(state: GraphState) -> GraphState:
             return build_extension_facts(state)
 
+        def node_project_compiler_shadow(state: GraphState) -> GraphState:
+            return project_compiler_shadow(state, conn)
+
         def node_finalize(state: GraphState) -> GraphState:
             self._persist_findings(state)
             audit_persist(state, conn)
@@ -252,6 +258,9 @@ class ReviewWorkflow:
         graph.add_node("evaluate_catalog_shadow", _wrap("evaluate_catalog_shadow", evaluate_catalog_shadow))
         graph.add_node("aggregate_findings", _wrap("aggregate_findings", aggregate_findings))
         graph.add_node("generate_report", _wrap("generate_report", generate_report))
+        graph.add_node("build_report_inputs", _wrap("build_report_inputs", build_report_inputs))
+        graph.add_node("compile_chart_qc_report", _wrap("compile_chart_qc_report", compile_chart_qc_report))
+        graph.add_node("project_compiler_shadow", _wrap("project_compiler_shadow", node_project_compiler_shadow))
         graph.add_node("finalize", _wrap("finalize", node_finalize))
 
         # Set entry point
@@ -319,7 +328,10 @@ class ReviewWorkflow:
         graph.add_edge("postprocess_findings", "evaluate_catalog_shadow")
         graph.add_edge("evaluate_catalog_shadow", "aggregate_findings")
         graph.add_edge("aggregate_findings", "generate_report")
-        graph.add_edge("generate_report", "finalize")
+        graph.add_edge("generate_report", "build_report_inputs")
+        graph.add_edge("build_report_inputs", "compile_chart_qc_report")
+        graph.add_edge("compile_chart_qc_report", "project_compiler_shadow")
+        graph.add_edge("project_compiler_shadow", "finalize")
         graph.add_edge("finalize", END)
 
         return graph
@@ -437,6 +449,8 @@ class ReviewWorkflow:
         import json
 
         if not get_settings().chart_qc_rule_gate_v2:
+            return
+        if get_settings().chart_qc_compiler == "new_shadow":
             return
 
         run_id = str(state.get("run_id") or "").strip()
