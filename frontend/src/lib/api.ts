@@ -1197,7 +1197,7 @@ export async function getReviewCaseSkillRuns(
   includeSuperseded = false,
 ): Promise<CaseSkillRunsResponse> {
   return requestJson<CaseSkillRunsResponse>(
-    withQuery(`/reviews/${runId}/case-skill-runs`, {
+    withQuery(`/skill-runs/${runId}/case-skill-runs`, {
       include_superseded: includeSuperseded ? "true" : undefined,
     }),
   );
