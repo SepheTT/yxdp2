@@ -186,8 +186,11 @@ function stableEvidenceSourceKind(
   evidence: FindingItem["evidence"][number],
 ): "kb" | "case" | null {
   const raw = String(evidence.source_kind || evidence.source_scope || "").toLowerCase();
-  if (raw === "kb" || raw === "case") {
-    return raw;
+  if (raw === "kb" || raw === "kb_chunk" || raw === "kb_doc") {
+    return "kb";
+  }
+  if (raw === "case" || raw === "chart" || raw === "chart_document" || raw === "chart_section") {
+    return "case";
   }
   return null;
 }
