@@ -526,15 +526,26 @@ function capabilityLabel(value?: string | null): string {
 function CaseSkillRunPanel({
   runs,
   error,
+  includeSuperseded,
+  onToggleHistory,
 }: {
   runs: CaseSkillRun[];
   error?: string | null;
+  includeSuperseded: boolean;
+  onToggleHistory: () => void;
 }) {
   return (
     <Card className="gap-0">
       <CardHeader className="border-b border-border-faint">
-        <CardTitle>技能运行</CardTitle>
-        <CardDescription>按 skill 展示当前 attempt、状态和错误信息。</CardDescription>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle>技能运行</CardTitle>
+            <CardDescription>按 skill 展示当前 attempt、状态和错误信息。</CardDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={onToggleHistory}>
+            {includeSuperseded ? "仅看当前" : "历史 attempt"}
+          </Button>
+        </div>
       </CardHeader>
       <CardContent className="space-y-3 px-6 py-4">
         {error ? (
@@ -566,6 +577,9 @@ function CaseSkillRunPanel({
                   <div className="text-badge text-muted-foreground">
                     {capabilityLabel(run.capability_type)} · {run.version_label || run.skill_version_id || "未标注版本"} · 顺序 {run.sequence_no} · 第 {run.attempt_no} 次
                   </div>
+                  {!run.is_active ? (
+                    <div className="text-badge text-muted-foreground">历史 attempt，当前报告默认不展示其 findings / artifact。</div>
+                  ) : null}
                 </div>
                 <Badge variant={meta.variant}>{meta.label}</Badge>
               </div>
@@ -1172,6 +1186,7 @@ export function ReviewDetailPageView({
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [caseSkillRuns, setCaseSkillRuns] = useState<CaseSkillRun[]>([]);
   const [caseSkillRunsError, setCaseSkillRunsError] = useState<string | null>(null);
+  const [includeSupersededRuns, setIncludeSupersededRuns] = useState(false);
   const [loading, setLoading] = useState(false);
   const [shared, setShared] = useState(false);
 
@@ -1183,7 +1198,7 @@ export function ReviewDetailPageView({
     try {
       const [data, caseSkillRunResult] = await Promise.all([
         getReviewDetail(runId),
-        getReviewCaseSkillRuns(runId).catch((error: unknown) => {
+        getReviewCaseSkillRuns(runId, includeSupersededRuns).catch((error: unknown) => {
           setCaseSkillRunsError(error instanceof Error ? error.message : "加载技能运行失败");
           return { case_skill_runs: [] };
         }),
@@ -1196,7 +1211,7 @@ export function ReviewDetailPageView({
     } finally {
       setLoading(false);
     }
-  }, [runId]);
+  }, [includeSupersededRuns, runId]);
 
   useEffect(() => {
     if (!runId) {
@@ -1477,6 +1492,14 @@ export function ReviewDetailPageView({
                     })()}
                   </AlertDescription>
                 </Alert>
+              ) : detail.status === "partial_failed" ? (
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>部分 skill 失败</AlertTitle>
+                  <AlertDescription>
+                    报告只展示已成功 skill 的 findings 和交付物。请查看右侧技能运行卡，必要时重跑失败项。
+                  </AlertDescription>
+                </Alert>
               ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
                 <Alert className="border-warning-border bg-warning-bg text-warning-fg">
                   <AlertTriangle className="h-4 w-4" />
@@ -1733,7 +1756,12 @@ export function ReviewDetailPageView({
                 </div>
 
                 <div className="space-y-4">
-                  <CaseSkillRunPanel runs={caseSkillRuns} error={caseSkillRunsError} />
+                  <CaseSkillRunPanel
+                    runs={caseSkillRuns}
+                    error={caseSkillRunsError}
+                    includeSuperseded={includeSupersededRuns}
+                    onToggleHistory={() => setIncludeSupersededRuns((value) => !value)}
+                  />
                   <ReviewArtifactsPanel artifacts={reviewArtifacts} />
 
                   <Card className="gap-0">
