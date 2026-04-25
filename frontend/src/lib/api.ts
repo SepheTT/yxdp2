@@ -210,6 +210,7 @@ export type ReviewDetail = {
   case_record_citation_count?: number;
   citation_mix_ratio?: number;
   clinical_outcome?: string | null;
+  case_skill_runs?: CaseSkillRun[];
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
   // Phase 1: approval fields

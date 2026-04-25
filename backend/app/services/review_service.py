@@ -2437,28 +2437,38 @@ def get_review_detail(
     blocked_run = str(run.get("status") or "").lower() == "blocked"
 
     findings: list[dict] = []
+    runtime_findings_payload: dict[str, Any] = {"case_skill_runs": [], "findings": [], "warnings": []}
     if not blocked_run:
-        findings = fetch_all(
-            conn,
-            "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
-            (run_id,),
-        )
+        from app.skill_runtime.load_findings import load_review_findings
 
-        # Batch-fetch all evidence to avoid N+1 queries
-        finding_ids = [f["finding_id"] for f in findings]
         evidence_map: dict[str, list] = {}
-        if finding_ids:
-            all_evidence = fetch_all(
+        runtime_findings_payload = load_review_findings(conn, run_id)
+        if runtime_findings_payload.get("case_skill_runs"):
+            findings = list(runtime_findings_payload.get("findings") or [])
+        else:
+            findings = fetch_all(
                 conn,
-                "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
-                (finding_ids,),
+                "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
+                (run_id,),
             )
-            for ev in all_evidence:
-                evidence_map.setdefault(ev["finding_id"], []).append(ev)
+
+            # Batch-fetch all evidence to avoid N+1 queries
+            finding_ids = [f["finding_id"] for f in findings]
+            if finding_ids:
+                all_evidence = fetch_all(
+                    conn,
+                    "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
+                    (finding_ids,),
+                )
+                for ev in all_evidence:
+                    evidence_map.setdefault(ev["finding_id"], []).append(ev)
 
         for finding in findings:
-            evidence = evidence_map.get(finding["finding_id"], [])
-            finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
+            evidence = finding.get("evidence") or evidence_map.get(finding["finding_id"], [])
+            if "trigger_conditions_json" in finding:
+                finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
+            elif not isinstance(finding.get("trigger_conditions"), list):
+                finding["trigger_conditions"] = []
             finding["blocked"] = bool(finding.get("blocked"))
             finding["evidence"] = evidence
             finding["medication_name"] = _extract_medication_name(
@@ -2535,6 +2545,7 @@ def get_review_detail(
         "skill_kb_citation_count": citation_mix["skill_kb_citation_count"],
         "case_record_citation_count": citation_mix["case_record_citation_count"],
         "citation_mix_ratio": citation_mix["citation_mix_ratio"],
+        "case_skill_runs": runtime_findings_payload.get("case_skill_runs") or [],
         "findings": findings,
         # Phase 1: approval fields
         "approval_status": run.get("approval_status") or "none",
