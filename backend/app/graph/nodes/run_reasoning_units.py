@@ -406,6 +406,8 @@ def _build_platform_finding(
         trigger_condition["section_id"] = join_keys["_section_id"]
     if join_keys.get("_chart_document_id"):
         trigger_condition["chart_document_id"] = join_keys["_chart_document_id"]
+    if join_keys.get("_chart_section_id"):
+        trigger_condition["chart_section_id"] = join_keys["_chart_section_id"]
     if join_keys.get("_source_file_id"):
         trigger_condition["source_file_id"] = join_keys["_source_file_id"]
     finding = {
@@ -441,9 +443,12 @@ def _resolve_platform_join_keys(
     if not context:
         return {}
     chart_document_by_section = context.get("chart_document_id_by_section_id")
+    chart_section_by_section = context.get("chart_section_id_by_section_id")
     source_file_by_section = context.get("source_file_id_by_section_id")
     if not isinstance(chart_document_by_section, dict):
         chart_document_by_section = {}
+    if not isinstance(chart_section_by_section, dict):
+        chart_section_by_section = {}
     if not isinstance(source_file_by_section, dict):
         source_file_by_section = {}
     for raw_section_id in selected_section_ids or []:
@@ -451,11 +456,14 @@ def _resolve_platform_join_keys(
         if not section_id:
             continue
         chart_document_id = str(chart_document_by_section.get(section_id) or "").strip()
+        chart_section_id = str(chart_section_by_section.get(section_id) or "").strip()
         source_file_id = str(source_file_by_section.get(section_id) or "").strip()
-        if chart_document_id or source_file_id:
+        if chart_document_id or chart_section_id or source_file_id:
             join_keys: dict[str, str] = {"_section_id": section_id}
             if chart_document_id:
                 join_keys["_chart_document_id"] = chart_document_id
+            if chart_section_id:
+                join_keys["_chart_section_id"] = chart_section_id
             if source_file_id:
                 join_keys["_source_file_id"] = source_file_id
             return join_keys

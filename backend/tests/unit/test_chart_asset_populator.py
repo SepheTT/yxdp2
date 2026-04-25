@@ -55,6 +55,13 @@ def _fake_fetch_one_factory(stores: dict[str, dict]):
                 {"chart_document_id": params[0], "params": params},
             )
             return {"chart_document_id": stores["chart_document"][key]["chart_document_id"]}
+        if "INSERT INTO chart_section" in normalized_sql:
+            chart_section_id = params[0]
+            stores["chart_section"].setdefault(
+                chart_section_id,
+                {"chart_section_id": chart_section_id, "params": params},
+            )
+            return {"chart_section_id": chart_section_id}
         if "INSERT INTO document_subtype_audit" in normalized_sql:
             chart_document_id = params[1]
             stores["document_subtype_audit"].setdefault(
@@ -73,7 +80,7 @@ class TestChartAssetPopulator(unittest.TestCase):
     def test_populator_is_idempotent_and_builds_context_maps(self) -> None:
         from app.services.chart_asset_populator import populate_chart_assets
 
-        stores = {"source_file": {}, "chart_document": {}, "document_subtype_audit": {}}
+        stores = {"source_file": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
         state = _state()
         with patch(
             "app.services.chart_asset_populator.fetch_one",
@@ -84,9 +91,11 @@ class TestChartAssetPopulator(unittest.TestCase):
 
         self.assertEqual(len(stores["source_file"]), 1)
         self.assertEqual(len(stores["chart_document"]), 1)
+        self.assertEqual(len(stores["chart_section"]), 1)
         self.assertEqual(len(stores["document_subtype_audit"]), 1)
 
         chart_document_id = next(iter(stores["chart_document"].values()))["chart_document_id"]
+        chart_section_id = next(iter(stores["chart_section"].values()))["chart_section_id"]
         source_file_id = next(iter(stores["source_file"].values()))["source_file_id"]
         context = state["qc_verifier_context"]
         self.assertEqual(
@@ -99,12 +108,13 @@ class TestChartAssetPopulator(unittest.TestCase):
         )
         self.assertEqual(context["document_subtype_by_section_id"]["lab_report#0"], "lab_report")
         self.assertEqual(context["chart_document_id_by_section_id"]["lab_report#0"], chart_document_id)
+        self.assertEqual(context["chart_section_id_by_section_id"]["lab_report#0"], chart_section_id)
         self.assertEqual(context["source_file_id_by_section_id"]["lab_report#0"], source_file_id)
 
     def test_populator_does_not_pass_subtype_hint_to_classifier(self) -> None:
         from app.services.chart_asset_populator import populate_chart_assets
 
-        stores = {"source_file": {}, "chart_document": {}, "document_subtype_audit": {}}
+        stores = {"source_file": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
         state = _state()
         with patch(
             "app.services.chart_asset_populator.fetch_one",
@@ -130,15 +140,14 @@ class TestChartAssetPopulator(unittest.TestCase):
         out = populate_chart_assets(state, object())
         self.assertEqual(out["qc_verifier_context"], {})
 
-    def test_node_skips_non_chart_qc_review_types(self) -> None:
+    def test_node_runs_for_non_chart_qc_review_types_to_build_shared_sections(self) -> None:
         from app.graph.nodes.populate_chart_assets import populate_chart_assets
 
         state = _state()
         state["review_types"] = ["ppi_medication_review"]
         with patch("app.graph.nodes.populate_chart_assets._populate_chart_assets") as mock_populate:
             out = populate_chart_assets(state, object())
-        mock_populate.assert_not_called()
-        self.assertEqual(out["qc_verifier_context"], {})
+        mock_populate.assert_called_once()
 
     def test_node_runs_for_chart_qc_review_type(self) -> None:
         from app.graph.nodes.populate_chart_assets import populate_chart_assets
@@ -167,6 +176,7 @@ class TestPlatformFindingJoinKeys(unittest.TestCase):
             selected_section_ids=["lab_report#0"],
             qc_verifier_context={
                 "chart_document_id_by_section_id": {"lab_report#0": "cdoc-1"},
+                "chart_section_id_by_section_id": {"lab_report#0": "csec-1"},
                 "source_file_id_by_section_id": {"lab_report#0": "sf-1"},
             },
         )
@@ -175,10 +185,12 @@ class TestPlatformFindingJoinKeys(unittest.TestCase):
         assert finding is not None
         self.assertEqual(finding["_section_id"], "lab_report#0")
         self.assertEqual(finding["_chart_document_id"], "cdoc-1")
+        self.assertEqual(finding["_chart_section_id"], "csec-1")
         self.assertEqual(finding["_source_file_id"], "sf-1")
         trigger = finding["trigger_conditions"][0]
         self.assertEqual(trigger["section_id"], "lab_report#0")
         self.assertEqual(trigger["chart_document_id"], "cdoc-1")
+        self.assertEqual(trigger["chart_section_id"], "csec-1")
         self.assertEqual(trigger["source_file_id"], "sf-1")
 
     def test_build_platform_finding_legacy_call_remains_valid(self) -> None:

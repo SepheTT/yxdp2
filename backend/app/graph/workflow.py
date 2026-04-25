@@ -688,6 +688,7 @@ class ReviewWorkflow:
             )
             chart_section_id = self._first_text(
                 item.get("chart_section_id"),
+                item.get("_chart_section_id"),
                 item.get("section_id"),
                 item.get("_section_id"),
             )
@@ -799,7 +800,7 @@ class ReviewWorkflow:
                     qc_finding_id,
                     self._first_text(evidence.get("source_file_id"), fallback_source_file_id),
                     self._first_text(evidence.get("chart_document_id"), fallback_chart_document_id),
-                    self._first_text(evidence.get("chart_section_id"), fallback_chart_section_id),
+                    self._first_text(evidence.get("chart_section_id"), evidence.get("_chart_section_id"), fallback_chart_section_id),
                     evidence.get("source_kind"),
                     evidence.get("source_id"),
                     evidence.get("source_chunk_id"),
@@ -838,7 +839,7 @@ class ReviewWorkflow:
                     f"{qc_finding_id}::target::{idx}",
                     qc_finding_id,
                     self._first_text(target.get("chart_document_id"), target.get("_chart_document_id")),
-                    self._first_text(target.get("chart_section_id"), target.get("section_id"), target.get("_section_id")),
+                    self._first_text(target.get("chart_section_id"), target.get("_chart_section_id"), target.get("section_id"), target.get("_section_id")),
                     self._first_text(target.get("source_file_id"), target.get("_source_file_id"), fallback_source_file_id),
                     self._first_text(target.get("target_role"), target.get("role"), "primary"),
                     json.dumps(target, ensure_ascii=False, default=str),
