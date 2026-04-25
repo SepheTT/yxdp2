@@ -5,6 +5,7 @@ from typing import Any
 from app.chart_parser.subtype_router import route_chart_document_subtype
 from app.qc_rules.loader import CatalogBundle, RuleEntry
 from app.qc_verifier import _actions as actions
+from app.qc_verifier.catalog_verifier import evaluate_catalog_verifier, verifier_failure_warning
 from app.qc_verifier.er34_evaluator import evaluate_er34_with_subtype
 
 
@@ -190,7 +191,7 @@ def evaluate_shadow_catalog(state: dict[str, Any], catalog: CatalogBundle) -> di
         for document in documents:
             shadow_findings.append(_evaluate_rule_for_document(rule, document))
 
-    return {
+    payload: dict[str, Any] = {
         "catalog_version": catalog.get("version") or "",
         "catalog_hash": catalog.get("catalog_hash") or "",
         "review_run_id": str(state.get("run_id") or ""),
@@ -208,4 +209,13 @@ def evaluate_shadow_catalog(state: dict[str, Any], catalog: CatalogBundle) -> di
         },
         "warnings": [],
     }
-
+    try:
+        verifier_payload = evaluate_catalog_verifier(state, catalog, shadow_findings)
+        payload["verifier_version"] = verifier_payload["verifier_version"]
+        payload["verifier_findings"] = verifier_payload["verifier_findings"]
+        payload["verifier_summary"] = verifier_payload["verifier_summary"]
+        payload["warnings"].extend(verifier_payload.get("warnings") or [])
+    except Exception as exc:  # noqa: BLE001 - verifier shadow failures must be soft
+        payload["verifier_findings"] = []
+        payload["warnings"].append(verifier_failure_warning(exc))
+    return payload
