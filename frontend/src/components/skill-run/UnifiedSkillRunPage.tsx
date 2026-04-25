@@ -614,7 +614,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         setCaseSkillOptions(
           items
             .filter((item) => item.skill_id !== skillId)
-            .filter((item) => (item.skill_scope ?? "case") === "case")
+            .filter((item) => (item.skill_scope ?? (item.applicable_review_type === "general_task" ? "general" : "case")) === "case")
+            .filter((item) => item.execution_profile !== "general_flexible")
             .filter((item) => item.can_run !== false)
             .sort((left, right) => left.skill_name.localeCompare(right.skill_name, "zh-CN")),
         );
