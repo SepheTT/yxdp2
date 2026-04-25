@@ -660,7 +660,6 @@ qc_run = Table(
     Column("attempt_no", Integer, server_default="1"),
     Column("is_active", Boolean, server_default="true"),
     Column("superseded_by", String, ForeignKey("qc_run.qc_run_id")),
-    UniqueConstraint("review_run_id", name="uq_qc_run_review_run_id"),
     CheckConstraint(
         "run_type IN ('formal','content','cross','full','replay')",
         name="qc_run_type_ck",
@@ -1776,6 +1775,7 @@ def init_pg_tables() -> None:
               ADD CONSTRAINT qc_run_review_run_id_fkey
               FOREIGN KEY (review_run_id) REFERENCES review_runs(run_id) ON DELETE CASCADE;
         END $$""",
+        "ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS uq_qc_run_review_run_id",
         "ALTER TABLE findings ADD COLUMN IF NOT EXISTS case_skill_run_id VARCHAR REFERENCES qc_run(qc_run_id)",
         "ALTER TABLE findings ADD COLUMN IF NOT EXISTS capability_type VARCHAR",
         "ALTER TABLE findings ADD COLUMN IF NOT EXISTS source VARCHAR DEFAULT 'llm'",

@@ -62,7 +62,7 @@ def upsert_qc_run_overlay(
           parser_version, rulebase_version, prompt_version, model_name,
           git_sha, branch, dirty_tree
         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (review_run_id) DO UPDATE SET
+        ON CONFLICT (qc_run_id) DO UPDATE SET
           source_file_id = EXCLUDED.source_file_id,
           run_type = EXCLUDED.run_type,
           schema_version = EXCLUDED.schema_version,

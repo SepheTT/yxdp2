@@ -384,7 +384,7 @@ class ReviewWorkflow:
               prompt_version, model_name, git_sha, branch, dirty_tree,
               skill_id, capability_type, status, sequence_no, attempt_no, is_active
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (review_run_id) DO UPDATE SET
+            ON CONFLICT (qc_run_id) DO UPDATE SET
               source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
               capability_type = COALESCE(qc_run.capability_type, EXCLUDED.capability_type),
               status = COALESCE(qc_run.status, EXCLUDED.status),
@@ -644,7 +644,7 @@ class ReviewWorkflow:
               schema_version, parser_version, rulebase_version,
               prompt_version, model_name, git_sha, branch, dirty_tree
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (review_run_id) DO UPDATE SET
+            ON CONFLICT (qc_run_id) DO UPDATE SET
               source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
               schema_version = COALESCE(qc_run.schema_version, EXCLUDED.schema_version)
             """,
