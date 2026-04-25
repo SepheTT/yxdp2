@@ -10,6 +10,7 @@ import yaml
 
 class RuleEntry(TypedDict, total=False):
     rule_code: str
+    capability_type: str
     qc_type: str
     rule_name: str
     rule_summary: str
@@ -39,7 +40,6 @@ _VALID_APPLICABILITY_SCOPES = {"listed_subtypes", "all_subtypes", "section_only"
 _VALID_EVIDENCE_POLICIES = {"required", "optional"}
 _REQUIRED_FIELDS = (
     "rule_code",
-    "qc_type",
     "rule_name",
     "rule_summary",
     "severity",
@@ -78,9 +78,18 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
     rule_code = str(rule.get("rule_code") or "").strip()
     if not rule_code:
         raise ValueError(f"{source_file} has blank rule_code")
-    qc_type = str(rule.get("qc_type") or "").strip()
-    if qc_type not in _VALID_QC_TYPES:
-        raise ValueError(f"{source_file}:{rule_code} invalid qc_type: {qc_type}")
+    capability_type = str(rule.get("capability_type") or "chart_qc").strip() or "chart_qc"
+    payload = rule.get("payload")
+    if payload is not None and not isinstance(payload, dict):
+        raise ValueError(f"{source_file}:{rule_code} payload must be a mapping")
+    payload = payload if isinstance(payload, dict) else {}
+
+    qc_type = str(rule.get("qc_type") or payload.get("qc_type") or "").strip()
+    if capability_type == "chart_qc":
+        if qc_type not in _VALID_QC_TYPES:
+            raise ValueError(f"{source_file}:{rule_code} invalid qc_type: {qc_type}")
+    elif not qc_type:
+        qc_type = str(payload.get("rule_type") or capability_type).strip()
 
     applicability = rule.get("applicability")
     if not isinstance(applicability, dict):
@@ -139,8 +148,10 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
     clinical_reviewer = str(rule.get("clinical_reviewer") or "").strip()
     if not clinical_reviewer:
         raise ValueError(f"{source_file}:{rule_code} clinical_reviewer is required")
-    if is_active and clinical_reviewer == "pending":
+    if is_active and clinical_reviewer in {"pending", "legacy_p1_a3"}:
         raise ValueError(f"{source_file}:{rule_code} active rule requires signed clinical_reviewer")
+    if is_active and str(rule.get("shadow_only_reason") or "").strip():
+        raise ValueError(f"{source_file}:{rule_code} active rule cannot keep shadow_only_reason")
 
     na_is_suppressed = bool(rule.get("na_is_suppressed"))
     na_suppressed_reason = str(rule.get("na_suppressed_reason") or "").strip()
@@ -149,6 +160,7 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
 
     entry: RuleEntry = copy.deepcopy(rule)
     entry["rule_code"] = rule_code
+    entry["capability_type"] = capability_type
     entry["qc_type"] = qc_type
     entry["is_active"] = is_active
     entry["clinical_reviewer"] = clinical_reviewer
