@@ -2457,12 +2457,14 @@ def get_review_detail(
     blocked_run = str(run.get("status") or "").lower() == "blocked"
 
     findings: list[dict] = []
+    review_artifacts: list[dict] = []
     runtime_findings_payload: dict[str, Any] = {"case_skill_runs": [], "findings": [], "warnings": []}
     if not blocked_run:
-        from app.skill_runtime.load_findings import load_review_findings
+        from app.skill_runtime.load_findings import load_review_artifacts, load_review_findings
 
         evidence_map: dict[str, list] = {}
         runtime_findings_payload = load_review_findings(conn, run_id)
+        review_artifacts = load_review_artifacts(conn, run_id)
         if runtime_findings_payload.get("case_skill_runs"):
             findings = list(runtime_findings_payload.get("findings") or [])
         else:
@@ -2566,6 +2568,7 @@ def get_review_detail(
         "case_record_citation_count": citation_mix["case_record_citation_count"],
         "citation_mix_ratio": citation_mix["citation_mix_ratio"],
         "case_skill_runs": runtime_findings_payload.get("case_skill_runs") or [],
+        "artifacts": review_artifacts,
         "findings": findings,
         # Phase 1: approval fields
         "approval_status": run.get("approval_status") or "none",

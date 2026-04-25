@@ -211,6 +211,7 @@ export type ReviewDetail = {
   citation_mix_ratio?: number;
   clinical_outcome?: string | null;
   case_skill_runs?: CaseSkillRun[];
+  artifacts?: CaseReviewArtifact[];
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
   // Phase 1: approval fields
@@ -253,6 +254,19 @@ export type CaseSkillRun = {
 
 export type CaseSkillRunsResponse = {
   case_skill_runs: CaseSkillRun[];
+};
+
+export type CaseReviewArtifact = {
+  artifact_id: string;
+  review_run_id?: string;
+  case_skill_run_id?: string;
+  artifact_kind: string;
+  template_id?: string | null;
+  title?: string | null;
+  status: string;
+  content_json?: unknown;
+  created_at?: string | null;
+  updated_at?: string | null;
 };
 
 export type ReviewKbEvidenceChunkPreview = {

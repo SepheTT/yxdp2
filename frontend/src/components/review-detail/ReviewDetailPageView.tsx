@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
+  type CaseReviewArtifact,
   type CaseSkillRun,
   type DoctorReportItem,
   type FindingItem,
@@ -941,6 +942,85 @@ function DoctorReportIssueCard({
   );
 }
 
+function artifactKindLabel(value?: string | null): string {
+  if (value === "pharma_education_card") return "用药教育卡";
+  return value || "Artifact";
+}
+
+function artifactPreviewLines(artifact: CaseReviewArtifact): string[] {
+  const content = artifact.content_json;
+  if (!content || typeof content !== "object" || Array.isArray(content)) {
+    return [];
+  }
+  const record = content as Record<string, unknown>;
+  const sections = Array.isArray(record.sections) ? record.sections : [];
+  const lines = sections
+    .map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return "";
+      const row = item as Record<string, unknown>;
+      return String(row.title || row.heading || row.section_id || "").trim();
+    })
+    .filter(Boolean);
+  if (lines.length > 0) {
+    return lines.slice(0, 4);
+  }
+  const summary = String(record.summary || record.overall_summary || "").trim();
+  return summary ? [summary] : [];
+}
+
+function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }) {
+  return (
+    <Card className="gap-0">
+      <CardHeader className="border-b border-border-faint">
+        <CardTitle>交付物</CardTitle>
+        <CardDescription>教育卡、摘要等可审阅输出会在这里汇总。</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 px-6 py-4">
+        {artifacts.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
+            暂无交付物
+          </div>
+        ) : (
+          artifacts.map((artifact) => {
+            const preview = artifactPreviewLines(artifact);
+            return (
+              <div key={artifact.artifact_id} className="rounded-lg border border-border-faint bg-card px-4 py-3">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 rounded-md bg-secondary p-2 text-muted-foreground">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-foreground">
+                          {artifact.title || artifactKindLabel(artifact.artifact_kind)}
+                        </div>
+                        <div className="text-badge text-muted-foreground">
+                          {artifactKindLabel(artifact.artifact_kind)} · {formatDateTime(artifact.created_at)}
+                        </div>
+                      </div>
+                      <Badge variant={artifact.status === "draft" ? "secondary" : "outline"}>{artifact.status}</Badge>
+                    </div>
+                    {preview.length > 0 ? (
+                      <ul className="space-y-1 text-xs leading-5 text-muted-foreground">
+                        {preview.map((line, index) => (
+                          <li key={`${artifact.artifact_id}-${index}`} className="truncate">
+                            {line}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function StructuredFindingCard({
   runId,
   finding,
@@ -1205,6 +1285,10 @@ export function ReviewDetailPageView({
   const findings = useMemo(
     () => (Array.isArray(detail?.findings) ? detail.findings : []),
     [detail?.findings],
+  );
+  const reviewArtifacts = useMemo(
+    () => (Array.isArray(detail?.artifacts) ? detail.artifacts : []),
+    [detail?.artifacts],
   );
   const doctorItems = useMemo(
     () => detail?.doctor_report?.items || [],
@@ -1650,6 +1734,7 @@ export function ReviewDetailPageView({
 
                 <div className="space-y-4">
                   <CaseSkillRunPanel runs={caseSkillRuns} error={caseSkillRunsError} />
+                  <ReviewArtifactsPanel artifacts={reviewArtifacts} />
 
                   <Card className="gap-0">
                     <CardHeader className="border-b border-border-faint">
@@ -1662,6 +1747,7 @@ export function ReviewDetailPageView({
                       <SummaryMetric label="待核验" value={String(findingStats.verify)} />
                       <SummaryMetric label="合理项" value={String(findingStats.ok)} />
                       <SummaryMetric label="信息不足" value={String(findingStats.insufficient)} />
+                      <SummaryMetric label="交付物" value={String(reviewArtifacts.length)} />
                     </CardContent>
                   </Card>
 
