@@ -563,7 +563,7 @@ function CaseSkillRunPanel({
                     {run.skill_id || "未命名 skill"}
                   </div>
                   <div className="text-badge text-muted-foreground">
-                    {capabilityLabel(run.capability_type)} · 顺序 {run.sequence_no} · 第 {run.attempt_no} 次
+                    {capabilityLabel(run.capability_type)} · {run.version_label || run.skill_version_id || "未标注版本"} · 顺序 {run.sequence_no} · 第 {run.attempt_no} 次
                   </div>
                 </div>
                 <Badge variant={meta.variant}>{meta.label}</Badge>

@@ -236,6 +236,9 @@ export type CaseSkillRun = {
   case_skill_run_id: string;
   review_run_id?: string;
   skill_id?: string | null;
+  skill_version_id?: string | null;
+  version_label?: string | null;
+  review_type?: string | null;
   capability_type?: string | null;
   status: CaseSkillRunStatus;
   sequence_no: number;

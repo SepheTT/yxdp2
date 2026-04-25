@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from app.core.database import fetch_all, loads_json
+from app.core.database import fetch_all, fetch_one, loads_json
 
 
 def load_review_findings(
@@ -27,9 +27,14 @@ def load_review_findings(
         """,
         (review_run_id,),
     )
-    case_skill_run_ids = [row["case_skill_run_id"] for row in case_skill_runs]
+    shaped_case_skill_runs = _attach_selected_skill_snapshot(
+        conn,
+        review_run_id,
+        [dict(row) for row in case_skill_runs],
+    )
+    case_skill_run_ids = [row["case_skill_run_id"] for row in shaped_case_skill_runs]
     if not case_skill_run_ids:
-        return {"case_skill_runs": case_skill_runs, "findings": [], "warnings": []}
+        return {"case_skill_runs": shaped_case_skill_runs, "findings": [], "warnings": []}
 
     findings = fetch_all(
         conn,
@@ -56,13 +61,43 @@ def load_review_findings(
     )
     evidence_by_finding = _fetch_evidence_for_findings(conn, [row["finding_id"] for row in findings])
     return {
-        "case_skill_runs": [dict(row) for row in case_skill_runs],
+        "case_skill_runs": shaped_case_skill_runs,
         "findings": [
             _shape_finding(row, evidence_by_finding.get(row["finding_id"], []))
             for row in findings
         ],
         "warnings": [],
     }
+
+
+def _attach_selected_skill_snapshot(
+    conn: Any,
+    review_run_id: str,
+    case_skill_runs: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    if not case_skill_runs:
+        return []
+    row = fetch_one(
+        conn,
+        "SELECT selected_skills_json FROM review_runs WHERE run_id = %s",
+        (review_run_id,),
+    )
+    snapshots = loads_json((row or {}).get("selected_skills_json"), [])
+    if not isinstance(snapshots, list):
+        snapshots = []
+    by_skill_id = {
+        str(item.get("skill_id")): item
+        for item in snapshots
+        if isinstance(item, dict) and item.get("skill_id")
+    }
+    for case_skill_run in case_skill_runs:
+        snapshot = by_skill_id.get(str(case_skill_run.get("skill_id") or ""))
+        if not isinstance(snapshot, dict):
+            continue
+        for key in ("skill_version_id", "version_label", "review_type"):
+            if snapshot.get(key) is not None:
+                case_skill_run[key] = snapshot.get(key)
+    return case_skill_runs
 
 
 def load_review_artifacts(
