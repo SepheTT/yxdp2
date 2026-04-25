@@ -651,7 +651,7 @@ qc_run = Table(
     Column("branch", String),
     Column("dirty_tree", Boolean, nullable=False, server_default="false"),
     Column("skill_id", String, ForeignKey("skills.skill_id")),
-    Column("capability_type", String, server_default="chart_qc"),
+    Column("capability_type", String),
     Column("status", String, server_default="pending"),
     Column("sequence_no", Integer, server_default="0"),
     Column("started_at", DateTime(timezone=True)),
@@ -1848,6 +1848,7 @@ def init_pg_tables() -> None:
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_case_skill_run_active
            ON qc_run(review_run_id, skill_id)
            WHERE is_active = TRUE""",
+        "ALTER TABLE qc_run ALTER COLUMN capability_type DROP DEFAULT",
         """UPDATE qc_run
            SET capability_type = COALESCE(capability_type, 'chart_qc'),
                status = COALESCE(status, 'pending'),

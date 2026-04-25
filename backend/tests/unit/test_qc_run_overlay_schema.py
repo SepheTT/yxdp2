@@ -28,6 +28,7 @@ class TestQcRunOverlaySchema(unittest.TestCase):
         self.assertNotIn("uq_qc_run_review_run_id", unique_names)
         self.assertIn("qc_run_type_ck", unique_names)
         self.assertIn("ck_case_skill_run_status", unique_names)
+        self.assertIsNone(qc_run.c.capability_type.server_default)
 
         forbidden = {"ended_at", "duration_ms", "final_outcome"}
         self.assertEqual(set(qc_run.c.keys()) & forbidden, set())
@@ -41,6 +42,7 @@ class TestQcRunOverlaySchema(unittest.TestCase):
         self.assertIn("uq_case_skill_run_active", source)
         self.assertIn("ON qc_run(review_run_id, skill_id)", source)
         self.assertIn("WHERE is_active = TRUE", source)
+        self.assertIn("ALTER TABLE qc_run ALTER COLUMN capability_type DROP DEFAULT", source)
 
     def test_qc_run_type_check_rejects_invalid_literal_in_db_sql(self):
         from app.core.database_pg import qc_run
