@@ -4,12 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
+  type CaseSkillRun,
   type DoctorReportItem,
   type FindingItem,
   type ReviewDetail,
   approveReview,
   cancelSkillRun,
   downloadReviewReport,
+  getReviewCaseSkillRuns,
   getReviewDetail,
   retryReview,
   setReviewVisibility,
@@ -489,6 +491,109 @@ function MetaGrid({ items }: { items: Array<{ label: string; value: string }> })
         </div>
       ))}
     </div>
+  );
+}
+
+function caseSkillStatusMeta(status: string): {
+  label: string;
+  variant: "secondary" | "info" | "success" | "danger" | "warning";
+} {
+  switch (status) {
+    case "pending":
+      return { label: "等待中", variant: "secondary" };
+    case "running":
+      return { label: "运行中", variant: "info" };
+    case "succeeded":
+      return { label: "成功", variant: "success" };
+    case "failed":
+      return { label: "失败", variant: "danger" };
+    case "cancelled":
+      return { label: "已取消", variant: "warning" };
+    default:
+      return { label: status || "未知", variant: "secondary" };
+  }
+}
+
+function capabilityLabel(value?: string | null): string {
+  if (value === "chart_qc") return "病历质控";
+  if (value === "pharma_analysis") return "用药分析";
+  if (value === "pharma_education") return "用药教育";
+  if (value === "legacy_case_review") return "历史点评";
+  return value || "未标注";
+}
+
+function CaseSkillRunPanel({
+  runs,
+  error,
+}: {
+  runs: CaseSkillRun[];
+  error?: string | null;
+}) {
+  return (
+    <Card className="gap-0">
+      <CardHeader className="border-b border-border-faint">
+        <CardTitle>技能运行</CardTitle>
+        <CardDescription>按 skill 展示当前 attempt、状态和错误信息。</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 px-6 py-4">
+        {error ? (
+          <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>技能运行状态暂不可用</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {!error && runs.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
+            暂无技能运行记录
+          </div>
+        ) : null}
+
+        {runs.map((run) => {
+          const meta = caseSkillStatusMeta(run.status);
+          return (
+            <div
+              key={run.case_skill_run_id}
+              className="rounded-lg border border-border-faint bg-card px-4 py-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="truncate text-sm font-medium text-foreground">
+                    {run.skill_id || "未命名 skill"}
+                  </div>
+                  <div className="text-badge text-muted-foreground">
+                    {capabilityLabel(run.capability_type)} · 顺序 {run.sequence_no} · 第 {run.attempt_no} 次
+                  </div>
+                </div>
+                <Badge variant={meta.variant}>{meta.label}</Badge>
+              </div>
+
+              <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
+                <div className="flex justify-between gap-3">
+                  <span>开始</span>
+                  <span className="text-right">{formatDateTime(run.started_at)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span>结束</span>
+                  <span className="text-right">{formatDateTime(run.completed_at)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span>Catalog</span>
+                  <span className="max-w-[180px] truncate text-right">{run.catalog_hash || "-"}</span>
+                </div>
+              </div>
+
+              {run.error_text ? (
+                <div className="mt-3 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
+                  {run.error_text}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -985,6 +1090,8 @@ export function ReviewDetailPageView({
   const router = useRouter();
   const { user } = useAuth();
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
+  const [caseSkillRuns, setCaseSkillRuns] = useState<CaseSkillRun[]>([]);
+  const [caseSkillRunsError, setCaseSkillRunsError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [shared, setShared] = useState(false);
 
@@ -992,9 +1099,17 @@ export function ReviewDetailPageView({
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true);
+    setCaseSkillRunsError(null);
     try {
-      const data = await getReviewDetail(runId);
+      const [data, caseSkillRunResult] = await Promise.all([
+        getReviewDetail(runId),
+        getReviewCaseSkillRuns(runId).catch((error: unknown) => {
+          setCaseSkillRunsError(error instanceof Error ? error.message : "加载技能运行失败");
+          return { case_skill_runs: [] };
+        }),
+      ]);
       setDetail(data);
+      setCaseSkillRuns(caseSkillRunResult.case_skill_runs);
       setShared(data.visibility_scope === "shared");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载详情失败");
@@ -1534,6 +1649,8 @@ export function ReviewDetailPageView({
                 </div>
 
                 <div className="space-y-4">
+                  <CaseSkillRunPanel runs={caseSkillRuns} error={caseSkillRunsError} />
+
                   <Card className="gap-0">
                     <CardHeader className="border-b border-border-faint">
                       <CardTitle>运行快照</CardTitle>
