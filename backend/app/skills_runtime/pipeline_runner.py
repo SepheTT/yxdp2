@@ -43,6 +43,9 @@ class PipelineStepRegistry:
     def get(self, step: str) -> StepHandler | None:
         return self._handlers.get(str(step or "").strip())
 
+    def steps(self) -> tuple[str, ...]:
+        return tuple(sorted(self._handlers))
+
 
 def run_compiled_pipeline(
     plan: CompiledPipelinePlan,
@@ -86,3 +89,64 @@ def run_compiled_pipeline(
             current_state = updated
 
     return current_state
+
+
+def build_legacy_graph_step_registry(
+    conn: Any,
+    *,
+    persist_findings: Callable[[dict[str, Any]], None] | None = None,
+) -> PipelineStepRegistry:
+    """Map declarative V2 step names to reusable V1 graph node functions.
+
+    The registry is intentionally injectable and does not run by itself. PRs can
+    use it for A/B tests first, then later pass a persistence callback from the
+    owning workflow/orchestrator when V2 is allowed to write production rows.
+    """
+    registry = PipelineStepRegistry()
+
+    from app.graph.nodes.aggregate_findings import aggregate_findings
+    from app.graph.nodes.chunk_and_index import chunk_and_index
+    from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
+    from app.graph.nodes.parse_pdf import parse_pdf
+    from app.graph.nodes.populate_chart_assets import populate_chart_assets
+    from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
+    from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
+    from app.skill_runtime.artifacts import persist_platform_document_outputs
+
+    def _state_only(fn: Callable[[dict[str, Any]], dict[str, Any]]) -> StepHandler:
+        def _handler(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
+            return fn(state)
+        return _handler
+
+    def _with_conn(fn: Callable[[dict[str, Any], Any], dict[str, Any]]) -> StepHandler:
+        def _handler(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
+            return fn(state, conn)
+        return _handler
+
+    registry.register("parse_pdf", _state_only(parse_pdf))
+    registry.register("chunk_documents", _state_only(chunk_and_index))
+    registry.register("extract_chart_sections", _with_conn(populate_chart_assets))
+    registry.register("populate_chart_assets", _with_conn(populate_chart_assets))
+    registry.register("pre_retrieve_kb", _with_conn(pre_retrieve_kb))
+    registry.register("llm_reason", _state_only(run_skill_reasoning))
+    registry.register("catalog_evaluate", _state_only(evaluate_catalog_shadow))
+    registry.register("aggregate_findings", _state_only(aggregate_findings))
+
+    def _persist_artifact(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
+        persist_platform_document_outputs(conn, state)
+        return state
+
+    registry.register("persist_artifact", _persist_artifact)
+
+    if persist_findings is not None:
+        def _persist_finding(
+            state: dict[str, Any],
+            _step: PipelineStepPlan,
+            _context: PipelineExecutionContext,
+        ) -> dict[str, Any]:
+            persist_findings(state)
+            return state
+
+        registry.register("persist_finding", _persist_finding)
+
+    return registry

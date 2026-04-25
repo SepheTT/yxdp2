@@ -8,6 +8,7 @@ from app.skills_runtime.pipeline_runner import (
     MissingPipelineStepHandler,
     PipelineExecutionContext,
     PipelineStepRegistry,
+    build_legacy_graph_step_registry,
     run_compiled_pipeline,
 )
 
@@ -81,6 +82,18 @@ class TestPipelineRunner(unittest.TestCase):
                 context=PipelineExecutionContext(capability_type="pharma_analysis"),
                 registry=PipelineStepRegistry(),
             )
+
+    def test_legacy_graph_registry_exposes_safe_default_steps(self) -> None:
+        registry = build_legacy_graph_step_registry(conn=object())
+
+        self.assertIn("parse_pdf", registry.steps())
+        self.assertIn("persist_artifact", registry.steps())
+        self.assertNotIn("persist_finding", registry.steps())
+
+    def test_legacy_graph_registry_accepts_injected_finding_persistence(self) -> None:
+        registry = build_legacy_graph_step_registry(conn=object(), persist_findings=lambda state: None)
+
+        self.assertIn("persist_finding", registry.steps())
 
 
 if __name__ == "__main__":
