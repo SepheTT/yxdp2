@@ -321,6 +321,16 @@ def janitor_cleanup_stale_review_runs(
         )
         if int(getattr(result, "rowcount", 0) or 0) <= 0:
             continue
+        conn.execute(
+            """UPDATE qc_run
+               SET status = 'failed',
+                   error_text = COALESCE(error_text, %s),
+                   completed_at = COALESCE(completed_at, %s)
+               WHERE review_run_id = %s
+                 AND is_active = TRUE
+                 AND status IN ('pending', 'running')""",
+            (reason[:500], now, run_id),
+        )
         _append_review_terminal_event(
             conn,
             run_id,

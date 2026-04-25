@@ -567,6 +567,9 @@ class TestReviewWorkflowFailureSmokeDb(unittest.TestCase):
             self.assertIn("boom at ingest", row["error_text"])
         finally:
             _cleanup_review_fixture(run_id, case_id)
+            with get_conn() as conn:
+                execute(conn, "DELETE FROM skills WHERE skill_id = %s", ("skill-a",))
+                conn.commit()
 
 
 class TestReviewRunJanitor(unittest.TestCase):
@@ -588,9 +591,10 @@ class TestReviewRunJanitor(unittest.TestCase):
         cleaned = janitor_cleanup_stale_review_runs(conn, max_age_minutes=40)
 
         self.assertEqual(cleaned, 1)
-        conn.execute.assert_called_once()
-        sql = conn.execute.call_args.args[0]
+        self.assertEqual(conn.execute.call_count, 2)
+        sql = conn.execute.call_args_list[0].args[0]
         self.assertIn("UPDATE review_runs", sql)
+        self.assertIn("UPDATE qc_run", conn.execute.call_args_list[1].args[0])
         mock_append_event.assert_called_once()
         conn.commit.assert_called_once()
 
@@ -616,8 +620,8 @@ class TestReviewRunJanitor(unittest.TestCase):
         cleaned = janitor_cleanup_stale_review_runs(conn, max_enqueue_minutes=5)
 
         self.assertEqual(cleaned, 1)
-        conn.execute.assert_called_once()
-        params = conn.execute.call_args.args[1]
+        self.assertEqual(conn.execute.call_count, 2)
+        params = conn.execute.call_args_list[0].args[1]
         self.assertIn("enqueue timeout", params[0])
         self.assertEqual(params[-1], "enqueueing")
         mock_append_event.assert_called_once()
@@ -655,12 +659,35 @@ class TestReviewRunJanitorDb(unittest.TestCase):
         case_id = str(uuid.uuid4())
 
         with get_conn() as conn:
+            _insert_skill(conn, "skill-a")
             _insert_review_case(conn, case_id)
             _insert_review_run(conn, run_id, case_id, status="running")
             execute(
                 conn,
                 "UPDATE review_runs SET started_at = %s WHERE run_id = %s",
                 ("2026-04-16T00:00:00+00:00", run_id),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO qc_run(
+                  qc_run_id, review_run_id, run_type, schema_version, dirty_tree,
+                  skill_id, capability_type, status, sequence_no, attempt_no, is_active
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    f"{run_id}::skill-a::attempt-1",
+                    run_id,
+                    "full",
+                    "test",
+                    False,
+                    "skill-a",
+                    "chart_qc",
+                    "running",
+                    0,
+                    1,
+                    True,
+                ),
             )
             conn.commit()
 
@@ -672,9 +699,17 @@ class TestReviewRunJanitorDb(unittest.TestCase):
                     "SELECT status, error_text, trace_json, trace_version, ended_at FROM review_runs WHERE run_id = %s",
                     (run_id,),
                 )
+                csr = fetch_one(
+                    conn,
+                    "SELECT status, error_text, completed_at FROM qc_run WHERE review_run_id = %s",
+                    (run_id,),
+                )
 
             self.assertGreaterEqual(cleaned, 1)
             self.assertEqual(row["status"], "failed")
+            self.assertEqual(csr["status"], "failed")
+            self.assertIn("stale review run auto-recovered", csr["error_text"])
+            self.assertIsNotNone(csr["completed_at"])
             self.assertIn("stale review run auto-recovered after 40m timeout", row["error_text"])
             self.assertEqual(row["trace_version"], PHASE1_TRACE_VERSION)
             self.assertIn('"error_stage": "startup_recovery"', row["trace_json"])
