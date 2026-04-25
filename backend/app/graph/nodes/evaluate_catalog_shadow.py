@@ -34,6 +34,16 @@ def _failure_warning(exc: Exception) -> dict[str, str]:
     }
 
 
+def _copy_verifier_warnings_to_state(state: GraphState, payload: dict[str, Any]) -> None:
+    verifier_warnings = [
+        warning
+        for warning in payload.get("warnings") or []
+        if isinstance(warning, dict) and warning.get("kind") == "catalog_verifier_failure"
+    ]
+    if verifier_warnings:
+        state.setdefault("warnings", []).extend(verifier_warnings)
+
+
 def evaluate_catalog_shadow(state: GraphState) -> GraphState:
     if get_settings().chart_qc_catalog_shadow_eval != "shadow_run":
         return state
@@ -42,6 +52,7 @@ def evaluate_catalog_shadow(state: GraphState) -> GraphState:
         catalog = load_active_catalog(include_inactive=True)
         payload = evaluate_shadow_catalog(state, catalog)
         _write_sidecar(payload)
+        _copy_verifier_warnings_to_state(state, payload)
         state["catalog_shadow"] = payload
         return state
     except Exception as exc:  # noqa: BLE001 - shadow failures must be soft

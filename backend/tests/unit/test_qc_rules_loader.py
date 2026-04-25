@@ -85,6 +85,49 @@ class TestQcRulesLoader(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     loader.load_active_catalog()
 
+    def test_invalid_applicability_scope_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml().replace("scope: listed_subtypes", "scope: listed_subtype"),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_invalid_evidence_policy_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    evidence_policy: fuzzy\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_invalid_confidence_threshold_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    confidence_threshold: 1.5\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_invalid_negative_signals_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    negative_signals: ['']\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_invalid_required_documents_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    required_documents: ['']\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
     def test_duplicate_active_rule_code_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -118,4 +161,3 @@ class TestQcRulesLoader(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -20,6 +20,10 @@ class RuleEntry(TypedDict, total=False):
     source_file: str
     na_is_suppressed: bool
     na_suppressed_reason: str
+    evidence_policy: str
+    confidence_threshold: float
+    negative_signals: list[str]
+    required_documents: list[str]
 
 
 class CatalogBundle(TypedDict):
@@ -31,6 +35,8 @@ class CatalogBundle(TypedDict):
 
 _CATALOG_DIR = Path(__file__).parent / "catalog"
 _VALID_QC_TYPES = {"form_qc", "content_qc", "cross_document_qc"}
+_VALID_APPLICABILITY_SCOPES = {"listed_subtypes", "all_subtypes", "section_only", "unscoped"}
+_VALID_EVIDENCE_POLICIES = {"required", "optional"}
 _REQUIRED_FIELDS = (
     "rule_code",
     "qc_type",
@@ -82,10 +88,52 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
     scope = str(applicability.get("scope") or "").strip()
     if not scope:
         raise ValueError(f"{source_file}:{rule_code} applicability.scope is required")
+    if scope not in _VALID_APPLICABILITY_SCOPES:
+        raise ValueError(f"{source_file}:{rule_code} invalid applicability.scope: {scope}")
     if scope == "listed_subtypes":
         subtypes = applicability.get("subtypes")
         if not isinstance(subtypes, list) or not [str(item or "").strip() for item in subtypes if str(item or "").strip()]:
             raise ValueError(f"{source_file}:{rule_code} listed_subtypes requires non-empty subtypes")
+    elif applicability.get("subtypes"):
+        raise ValueError(f"{source_file}:{rule_code} applicability.subtypes is only allowed for listed_subtypes")
+
+    evidence_policy = rule.get("evidence_policy")
+    if evidence_policy is not None:
+        evidence_policy_text = str(evidence_policy or "").strip()
+        if evidence_policy_text not in _VALID_EVIDENCE_POLICIES:
+            raise ValueError(f"{source_file}:{rule_code} invalid evidence_policy: {evidence_policy}")
+    else:
+        evidence_policy_text = ""
+
+    confidence_threshold = rule.get("confidence_threshold")
+    normalized_confidence_threshold: float | None = None
+    if confidence_threshold is not None:
+        if isinstance(confidence_threshold, bool):
+            raise ValueError(f"{source_file}:{rule_code} confidence_threshold must be numeric")
+        try:
+            normalized_confidence_threshold = float(confidence_threshold)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{source_file}:{rule_code} confidence_threshold must be numeric") from exc
+        if normalized_confidence_threshold < 0.0 or normalized_confidence_threshold > 1.0:
+            raise ValueError(f"{source_file}:{rule_code} confidence_threshold must be between 0.0 and 1.0")
+
+    negative_signals = rule.get("negative_signals")
+    normalized_negative_signals: list[str] | None = None
+    if negative_signals is not None:
+        if not isinstance(negative_signals, list):
+            raise ValueError(f"{source_file}:{rule_code} negative_signals must be a list")
+        normalized_negative_signals = [str(item or "").strip() for item in negative_signals]
+        if not normalized_negative_signals or any(not item for item in normalized_negative_signals):
+            raise ValueError(f"{source_file}:{rule_code} negative_signals must contain non-empty strings")
+
+    required_documents = rule.get("required_documents")
+    normalized_required_documents: list[str] | None = None
+    if required_documents is not None:
+        if not isinstance(required_documents, list):
+            raise ValueError(f"{source_file}:{rule_code} required_documents must be a list")
+        normalized_required_documents = [str(item or "").strip() for item in required_documents]
+        if not normalized_required_documents or any(not item for item in normalized_required_documents):
+            raise ValueError(f"{source_file}:{rule_code} required_documents must contain non-empty subtype strings")
 
     is_active = bool(rule.get("is_active"))
     clinical_reviewer = str(rule.get("clinical_reviewer") or "").strip()
@@ -108,6 +156,14 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
     if na_is_suppressed:
         entry["na_is_suppressed"] = True
         entry["na_suppressed_reason"] = na_suppressed_reason
+    if evidence_policy_text:
+        entry["evidence_policy"] = evidence_policy_text
+    if normalized_confidence_threshold is not None:
+        entry["confidence_threshold"] = normalized_confidence_threshold
+    if normalized_negative_signals is not None:
+        entry["negative_signals"] = normalized_negative_signals
+    if normalized_required_documents is not None:
+        entry["required_documents"] = normalized_required_documents
     return entry
 
 
