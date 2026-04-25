@@ -3,25 +3,44 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+import inspect
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 class TestQcRunOverlaySchema(unittest.TestCase):
-    def test_qc_run_overlay_has_unique_review_run_and_no_lifecycle_duplicates(self):
+    def test_qc_run_overlay_has_case_skill_run_columns_and_no_legacy_review_unique(self):
         from app.core.database_pg import qc_run
 
         self.assertIn("review_run_id", qc_run.c.keys())
         self.assertIn("run_type", qc_run.c.keys())
         self.assertIn("schema_version", qc_run.c.keys())
+        self.assertIn("skill_id", qc_run.c.keys())
+        self.assertIn("capability_type", qc_run.c.keys())
+        self.assertIn("status", qc_run.c.keys())
+        self.assertIn("sequence_no", qc_run.c.keys())
+        self.assertIn("attempt_no", qc_run.c.keys())
+        self.assertIn("is_active", qc_run.c.keys())
+        self.assertIn("superseded_by", qc_run.c.keys())
 
         unique_names = {constraint.name for constraint in qc_run.constraints if getattr(constraint, "name", None)}
-        self.assertIn("uq_qc_run_review_run_id", unique_names)
+        self.assertNotIn("uq_qc_run_review_run_id", unique_names)
         self.assertIn("qc_run_type_ck", unique_names)
+        self.assertIn("ck_case_skill_run_status", unique_names)
 
-        forbidden = {"status", "started_at", "ended_at", "duration_ms", "final_outcome"}
+        forbidden = {"ended_at", "duration_ms", "final_outcome"}
         self.assertEqual(set(qc_run.c.keys()) & forbidden, set())
+
+    def test_case_skill_run_uniqueness_indexes_are_created_by_migration_sql(self):
+        from app.core import database_pg
+
+        source = inspect.getsource(database_pg.init_pg_tables)
+        self.assertIn("uq_case_skill_run_attempt", source)
+        self.assertIn("ON qc_run(review_run_id, skill_id, attempt_no)", source)
+        self.assertIn("uq_case_skill_run_active", source)
+        self.assertIn("ON qc_run(review_run_id, skill_id)", source)
+        self.assertIn("WHERE is_active = TRUE", source)
 
     def test_qc_run_type_check_rejects_invalid_literal_in_db_sql(self):
         from app.core.database_pg import qc_run

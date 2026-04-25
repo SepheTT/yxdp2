@@ -99,7 +99,13 @@ class TestChartQcRouterPreflight(unittest.TestCase):
         resp = self.client.post("/api/v1/skill-runs", json={"skill_id": "sk-chart-qc", "case_id": "case-1"})
 
         self.assertEqual(resp.status_code, 200)
-        mock_upsert_qc_run_overlay.assert_called_once_with(self.mock_conn, review_run_id="run-case-1", run_type="full")
+        mock_upsert_qc_run_overlay.assert_called_once_with(
+            self.mock_conn,
+            review_run_id="run-case-1",
+            run_type="full",
+            skill_id="sk-chart-qc",
+            capability_type="chart_qc",
+        )
         mock_write_run_manifest.assert_called_once()
 
 
