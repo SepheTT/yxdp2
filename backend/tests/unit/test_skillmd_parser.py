@@ -75,6 +75,24 @@ description: Bare minimum
 Body here.
 """
 
+_DECLARATIVE_CASE_MD = """\
+---
+name: Medication Analysis
+description: Review medication risks
+skill_scope: case
+capability_type: pharma_analysis
+runtime_mode: default
+pipeline:
+  - parse_pdf
+  - step: pre_retrieve_kb
+    binding: pharma_kb_v1
+    top_k: 30
+  - catalog_evaluate
+---
+
+# Review
+"""
+
 
 class TestParseSkillMd(unittest.TestCase):
     """Test parse_skill_md for various SKILL.md formats."""
@@ -151,6 +169,20 @@ class TestParseSkillMd(unittest.TestCase):
         md = f"---\nname: {long_name}\ndescription: desc\n---\nbody"
         result = parse_skill_md(md)
         self.assertEqual(len(result.overrides["skill_name"]), 120)
+
+    def test_declarative_case_skill_fields_and_pipeline(self):
+        """V2 skill.md metadata is preserved for dynamic orchestration."""
+        result = parse_skill_md(_DECLARATIVE_CASE_MD)
+        self.assertEqual(result.overrides["skill_scope"], "case")
+        self.assertEqual(result.overrides["capability_type"], "pharma_analysis")
+        self.assertEqual(result.pipeline[0]["step"], "parse_pdf")
+        self.assertEqual(result.pipeline[1]["step"], "pre_retrieve_kb")
+        self.assertEqual(result.pipeline[1]["config"]["binding"], "pharma_kb_v1")
+        self.assertEqual(result.pipeline[1]["config"]["top_k"], 30)
+        self.assertEqual(
+            result.overrides["skill_config"]["pipeline"],
+            result.pipeline,
+        )
 
 
 if __name__ == "__main__":
