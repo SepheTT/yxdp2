@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+import unittest
+
+from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+from app.skills_runtime.pipeline_runner import (
+    InvalidPipelinePlan,
+    MissingPipelineStepHandler,
+    PipelineExecutionContext,
+    PipelineStepRegistry,
+    run_compiled_pipeline,
+)
+
+
+class TestPipelineRunner(unittest.TestCase):
+    def test_runs_registered_steps_in_sequence(self) -> None:
+        registry = PipelineStepRegistry()
+
+        def _record(state, step, _context):
+            state.setdefault("visited", []).append(step.step)
+            return state
+
+        for step_name in ("parse_pdf", "extract_chart_sections", "llm_reason"):
+            registry.register(step_name, _record)
+
+        plan = compile_pipeline_plan(
+            ["parse_pdf", "extract_chart_sections", "llm_reason"],
+            capability_type="pharma_analysis",
+        )
+
+        out = run_compiled_pipeline(
+            plan,
+            {},
+            context=PipelineExecutionContext(
+                review_run_id="rr-1",
+                case_skill_run_id="csr-1",
+                skill_id="skill-1",
+                capability_type="pharma_analysis",
+            ),
+            registry=registry,
+        )
+
+        self.assertEqual(out["visited"], ["parse_pdf", "extract_chart_sections", "llm_reason"])
+        self.assertEqual(out["current_capability_type"], "pharma_analysis")
+        self.assertEqual(out["current_case_skill_run"]["case_skill_run_id"], "csr-1")
+
+    def test_can_run_only_shared_scope(self) -> None:
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda state, step, context: {**state, "ran": [step.step]})
+        registry.register("llm_reason", lambda state, step, context: {**state, "ran": [*state.get("ran", []), step.step]})
+        plan = compile_pipeline_plan(["parse_pdf", "llm_reason"], capability_type="pharma_analysis")
+
+        out = run_compiled_pipeline(
+            plan,
+            {},
+            context=PipelineExecutionContext(capability_type="pharma_analysis"),
+            registry=registry,
+            scopes={"shared"},
+        )
+
+        self.assertEqual(out["ran"], ["parse_pdf"])
+
+    def test_missing_handler_is_explicit(self) -> None:
+        plan = compile_pipeline_plan(["parse_pdf"], capability_type="pharma_analysis")
+
+        with self.assertRaises(MissingPipelineStepHandler):
+            run_compiled_pipeline(
+                plan,
+                {},
+                context=PipelineExecutionContext(capability_type="pharma_analysis"),
+                registry=PipelineStepRegistry(),
+            )
+
+    def test_invalid_plan_is_rejected_before_execution(self) -> None:
+        plan = compile_pipeline_plan(["populate_chart_assets"], capability_type="pharma_analysis")
+
+        with self.assertRaises(InvalidPipelinePlan):
+            run_compiled_pipeline(
+                plan,
+                {},
+                context=PipelineExecutionContext(capability_type="pharma_analysis"),
+                registry=PipelineStepRegistry(),
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
