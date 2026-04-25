@@ -34,6 +34,7 @@ from app.services.review_evidence_preview_service import (
 )
 from app.services.review_service import (
     _abort_review_workflow_job,
+    _enqueue_review_workflow_job,
     create_review_queued,
     get_review_detail,
     retry_review_queued,
@@ -45,6 +46,7 @@ from app.services.clinical_method_bundle_service import (
 from app.services.skill_service import _normalize_runtime_adapter
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
 from app.services.trace_view_service import parse_review_run_trace_view
+from app.skill_runtime.orchestrator import create_retry_case_skill_run_attempt
 
 
 class SkillRunRouteError(Exception):
@@ -1284,6 +1286,95 @@ async def retry_case_skill_run(
     except ValueError as exc:
         raise SkillRunRouteError(400, str(exc)) from exc
     return {"run_id": new_run_id, "status": status, "runner_scope": "case"}
+
+
+async def retry_case_skill_run_attempt(
+    conn: Any,
+    run_id: str,
+    case_skill_run_id: str,
+    *,
+    reason: str,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    review_row = _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    if role != "admin" and str(review_row.get("owner_user_id") or "") != user_id:
+        raise SkillRunRouteError(403, "can only retry your own analysis runs")
+    current_status = str(review_row.get("status") or "").strip()
+    if current_status not in {"failed", "partial_failed", "success"}:
+        raise SkillRunRouteError(
+            409,
+            _error_detail("review_not_retryable", "review must be terminal before retrying a skill"),
+        )
+
+    try:
+        new_attempt = create_retry_case_skill_run_attempt(conn, run_id, case_skill_run_id)
+    except ValueError as exc:
+        raise SkillRunRouteError(400, str(exc)) from exc
+
+    queued_at = utc_now_iso()
+    execute(
+        conn,
+        """
+        UPDATE review_runs
+           SET status = %s,
+               enqueued_at = %s,
+               ended_at = NULL,
+               error_text = NULL,
+               cancel_requested_at = NULL
+         WHERE run_id = %s
+        """,
+        ("queued", queued_at, run_id),
+    )
+    append_review_run_event(
+        conn,
+        run_id,
+        event_type="skill_retry_queued",
+        status="queued",
+        label="技能重跑已排队",
+        detail=reason[:500] if reason else None,
+        payload={
+            "type": "skill_retry_queued",
+            "status": "queued",
+            "case_skill_run_id": new_attempt["case_skill_run_id"],
+            "supersedes_case_skill_run_id": case_skill_run_id,
+            "skill_id": new_attempt["skill_id"],
+            "capability_type": new_attempt["capability_type"],
+            "attempt_no": new_attempt["attempt_no"],
+            "reason": reason,
+        },
+    )
+    conn.commit()
+    try:
+        await _enqueue_review_workflow_job(get_settings().redis_url, run_id)
+    except Exception as exc:
+        execute(
+            conn,
+            "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
+            ("failed", str(exc)[:500], run_id),
+        )
+        conn.commit()
+        raise SkillRunRouteError(500, _error_detail("retry_enqueue_failed", str(exc)[:500])) from exc
+    await asyncio.to_thread(
+        push_event,
+        run_id,
+        ProgressEvent(node="__skill_retry_queued__", status="queued", label="技能重跑已排队"),
+    )
+    return {
+        "run_id": run_id,
+        "status": "queued",
+        "runner_scope": "case",
+        "case_skill_run": new_attempt,
+    }
 
 
 def approve_case_skill_run(

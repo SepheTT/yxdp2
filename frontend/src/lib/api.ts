@@ -256,6 +256,13 @@ export type CaseSkillRunsResponse = {
   case_skill_runs: CaseSkillRun[];
 };
 
+export type RetryCaseSkillRunResult = {
+  run_id: string;
+  status: string;
+  runner_scope: "case";
+  case_skill_run: CaseSkillRun;
+};
+
 export type CaseReviewArtifact = {
   artifact_id: string;
   review_run_id?: string;
@@ -1418,6 +1425,20 @@ export async function retryReview(runId: string, reason = "manual_retry"): Promi
     method: "POST",
     body: JSON.stringify({ reason })
   });
+}
+
+export async function retryCaseSkillRun(
+  runId: string,
+  caseSkillRunId: string,
+  reason = "retry_failed_skill",
+): Promise<RetryCaseSkillRunResult> {
+  return requestJson<RetryCaseSkillRunResult>(
+    `/skill-runs/${runId}/case-skill-runs/${encodeURIComponent(caseSkillRunId)}/retry`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason })
+    },
+  );
 }
 
 export async function cancelSkillRun(

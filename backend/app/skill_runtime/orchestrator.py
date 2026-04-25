@@ -129,6 +129,101 @@ def ensure_initial_case_skill_runs(
     return fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
 
 
+def create_retry_case_skill_run_attempt(
+    conn: Any,
+    review_run_id: str,
+    case_skill_run_id: str,
+) -> dict[str, Any]:
+    old = fetch_one(
+        conn,
+        """
+        SELECT qc_run_id AS case_skill_run_id, review_run_id, run_type, rulebase_version,
+               skill_id, capability_type, status, sequence_no, attempt_no, is_active
+          FROM qc_run
+         WHERE review_run_id = %s
+           AND qc_run_id = %s
+         FOR UPDATE
+        """,
+        (review_run_id, case_skill_run_id),
+    )
+    if not old:
+        raise ValueError("case_skill_run not found")
+    if not bool(old.get("is_active")):
+        raise ValueError("case_skill_run is not active")
+    if str(old.get("status") or "") not in {"failed", "cancelled"}:
+        raise ValueError("only failed or cancelled case_skill_run can be retried")
+
+    skill_id = str(old.get("skill_id") or "").strip()
+    capability_type = str(old.get("capability_type") or "").strip()
+    if not skill_id or not capability_type:
+        raise ValueError("case_skill_run is missing skill identity")
+
+    next_attempt = int(old.get("attempt_no") or 1) + 1
+    latest = fetch_one(
+        conn,
+        """
+        SELECT COALESCE(MAX(attempt_no), 0) AS max_attempt
+          FROM qc_run
+         WHERE review_run_id = %s
+           AND skill_id = %s
+        """,
+        (review_run_id, skill_id),
+    )
+    next_attempt = max(next_attempt, int((latest or {}).get("max_attempt") or 0) + 1)
+    new_id = _case_skill_run_id(review_run_id, skill_id, next_attempt)
+    execute(
+        conn,
+        """
+        INSERT INTO qc_run(
+          qc_run_id, review_run_id, run_type, rulebase_version,
+          skill_id, capability_type, status, sequence_no, attempt_no,
+          is_active, started_at, completed_at, error_text
+        ) VALUES (%s, %s, %s, %s, %s, %s, 'pending', %s, %s, FALSE, NULL, NULL, NULL)
+        """,
+        (
+            new_id,
+            review_run_id,
+            old.get("run_type") or "full",
+            old.get("rulebase_version"),
+            skill_id,
+            capability_type,
+            int(old.get("sequence_no") or 0),
+            next_attempt,
+        ),
+    )
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET is_active = FALSE,
+               superseded_by = %s
+         WHERE qc_run_id = %s
+        """,
+        (new_id, case_skill_run_id),
+    )
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET is_active = TRUE
+         WHERE qc_run_id = %s
+        """,
+        (new_id,),
+    )
+    return {
+        "case_skill_run_id": new_id,
+        "review_run_id": review_run_id,
+        "skill_id": skill_id,
+        "capability_type": capability_type,
+        "status": "pending",
+        "sequence_no": int(old.get("sequence_no") or 0),
+        "attempt_no": next_attempt,
+        "is_active": True,
+        "superseded_by": None,
+        "catalog_hash": old.get("rulebase_version"),
+    }
+
+
 def mark_case_skill_runs_running(conn: Any, case_skill_run_ids: list[str]) -> None:
     now = utc_now_iso()
     for case_skill_run_id in case_skill_run_ids:

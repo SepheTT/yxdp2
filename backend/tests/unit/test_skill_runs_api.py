@@ -1058,6 +1058,34 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["runner_scope"], "case")
         mock_retry_case_skill_run.assert_called_once()
 
+    @patch("app.api.v1.skill_runs.retry_case_skill_run_attempt", new_callable=AsyncMock)
+    def test_post_case_skill_run_retry_endpoint(self, mock_retry_case_skill_run_attempt):
+        mock_retry_case_skill_run_attempt.return_value = {
+            "run_id": "run-case-1",
+            "status": "queued",
+            "runner_scope": "case",
+            "case_skill_run": {
+                "case_skill_run_id": "csr-2",
+                "skill_id": "skill-a",
+                "capability_type": "chart_qc",
+                "status": "pending",
+                "sequence_no": 0,
+                "attempt_no": 2,
+                "is_active": True,
+            },
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs/run-case-1/case-skill-runs/csr-1/retry",
+            json={"reason": "retry_failed_skill"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["run_id"], "run-case-1")
+        self.assertEqual(data["case_skill_run"]["case_skill_run_id"], "csr-2")
+        mock_retry_case_skill_run_attempt.assert_called_once()
+
     @patch("app.api.v1.skill_runs.get_settings")
     def test_post_skill_runs_retry_returns_503_when_create_is_disabled(self, mock_settings):
         mock_settings.return_value.skill_runs_create_accept = False

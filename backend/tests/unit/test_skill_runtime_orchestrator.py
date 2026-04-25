@@ -82,6 +82,33 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
         self.assertEqual(result, "hash-2")
         self.assertIn("catalog_snapshot_hash", mock_execute.call_args.args[1])
 
+    def test_create_retry_case_skill_run_attempt_supersedes_old_row(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        old = {
+            "case_skill_run_id": "rr::skill-a::attempt-1",
+            "review_run_id": "rr",
+            "run_type": "full",
+            "rulebase_version": "cat-hash",
+            "skill_id": "skill-a",
+            "capability_type": "chart_qc",
+            "status": "failed",
+            "sequence_no": 0,
+            "attempt_no": 1,
+            "is_active": True,
+        }
+        latest = {"max_attempt": 1}
+        with patch.object(orchestrator, "fetch_one", side_effect=[old, latest]), \
+             patch.object(orchestrator, "execute") as mock_execute:
+            result = orchestrator.create_retry_case_skill_run_attempt(object(), "rr", "rr::skill-a::attempt-1")
+
+        self.assertEqual(result["case_skill_run_id"], "rr::skill-a::attempt-2")
+        self.assertEqual(result["attempt_no"], 2)
+        self.assertEqual(mock_execute.call_count, 3)
+        self.assertIn("INSERT INTO qc_run", mock_execute.call_args_list[0].args[1])
+        self.assertIn("superseded_by", mock_execute.call_args_list[1].args[1])
+        self.assertIn("is_active = TRUE", mock_execute.call_args_list[2].args[1])
+
 
 if __name__ == "__main__":
     unittest.main()

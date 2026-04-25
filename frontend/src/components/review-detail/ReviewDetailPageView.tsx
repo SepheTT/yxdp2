@@ -14,6 +14,7 @@ import {
   downloadReviewReport,
   getReviewCaseSkillRuns,
   getReviewDetail,
+  retryCaseSkillRun,
   retryReview,
   setReviewVisibility,
 } from "@/lib/api";
@@ -528,11 +529,15 @@ function CaseSkillRunPanel({
   error,
   includeSuperseded,
   onToggleHistory,
+  retryingRunId,
+  onRetryRun,
 }: {
   runs: CaseSkillRun[];
   error?: string | null;
   includeSuperseded: boolean;
   onToggleHistory: () => void;
+  retryingRunId?: string | null;
+  onRetryRun?: (run: CaseSkillRun) => void;
 }) {
   return (
     <Card className="gap-0">
@@ -602,6 +607,21 @@ function CaseSkillRunPanel({
               {run.error_text ? (
                 <div className="mt-3 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
                   {run.error_text}
+                </div>
+              ) : null}
+
+              {run.is_active && run.status === "failed" && onRetryRun ? (
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onRetryRun(run)}
+                    disabled={retryingRunId === run.case_skill_run_id}
+                  >
+                    <RotateCcw className="size-4" />
+                    {retryingRunId === run.case_skill_run_id ? "重跑中" : "重跑此 skill"}
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -1189,6 +1209,7 @@ export function ReviewDetailPageView({
   const [includeSupersededRuns, setIncludeSupersededRuns] = useState(false);
   const [loading, setLoading] = useState(false);
   const [shared, setShared] = useState(false);
+  const [retryingCaseSkillRunId, setRetryingCaseSkillRunId] = useState<string | null>(null);
 
   const isOwnerOrAdmin = user?.role === "admin" || detail?.owner_user_id === user?.user_id;
 
@@ -1242,6 +1263,23 @@ export function ReviewDetailPageView({
       router.push(buildRetryHref(result.run_id));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "重跑失败");
+    }
+  }
+
+  async function onRetryCaseSkillRun(run: CaseSkillRun): Promise<void> {
+    if (!runId || !run.case_skill_run_id) {
+      return;
+    }
+    setRetryingCaseSkillRunId(run.case_skill_run_id);
+    try {
+      const result = await retryCaseSkillRun(runId, run.case_skill_run_id);
+      toast.success(`已排队重跑 ${result.case_skill_run.skill_id || "skill"}`);
+      setIncludeSupersededRuns(true);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重跑 skill 失败");
+    } finally {
+      setRetryingCaseSkillRunId(null);
     }
   }
 
@@ -1761,6 +1799,8 @@ export function ReviewDetailPageView({
                     error={caseSkillRunsError}
                     includeSuperseded={includeSupersededRuns}
                     onToggleHistory={() => setIncludeSupersededRuns((value) => !value)}
+                    retryingRunId={retryingCaseSkillRunId}
+                    onRetryRun={isOwnerOrAdmin ? (run) => void onRetryCaseSkillRun(run) : undefined}
                   />
                   <ReviewArtifactsPanel artifacts={reviewArtifacts} />
 
