@@ -261,6 +261,21 @@ function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
   return values.filter((value): value is string => Boolean(value));
 }
 
+function pipelineStepRows(plan: Record<string, unknown>): Array<{
+  step: string;
+  sequenceNo: number;
+  scope: string;
+}> {
+  return asRecordArray(plan.steps)
+    .map((step, index) => ({
+      step: String(step.step ?? "").trim(),
+      sequenceNo: Number(step.sequence_no ?? index),
+      scope: String(step.scope ?? "per_skill").trim() || "per_skill",
+    }))
+    .filter((step) => step.step)
+    .sort((left, right) => left.sequenceNo - right.sequenceNo || left.step.localeCompare(right.step));
+}
+
 function packageSourceLabel(sourceType?: string | null): string | null {
   const value = String(sourceType ?? "").trim().toLowerCase();
   if (!value) {
@@ -361,6 +376,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
   const runContract = useMemo(() => asRecord(skillConfig.run_contract), [skillConfig]);
   const derivedViews = useMemo(() => asRecord(skillConfig.derived_views), [skillConfig]);
+  const pipelinePlan = useMemo(() => asRecord(skillConfig.pipeline_plan), [skillConfig]);
+  const pipelineSteps = useMemo(() => pipelineStepRows(pipelinePlan), [pipelinePlan]);
+  const pipelinePlanStatus = String(skillConfig.pipeline_plan_status ?? "").trim()
+    || (pipelineSteps.length > 0 ? (pipelinePlan.is_valid === false ? "invalid" : "valid") : "");
   const requiredCaseViews = useMemo(
     () => asStringArray(skillConfig.required_case_views),
     [skillConfig],
@@ -1324,6 +1343,35 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <Label>可选草案视图</Label>
                   {listLabel(optionalDerivedViews, "当前版本没有开启 optional derived views")}
                 </div>
+
+                {pipelineSteps.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <Label className="m-0">Pipeline</Label>
+                      <Badge variant={pipelinePlanStatus === "valid" ? "success" : "warning"}>
+                        {pipelinePlanStatus || "unknown"}
+                      </Badge>
+                    </div>
+                    <div className="grid gap-2">
+                      {pipelineSteps.map((step) => (
+                        <div
+                          key={`${step.sequenceNo}:${step.step}`}
+                          className="flex min-h-9 items-center justify-between gap-3 rounded-[8px] border border-border-faint px-3 py-2"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="w-6 shrink-0 text-xs tabular-nums text-muted-foreground">
+                              {step.sequenceNo + 1}
+                            </span>
+                            <span className="truncate font-mono text-xs">{step.step}</span>
+                          </div>
+                          <Badge variant={step.scope === "shared" ? "secondary" : "outline"}>
+                            {step.scope}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
 
                 <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary p-4">
                   <div className="flex flex-wrap items-center gap-2">
