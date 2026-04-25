@@ -171,6 +171,63 @@ def mark_active_case_skill_runs_terminal(
     )
 
 
+def mark_case_skill_run_terminal(
+    conn: Any,
+    case_skill_run_id: str,
+    *,
+    status: str,
+    error_text: str | None = None,
+) -> None:
+    if status not in TERMINAL_CASE_SKILL_RUN_STATUSES:
+        raise ValueError(f"unsupported terminal case_skill_run status: {status}")
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET status = %s,
+               completed_at = %s,
+               error_text = %s
+         WHERE qc_run_id = %s
+           AND status NOT IN ('succeeded', 'failed', 'cancelled')
+        """,
+        (status, utc_now_iso(), error_text, case_skill_run_id),
+    )
+
+
+def aggregate_review_status_from_case_skill_runs(conn: Any, review_run_id: str) -> str:
+    rows = fetch_case_skill_runs(conn, review_run_id, is_active=True)
+    statuses = {str(row.get("status") or "") for row in rows}
+    if not rows:
+        return "failed"
+    if "cancelled" in statuses:
+        return "cancelled"
+    if statuses == {"succeeded"}:
+        return "success"
+    if "succeeded" in statuses and statuses & {"failed", "cancelled"}:
+        return "partial_failed"
+    if statuses <= {"failed"}:
+        return "failed"
+    return "running"
+
+
+def persist_review_aggregate_status(conn: Any, review_run_id: str) -> str:
+    status = aggregate_review_status_from_case_skill_runs(conn, review_run_id)
+    if status == "running":
+        return status
+    execute(
+        conn,
+        """
+        UPDATE review_runs
+           SET status = %s,
+               ended_at = COALESCE(ended_at, %s)
+         WHERE run_id = %s
+           AND status NOT IN ('cancelled')
+        """,
+        (status, utc_now_iso(), review_run_id),
+    )
+    return status
+
+
 def _mark_stale_running_pending(conn: Any, review_run_id: str) -> None:
     execute(
         conn,
