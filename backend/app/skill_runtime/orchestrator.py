@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+from typing import Any
+
+from app.core.database import execute, fetch_all, fetch_one, loads_json
+
+
+TERMINAL_CASE_SKILL_RUN_STATUSES = {"succeeded", "failed", "cancelled"}
+
+
+def selected_skills_for_review(conn: Any, review_run_id: str) -> list[dict[str, Any]]:
+    row = fetch_one(
+        conn,
+        "SELECT selected_skills_json, skill_ids_json FROM review_runs WHERE run_id = %s",
+        (review_run_id,),
+    )
+    if not row:
+        raise ValueError("review_run not found")
+    selected = loads_json(row.get("selected_skills_json"), [])
+    if isinstance(selected, list) and selected:
+        return _validate_selected_skills(selected)
+    raise ValueError("selected_skills_json is required for v1 orchestration")
+
+
+def fetch_case_skill_runs(
+    conn: Any,
+    review_run_id: str,
+    *,
+    attempt_no: int | None = None,
+    is_active: bool | None = None,
+) -> list[dict[str, Any]]:
+    where = ["review_run_id = %s"]
+    params: list[Any] = [review_run_id]
+    if attempt_no is not None:
+        where.append("attempt_no = %s")
+        params.append(attempt_no)
+    if is_active is not None:
+        where.append("is_active = %s")
+        params.append(is_active)
+    return fetch_all(
+        conn,
+        f"""
+        SELECT case_skill_run_id, review_run_id, skill_id, capability_type, status,
+               sequence_no, attempt_no, is_active, superseded_by, catalog_hash,
+               started_at, completed_at, error_text
+          FROM case_skill_run
+         WHERE {' AND '.join(where)}
+         ORDER BY sequence_no ASC, attempt_no ASC, case_skill_run_id ASC
+        """,
+        tuple(params),
+    )
+
+
+def ensure_initial_case_skill_runs(
+    conn: Any,
+    review_run_id: str,
+    selected_skills: list[dict[str, Any]],
+    *,
+    catalog_hash: str | None = None,
+) -> list[dict[str, Any]]:
+    """Create attempt_no=1 rows once; on retry/re-entry, return existing rows."""
+    selected = _validate_selected_skills(selected_skills)
+    existing = fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+    if existing:
+        _mark_stale_running_pending(conn, review_run_id)
+        return fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+
+    for item in sorted(selected, key=lambda row: int(row["sequence_no"])):
+        case_skill_run_id = _case_skill_run_id(review_run_id, str(item["skill_id"]), 1)
+        execute(
+            conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, run_type, rulebase_version,
+              skill_id, capability_type, status, sequence_no, attempt_no,
+              is_active, started_at, completed_at, error_text
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL, NULL, NULL)
+            ON CONFLICT (review_run_id, skill_id, attempt_no) DO UPDATE SET
+              capability_type = EXCLUDED.capability_type,
+              sequence_no = EXCLUDED.sequence_no,
+              is_active = TRUE
+            """,
+            (
+                case_skill_run_id,
+                review_run_id,
+                "full",
+                catalog_hash,
+                item["skill_id"],
+                item["capability_type"],
+                "pending",
+                int(item["sequence_no"]),
+                1,
+                True,
+            ),
+        )
+    return fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+
+
+def _mark_stale_running_pending(conn: Any, review_run_id: str) -> None:
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET status = 'pending',
+               error_text = COALESCE(error_text, 'worker_restart_resume')
+         WHERE review_run_id = %s
+           AND attempt_no = 1
+           AND is_active = TRUE
+           AND status = 'running'
+        """,
+        (review_run_id,),
+    )
+
+
+def _validate_selected_skills(selected_skills: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not selected_skills:
+        raise ValueError("selected_skills must contain at least one skill")
+    skill_ids: list[str] = []
+    sequence_numbers: list[int] = []
+    normalized: list[dict[str, Any]] = []
+    for item in selected_skills:
+        skill_id = str((item or {}).get("skill_id") or "").strip()
+        capability_type = str((item or {}).get("capability_type") or "").strip()
+        if not skill_id:
+            raise ValueError("selected_skills contains blank skill_id")
+        if not capability_type:
+            raise ValueError(f"selected skill {skill_id} is missing capability_type")
+        try:
+            sequence_no = int((item or {}).get("sequence_no"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"selected skill {skill_id} has invalid sequence_no") from exc
+        if sequence_no < 0:
+            raise ValueError(f"selected skill {skill_id} has negative sequence_no")
+        skill_ids.append(skill_id)
+        sequence_numbers.append(sequence_no)
+        normalized.append(
+            {
+                "skill_id": skill_id,
+                "skill_version_id": (item or {}).get("skill_version_id"),
+                "version_label": (item or {}).get("version_label"),
+                "capability_type": capability_type,
+                "sequence_no": sequence_no,
+                "attempt_no": int((item or {}).get("attempt_no") or 1),
+            }
+        )
+    if len(skill_ids) != len(set(skill_ids)):
+        raise ValueError("selected_skills contains duplicate skill_id")
+    if len(sequence_numbers) != len(set(sequence_numbers)):
+        raise ValueError("selected_skills contains duplicate sequence_no")
+    return normalized
+
+
+def _case_skill_run_id(review_run_id: str, skill_id: str, attempt_no: int) -> str:
+    return f"{review_run_id}::{skill_id}::attempt-{attempt_no}"
