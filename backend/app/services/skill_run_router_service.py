@@ -714,7 +714,13 @@ async def create_skill_run(
     except ValueError as exc:
         raise _map_case_skill_run_error(exc) from exc
     if is_chart_qc_skill(skill):
-        overlay = upsert_qc_run_overlay(conn, review_run_id=run_id, run_type="full")
+        overlay = upsert_qc_run_overlay(
+            conn,
+            review_run_id=run_id,
+            run_type="full",
+            skill_id=str(skill.get("skill_id") or payload.skill_id),
+            capability_type=str(skill.get("capability_type") or "chart_qc"),
+        )
         write_run_manifest(overlay)
     return {
         "run_id": run_id,

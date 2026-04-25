@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.core.database import close_pool, execute, fetch_one, get_conn, init_db, utc_now_iso
+from app.core.database import close_pool, execute, fetch_all, fetch_one, get_conn, init_db, utc_now_iso
 
 if "arq" not in sys.modules:
     sys.modules["arq"] = types.ModuleType("arq")
@@ -111,24 +111,61 @@ def _insert_case_file(conn, case_id: str, file_id: str) -> None:
     )
 
 
-def _insert_review_run(conn, run_id: str, case_id: str, *, status: str = "queued") -> None:
+def _insert_skill(conn, skill_id: str, *, capability_type: str = "chart_qc") -> None:
     now = utc_now_iso()
     execute(
         conn,
         """
+        INSERT INTO skills(
+          skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+          skill_scope, capability_type, status, created_at, updated_at, execution_profile
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (skill_id) DO NOTHING
+        """,
+        (
+            skill_id,
+            f"skill-{skill_id[:8]}",
+            f"code-{skill_id[:8]}",
+            "test",
+            f"{capability_type}_case_review",
+            "case",
+            capability_type,
+            "published",
+            now,
+            now,
+            "medical_strict",
+        ),
+    )
+
+
+def _insert_review_run(
+    conn,
+    run_id: str,
+    case_id: str,
+    *,
+    status: str = "queued",
+    selected_skills: list[dict] | None = None,
+) -> None:
+    now = utc_now_iso()
+    selected_skill_ids = [str(item.get("skill_id")) for item in (selected_skills or []) if item.get("skill_id")]
+    execute(
+        conn,
+        """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             json.dumps([]),
-            json.dumps([]),
+            json.dumps(selected_skill_ids),
+            json.dumps(selected_skills or []),
             "case",
-            None,
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             status,
             "normal",
             json.dumps({}),
@@ -690,6 +727,85 @@ class TestReviewWorkerFailureRecoveryDb(unittest.TestCase):
             self.assertIn("__codex_missing_table_for_worker_failure_test__", row["error_text"])
         finally:
             _cleanup_review_fixture(run_id, case_id, file_id)
+
+    @patch("app.worker.run_engine_workflow")
+    def test_execute_review_workflow_sync_creates_case_skill_run_statuses(self, mock_run_engine_workflow) -> None:
+        from app.worker import _execute_review_workflow_sync
+
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        skill_a = f"skill-a-{uuid.uuid4()}"
+        skill_b = f"skill-b-{uuid.uuid4()}"
+        selected_skills = [
+            {
+                "skill_id": skill_a,
+                "skill_version_id": "sv-a",
+                "version_label": "A v1",
+                "capability_type": "chart_qc",
+                "sequence_no": 0,
+                "attempt_no": 1,
+            },
+            {
+                "skill_id": skill_b,
+                "skill_version_id": "sv-b",
+                "version_label": "B v1",
+                "capability_type": "pharma_analysis",
+                "sequence_no": 1,
+                "attempt_no": 1,
+            },
+        ]
+        mock_run_engine_workflow.return_value = {"status": "success", "final_outcome": "normal"}
+
+        with get_conn() as conn:
+            _insert_skill(conn, skill_a, capability_type="chart_qc")
+            _insert_skill(conn, skill_b, capability_type="pharma_analysis")
+            _insert_review_case(conn, case_id)
+            _insert_review_run(conn, run_id, case_id, selected_skills=selected_skills)
+            conn.commit()
+
+        try:
+            result = _execute_review_workflow_sync(run_id)
+
+            self.assertEqual(result["status"], "success")
+            with get_conn() as conn:
+                rows = fetch_all(
+                    conn,
+                    """
+                    SELECT skill_id, capability_type, status, run_type, attempt_no, is_active
+                    FROM case_skill_run
+                    WHERE review_run_id = %s
+                    ORDER BY sequence_no ASC
+                    """,
+                    (run_id,),
+                )
+                events = fetch_all(
+                    conn,
+                    """
+                    SELECT event_type, status
+                    FROM review_run_events
+                    WHERE run_id = %s
+                      AND event_type IN ('skill_started', 'skill_succeeded')
+                    ORDER BY created_at ASC, event_id ASC
+                    """,
+                    (run_id,),
+                )
+
+            self.assertEqual([row["skill_id"] for row in rows], [skill_a, skill_b])
+            self.assertEqual([row["capability_type"] for row in rows], ["chart_qc", "pharma_analysis"])
+            self.assertEqual([row["status"] for row in rows], ["succeeded", "succeeded"])
+            self.assertEqual([row["run_type"] for row in rows], ["full", "full"])
+            self.assertEqual([row["attempt_no"] for row in rows], [1, 1])
+            self.assertEqual([bool(row["is_active"]) for row in rows], [True, True])
+            self.assertEqual(
+                [row["event_type"] for row in events],
+                ["skill_started", "skill_started", "skill_succeeded", "skill_succeeded"],
+            )
+        finally:
+            _cleanup_review_fixture(run_id, case_id)
+            with get_conn() as conn:
+                execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_a,))
+                execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_b,))
+                conn.commit()
 
 
 if __name__ == "__main__":

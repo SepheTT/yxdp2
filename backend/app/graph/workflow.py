@@ -359,6 +359,23 @@ class ReviewWorkflow:
         row per review_run while PR2 introduces first-class multi-skill orchestration.
         """
         run_id = str(state["run_id"])
+        current_case_skill_run_id = str(
+            state.get("current_case_skill_run_id") or state.get("case_skill_run_id") or ""
+        ).strip()
+        if current_case_skill_run_id:
+            existing_current = fetch_one(
+                self.conn,
+                """
+                SELECT qc_run_id AS case_skill_run_id, qc_run_id, skill_id, capability_type
+                FROM qc_run
+                WHERE review_run_id = %s
+                  AND qc_run_id = %s
+                """,
+                (run_id, current_case_skill_run_id),
+            )
+            if existing_current:
+                return existing_current
+
         existing = fetch_one(
             self.conn,
             """

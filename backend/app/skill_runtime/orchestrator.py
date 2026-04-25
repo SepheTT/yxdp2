@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.core.database import execute, fetch_all, fetch_one, loads_json
+from app.core.database import execute, fetch_all, fetch_one, loads_json, utc_now_iso
 
 
 TERMINAL_CASE_SKILL_RUN_STATUSES = {"succeeded", "failed", "cancelled"}
@@ -94,6 +94,48 @@ def ensure_initial_case_skill_runs(
             ),
         )
     return fetch_case_skill_runs(conn, review_run_id, attempt_no=1, is_active=True)
+
+
+def mark_case_skill_runs_running(conn: Any, case_skill_run_ids: list[str]) -> None:
+    now = utc_now_iso()
+    for case_skill_run_id in case_skill_run_ids:
+        execute(
+            conn,
+            """
+            UPDATE qc_run
+               SET status = 'running',
+                   started_at = COALESCE(started_at, %s),
+                   completed_at = NULL,
+                   error_text = NULL
+             WHERE qc_run_id = %s
+               AND status NOT IN ('succeeded', 'failed', 'cancelled')
+            """,
+            (now, case_skill_run_id),
+        )
+
+
+def mark_active_case_skill_runs_terminal(
+    conn: Any,
+    review_run_id: str,
+    *,
+    status: str,
+    error_text: str | None = None,
+) -> None:
+    if status not in TERMINAL_CASE_SKILL_RUN_STATUSES:
+        raise ValueError(f"unsupported terminal case_skill_run status: {status}")
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET status = %s,
+               completed_at = %s,
+               error_text = %s
+         WHERE review_run_id = %s
+           AND is_active = TRUE
+           AND status NOT IN ('succeeded', 'failed', 'cancelled')
+        """,
+        (status, utc_now_iso(), error_text, review_run_id),
+    )
 
 
 def _mark_stale_running_pending(conn: Any, review_run_id: str) -> None:
