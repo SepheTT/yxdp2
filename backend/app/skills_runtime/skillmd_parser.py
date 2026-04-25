@@ -110,17 +110,16 @@ def parse_skill_md(raw: str) -> SkillMdParseResult:
     if pipeline:
         skill_config = dict(overrides.get("skill_config") or {})
         skill_config["pipeline"] = pipeline
-        overrides["skill_config"] = skill_config
         effective_capability = capability_type or _str_field(frontmatter, "capability")
         if effective_capability:
-            from app.skills_runtime.pipeline_contracts import validate_pipeline_for_capability
+            from app.skills_runtime.pipeline_plan import compile_pipeline_plan, pipeline_plan_to_dict
 
-            warnings.extend(
-                validate_pipeline_for_capability(
-                    pipeline,
-                    capability_type=effective_capability,
-                )
-            )
+            plan = compile_pipeline_plan(pipeline, capability_type=effective_capability)
+            skill_config["pipeline_plan"] = pipeline_plan_to_dict(plan)
+            skill_config["pipeline_plan_status"] = "valid" if plan.is_valid else "invalid"
+            warnings.extend(plan.errors)
+            warnings.extend(plan.warnings)
+        overrides["skill_config"] = skill_config
 
     # Review type
     review_type = (

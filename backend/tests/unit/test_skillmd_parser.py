@@ -198,12 +198,16 @@ class TestParseSkillMd(unittest.TestCase):
             result.overrides["skill_config"]["pipeline"],
             result.pipeline,
         )
+        plan = result.overrides["skill_config"]["pipeline_plan"]
+        self.assertTrue(plan["is_valid"])
+        self.assertEqual(plan["steps"][0]["scope"], "shared")
 
     def test_non_chart_pipeline_warns_on_chart_qc_private_step(self):
         result = parse_skill_md(_DECLARATIVE_BAD_PRIVATE_STEP_MD)
         self.assertTrue(
             any("populate_chart_assets is only supported for: chart_qc" in warning for warning in result.warnings)
         )
+        self.assertEqual(result.overrides["skill_config"]["pipeline_plan_status"], "invalid")
 
 
 if __name__ == "__main__":

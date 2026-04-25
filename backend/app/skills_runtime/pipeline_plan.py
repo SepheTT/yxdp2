@@ -91,6 +91,38 @@ def compile_pipeline_plan(
     )
 
 
+def pipeline_plan_to_dict(plan: CompiledPipelinePlan) -> dict[str, Any]:
+    return {
+        "capability_type": plan.capability_type,
+        "is_valid": plan.is_valid,
+        "warnings": list(plan.warnings),
+        "errors": list(plan.errors),
+        "steps": [_step_plan_to_dict(step) for step in plan.steps],
+    }
+
+
+def _step_plan_to_dict(step: PipelineStepPlan) -> dict[str, Any]:
+    contract = step.contract
+    return {
+        "step": step.step,
+        "sequence_no": step.sequence_no,
+        "config": step.config,
+        "scope": step.scope,
+        "contract": None if contract is None else {
+            "version": contract.version,
+            "inputs": list(contract.inputs),
+            "outputs": list(contract.outputs),
+            "side_effects": list(contract.side_effects),
+            "capabilities": list(contract.capabilities),
+            "raises_skill_failure": list(contract.raises_skill_failure),
+            "raises_system_failure": list(contract.raises_system_failure),
+            "cancellable": contract.cancellable,
+            "idempotency": contract.idempotency,
+            "version_compat": contract.version_compat,
+        },
+    }
+
+
 def _normalize_pipeline(raw_pipeline: Any) -> list[dict[str, Any]]:
     if not isinstance(raw_pipeline, list):
         return []

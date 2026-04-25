@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+from app.skills_runtime.pipeline_plan import compile_pipeline_plan, pipeline_plan_to_dict
 
 
 class TestPipelinePlan(unittest.TestCase):
@@ -46,6 +46,15 @@ class TestPipelinePlan(unittest.TestCase):
 
         self.assertFalse(plan.is_valid)
         self.assertIn("duplicate pipeline sequence_no: 0", plan.errors)
+
+    def test_plan_serializes_without_contract_objects(self) -> None:
+        plan = compile_pipeline_plan(["parse_pdf", "llm_reason"], capability_type="pharma_analysis")
+
+        payload = pipeline_plan_to_dict(plan)
+
+        self.assertTrue(payload["is_valid"])
+        self.assertEqual(payload["steps"][0]["scope"], "shared")
+        self.assertEqual(payload["steps"][0]["contract"]["capabilities"], ["*"])
 
 
 if __name__ == "__main__":
