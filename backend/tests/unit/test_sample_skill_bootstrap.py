@@ -125,6 +125,11 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             medication_config["skill_config_json"]["derived_views"]["optional_views"],
             ["medication_timeline_draft", "risk_event_draft", "clinical_phase_draft"],
         )
+        self.assertEqual(medication_config["skill_config_json"]["pipeline_plan_status"], "valid")
+        self.assertNotIn(
+            "populate_chart_assets",
+            [step["step"] for step in medication_config["skill_config_json"]["pipeline_plan"]["steps"]],
+        )
         self.assertEqual(medication_config["preferred_entry_shell"], "case_workspace")
         self.assertEqual(medication_config["launch_contract"]["mode"], "job")
 

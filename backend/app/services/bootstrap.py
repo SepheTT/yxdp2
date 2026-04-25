@@ -64,6 +64,16 @@ SAMPLE_SKILLS = [
             "evidence_policy": {
                 "priority": ["case_chunk", "reference_kb", "rule_asset"],
             },
+            "pipeline": [
+                "parse_pdf",
+                "chunk_documents",
+                "classify_subtype",
+                "extract_chart_sections",
+                {"step": "pre_retrieve_kb", "binding": "pharma_kb_v1", "top_k": 30},
+                "llm_reason",
+                "catalog_evaluate",
+                "persist_finding",
+            ],
             "ui_manifest": {
                 "display_name": "全量用药分析",
                 "short_description": "结合病例事实和参考知识给出高风险用药问题分析。",
@@ -137,6 +147,16 @@ SAMPLE_SKILLS = [
                 "artifact_kind": "pharma_education_card",
                 "template_id": "seed-pharma-education-card-v1",
             },
+            "pipeline": [
+                "parse_pdf",
+                "chunk_documents",
+                "classify_subtype",
+                "extract_chart_sections",
+                {"step": "pre_retrieve_kb", "binding": "pharma_kb_v1", "top_k": 30},
+                "llm_reason",
+                "catalog_evaluate",
+                "persist_artifact",
+            ],
             "ui_manifest": {
                 "display_name": "用药教育卡",
                 "short_description": "根据病例和知识库生成可审阅的用药教育要点。",
@@ -211,6 +231,17 @@ SAMPLE_SKILLS = [
             "evidence_policy": {
                 "priority": ["rule_asset", "case_chunk", "reference_kb"],
             },
+            "pipeline": [
+                "parse_pdf",
+                "chunk_documents",
+                "classify_subtype",
+                "extract_chart_sections",
+                "populate_chart_assets",
+                {"step": "pre_retrieve_kb", "binding": "chart_qc_kb_v1", "top_k": 30},
+                "llm_reason",
+                "catalog_evaluate",
+                "persist_finding",
+            ],
             "ui_manifest": {
                 "display_name": "病历质控",
                 "short_description": "检查病历缺项、矛盾和规范性问题。",
@@ -332,6 +363,21 @@ SEED_DIRECTORY_ROWS = [
 ]
 
 
+def _compile_seed_pipeline_config(skill_config: dict, capability_type: str | None) -> dict:
+    config = dict(skill_config or {})
+    pipeline = config.get("pipeline")
+    capability = str(capability_type or "").strip()
+    if not pipeline or not capability:
+        return config
+
+    from app.skills_runtime.pipeline_plan import compile_pipeline_plan, pipeline_plan_to_dict
+
+    plan = compile_pipeline_plan(pipeline, capability_type=capability)
+    config["pipeline_plan"] = pipeline_plan_to_dict(plan)
+    config["pipeline_plan_status"] = "valid" if plan.is_valid else "invalid"
+    return config
+
+
 def _ensure_sample_skill(
     conn,
     *,
@@ -351,6 +397,7 @@ def _ensure_sample_skill(
     compiled_dsl: dict,
     entry_shell_policy: str = "auto",
 ) -> str:
+    skill_config = _compile_seed_pipeline_config(skill_config, capability_type)
     skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_code = %s", (skill_code,))
     if not skill:
         skill_id = str(uuid.uuid4())
