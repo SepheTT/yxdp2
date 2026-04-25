@@ -7,6 +7,7 @@ from typing import Any
 @dataclass(frozen=True)
 class PipelineBlockContract:
     step: str
+    scope: str = "per_skill"
     inputs: tuple[str, ...] = ()
     outputs: tuple[str, ...] = ()
     side_effects: tuple[str, ...] = ()
@@ -22,6 +23,7 @@ class PipelineBlockContract:
 _CONTRACTS: dict[str, PipelineBlockContract] = {
     "parse_pdf": PipelineBlockContract(
         step="parse_pdf",
+        scope="shared",
         outputs=("parsed_text", "parsed_pages"),
         side_effects=("source_file",),
         capabilities=("*",),
@@ -29,6 +31,7 @@ _CONTRACTS: dict[str, PipelineBlockContract] = {
     ),
     "chunk_documents": PipelineBlockContract(
         step="chunk_documents",
+        scope="shared",
         inputs=("parsed_text",),
         outputs=("chunks",),
         side_effects=("retrieval_chunks",),
@@ -37,6 +40,7 @@ _CONTRACTS: dict[str, PipelineBlockContract] = {
     ),
     "classify_subtype": PipelineBlockContract(
         step="classify_subtype",
+        scope="shared",
         inputs=("document_sections_bundle",),
         outputs=("document_subtype_audit",),
         capabilities=("*",),
@@ -44,6 +48,7 @@ _CONTRACTS: dict[str, PipelineBlockContract] = {
     ),
     "extract_chart_sections": PipelineBlockContract(
         step="extract_chart_sections",
+        scope="shared",
         inputs=("document_sections_bundle",),
         outputs=("chart_document", "chart_section"),
         side_effects=("chart_document", "chart_section"),
