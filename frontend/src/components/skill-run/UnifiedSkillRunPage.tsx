@@ -778,7 +778,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
     return {
       skill_id: skillId,
-      skill_ids: [skillId, ...selectedCompanionSkillIds],
+      skill_ids: selectedCompanionSkillIds,
       case_id: hasExistingCase ? caseId.trim() : undefined,
       input_files: !hasExistingCase ? uploadedFileIds : undefined,
       kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0

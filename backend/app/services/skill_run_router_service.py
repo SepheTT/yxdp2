@@ -440,8 +440,12 @@ def _case_skill_ids_for_payload(payload: SkillRunCreateRequest) -> list[str]:
         skill_id = str(raw or "").strip()
         if not skill_id:
             continue
-        if skill_id not in selected:
-            selected.append(skill_id)
+        if skill_id in selected:
+            raise SkillRunRouteError(
+                422,
+                _error_detail("invalid_case_run_request", "skill_ids cannot contain duplicates"),
+            )
+        selected.append(skill_id)
     if not selected:
         raise SkillRunRouteError(422, _error_detail("invalid_case_run_request", "skill_id is required"))
     return selected

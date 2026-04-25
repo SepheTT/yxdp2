@@ -225,12 +225,35 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
 
         resp = self.client.post(
             "/api/v1/skill-runs",
-            json={"skill_id": "sk-case", "skill_ids": ["sk-case", "sk-med"], "case_id": "case-1"},
+            json={"skill_id": "sk-case", "skill_ids": ["sk-med"], "case_id": "case-1"},
         )
 
         self.assertEqual(resp.status_code, 200)
         payload = mock_create_review_queued.call_args.args[1]
         self.assertEqual(payload.skill_ids, ["sk-case", "sk-med"])
+
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_case_scope_rejects_duplicate_skill_ids(
+        self,
+        mock_fetch_one,
+        mock_create_review_queued,
+    ):
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-case",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "execution_profile": "medical_strict",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={"skill_id": "sk-case", "skill_ids": ["sk-case", "sk-med"], "case_id": "case-1"},
+        )
+
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("duplicates", str(resp.json()["detail"]))
+        mock_create_review_queued.assert_not_called()
 
     @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.fetch_one")
