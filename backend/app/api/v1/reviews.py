@@ -38,6 +38,16 @@ from app.skill_runtime.load_findings import load_review_findings
 router = APIRouter(prefix="/reviews", tags=["reviews"])
 
 
+def get_review_detail(conn, run_id: str, **kwargs):
+    """Compatibility wrapper for tests and integrations using the old API symbol."""
+    return get_case_skill_run_review_detail(conn, run_id, **kwargs)
+
+
+def export_report(conn, run_id: str, *, fmt: str = "markdown", **kwargs):
+    """Compatibility wrapper for tests and integrations using the old API symbol."""
+    return export_case_skill_run_report(conn, run_id, fmt=fmt, **kwargs)
+
+
 def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
@@ -202,7 +212,7 @@ def get_review_job_detail(
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     try:
-        detail = get_case_skill_run_review_detail(
+        detail = get_review_detail(
             conn,
             run_id,
             user_id=current_user.user_id,
@@ -389,7 +399,7 @@ def export_review(
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     try:
-        text, content_type = export_case_skill_run_report(
+        text, content_type = export_report(
             conn,
             run_id,
             fmt=format,

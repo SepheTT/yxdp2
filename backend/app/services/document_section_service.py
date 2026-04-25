@@ -499,6 +499,13 @@ def compute_section_schema_hash(
     return hashlib.sha256(combined.encode("utf-8")).hexdigest()[:16]
 
 
+def build_document_scan_bundle(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    """Compatibility import for callers that historically used this module."""
+    from app.services.document_runtime_service import build_document_scan_bundle as _build
+
+    return _build(*args, **kwargs)
+
+
 ALLOWED_SECTION_STATUSES = {"pending", "ready", "failed"}
 
 
