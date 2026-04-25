@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from pathlib import Path
+import sys
 import unittest
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.qc_verifier.catalog_verifier import evaluate_catalog_verifier
 
@@ -107,6 +111,17 @@ class TestQcVerifierCatalogVerifier(unittest.TestCase):
         row = payload["verifier_findings"][0]
         self.assertEqual(row["status"], "pass")
         self.assertEqual(row["verifier_status"], "confirmed")
+
+    def test_current_capability_filters_chart_qc_rules(self) -> None:
+        state = _state()
+        state["current_capability_type"] = "pharma_analysis"
+        payload = evaluate_catalog_verifier(
+            state,
+            _catalog(_rule("ER-C", "content_qc")),
+            [_shadow("ER-C")],
+        )
+
+        self.assertEqual(payload["verifier_findings"], [])
 
     def test_content_quote_mismatch_needs_review(self) -> None:
         finding = {
