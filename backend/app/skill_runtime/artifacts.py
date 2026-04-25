@@ -106,6 +106,7 @@ def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[
                     row["updated_at"],
                 ),
             )
+            _persist_artifact_block_evidence(conn, artifact_id=row["artifact_id"], content=row["content_json"])
             persisted_ids.append(row["artifact_id"])
 
     return persisted_ids
@@ -288,6 +289,21 @@ def _delete_case_skill_run_artifacts(conn: Any, case_skill_run_id: str) -> None:
     execute(
         conn,
         """
+        DELETE FROM evidence_links
+         WHERE anchor_owner_kind = 'artifact_block'
+           AND anchor_owner_id IN (
+             SELECT block_evidence_id
+               FROM artifact_block_evidence
+              WHERE artifact_id IN (
+                SELECT artifact_id FROM review_artifact WHERE case_skill_run_id = %s
+              )
+           )
+        """,
+        (case_skill_run_id,),
+    )
+    execute(
+        conn,
+        """
         DELETE FROM artifact_block_evidence
          WHERE artifact_id IN (
            SELECT artifact_id FROM review_artifact WHERE case_skill_run_id = %s
@@ -295,6 +311,84 @@ def _delete_case_skill_run_artifacts(conn: Any, case_skill_run_id: str) -> None:
         """,
         (case_skill_run_id,),
     )
+
+
+def _persist_artifact_block_evidence(conn: Any, *, artifact_id: str, content: dict[str, Any]) -> None:
+    sections = content.get("sections")
+    if not isinstance(sections, list):
+        return
+    for section_index, section in enumerate(sections, start=1):
+        if not isinstance(section, dict):
+            continue
+        block_id = str(section.get("section_id") or section.get("id") or f"sections[{section_index - 1}]")
+        evidences = _section_evidence(section)
+        for evidence_index, evidence in enumerate(evidences, start=1):
+            block_evidence_id = f"{artifact_id}::block::{section_index}::evidence::{evidence_index}"
+            evidence_id = f"{block_evidence_id}::link"
+            now = utc_now_iso()
+            execute(
+                conn,
+                """
+                INSERT INTO evidence_links(
+                  evidence_id, finding_id, doc_title, doc_version, page_no,
+                  paragraph_id, quote_text, source_scope, source_kind, source_id,
+                  source_chunk_id, retrieval_score, is_cross_domain, source_subkind,
+                  chart_document_id, chart_section_id, kb_chunk_id,
+                  anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, NULL, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    evidence_id,
+                    evidence.get("doc_title"),
+                    evidence.get("doc_version"),
+                    evidence.get("page_no"),
+                    evidence.get("paragraph_id"),
+                    evidence.get("quote_text"),
+                    _source_scope(evidence),
+                    evidence.get("source_kind"),
+                    evidence.get("source_id"),
+                    evidence.get("source_chunk_id"),
+                    evidence.get("retrieval_score"),
+                    bool(evidence.get("_cross_domain") or evidence.get("is_cross_domain")),
+                    evidence.get("source_subkind"),
+                    evidence.get("chart_document_id"),
+                    evidence.get("chart_section_id"),
+                    evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                    "artifact_block",
+                    block_evidence_id,
+                    now,
+                ),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO artifact_block_evidence(
+                  block_evidence_id, artifact_id, block_id, evidence_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                (block_evidence_id, artifact_id, block_id, evidence_id, now),
+            )
+
+
+def _section_evidence(section: dict[str, Any]) -> list[dict[str, Any]]:
+    raw_items: list[Any] = []
+    for key in ("evidence", "case_evidence", "kb_evidence"):
+        value = section.get(key)
+        if isinstance(value, list):
+            raw_items.extend(value)
+    return [dict(item) for item in raw_items if isinstance(item, dict)]
+
+
+def _source_scope(evidence: dict[str, Any]) -> str | None:
+    explicit = str(evidence.get("source_scope") or "").strip()
+    if explicit:
+        return explicit
+    source_kind = str(evidence.get("source_kind") or "").strip().lower()
+    if source_kind in {"kb", "kb_chunk", "kb_doc"}:
+        return "kb"
+    if source_kind in {"case", "chart", "chart_document"}:
+        return "case"
+    return None
     execute(
         conn,
         "DELETE FROM review_artifact WHERE case_skill_run_id = %s",

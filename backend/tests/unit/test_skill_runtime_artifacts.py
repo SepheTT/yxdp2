@@ -72,7 +72,21 @@ class SkillRuntimeArtifactsTests(unittest.TestCase):
                     "review_type": "pharma_education_case_review",
                     "output": {
                         "title": "患者用药教育",
-                        "sections": [{"title": "安全提醒"}],
+                        "sections": [
+                            {
+                                "section_id": "safety",
+                                "title": "安全提醒",
+                                "evidence": [
+                                    {
+                                        "source_kind": "case",
+                                        "doc_title": "病程记录",
+                                        "page_no": 3,
+                                        "quote_text": "患者服用华法林",
+                                        "chart_section_id": "csec-1",
+                                    }
+                                ],
+                            }
+                        ],
                     },
                 }
             ],
@@ -92,6 +106,21 @@ class SkillRuntimeArtifactsTests(unittest.TestCase):
         self.assertEqual(params[3], "pharma_education_card")
         self.assertEqual(params[4], "tpl-edu")
         self.assertIn('"安全提醒"', params[7])
+        evidence_calls = [
+            call
+            for call in mock_execute.call_args_list
+            if "INSERT INTO evidence_links" in call.args[1]
+        ]
+        block_calls = [
+            call
+            for call in mock_execute.call_args_list
+            if "INSERT INTO artifact_block_evidence" in call.args[1]
+        ]
+        self.assertEqual(len(evidence_calls), 1)
+        self.assertEqual(len(block_calls), 1)
+        self.assertEqual(evidence_calls[0].args[2][14], "csec-1")
+        self.assertEqual(evidence_calls[0].args[2][16], "artifact_block")
+        self.assertEqual(block_calls[0].args[2][2], "safety")
 
 
 if __name__ == "__main__":
