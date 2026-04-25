@@ -2590,12 +2590,14 @@ def get_review_detail(
     _owner = run.get("owner_user_id") or "system"
     _is_owner = (_owner == current_user_id)
     _approval = detail["approval_status"]
-    _run_success = (run.get("status") == "success")
+    _run_status = str(run.get("status") or "")
+    _run_success = (_run_status == "success")
+    _run_exportable = _run_status in {"success", "partial_failed"}
     _same_dept = bool(
         current_user_department and run.get("department_id")
         and current_user_department == run.get("department_id")
     )
-    detail["can_export"] = _run_success and _approval in ("none", "approved")
+    detail["can_export"] = _run_exportable and _approval in ("none", "approved")
     detail["can_approve"] = (
         _run_success
         and _approval == "pending"
@@ -2622,6 +2624,9 @@ def export_doctor_markdown(conn: Any, run_id: str) -> str:
     text = str(doctor_report.get("markdown") or "").strip()
     if not text:
         raise ValueError("doctor report is empty")
+    artifacts = _exportable_artifacts(detail)
+    if artifacts:
+        text = "\n".join([text, "", *_artifact_markdown_lines(artifacts)])
     report_path = get_settings().reports_dir / f"{run_id}.doctor.md"
     Path(report_path).write_text(text, encoding="utf-8")
     return text
@@ -2632,7 +2637,13 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     if not detail:
         raise ValueError("run not found")
 
-    findings = sorted((detail.get("findings") or []), key=_finding_sort_key)
+    findings = sorted(_exportable_findings(detail), key=_finding_sort_key)
+    artifacts = _exportable_artifacts(detail)
+    failed_case_skill_runs = [
+        row
+        for row in (detail.get("case_skill_runs") or [])
+        if str(row.get("status") or "") == "failed"
+    ]
 
     lines = [
         f"# 用药分析报告 {run_id}",
@@ -2647,8 +2658,24 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
         f"- 技能版本：{', '.join(detail.get('skill_versions_used') or []) or '-'}",
         f"- 知识库快照：{detail.get('kb_snapshot_id') or '-'}",
         "",
-        "## 二、重点发现",
     ]
+
+    if str(detail.get("status") or "") == "partial_failed":
+        lines.extend(
+            [
+                "## 运行提示",
+                "- 本次 review 部分 skill 失败。以下报告只导出已成功 skill 的 findings / artifact。",
+            ]
+        )
+        if failed_case_skill_runs:
+            lines.append("- 失败 skill：")
+            for row in failed_case_skill_runs:
+                label = row.get("version_label") or row.get("skill_id") or row.get("case_skill_run_id")
+                error_text = row.get("error_text") or "-"
+                lines.append(f"  - {label}（{row.get('capability_type') or '-'}）：{error_text}")
+        lines.append("")
+
+    lines.append("## 二、重点发现")
 
     if not findings:
         lines.append("- 暂无结构化 findings。")
@@ -2693,7 +2720,79 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
                 )
             lines.append("")
 
+    lines.extend(["", *_artifact_markdown_lines(artifacts)])
+
     report_text = "\n".join(lines)
     report_path = get_settings().reports_dir / f"{run_id}.md"
     Path(report_path).write_text(report_text, encoding="utf-8")
     return report_text
+
+
+def _exportable_case_skill_run_ids(detail: dict[str, Any]) -> set[str]:
+    case_skill_runs = detail.get("case_skill_runs") or []
+    if str(detail.get("status") or "") != "partial_failed":
+        return {
+            str(row.get("case_skill_run_id"))
+            for row in case_skill_runs
+            if row.get("case_skill_run_id")
+        }
+    return {
+        str(row.get("case_skill_run_id"))
+        for row in case_skill_runs
+        if row.get("case_skill_run_id") and str(row.get("status") or "") == "succeeded"
+    }
+
+
+def _exportable_findings(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    findings = [dict(row) for row in (detail.get("findings") or [])]
+    allowed_case_skill_run_ids = _exportable_case_skill_run_ids(detail)
+    if str(detail.get("status") or "") != "partial_failed" or not allowed_case_skill_run_ids:
+        return findings
+    return [
+        row
+        for row in findings
+        if str(row.get("case_skill_run_id") or "") in allowed_case_skill_run_ids
+    ]
+
+
+def _exportable_artifacts(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    artifacts = [dict(row) for row in (detail.get("artifacts") or [])]
+    allowed_case_skill_run_ids = _exportable_case_skill_run_ids(detail)
+    if str(detail.get("status") or "") != "partial_failed" or not allowed_case_skill_run_ids:
+        return artifacts
+    return [
+        row
+        for row in artifacts
+        if str(row.get("case_skill_run_id") or "") in allowed_case_skill_run_ids
+    ]
+
+
+def _artifact_markdown_lines(artifacts: list[dict[str, Any]]) -> list[str]:
+    lines = ["## 三、交付物"]
+    if not artifacts:
+        lines.append("- 暂无交付物。")
+        return lines
+    for idx, artifact in enumerate(artifacts, start=1):
+        title = artifact.get("title") or artifact.get("artifact_kind") or f"交付物 {idx}"
+        lines.append(f"### {idx}) {title}")
+        lines.append(f"- 类型：{artifact.get('artifact_kind') or '-'}")
+        lines.append(f"- 状态：{artifact.get('status') or '-'}")
+        content = artifact.get("content_json")
+        if isinstance(content, str):
+            content = loads_json(content, {})
+        if not isinstance(content, dict):
+            content = {}
+        summary = str(content.get("summary") or content.get("overall_summary") or "").strip()
+        if summary:
+            lines.append(f"- 摘要：{summary}")
+        sections = content.get("sections")
+        if isinstance(sections, list) and sections:
+            lines.append("- 内容：")
+            for section in sections:
+                if not isinstance(section, dict):
+                    continue
+                heading = section.get("title") or section.get("heading") or section.get("section_id") or "未命名段落"
+                body = section.get("content") or section.get("body") or section.get("text") or ""
+                lines.append(f"  - **{heading}**：{body or '-'}")
+        lines.append("")
+    return lines
