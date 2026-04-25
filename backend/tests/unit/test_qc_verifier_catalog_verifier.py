@@ -123,6 +123,21 @@ class TestQcVerifierCatalogVerifier(unittest.TestCase):
 
         self.assertEqual(payload["verifier_findings"], [])
 
+    def test_mixed_catalog_evaluates_only_current_capability_rules(self) -> None:
+        state = _state()
+        state["current_case_skill_run"] = {"case_skill_run_id": "csr-pa", "capability_type": "pharma_analysis"}
+        payload = evaluate_catalog_verifier(
+            state,
+            _catalog(
+                _rule("ER-C", "content_qc", capability_type="chart_qc"),
+                _rule("PA-C", "content_qc", capability_type="pharma_analysis"),
+            ),
+            [_shadow("ER-C"), _shadow("PA-C")],
+        )
+
+        rule_codes = {row["rule_code"] for row in payload["verifier_findings"]}
+        self.assertEqual(rule_codes, {"PA-C"})
+
     def test_content_quote_mismatch_needs_review(self) -> None:
         finding = {
             "finding_id": "f-miss",
