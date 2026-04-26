@@ -126,6 +126,10 @@ const FINDING_RESULT_COLOR: Record<string, string> = {
   insufficient_info: "info"
 };
 
+const RETRYABLE_CASE_SKILL_RUN_STATUSES = new Set(["failed", "cancelled"]);
+const AUTO_REFRESH_REVIEW_STATUSES = new Set(["queued", "enqueueing", "running", "cancel_requested"]);
+const AUTO_REFRESH_CASE_SKILL_RUN_STATUSES = new Set(["pending", "running"]);
+
 function formatFindingTypeLabel(value: string): string {
   return FINDING_TYPE_LABEL[value] ?? value ?? "-";
 }
@@ -613,7 +617,7 @@ function CaseSkillRunPanel({
                 </div>
               ) : null}
 
-              {run.is_active && run.status === "failed" && onRetryRun ? (
+              {run.is_active && RETRYABLE_CASE_SKILL_RUN_STATUSES.has(run.status) && onRetryRun ? (
                 <div className="mt-3 flex justify-end">
                   <Button
                     type="button"
@@ -1216,8 +1220,11 @@ export function ReviewDetailPageView({
 
   const isOwnerOrAdmin = user?.role === "admin" || detail?.owner_user_id === user?.user_id;
 
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true);
+  const load = useCallback(async (options?: { silent?: boolean }): Promise<void> => {
+    const silent = options?.silent === true;
+    if (!silent) {
+      setLoading(true);
+    }
     setCaseSkillRunsError(null);
     try {
       const [data, caseSkillRunResult] = await Promise.all([
@@ -1231,9 +1238,13 @@ export function ReviewDetailPageView({
       setCaseSkillRuns(caseSkillRunResult.case_skill_runs);
       setShared(data.visibility_scope === "shared");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载详情失败");
+      if (!silent) {
+        toast.error(error instanceof Error ? error.message : "加载详情失败");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, [includeSupersededRuns, runId]);
 
@@ -1243,6 +1254,24 @@ export function ReviewDetailPageView({
     }
     void load();
   }, [runId, load]);
+
+  const shouldAutoRefresh = useMemo(() => {
+    const reviewStatus = String(detail?.status || "");
+    if (AUTO_REFRESH_REVIEW_STATUSES.has(reviewStatus)) {
+      return true;
+    }
+    return caseSkillRuns.some((run) => AUTO_REFRESH_CASE_SKILL_RUN_STATUSES.has(run.status));
+  }, [caseSkillRuns, detail?.status]);
+
+  useEffect(() => {
+    if (!runId || !shouldAutoRefresh) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      void load({ silent: true });
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [load, runId, shouldAutoRefresh]);
 
   async function onToggleShare(): Promise<void> {
     if (!runId) return;

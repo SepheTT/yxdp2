@@ -331,7 +331,6 @@ def _mark_stale_running_pending(conn: Any, review_run_id: str) -> None:
            SET status = 'pending',
                error_text = COALESCE(error_text, 'worker_restart_resume')
          WHERE review_run_id = %s
-           AND attempt_no = 1
            AND is_active = TRUE
            AND status = 'running'
         """,

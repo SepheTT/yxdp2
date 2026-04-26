@@ -1010,6 +1010,75 @@ class TestReviewWorkerFailureRecoveryDb(unittest.TestCase):
                 execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_b,))
                 conn.commit()
 
+    def test_ensure_initial_case_skill_runs_resets_running_retry_attempt(self) -> None:
+        from app.skill_runtime.orchestrator import ensure_initial_case_skill_runs
+
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        skill_a = f"skill-a-{uuid.uuid4()}"
+        selected_skills = [
+            {
+                "skill_id": skill_a,
+                "skill_version_id": "sv-a",
+                "version_label": "A v1",
+                "capability_type": "chart_qc",
+                "sequence_no": 0,
+                "attempt_no": 1,
+            },
+        ]
+
+        with get_conn() as conn:
+            _insert_skill(conn, skill_a, capability_type="chart_qc")
+            _insert_review_case(conn, case_id)
+            _insert_review_run(conn, run_id, case_id, selected_skills=selected_skills)
+            execute(
+                conn,
+                """
+                INSERT INTO qc_run(
+                  qc_run_id, review_run_id, run_type, skill_id, capability_type,
+                  status, sequence_no, attempt_no, is_active, superseded_by
+                ) VALUES
+                  (%s, %s, 'full', %s, 'chart_qc', 'failed', 0, 1, FALSE, %s),
+                  (%s, %s, 'full', %s, 'chart_qc', 'running', 0, 2, TRUE, NULL)
+                """,
+                (
+                    f"{run_id}::{skill_a}::attempt-1",
+                    run_id,
+                    skill_a,
+                    f"{run_id}::{skill_a}::attempt-2",
+                    f"{run_id}::{skill_a}::attempt-2",
+                    run_id,
+                    skill_a,
+                ),
+            )
+            conn.commit()
+
+        try:
+            with get_conn() as conn:
+                rows = ensure_initial_case_skill_runs(conn, run_id, selected_skills, catalog_hash="hash-1")
+                conn.commit()
+                retry_row = fetch_one(
+                    conn,
+                    """
+                    SELECT status, error_text
+                    FROM case_skill_run
+                    WHERE review_run_id = %s
+                      AND skill_id = %s
+                      AND attempt_no = 2
+                    """,
+                    (run_id, skill_a),
+                )
+
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["attempt_no"], 2)
+            self.assertEqual(retry_row["status"], "pending")
+            self.assertEqual(retry_row["error_text"], "worker_restart_resume")
+        finally:
+            _cleanup_review_fixture(run_id, case_id)
+            with get_conn() as conn:
+                execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_a,))
+                conn.commit()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,6 +5,7 @@ from collections import defaultdict
 from typing import Any
 
 from app.core.database import execute, fetch_all, utc_now_iso
+from app.graph.evidence_utils import normalize_evidence_source_scope
 
 
 _UNIT_ARTIFACT_KIND = {
@@ -313,6 +314,11 @@ def _delete_case_skill_run_artifacts(conn: Any, case_skill_run_id: str) -> None:
         """,
         (case_skill_run_id,),
     )
+    execute(
+        conn,
+        "DELETE FROM review_artifact WHERE case_skill_run_id = %s",
+        (case_skill_run_id,),
+    )
 
 
 def _persist_artifact_block_evidence(conn: Any, *, artifact_id: str, content: dict[str, Any]) -> None:
@@ -382,17 +388,4 @@ def _section_evidence(section: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _source_scope(evidence: dict[str, Any]) -> str | None:
-    explicit = str(evidence.get("source_scope") or "").strip()
-    if explicit:
-        return explicit
-    source_kind = str(evidence.get("source_kind") or "").strip().lower()
-    if source_kind in {"kb", "kb_chunk", "kb_doc"}:
-        return "kb"
-    if source_kind in {"case", "chart", "chart_document"}:
-        return "case"
-    return None
-    execute(
-        conn,
-        "DELETE FROM review_artifact WHERE case_skill_run_id = %s",
-        (case_skill_run_id,),
-    )
+    return normalize_evidence_source_scope(evidence) or None

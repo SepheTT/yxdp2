@@ -13,7 +13,7 @@ import threading
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
-from app.graph.evidence_utils import is_valid_evidence_item
+from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_source_scope
 from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
@@ -442,7 +442,7 @@ def _check_semantic_mismatch(finding: dict) -> str | None:
 
 
 def _format_evidence_ref(evidence: dict) -> str:
-    source_scope = str(evidence.get("source_scope") or "").lower()
+    source_scope = normalize_evidence_source_scope(evidence)
     source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
     doc_title = str(evidence.get("doc_title") or "unknown")
     page = evidence.get("page_no")
@@ -469,8 +469,8 @@ def _build_citation_summary(evidence: list[dict]) -> list[str]:
     # Filter to valid evidence only (excludes cross-domain, empty scope)
     # Keeps display consistent with _compute_citation_mix counting.
     valid_evidence = [item for item in evidence if is_valid_evidence_item(item)]
-    kb_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "kb"]
-    case_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "case"]
+    kb_items = [item for item in valid_evidence if normalize_evidence_source_scope(item) == "kb"]
+    case_items = [item for item in valid_evidence if normalize_evidence_source_scope(item) == "case"]
     fallback_items = [item for item in valid_evidence if item not in kb_items and item not in case_items]
 
     selected: list[dict] = []
@@ -510,7 +510,7 @@ def _compute_citation_mix(findings: list[dict]) -> dict[str, float | int]:
         for item in finding.get("evidence") or []:
             if not is_valid_evidence_item(item):
                 continue
-            scope = str(item.get("source_scope") or "").lower()
+            scope = normalize_evidence_source_scope(item)
             if scope == "kb":
                 skill_kb_citation_count += 1
             elif scope == "case":
@@ -705,7 +705,7 @@ def _parse_reasoning_sections(reasoning_path: str | None) -> dict[str, str]:
 
 
 def _format_evidence_detail(item: dict) -> str:
-    source_scope = str(item.get("source_scope") or "").lower()
+    source_scope = normalize_evidence_source_scope(item)
     source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
     doc_title = str(item.get("doc_title") or "unknown")
     page_no = item.get("page_no")
@@ -721,7 +721,7 @@ def _format_evidence_detail(item: dict) -> str:
 
 
 def _pick_scope_evidence(evidence: list[dict], scope: str, limit: int = 2) -> list[str]:
-    matched = [item for item in (evidence or []) if str(item.get("source_scope") or "").lower() == scope]
+    matched = [item for item in (evidence or []) if normalize_evidence_source_scope(item) == scope]
     return [_format_evidence_detail(item) for item in matched[:limit]]
 
 
@@ -2711,7 +2711,7 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
             if not evidence:
                 lines.append("  - 无")
             for item in evidence:
-                source_scope = str(item.get("source_scope") or "").lower()
+                source_scope = normalize_evidence_source_scope(item)
                 source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
                 lines.append(
                     "  - "
