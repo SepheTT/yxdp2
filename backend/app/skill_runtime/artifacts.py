@@ -4,7 +4,7 @@ import json
 from collections import defaultdict
 from typing import Any
 
-from app.core.database import execute, fetch_all, utc_now_iso
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.graph.evidence_utils import normalize_evidence_source_scope
 
 
@@ -88,6 +88,7 @@ def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[
                 index=index,
                 artifact_contract_by_review_type=artifact_contract_by_review_type,
             )
+            row["template_id"] = _existing_template_id(conn, row.get("template_id"))
             execute(
                 conn,
                 """
@@ -113,6 +114,18 @@ def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[
             persisted_ids.append(row["artifact_id"])
 
     return persisted_ids
+
+
+def _existing_template_id(conn: Any, template_id: Any) -> str | None:
+    template = str(template_id or "").strip()
+    if not template:
+        return None
+    row = fetch_one(
+        conn,
+        "SELECT template_id FROM artifact_template WHERE template_id = %s",
+        (template,),
+    )
+    return template if row else None
 
 
 def _active_case_skill_runs(conn: Any, review_run_id: str) -> list[dict[str, Any]]:

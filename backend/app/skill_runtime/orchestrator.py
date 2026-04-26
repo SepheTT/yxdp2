@@ -94,11 +94,33 @@ def ensure_initial_case_skill_runs(
     """Create attempt_no=1 rows once; on retry/re-entry, return existing rows."""
     selected = _validate_selected_skills(selected_skills)
     existing = fetch_case_skill_runs(conn, review_run_id, is_active=True)
-    if existing:
-        _mark_stale_running_pending(conn, review_run_id)
-        return fetch_case_skill_runs(conn, review_run_id, is_active=True)
-
+    existing_by_skill_id = {
+        str(row.get("skill_id") or ""): row
+        for row in existing
+        if str(row.get("skill_id") or "")
+    }
     for item in sorted(selected, key=lambda row: int(row["sequence_no"])):
+        existing_row = existing_by_skill_id.get(str(item["skill_id"]))
+        if existing_row:
+            execute(
+                conn,
+                """
+                UPDATE qc_run
+                   SET capability_type = %s,
+                       sequence_no = %s,
+                       rulebase_version = COALESCE(rulebase_version, %s),
+                       run_type = COALESCE(run_type, 'full'),
+                       is_active = TRUE
+                 WHERE qc_run_id = %s
+                """,
+                (
+                    item["capability_type"],
+                    int(item["sequence_no"]),
+                    catalog_hash,
+                    existing_row["case_skill_run_id"],
+                ),
+            )
+            continue
         case_skill_run_id = _case_skill_run_id(review_run_id, str(item["skill_id"]), 1)
         execute(
             conn,
@@ -126,6 +148,7 @@ def ensure_initial_case_skill_runs(
                 True,
             ),
         )
+    _mark_stale_running_pending(conn, review_run_id)
     return fetch_case_skill_runs(conn, review_run_id, is_active=True)
 
 

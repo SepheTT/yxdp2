@@ -498,6 +498,11 @@ class ReviewWorkflow:
             not findings
             and bool((state.get("flags") or {}).get("blocked") or state.get("errors"))
         )
+        artifact_only_without_finding_payload = (
+            not findings
+            and not agg
+            and bool(state.get("platform_document_outputs"))
+        )
         case_skill_run = self._get_or_create_default_case_skill_run(state)
         case_skill_run_id = str(case_skill_run.get("case_skill_run_id") or case_skill_run.get("qc_run_id"))
         capability_type = str(case_skill_run.get("capability_type") or "legacy_case_review")
@@ -505,9 +510,10 @@ class ReviewWorkflow:
 
         def _insert_finding_rows(items: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
             persisted: list[tuple[dict[str, Any], str]] = []
+            finding_namespace = str(state.get("current_case_skill_run_id") or state["run_id"])
             for item in items:
                 raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
-                finding_id = f"{state['run_id']}::{raw_finding_id}"
+                finding_id = f"{finding_namespace}::{raw_finding_id}"
                 persisted.append((item, finding_id))
                 execute(
                     self.conn,
@@ -581,7 +587,7 @@ class ReviewWorkflow:
             return persisted
 
         persisted_findings: list[tuple[dict[str, Any], str]] = []
-        if not blocked_without_finding_payload:
+        if not blocked_without_finding_payload and not artifact_only_without_finding_payload:
             # Keep persistence idempotent for the current skill attempt. Do not
             # delete sibling skills or superseded attempts; retry/audit views rely
             # on those historical rows staying available.

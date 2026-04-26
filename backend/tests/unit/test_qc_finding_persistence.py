@@ -260,6 +260,40 @@ class TestQcFindingPersistence(unittest.TestCase):
 
     @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
+    def test_multi_skill_finding_ids_are_namespaced_by_case_skill_run(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = {
+            "case_skill_run_id": "run-multi::skill-b::attempt-1",
+            "qc_run_id": "run-multi::skill-b::attempt-1",
+            "skill_id": "skill-b",
+            "capability_type": "pharma_analysis",
+        }
+        state = {
+            "run_id": "run-multi",
+            "current_case_skill_run_id": "run-multi::skill-b::attempt-1",
+            "findings": [
+                {
+                    "finding_id": "finding_0_0",
+                    "finding_type": "insufficient",
+                    "risk_level": "low",
+                    "trigger_conditions": ["mock fallback"],
+                    "reasoning_path": "reasoning",
+                    "recommendation": "补充证据后复核",
+                    "confidence_score": 0.0,
+                    "evidence": [],
+                }
+            ],
+            "aggregated_findings": [],
+            "missing_facts_raw": {},
+        }
+
+        with self._rule_gate_env(False):
+            self._workflow()._persist_findings(state)
+
+        insert_call = next(call for call in mock_execute.call_args_list if "INSERT INTO findings(" in str(call.args[1]))
+        self.assertEqual(insert_call.args[2][0], "run-multi::skill-b::attempt-1::finding_0_0")
+
+    @patch("app.graph.workflow.fetch_one")
+    @patch("app.graph.workflow.execute")
     def test_blocked_skill_without_outputs_does_not_clear_prior_rows(self, mock_execute, mock_fetch_one) -> None:
         mock_fetch_one.return_value = self._existing_case_skill_run("run-blocked-empty")
         state = {
@@ -278,6 +312,40 @@ class TestQcFindingPersistence(unittest.TestCase):
         self.assertFalse(any("DELETE FROM findings WHERE case_skill_run_id" in sql for sql in sqls))
         self.assertFalse(any("DELETE FROM evidence_links WHERE finding_id IN" in sql for sql in sqls))
         self.assertFalse(any("INSERT INTO findings(" in sql for sql in sqls))
+
+    @patch("app.skill_runtime.artifacts.persist_platform_document_outputs")
+    @patch("app.graph.workflow.fetch_one")
+    @patch("app.graph.workflow.execute")
+    def test_artifact_only_skill_does_not_clear_finding_rows(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        mock_persist_artifacts,
+    ) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-artifact-only")
+        state = {
+            "run_id": "run-artifact-only",
+            "findings": [],
+            "aggregated_findings": [],
+            "missing_facts_raw": {},
+            "flags": {"blocked": False},
+            "platform_document_outputs": [
+                {
+                    "unit_name": "教育卡",
+                    "unit_type": "education",
+                    "output": {"title": "患者用药教育", "body": "mock"},
+                }
+            ],
+        }
+
+        with self._rule_gate_env(False):
+            self._workflow()._persist_findings(state)
+
+        sqls = [str(call.args[1]) for call in mock_execute.call_args_list]
+        self.assertFalse(any("DELETE FROM findings WHERE case_skill_run_id" in sql for sql in sqls))
+        self.assertFalse(any("DELETE FROM evidence_links WHERE finding_id IN" in sql for sql in sqls))
+        self.assertFalse(any("INSERT INTO findings(" in sql for sql in sqls))
+        mock_persist_artifacts.assert_called_once()
 
     @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")

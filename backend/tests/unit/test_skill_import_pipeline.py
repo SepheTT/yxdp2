@@ -353,6 +353,73 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertTrue(out.get("flags", {}).get("blocked"))
         self.assertEqual(out.get("errors", [])[0].get("error_type"), "skill_rules_non_actionable")
 
+    def test_load_skill_version_allows_artifact_only_skill(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+
+        row = {
+            "skill_id": "skill-edu",
+            "skill_code": "edu",
+            "skill_version_id": "ver-edu",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps(
+                {
+                    "artifact": {
+                        "artifact_kind": "pharma_education_card",
+                        "sections": [{"section_id": "safety", "title": "安全提醒"}],
+                    },
+                    "rules": [
+                        {
+                            "rule_id": "education_card",
+                            "checkpoint": "生成用药教育卡",
+                            "rule_type": "artifact",
+                            "emits_artifact": True,
+                            "emits_finding": False,
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            "validation_result": "pass",
+            "bound_doc_count": 1,
+            "skill_scope": "case",
+            "capability_type": "pharma_education",
+            "runtime_bundle_json": None,
+            "authoring_bundle_json": None,
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+            "reasoning_schema_json": None,
+            "clinical_intent": "生成用药教育卡",
+            "logic_notes": "",
+        }
+        state = {"review_types": ["pharma_education_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch(
+                "app.graph.nodes.load_skill_version.resolve_case_skill_resources",
+                return_value={
+                    "skill_config": {
+                        "artifact_contract": {
+                            "emits_artifact": True,
+                            "artifact_kind": "pharma_education_card",
+                            "template_id": "tpl-edu",
+                        }
+                    }
+                },
+            ),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        self.assertFalse(out.get("flags", {}).get("blocked", False))
+        meta = out.get("skill_meta_bundle", {}).get("pharma_education_case_review", {})
+        self.assertEqual(meta.get("reasoning_mode"), "platform_prompt")
+        self.assertTrue(meta.get("emits_artifact"))
+        units = ((meta.get("reasoning_schema") or {}).get("reasoning_units") or [])
+        self.assertEqual(units[0].get("unit_type"), "education")
+
     def test_load_skill_version_override_allows_non_actionable(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
 

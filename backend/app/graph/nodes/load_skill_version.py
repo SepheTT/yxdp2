@@ -291,6 +291,78 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rules
 
 
+def _rule_emits_artifact(rule: dict[str, Any]) -> bool:
+    if not isinstance(rule, dict):
+        return False
+    if rule.get("emits_artifact") is True:
+        return True
+    return str(rule.get("rule_type") or "").strip().lower() == "artifact"
+
+
+def _skill_emits_artifact(dsl: dict[str, Any], skill_config: dict[str, Any] | None = None) -> bool:
+    if not isinstance(dsl, dict):
+        return False
+    artifact = dsl.get("artifact")
+    if isinstance(artifact, dict) and artifact:
+        return True
+    rules = dsl.get("rules")
+    if isinstance(rules, list) and any(_rule_emits_artifact(rule) for rule in rules if isinstance(rule, dict)):
+        return True
+    config = skill_config or {}
+    contract = config.get("artifact_contract") if isinstance(config, dict) else None
+    return isinstance(contract, dict) and contract.get("emits_artifact") is True
+
+
+def _artifact_reasoning_schema(review_type: str, dsl: dict[str, Any], skill_config: dict[str, Any]) -> dict[str, Any]:
+    artifact = dsl.get("artifact") if isinstance(dsl, dict) else None
+    artifact = artifact if isinstance(artifact, dict) else {}
+    contract = skill_config.get("artifact_contract") if isinstance(skill_config, dict) else None
+    contract = contract if isinstance(contract, dict) else {}
+    artifact_kind = str(
+        artifact.get("artifact_kind")
+        or contract.get("artifact_kind")
+        or "review_artifact"
+    )
+    unit_type = "education" if artifact_kind == "pharma_education_card" else "summary"
+    title = str(
+        artifact.get("title")
+        or contract.get("title")
+        or ("用药教育卡" if unit_type == "education" else "平台文档输出")
+    )
+    section_titles = [
+        str(item.get("title") or item.get("section_id") or "").strip()
+        for item in (artifact.get("sections") or [])
+        if isinstance(item, dict) and str(item.get("title") or item.get("section_id") or "").strip()
+    ]
+    section_hint = "、".join(section_titles[:6])
+    task_template = f"生成{title}。"
+    if section_hint:
+        task_template += f"建议覆盖：{section_hint}。"
+    return {
+        "source": "artifact_contract_synthesized",
+        "execution_mode": "platform_document_output",
+        "reasoning_units": [
+            {
+                "unit_id": f"{review_type}_artifact_output",
+                "unit_name": title,
+                "unit_type": unit_type,
+                "task_template": task_template,
+                "completion_policy": {
+                    "allow_insufficient_info": True,
+                    "missing_evidence_action": "block",
+                    "all_checkpoints_required": False,
+                    "min_output_sections": 0 if unit_type == "education" else 1,
+                },
+                "output_contract": {
+                    "artifact_kind": artifact_kind,
+                    "template_id": artifact.get("template_id") or contract.get("template_id"),
+                    "sections": artifact.get("sections") or [],
+                },
+            }
+        ],
+    }
+
+
 def _normalize_selected_skill_ids(state: GraphState) -> list[str]:
     runtime_options = state.get("runtime_options", {}) or {}
     raw = runtime_options.get("selected_skill_ids", [])
@@ -520,6 +592,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         if isinstance(dsl.get("rules"), list):
             dsl["rules"] = normalize_rules(dsl["rules"])
         actionable_rule_count = sum(1 for rule in (dsl.get("rules") or []) if rule.get("emits_finding") is not False)
+        artifact_rule_count = sum(1 for rule in (dsl.get("rules") or []) if _rule_emits_artifact(rule))
         runtime_context = resolve_clinical_runtime_context(
             review_type=review_type,
             capability_type=str(row.get("capability_type") or ""),
@@ -556,6 +629,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
             "row_source": row_source,
             "actionable_rule_count": actionable_rule_count,
+            "artifact_rule_count": artifact_rule_count,
             "skill_scope": str(row.get("skill_scope") or ""),
             "capability_type": str(row.get("capability_type") or "") or None,
         }
@@ -570,12 +644,13 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             case_id=case_basic["case_id"],
             case_version=case_basic["case_version"],
         )
-        skill_config_bundle[review_type] = resource_bundle.get("skill_config") or {}
+        skill_config = resource_bundle.get("skill_config") or {}
+        skill_config_bundle[review_type] = skill_config
         skill_meta_bundle[review_type]["required_case_views"] = (
-            resource_bundle.get("skill_config") or {}
+            skill_config
         ).get("required_case_views", [])
         skill_meta_bundle[review_type]["required_assets"] = (
-            resource_bundle.get("skill_config") or {}
+            skill_config
         ).get("required_assets", [])
 
         if resource_bundle.get("errors"):
@@ -617,6 +692,17 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
             skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
             skill_meta_bundle[review_type]["runtime_bundle_source"] = str(runtime_context.get("source") or "")
+        elif _skill_emits_artifact(dsl, skill_config):
+            skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
+            skill_meta_bundle[review_type]["reasoning_schema"] = _artifact_reasoning_schema(
+                review_type,
+                dsl,
+                skill_config,
+            )
+            skill_meta_bundle[review_type]["emits_artifact"] = True
+            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["runtime_bundle_source"] = "artifact_contract"
         elif actionable_rule_count > 0:
             skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
         else:

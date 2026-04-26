@@ -59,6 +59,49 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
         self.assertEqual(mock_fetch.call_count, 2)
         self.assertIn("worker_restart_resume", mock_execute.call_args.args[1])
 
+    def test_initialization_fills_missing_selected_skills_when_overlay_exists(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        existing = [
+            {
+                "case_skill_run_id": "rr",
+                "skill_id": "chart",
+                "capability_type": "chart_qc",
+                "sequence_no": 0,
+                "attempt_no": 1,
+                "status": "pending",
+                "is_active": True,
+            }
+        ]
+        final_rows = [
+            *existing,
+            {
+                "case_skill_run_id": "rr::pharma::attempt-1",
+                "skill_id": "pharma",
+                "capability_type": "pharma_analysis",
+                "sequence_no": 1,
+                "attempt_no": 1,
+                "status": "pending",
+                "is_active": True,
+            },
+        ]
+        selected = [
+            {"skill_id": "chart", "capability_type": "chart_qc", "sequence_no": 0},
+            {"skill_id": "pharma", "capability_type": "pharma_analysis", "sequence_no": 1},
+        ]
+        with patch.object(orchestrator, "fetch_case_skill_runs", side_effect=[existing, final_rows]), \
+             patch.object(orchestrator, "execute") as mock_execute:
+            rows = orchestrator.ensure_initial_case_skill_runs(object(), "rr", selected, catalog_hash="hash-1")
+
+        self.assertEqual(rows, final_rows)
+        insert_calls = [
+            call
+            for call in mock_execute.call_args_list
+            if "INSERT INTO qc_run" in call.args[1]
+        ]
+        self.assertEqual(len(insert_calls), 1)
+        self.assertEqual(insert_calls[0].args[2][4], "pharma")
+
     def test_freeze_catalog_snapshot_reuses_existing_hash(self) -> None:
         from app.skill_runtime import orchestrator
 

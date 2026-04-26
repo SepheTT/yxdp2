@@ -90,7 +90,7 @@ def upsert_qc_run_overlay(
             defaults["model_name"],
             defaults["git_sha"],
             defaults["branch"],
-            1 if defaults["dirty_tree"] else 0,
+            bool(defaults["dirty_tree"]),
             skill_id,
             capability_type,
         ),

@@ -18,6 +18,10 @@ class GraphState(TypedDict, total=False):
     user_id: str
     review_types: list[str]
     selected_skills: list[dict[str, Any]]
+    current_case_skill_run: dict[str, Any]
+    current_case_skill_run_id: str
+    current_skill_id: str
+    current_capability_type: str
     runtime_options: dict[str, Any]
     patient_context: dict[str, Any]
     files: list[dict[str, Any]]
