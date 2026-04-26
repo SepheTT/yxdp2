@@ -273,6 +273,27 @@ class TestEnqueueReviewWorkflowJob(unittest.IsolatedAsyncioTestCase):
         )
         pool.aclose.assert_awaited_once()
 
+    @patch("arq.connections.create_pool", new_callable=AsyncMock)
+    async def test_enqueue_review_workflow_job_accepts_unique_retry_job_id(self, mock_create_pool):
+        from app.services.review_service import _enqueue_review_workflow_job
+
+        pool = AsyncMock()
+        pool.aclose = AsyncMock()
+        mock_create_pool.return_value = pool
+
+        await _enqueue_review_workflow_job(
+            "redis://127.0.0.1:6379/0",
+            "run-1",
+            job_id="run-1:retry:csr-2",
+        )
+
+        pool.enqueue_job.assert_awaited_once_with(
+            "run_review_workflow",
+            "run-1",
+            _job_id="run-1:retry:csr-2",
+        )
+        pool.aclose.assert_awaited_once()
+
 
 class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
     @patch("app.services.review_service._append_review_terminal_event")

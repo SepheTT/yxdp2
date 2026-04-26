@@ -1355,7 +1355,11 @@ async def retry_case_skill_run_attempt(
     )
     conn.commit()
     try:
-        await _enqueue_review_workflow_job(get_settings().redis_url, run_id)
+        await _enqueue_review_workflow_job(
+            get_settings().redis_url,
+            run_id,
+            job_id=f"{run_id}:retry:{new_attempt['case_skill_run_id']}",
+        )
     except Exception as exc:
         execute(
             conn,

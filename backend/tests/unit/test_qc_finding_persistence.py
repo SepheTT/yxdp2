@@ -229,6 +229,58 @@ class TestQcFindingPersistence(unittest.TestCase):
 
     @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
+    def test_persists_aggregated_findings_when_raw_findings_are_empty(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-agg-only")
+        state = {
+            "run_id": "run-agg-only",
+            "findings": [],
+            "aggregated_findings": [
+                {
+                    "finding_id": "f-agg",
+                    "finding_type": "insufficient",
+                    "risk_level": "low",
+                    "trigger_conditions": ["mock fallback"],
+                    "reasoning_path": "aggregated reasoning",
+                    "recommendation": "补充证据后复核",
+                    "confidence_score": 0.0,
+                    "evidence": [],
+                }
+            ],
+            "missing_facts_raw": {},
+        }
+
+        with self._rule_gate_env(False):
+            self._workflow()._persist_findings(state)
+
+        legacy_finding_call = next(call for call in mock_execute.call_args_list if "INSERT INTO findings(" in str(call.args[1]))
+        legacy_params = legacy_finding_call.args[2]
+        self.assertEqual(legacy_params[0], "run-agg-only::f-agg")
+        self.assertEqual(legacy_params[2], "insufficient")
+        self.assertEqual(legacy_params[12], "needs_evidence")
+
+    @patch("app.graph.workflow.fetch_one")
+    @patch("app.graph.workflow.execute")
+    def test_blocked_skill_without_outputs_does_not_clear_prior_rows(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-blocked-empty")
+        state = {
+            "run_id": "run-blocked-empty",
+            "findings": [],
+            "aggregated_findings": [],
+            "missing_facts_raw": {},
+            "flags": {"blocked": True},
+            "errors": [{"node": "load_skill_version", "message": "blocked"}],
+        }
+
+        with self._rule_gate_env(False):
+            self._workflow()._persist_findings(state)
+
+        sqls = [str(call.args[1]) for call in mock_execute.call_args_list]
+        self.assertFalse(any("DELETE FROM findings WHERE case_skill_run_id" in sql for sql in sqls))
+        self.assertFalse(any("DELETE FROM evidence_links WHERE finding_id IN" in sql for sql in sqls))
+        self.assertFalse(any("INSERT INTO findings(" in sql for sql in sqls))
+
+    @patch("app.graph.workflow.fetch_one")
+    @patch("app.graph.workflow.execute")
     def test_flag_false_does_not_delete_or_insert_rule_gate_qc_rows(self, mock_execute, mock_fetch_one) -> None:
         mock_fetch_one.return_value = self._existing_case_skill_run("run-flag-false")
         state = {

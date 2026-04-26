@@ -491,102 +491,119 @@ class ReviewWorkflow:
         import uuid
 
         findings = state.get("findings", [])
-        persisted_findings: list[tuple[dict[str, Any], str]] = []
+        agg = state.get("aggregated_findings") or []
+        if not findings and agg:
+            findings = agg
+        blocked_without_finding_payload = (
+            not findings
+            and bool((state.get("flags") or {}).get("blocked") or state.get("errors"))
+        )
         case_skill_run = self._get_or_create_default_case_skill_run(state)
         case_skill_run_id = str(case_skill_run.get("case_skill_run_id") or case_skill_run.get("qc_run_id"))
         capability_type = str(case_skill_run.get("capability_type") or "legacy_case_review")
         has_source_scope = True
-        # Keep persistence idempotent for the current skill attempt. Do not
-        # delete sibling skills or superseded attempts; retry/audit views rely
-        # on those historical rows staying available.
-        execute(
-            self.conn,
-            "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE case_skill_run_id = %s)",
-            (case_skill_run_id,),
-        )
-        execute(self.conn, "DELETE FROM findings WHERE case_skill_run_id = %s", (case_skill_run_id,))
 
-        for item in findings:
-            raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
-            finding_id = f"{state['run_id']}::{raw_finding_id}"
-            persisted_findings.append((item, finding_id))
-            execute(
-                self.conn,
-                """
-                INSERT INTO findings(
-                  finding_id, run_id, finding_type, risk_level,
-                  trigger_conditions_json, reasoning_path, recommendation,
-                  confidence_score, blocked, case_skill_run_id, capability_type,
-                  source, evidence_status, severity, title, payload_json, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    finding_id,
-                    state["run_id"],
-                    item.get("finding_type", "to_verify"),
-                    item.get("risk_level"),
-                    __import__("json").dumps(item.get("trigger_conditions", []), ensure_ascii=False),
-                    item.get("reasoning_path"),
-                    item.get("recommendation"),
-                    item.get("confidence_score"),
-                    1 if item.get("blocked", False) else 0,
-                    case_skill_run_id,
-                    str(item.get("capability_type") or capability_type),
-                    str(item.get("source") or item.get("finding_source") or "llm"),
-                    self._evidence_status_for_finding(item),
-                    item.get("severity") or item.get("risk_level"),
-                    item.get("title") or item.get("finding_title") or item.get("summary"),
-                    json.dumps(self._finding_payload(item), ensure_ascii=False),
-                    utc_now_iso(),
-                ),
-            )
-
-            for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
-                # Always namespace evidence IDs with persisted finding_id.
-                # Upstream evidence_id may already contain "::" and can collide across runs.
-                evidence_id = f"{finding_id}::{evidence_idx}"
+        def _insert_finding_rows(items: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
+            persisted: list[tuple[dict[str, Any], str]] = []
+            for item in items:
+                raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
+                finding_id = f"{state['run_id']}::{raw_finding_id}"
+                persisted.append((item, finding_id))
                 execute(
                     self.conn,
                     """
-                    INSERT INTO evidence_links(
-                      evidence_id, finding_id, doc_title, doc_version,
-                      page_no, paragraph_id, quote_text, source_scope,
-                      source_kind, source_id, source_chunk_id, retrieval_score,
-                      is_cross_domain, source_subkind, chart_document_id, chart_section_id,
-                      kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO findings(
+                      finding_id, run_id, finding_type, risk_level,
+                      trigger_conditions_json, reasoning_path, recommendation,
+                      confidence_score, blocked, case_skill_run_id, capability_type,
+                      source, evidence_status, severity, title, payload_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
-                        evidence_id,
                         finding_id,
-                        evidence.get("doc_title"),
-                        evidence.get("doc_version"),
-                        evidence.get("page_no"),
-                        evidence.get("paragraph_id"),
-                        evidence.get("quote_text"),
-                        evidence.get("source_scope"),
-                        evidence.get("source_kind"),
-                        evidence.get("source_id"),
-                        evidence.get("source_chunk_id"),
-                        evidence.get("retrieval_score"),
-                        bool(evidence.get("_cross_domain")),
-                        evidence.get("source_subkind"),
-                        evidence.get("chart_document_id"),
-                        evidence.get("chart_section_id"),
-                        evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
-                        "finding",
-                        finding_id,
+                        state["run_id"],
+                        item.get("finding_type", "to_verify"),
+                        item.get("risk_level"),
+                        __import__("json").dumps(item.get("trigger_conditions", []), ensure_ascii=False),
+                        item.get("reasoning_path"),
+                        item.get("recommendation"),
+                        item.get("confidence_score"),
+                        1 if item.get("blocked", False) else 0,
+                        case_skill_run_id,
+                        str(item.get("capability_type") or capability_type),
+                        str(item.get("source") or item.get("finding_source") or "llm"),
+                        self._evidence_status_for_finding(item),
+                        item.get("severity") or item.get("risk_level"),
+                        item.get("title") or item.get("finding_title") or item.get("summary"),
+                        json.dumps(self._finding_payload(item), ensure_ascii=False),
                         utc_now_iso(),
                     ),
                 )
 
+                for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
+                    # Always namespace evidence IDs with persisted finding_id.
+                    # Upstream evidence_id may already contain "::" and can collide across runs.
+                    evidence_id = f"{finding_id}::{evidence_idx}"
+                    execute(
+                        self.conn,
+                        """
+                        INSERT INTO evidence_links(
+                          evidence_id, finding_id, doc_title, doc_version,
+                          page_no, paragraph_id, quote_text, source_scope,
+                          source_kind, source_id, source_chunk_id, retrieval_score,
+                          is_cross_domain, source_subkind, chart_document_id, chart_section_id,
+                          kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            evidence_id,
+                            finding_id,
+                            evidence.get("doc_title"),
+                            evidence.get("doc_version"),
+                            evidence.get("page_no"),
+                            evidence.get("paragraph_id"),
+                            evidence.get("quote_text"),
+                            evidence.get("source_scope"),
+                            evidence.get("source_kind"),
+                            evidence.get("source_id"),
+                            evidence.get("source_chunk_id"),
+                            evidence.get("retrieval_score"),
+                            bool(evidence.get("_cross_domain")),
+                            evidence.get("source_subkind"),
+                            evidence.get("chart_document_id"),
+                            evidence.get("chart_section_id"),
+                            evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                            "finding",
+                            finding_id,
+                            utc_now_iso(),
+                        ),
+                    )
+            return persisted
+
+        persisted_findings: list[tuple[dict[str, Any], str]] = []
+        if not blocked_without_finding_payload:
+            # Keep persistence idempotent for the current skill attempt. Do not
+            # delete sibling skills or superseded attempts; retry/audit views rely
+            # on those historical rows staying available.
+            execute(
+                self.conn,
+                "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE case_skill_run_id = %s)",
+                (case_skill_run_id,),
+            )
+            execute(self.conn, "DELETE FROM findings WHERE case_skill_run_id = %s", (case_skill_run_id,))
+
+            persisted_findings = _insert_finding_rows(findings)
+
         from app.skill_runtime.artifacts import persist_platform_document_outputs
 
         persist_platform_document_outputs(self.conn, state)
-        self._persist_rule_gate_qc_rows(state, persisted_findings)
 
         # Persist aggregated findings + missing_facts_raw (dual-track)
-        agg = state.get("aggregated_findings") or []
+        if not persisted_findings and agg:
+            persisted_findings = _insert_finding_rows(agg)
+
+        self._persist_rule_gate_qc_rows(state, persisted_findings)
+
         mfr = state.get("missing_facts_raw") or {}
         if agg or mfr:
             execute(

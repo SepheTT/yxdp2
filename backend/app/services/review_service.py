@@ -136,12 +136,12 @@ def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
     }
 
 
-async def _enqueue_review_workflow_job(redis_url: str, run_id: str) -> None:
+async def _enqueue_review_workflow_job(redis_url: str, run_id: str, *, job_id: str | None = None) -> None:
     from arq.connections import create_pool, RedisSettings
 
     redis = await create_pool(RedisSettings.from_dsn(redis_url))
     try:
-        await redis.enqueue_job("run_review_workflow", run_id, _job_id=run_id)
+        await redis.enqueue_job("run_review_workflow", run_id, _job_id=job_id or run_id)
     finally:
         close_coro = getattr(redis, "aclose", None)
         if close_coro is not None:
