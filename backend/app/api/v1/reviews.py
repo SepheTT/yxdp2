@@ -32,8 +32,20 @@ from app.services.skill_run_router_service import (
     list_skill_runs,
     set_case_skill_run_visibility,
 )
+from app.services.review_access_policy import check_review_read_access
+from app.skill_runtime.load_findings import load_review_findings
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
+
+
+def get_review_detail(conn, run_id: str, **kwargs):
+    """Compatibility wrapper for tests and integrations using the old API symbol."""
+    return get_case_skill_run_review_detail(conn, run_id, **kwargs)
+
+
+def export_report(conn, run_id: str, *, fmt: str = "markdown", **kwargs):
+    """Compatibility wrapper for tests and integrations using the old API symbol."""
+    return export_case_skill_run_report(conn, run_id, fmt=fmt, **kwargs)
 
 
 def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
@@ -200,7 +212,7 @@ def get_review_job_detail(
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     try:
-        detail = get_case_skill_run_review_detail(
+        detail = get_review_detail(
             conn,
             run_id,
             user_id=current_user.user_id,
@@ -211,6 +223,29 @@ def get_review_job_detail(
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return ok(detail)
+
+
+@router.get("/{run_id}/case-skill-runs")
+def get_review_case_skill_runs(
+    run_id: str,
+    include_superseded: bool = Query(default=False),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        role=current_user.role,
+        department=current_user.department,
+        is_department_head=current_user.is_department_head,
+    )
+    if acl_error == "run_not_found":
+        raise HTTPException(status_code=404, detail="run not found")
+    if acl_error:
+        raise HTTPException(status_code=403, detail=acl_error)
+    payload = load_review_findings(conn, run_id, include_superseded=include_superseded)
+    return ok({"case_skill_runs": payload["case_skill_runs"]})
 
 
 @router.get("/{run_id}/evidence-links/{evidence_id}/kb-chunk-preview")
@@ -364,7 +399,7 @@ def export_review(
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     try:
-        text, content_type = export_case_skill_run_report(
+        text, content_type = export_report(
             conn,
             run_id,
             fmt=format,

@@ -142,8 +142,9 @@ class TestChartQcP1A3E2EAcceptance(unittest.TestCase):
         self.assertNotIn("findings.jsonl", emitted_sql)
         self.assertNotIn("qc_suppressed_log", emitted_sql)
 
+    @patch("app.graph.workflow.fetch_one", return_value=None)
     @patch("app.graph.workflow.execute")
-    def test_pathology_er34_passes_through_and_stays_in_issue_bucket(self, mock_execute) -> None:
+    def test_pathology_er34_passes_through_and_stays_in_issue_bucket(self, mock_execute, _mock_fetch_one) -> None:
         state = self._run_runtime_and_aggregate("true_pathology")
 
         finding = state["findings"][0]

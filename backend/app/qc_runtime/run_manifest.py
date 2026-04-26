@@ -48,6 +48,8 @@ def upsert_qc_run_overlay(
     review_run_id: str,
     source_file_id: str | None = None,
     run_type: str = "full",
+    skill_id: str | None = None,
+    capability_type: str | None = "chart_qc",
 ) -> dict[str, Any]:
     defaults = build_qc_run_defaults(run_type=run_type)
     defaults["source_file_id"] = source_file_id
@@ -60,9 +62,9 @@ def upsert_qc_run_overlay(
         INSERT INTO qc_run(
           qc_run_id, review_run_id, source_file_id, run_type, schema_version,
           parser_version, rulebase_version, prompt_version, model_name,
-          git_sha, branch, dirty_tree
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (review_run_id) DO UPDATE SET
+          git_sha, branch, dirty_tree, skill_id, capability_type
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (qc_run_id) DO UPDATE SET
           source_file_id = EXCLUDED.source_file_id,
           run_type = EXCLUDED.run_type,
           schema_version = EXCLUDED.schema_version,
@@ -72,7 +74,9 @@ def upsert_qc_run_overlay(
           model_name = EXCLUDED.model_name,
           git_sha = EXCLUDED.git_sha,
           branch = EXCLUDED.branch,
-          dirty_tree = EXCLUDED.dirty_tree
+          dirty_tree = EXCLUDED.dirty_tree,
+          skill_id = COALESCE(qc_run.skill_id, EXCLUDED.skill_id),
+          capability_type = COALESCE(qc_run.capability_type, EXCLUDED.capability_type)
         """,
         (
             qc_run_id,
@@ -86,7 +90,9 @@ def upsert_qc_run_overlay(
             defaults["model_name"],
             defaults["git_sha"],
             defaults["branch"],
-            1 if defaults["dirty_tree"] else 0,
+            bool(defaults["dirty_tree"]),
+            skill_id,
+            capability_type,
         ),
     )
     return fetch_qc_run_overlay(conn, review_run_id=review_run_id) or {"qc_run_id": qc_run_id, "review_run_id": review_run_id}
@@ -98,7 +104,7 @@ def fetch_qc_run_overlay(conn: Any, *, review_run_id: str) -> dict[str, Any] | N
         """
         SELECT qc_run_id, review_run_id, source_file_id, run_type, schema_version,
                parser_version, rulebase_version, prompt_version, model_name,
-               git_sha, branch, dirty_tree
+               git_sha, branch, dirty_tree, skill_id, capability_type
         FROM qc_run
         WHERE review_run_id = %s
         """,

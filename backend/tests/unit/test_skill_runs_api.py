@@ -210,6 +210,53 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
 
     @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_case_scope_passes_companion_skill_ids(
+        self,
+        mock_fetch_one,
+        mock_create_review_queued,
+    ):
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-case",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "execution_profile": "medical_strict",
+        }
+        mock_create_review_queued.return_value = ("run-case-1", "queued")
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={"skill_id": "sk-case", "skill_ids": ["sk-med"], "case_id": "case-1"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        payload = mock_create_review_queued.call_args.args[1]
+        self.assertEqual(payload.skill_ids, ["sk-case", "sk-med"])
+
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_case_scope_rejects_duplicate_skill_ids(
+        self,
+        mock_fetch_one,
+        mock_create_review_queued,
+    ):
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-case",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "execution_profile": "medical_strict",
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={"skill_id": "sk-case", "skill_ids": ["sk-case", "sk-med"], "case_id": "case-1"},
+        )
+
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("duplicates", str(resp.json()["detail"]))
+        mock_create_review_queued.assert_not_called()
+
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.fetch_one")
     def test_post_skill_runs_case_upload_builds_new_review_payload(
         self,
         mock_fetch_one,
@@ -694,6 +741,16 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["status"], "success")
         self.assertEqual(data["analysis_result"]["summary"], "done")
 
+    def test_case_detail_status_treats_partial_failed_as_terminal(self):
+        from app.services.skill_run_router_service import _derive_case_detail_status
+
+        status = _derive_case_detail_status(
+            {"status": "partial_failed"},
+            {"events": [{"type": "skill_failed", "status": "failed"}]},
+        )
+
+        self.assertEqual(status, "partial_failed")
+
     @patch("app.services.skill_run_router_service.list_review_run_events", return_value=[])
     @patch("app.services.skill_run_router_service.get_progress", return_value=None)
     @patch("app.services.skill_run_router_service.check_review_read_access", return_value=None)
@@ -1010,6 +1067,34 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         self.assertEqual(data["run_id"], "run-case-retry-1")
         self.assertEqual(data["runner_scope"], "case")
         mock_retry_case_skill_run.assert_called_once()
+
+    @patch("app.api.v1.skill_runs.retry_case_skill_run_attempt", new_callable=AsyncMock)
+    def test_post_case_skill_run_retry_endpoint(self, mock_retry_case_skill_run_attempt):
+        mock_retry_case_skill_run_attempt.return_value = {
+            "run_id": "run-case-1",
+            "status": "queued",
+            "runner_scope": "case",
+            "case_skill_run": {
+                "case_skill_run_id": "csr-2",
+                "skill_id": "skill-a",
+                "capability_type": "chart_qc",
+                "status": "pending",
+                "sequence_no": 0,
+                "attempt_no": 2,
+                "is_active": True,
+            },
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-runs/run-case-1/case-skill-runs/csr-1/retry",
+            json={"reason": "retry_failed_skill"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["run_id"], "run-case-1")
+        self.assertEqual(data["case_skill_run"]["case_skill_run_id"], "csr-2")
+        mock_retry_case_skill_run_attempt.assert_called_once()
 
     @patch("app.api.v1.skill_runs.get_settings")
     def test_post_skill_runs_retry_returns_503_when_create_is_disabled(self, mock_settings):

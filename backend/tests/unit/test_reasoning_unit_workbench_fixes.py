@@ -218,6 +218,38 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
         self.assertIn("章节数不足", validated["error"])
         self.assertEqual(len(state["warnings"]), 1)
 
+    def test_validate_document_completion_accepts_education_card_without_sections(self) -> None:
+        from app.graph.nodes.run_reasoning_units import _validate_document_completion
+
+        doc_output = {
+            "unit_name": "用药教育卡",
+            "unit_type": "education",
+            "review_type": "pharma_education_case_review",
+            "unit_idx": 0,
+            "output": {
+                "title": "患者用药教育",
+                "body": "请按医嘱服药。",
+                "key_points": ["按时服药"],
+                "safety_warnings": ["如有出血及时就医"],
+            },
+        }
+        unit = {
+            "unit_name": "用药教育卡",
+            "unit_type": "education",
+            "completion_policy": {
+                "all_checkpoints_required": False,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "block",
+                "min_output_sections": 0,
+            },
+        }
+        state = {"warnings": []}
+
+        validated = _validate_document_completion(doc_output, unit, state)
+
+        self.assertNotIn("error", validated)
+        self.assertEqual(state["warnings"], [])
+
     def test_validate_document_completion_requires_chart_quotes(self) -> None:
         from app.graph.nodes.run_reasoning_units import _validate_document_completion
 

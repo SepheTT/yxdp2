@@ -11,9 +11,8 @@ rules:
       unknown_behavior: na
     na_is_suppressed: true
     na_suppressed_reason: er34_subtype_not_applicable
-    is_active: false
-    clinical_reviewer: "pending"
-    shadow_only_reason: "Phase C seed for loader and shadow hard-gate wiring."
+    is_active: true
+    clinical_reviewer: "hospital_pilot"
   - rule_code: ER-PATHOLOGY-SIGNOFF-SEED
     qc_type: form_qc
     rule_name: 病理报告签名种子规则
@@ -23,7 +22,6 @@ rules:
       scope: listed_subtypes
       subtypes: [pathology_report]
       unknown_behavior: na
-    is_active: true
+    is_active: false
     clinical_reviewer: "legacy_p1_a3"
     shadow_only_reason: "Schema seed; Phase C v1 leaves catalog_rules inert."
-

@@ -61,6 +61,31 @@ class TestQcRunManifest(unittest.TestCase):
         self.assertEqual(payload["qc_run_id"], "run-2")
         self.assertEqual(payload["schema_version"], "v1")
 
+    def test_upsert_qc_run_overlay_binds_dirty_tree_as_bool(self):
+        from app.qc_runtime import run_manifest
+
+        with (
+            patch.object(run_manifest, "fetch_one", side_effect=[None, {"qc_run_id": "run-3", "review_run_id": "run-3"}]),
+            patch.object(run_manifest, "execute") as mock_execute,
+            patch.object(run_manifest, "build_qc_run_defaults") as mock_defaults,
+        ):
+            mock_defaults.return_value = {
+                "source_file_id": None,
+                "run_type": "full",
+                "schema_version": "v1",
+                "parser_version": "",
+                "rulebase_version": "",
+                "prompt_version": "",
+                "model_name": "mock",
+                "git_sha": "",
+                "branch": "",
+                "dirty_tree": True,
+            }
+            run_manifest.upsert_qc_run_overlay(object(), review_run_id="run-3")
+
+        params = mock_execute.call_args.args[2]
+        self.assertIs(params[11], True)
+
 
 if __name__ == "__main__":
     unittest.main()

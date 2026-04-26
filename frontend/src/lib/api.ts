@@ -17,6 +17,7 @@ export type RunStatus =
   | "running"
   | "cancel_requested"
   | "success"
+  | "partial_failed"
   | "failed"
   | "blocked"
   | "cancelled";
@@ -127,6 +128,8 @@ export type EvidenceItem = {
 
 export type FindingItem = {
   finding_id: string;
+  case_skill_run_id?: string | null;
+  capability_type?: string | null;
   finding_type: "issue" | "needs_plan" | "ok" | "insufficient" | "reasonable" | "unreasonable" | "to_verify" | "insufficient_info";
   medication_name?: string | null;
   conclusion_text?: string | null;
@@ -192,6 +195,14 @@ export type ReviewDetail = {
   warnings?: Array<Record<string, unknown>>;
   model_info: string;
   skill_versions_used: string[];
+  skill_version_bundle?: Array<{
+    review_type?: string | null;
+    skill_id?: string | null;
+    skill_version_id?: string | null;
+    version_label?: string | null;
+    capability_type?: string | null;
+    row_source?: string | null;
+  }>;
   kb_snapshot_id?: string | null;
   created_at?: string | null;
   started_at?: string | null;
@@ -201,6 +212,8 @@ export type ReviewDetail = {
   case_record_citation_count?: number;
   citation_mix_ratio?: number;
   clinical_outcome?: string | null;
+  case_skill_runs?: CaseSkillRun[];
+  artifacts?: CaseReviewArtifact[];
   findings: FindingItem[];
   doctor_report?: DoctorReport | null;
   // Phase 1: approval fields
@@ -218,6 +231,51 @@ export type ReviewDetail = {
   platform_document_outputs?: PlatformDocumentOutput[] | null;
   trace?: Record<string, unknown> | null;
   trace_version?: string | null;
+};
+
+export type CaseSkillRunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
+
+export type CaseSkillRun = {
+  case_skill_run_id: string;
+  review_run_id?: string;
+  skill_id?: string | null;
+  skill_version_id?: string | null;
+  version_label?: string | null;
+  review_type?: string | null;
+  capability_type?: string | null;
+  status: CaseSkillRunStatus;
+  sequence_no: number;
+  attempt_no: number;
+  is_active: boolean;
+  superseded_by?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  error_text?: string | null;
+  catalog_hash?: string | null;
+};
+
+export type CaseSkillRunsResponse = {
+  case_skill_runs: CaseSkillRun[];
+};
+
+export type RetryCaseSkillRunResult = {
+  run_id: string;
+  status: string;
+  runner_scope: "case";
+  case_skill_run: CaseSkillRun;
+};
+
+export type CaseReviewArtifact = {
+  artifact_id: string;
+  review_run_id?: string;
+  case_skill_run_id?: string;
+  artifact_kind: string;
+  template_id?: string | null;
+  title?: string | null;
+  status: string;
+  content_json?: unknown;
+  created_at?: string | null;
+  updated_at?: string | null;
 };
 
 export type ReviewKbEvidenceChunkPreview = {
@@ -435,6 +493,7 @@ export type SkillRunConfigV2 = {
 
 export type SkillRunCreatePayload = {
   skill_id: string;
+  skill_ids?: string[];
   case_id?: string;
   input_files?: string[];
   general_input?: Record<string, unknown>;
@@ -1161,6 +1220,17 @@ export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
   return requestJson<ReviewDetail>(`/skill-runs/${runId}/case-detail`);
 }
 
+export async function getReviewCaseSkillRuns(
+  runId: string,
+  includeSuperseded = false,
+): Promise<CaseSkillRunsResponse> {
+  return requestJson<CaseSkillRunsResponse>(
+    withQuery(`/skill-runs/${runId}/case-skill-runs`, {
+      include_superseded: includeSuperseded ? "true" : undefined,
+    }),
+  );
+}
+
 export async function getReviewKbEvidenceChunkPreview(
   runId: string,
   evidenceId: string,
@@ -1357,6 +1427,20 @@ export async function retryReview(runId: string, reason = "manual_retry"): Promi
     method: "POST",
     body: JSON.stringify({ reason })
   });
+}
+
+export async function retryCaseSkillRun(
+  runId: string,
+  caseSkillRunId: string,
+  reason = "retry_failed_skill",
+): Promise<RetryCaseSkillRunResult> {
+  return requestJson<RetryCaseSkillRunResult>(
+    `/skill-runs/${runId}/case-skill-runs/${encodeURIComponent(caseSkillRunId)}/retry`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason })
+    },
+  );
 }
 
 export async function cancelSkillRun(

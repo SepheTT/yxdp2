@@ -4,13 +4,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import {
+  type CaseReviewArtifact,
+  type CaseSkillRun,
   type DoctorReportItem,
   type FindingItem,
   type ReviewDetail,
   approveReview,
   cancelSkillRun,
   downloadReviewReport,
+  getReviewCaseSkillRuns,
   getReviewDetail,
+  retryCaseSkillRun,
   retryReview,
   setReviewVisibility,
 } from "@/lib/api";
@@ -122,6 +126,10 @@ const FINDING_RESULT_COLOR: Record<string, string> = {
   insufficient_info: "info"
 };
 
+const RETRYABLE_CASE_SKILL_RUN_STATUSES = new Set(["failed", "cancelled"]);
+const AUTO_REFRESH_REVIEW_STATUSES = new Set(["queued", "enqueueing", "running", "cancel_requested"]);
+const AUTO_REFRESH_CASE_SKILL_RUN_STATUSES = new Set(["pending", "running"]);
+
 function formatFindingTypeLabel(value: string): string {
   return FINDING_TYPE_LABEL[value] ?? value ?? "-";
 }
@@ -133,6 +141,29 @@ function compactFindingId(findingId: string): string {
   }
   const parts = raw.split("::");
   return parts[parts.length - 1] || raw;
+}
+
+function compactCapabilityCode(value?: string | null): string {
+  if (value === "chart_qc") return "QC";
+  if (value === "pharma_analysis") return "PHA";
+  if (value === "pharma_education") return "EDU";
+  if (value === "legacy_case_review") return "LEG";
+  const normalized = String(value || "").trim();
+  if (!normalized) {
+    return "";
+  }
+  return normalized
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.slice(0, 1).toUpperCase())
+    .join("")
+    .slice(0, 4);
+}
+
+function compactFindingDisplayId(finding: FindingItem): string {
+  const shortId = compactFindingId(finding.finding_id);
+  const capabilityCode = compactCapabilityCode(finding.capability_type);
+  return capabilityCode ? `${capabilityCode} · ${shortId}` : shortId;
 }
 
 function normalizeQuote(value: string): string {
@@ -182,8 +213,11 @@ function stableEvidenceSourceKind(
   evidence: FindingItem["evidence"][number],
 ): "kb" | "case" | null {
   const raw = String(evidence.source_kind || evidence.source_scope || "").toLowerCase();
-  if (raw === "kb" || raw === "case") {
-    return raw;
+  if (raw === "kb" || raw === "kb_chunk" || raw === "kb_doc") {
+    return "kb";
+  }
+  if (raw === "case" || raw === "chart" || raw === "chart_document" || raw === "chart_section") {
+    return "case";
   }
   return null;
 }
@@ -489,6 +523,142 @@ function MetaGrid({ items }: { items: Array<{ label: string; value: string }> })
         </div>
       ))}
     </div>
+  );
+}
+
+function caseSkillStatusMeta(status: string): {
+  label: string;
+  variant: "secondary" | "info" | "success" | "danger" | "warning";
+} {
+  switch (status) {
+    case "pending":
+      return { label: "等待中", variant: "secondary" };
+    case "running":
+      return { label: "运行中", variant: "info" };
+    case "succeeded":
+      return { label: "成功", variant: "success" };
+    case "failed":
+      return { label: "失败", variant: "danger" };
+    case "cancelled":
+      return { label: "已取消", variant: "warning" };
+    default:
+      return { label: status || "未知", variant: "secondary" };
+  }
+}
+
+function capabilityLabel(value?: string | null): string {
+  if (value === "chart_qc") return "病历质控";
+  if (value === "pharma_analysis") return "用药分析";
+  if (value === "pharma_education") return "用药教育";
+  if (value === "legacy_case_review") return "历史点评";
+  return value || "未标注";
+}
+
+function CaseSkillRunPanel({
+  runs,
+  error,
+  includeSuperseded,
+  onToggleHistory,
+  retryingRunId,
+  onRetryRun,
+}: {
+  runs: CaseSkillRun[];
+  error?: string | null;
+  includeSuperseded: boolean;
+  onToggleHistory: () => void;
+  retryingRunId?: string | null;
+  onRetryRun?: (run: CaseSkillRun) => void;
+}) {
+  return (
+    <Card className="gap-0">
+      <CardHeader className="border-b border-border-faint">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <CardTitle>技能运行</CardTitle>
+            <CardDescription>按 skill 展示当前 attempt、状态和错误信息。</CardDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={onToggleHistory}>
+            {includeSuperseded ? "仅看当前" : "历史 attempt"}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3 px-6 py-4">
+        {error ? (
+          <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertTitle>技能运行状态暂不可用</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {!error && runs.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
+            暂无技能运行记录
+          </div>
+        ) : null}
+
+        {runs.map((run) => {
+          const meta = caseSkillStatusMeta(run.status);
+          return (
+            <div
+              key={run.case_skill_run_id}
+              className="rounded-lg border border-border-faint bg-card px-4 py-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="truncate text-sm font-medium text-foreground">
+                    {run.skill_id || "未命名 skill"}
+                  </div>
+                  <div className="text-badge text-muted-foreground">
+                    {capabilityLabel(run.capability_type)} · {run.version_label || run.skill_version_id || "未标注版本"} · 顺序 {run.sequence_no} · 第 {run.attempt_no} 次
+                  </div>
+                  {!run.is_active ? (
+                    <div className="text-badge text-muted-foreground">历史 attempt，当前报告默认不展示其 findings / artifact。</div>
+                  ) : null}
+                </div>
+                <Badge variant={meta.variant}>{meta.label}</Badge>
+              </div>
+
+              <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
+                <div className="flex justify-between gap-3">
+                  <span>开始</span>
+                  <span className="text-right">{formatDateTime(run.started_at)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span>结束</span>
+                  <span className="text-right">{formatDateTime(run.completed_at)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span>Catalog</span>
+                  <span className="max-w-[180px] truncate text-right">{run.catalog_hash || "-"}</span>
+                </div>
+              </div>
+
+              {run.error_text ? (
+                <div className="mt-3 rounded-md border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs leading-5 text-destructive">
+                  {run.error_text}
+                </div>
+              ) : null}
+
+              {run.is_active && RETRYABLE_CASE_SKILL_RUN_STATUSES.has(run.status) && onRetryRun ? (
+                <div className="mt-3 flex justify-end">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onRetryRun(run)}
+                    disabled={retryingRunId === run.case_skill_run_id}
+                  >
+                    <RotateCcw className="size-4" />
+                    {retryingRunId === run.case_skill_run_id ? "重跑中" : "重跑此 skill"}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -836,6 +1006,85 @@ function DoctorReportIssueCard({
   );
 }
 
+function artifactKindLabel(value?: string | null): string {
+  if (value === "pharma_education_card") return "用药教育卡";
+  return value || "Artifact";
+}
+
+function artifactPreviewLines(artifact: CaseReviewArtifact): string[] {
+  const content = artifact.content_json;
+  if (!content || typeof content !== "object" || Array.isArray(content)) {
+    return [];
+  }
+  const record = content as Record<string, unknown>;
+  const sections = Array.isArray(record.sections) ? record.sections : [];
+  const lines = sections
+    .map((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return "";
+      const row = item as Record<string, unknown>;
+      return String(row.title || row.heading || row.section_id || "").trim();
+    })
+    .filter(Boolean);
+  if (lines.length > 0) {
+    return lines.slice(0, 4);
+  }
+  const summary = String(record.summary || record.overall_summary || "").trim();
+  return summary ? [summary] : [];
+}
+
+function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }) {
+  return (
+    <Card className="gap-0">
+      <CardHeader className="border-b border-border-faint">
+        <CardTitle>交付物</CardTitle>
+        <CardDescription>教育卡、摘要等可审阅输出会在这里汇总。</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 px-6 py-4">
+        {artifacts.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-4 py-6 text-center text-sm text-muted-foreground">
+            暂无交付物
+          </div>
+        ) : (
+          artifacts.map((artifact) => {
+            const preview = artifactPreviewLines(artifact);
+            return (
+              <div key={artifact.artifact_id} className="rounded-lg border border-border-faint bg-card px-4 py-3">
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 rounded-md bg-secondary p-2 text-muted-foreground">
+                    <FileText className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium text-foreground">
+                          {artifact.title || artifactKindLabel(artifact.artifact_kind)}
+                        </div>
+                        <div className="text-badge text-muted-foreground">
+                          {artifactKindLabel(artifact.artifact_kind)} · {formatDateTime(artifact.created_at)}
+                        </div>
+                      </div>
+                      <Badge variant={artifact.status === "draft" ? "secondary" : "outline"}>{artifact.status}</Badge>
+                    </div>
+                    {preview.length > 0 ? (
+                      <ul className="space-y-1 text-xs leading-5 text-muted-foreground">
+                        {preview.map((line, index) => (
+                          <li key={`${artifact.artifact_id}-${index}`} className="truncate">
+                            {line}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function StructuredFindingCard({
   runId,
   finding,
@@ -873,7 +1122,9 @@ function StructuredFindingCard({
                 <Badge variant={riskLevelBadgeVariant(finding.risk_level)}>
                   {riskLevelLabel(finding.risk_level)}
                 </Badge>
-                <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
+                <Badge variant="secondary" title={finding.finding_id}>
+                  {compactFindingDisplayId(finding)}
+                </Badge>
                 {finding.source === "imported" && (
                   <Badge variant="secondary" className="text-[10px]">
                     <Sparkles className="mr-0.5 size-2.5" />LLM 辅助判定
@@ -985,23 +1236,42 @@ export function ReviewDetailPageView({
   const router = useRouter();
   const { user } = useAuth();
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
+  const [caseSkillRuns, setCaseSkillRuns] = useState<CaseSkillRun[]>([]);
+  const [caseSkillRunsError, setCaseSkillRunsError] = useState<string | null>(null);
+  const [includeSupersededRuns, setIncludeSupersededRuns] = useState(false);
   const [loading, setLoading] = useState(false);
   const [shared, setShared] = useState(false);
+  const [retryingCaseSkillRunId, setRetryingCaseSkillRunId] = useState<string | null>(null);
 
   const isOwnerOrAdmin = user?.role === "admin" || detail?.owner_user_id === user?.user_id;
 
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true);
+  const load = useCallback(async (options?: { silent?: boolean }): Promise<void> => {
+    const silent = options?.silent === true;
+    if (!silent) {
+      setLoading(true);
+    }
+    setCaseSkillRunsError(null);
     try {
-      const data = await getReviewDetail(runId);
+      const [data, caseSkillRunResult] = await Promise.all([
+        getReviewDetail(runId),
+        getReviewCaseSkillRuns(runId, includeSupersededRuns).catch((error: unknown) => {
+          setCaseSkillRunsError(error instanceof Error ? error.message : "加载技能运行失败");
+          return { case_skill_runs: [] };
+        }),
+      ]);
       setDetail(data);
+      setCaseSkillRuns(caseSkillRunResult.case_skill_runs);
       setShared(data.visibility_scope === "shared");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载详情失败");
+      if (!silent) {
+        toast.error(error instanceof Error ? error.message : "加载详情失败");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
-  }, [runId]);
+  }, [includeSupersededRuns, runId]);
 
   useEffect(() => {
     if (!runId) {
@@ -1009,6 +1279,24 @@ export function ReviewDetailPageView({
     }
     void load();
   }, [runId, load]);
+
+  const shouldAutoRefresh = useMemo(() => {
+    const reviewStatus = String(detail?.status || "");
+    if (AUTO_REFRESH_REVIEW_STATUSES.has(reviewStatus)) {
+      return true;
+    }
+    return caseSkillRuns.some((run) => AUTO_REFRESH_CASE_SKILL_RUN_STATUSES.has(run.status));
+  }, [caseSkillRuns, detail?.status]);
+
+  useEffect(() => {
+    if (!runId || !shouldAutoRefresh) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      void load({ silent: true });
+    }, 5000);
+    return () => window.clearInterval(intervalId);
+  }, [load, runId, shouldAutoRefresh]);
 
   async function onToggleShare(): Promise<void> {
     if (!runId) return;
@@ -1032,6 +1320,23 @@ export function ReviewDetailPageView({
       router.push(buildRetryHref(result.run_id));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "重跑失败");
+    }
+  }
+
+  async function onRetryCaseSkillRun(run: CaseSkillRun): Promise<void> {
+    if (!runId || !run.case_skill_run_id) {
+      return;
+    }
+    setRetryingCaseSkillRunId(run.case_skill_run_id);
+    try {
+      const result = await retryCaseSkillRun(runId, run.case_skill_run_id);
+      toast.success(`已排队重跑 ${result.case_skill_run.skill_id || "skill"}`);
+      setIncludeSupersededRuns(true);
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重跑 skill 失败");
+    } finally {
+      setRetryingCaseSkillRunId(null);
     }
   }
 
@@ -1090,6 +1395,10 @@ export function ReviewDetailPageView({
   const findings = useMemo(
     () => (Array.isArray(detail?.findings) ? detail.findings : []),
     [detail?.findings],
+  );
+  const reviewArtifacts = useMemo(
+    () => (Array.isArray(detail?.artifacts) ? detail.artifacts : []),
+    [detail?.artifacts],
   );
   const doctorItems = useMemo(
     () => detail?.doctor_report?.items || [],
@@ -1276,6 +1585,14 @@ export function ReviewDetailPageView({
                       }
                       return detail.overall_summary || "知识库文献未绑定或未就绪，请先完成绑定后重试。";
                     })()}
+                  </AlertDescription>
+                </Alert>
+              ) : detail.status === "partial_failed" ? (
+                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                  <AlertTriangle className="h-4 w-4" />
+                  <AlertTitle>部分 skill 失败</AlertTitle>
+                  <AlertDescription>
+                    报告只展示已成功 skill 的 findings 和交付物。请查看右侧技能运行卡，必要时重跑失败项。
                   </AlertDescription>
                 </Alert>
               ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
@@ -1534,6 +1851,16 @@ export function ReviewDetailPageView({
                 </div>
 
                 <div className="space-y-4">
+                  <CaseSkillRunPanel
+                    runs={caseSkillRuns}
+                    error={caseSkillRunsError}
+                    includeSuperseded={includeSupersededRuns}
+                    onToggleHistory={() => setIncludeSupersededRuns((value) => !value)}
+                    retryingRunId={retryingCaseSkillRunId}
+                    onRetryRun={isOwnerOrAdmin ? (run) => void onRetryCaseSkillRun(run) : undefined}
+                  />
+                  <ReviewArtifactsPanel artifacts={reviewArtifacts} />
+
                   <Card className="gap-0">
                     <CardHeader className="border-b border-border-faint">
                       <CardTitle>运行快照</CardTitle>
@@ -1545,6 +1872,7 @@ export function ReviewDetailPageView({
                       <SummaryMetric label="待核验" value={String(findingStats.verify)} />
                       <SummaryMetric label="合理项" value={String(findingStats.ok)} />
                       <SummaryMetric label="信息不足" value={String(findingStats.insufficient)} />
+                      <SummaryMetric label="交付物" value={String(reviewArtifacts.length)} />
                     </CardContent>
                   </Card>
 

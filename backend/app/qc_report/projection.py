@@ -80,7 +80,7 @@ def _upsert_qc_run(conn, payload: ReportPayload) -> str:
           schema_version, parser_version, rulebase_version,
           prompt_version, model_name, git_sha, branch, dirty_tree
         ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (review_run_id) DO UPDATE SET
+        ON CONFLICT (qc_run_id) DO UPDATE SET
           source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
           schema_version = EXCLUDED.schema_version,
           rulebase_version = EXCLUDED.rulebase_version,

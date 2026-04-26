@@ -14,6 +14,7 @@ REVIEW_TYPE_SET = {
     "ppi_medication_review",
     "antibiotic_medication_review",
     "medication_analysis_case_review",
+    "pharma_education_case_review",
     "chart_qc_case_review",
 }
 

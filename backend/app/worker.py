@@ -35,6 +35,15 @@ from app.services.review_service import (
     janitor_cleanup_stale_review_runs,
 )
 from app.services.sandbox_arq_utils import get_arq_redis_settings
+from app.skill_runtime.orchestrator import (
+    TERMINAL_CASE_SKILL_RUN_STATUSES,
+    ensure_initial_case_skill_runs,
+    freeze_catalog_snapshot_for_review,
+    mark_active_case_skill_runs_terminal,
+    mark_case_skill_runs_running,
+    mark_case_skill_run_terminal,
+    persist_review_aggregate_status,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +124,48 @@ def _run_cancelled_broadcast_reconcile_once() -> int:
             row.get("ended_at"),
         )
     return len(missing)
+
+
+def _skill_event_payload(event_type: str, status: str, row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": event_type,
+        "status": status,
+        "case_skill_run_id": row.get("case_skill_run_id"),
+        "skill_id": row.get("skill_id"),
+        "capability_type": row.get("capability_type"),
+        "sequence_no": row.get("sequence_no"),
+        "attempt_no": row.get("attempt_no"),
+    }
+
+
+def _state_for_case_skill_run(base_state: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
+    """Build the per-skill workflow state while preserving review-level context."""
+    skill_id = str(row.get("skill_id") or "").strip()
+    capability_type = str(row.get("capability_type") or "").strip()
+    selected_skills = list(base_state.get("selected_skills") or [])
+    selected_snapshot = next(
+        (
+            dict(item)
+            for item in selected_skills
+            if isinstance(item, dict) and str(item.get("skill_id") or "").strip() == skill_id
+        ),
+        {},
+    )
+    review_type = str(selected_snapshot.get("review_type") or "").strip()
+
+    state = dict(base_state)
+    state["selected_skills"] = selected_skills
+    state["current_case_skill_run"] = dict(row)
+    state["current_case_skill_run_id"] = row.get("case_skill_run_id")
+    state["current_skill_id"] = skill_id
+    state["current_capability_type"] = capability_type
+    if review_type:
+        state["review_types"] = [review_type]
+    runtime_options = dict(base_state.get("runtime_options") or {})
+    if skill_id:
+        runtime_options["selected_skill_ids"] = [skill_id]
+    state["runtime_options"] = runtime_options
+    return state
 
 
 async def _review_reaper_loop(ctx: dict[str, Any]) -> None:
@@ -206,8 +257,62 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
 
         engine_profile = str(claim.get("engine_profile") or "medical_strict")
         state = _build_workflow_state(conn, rid)
+        selected_skills = state.get("selected_skills") or []
+        case_skill_runs: list[dict[str, Any]] = []
         try:
-            final_state = run_engine_workflow(engine_profile, conn, state, progress_callback=_callback)
+            if selected_skills:
+                catalog_hash = freeze_catalog_snapshot_for_review(conn, rid)
+                case_skill_runs = ensure_initial_case_skill_runs(
+                    conn,
+                    rid,
+                    selected_skills,
+                    catalog_hash=catalog_hash,
+                )
+                final_state: dict[str, Any] = {"status": "success", "final_outcome": "normal"}
+                for row in case_skill_runs:
+                    case_skill_run_id = str(row.get("case_skill_run_id") or "")
+                    if not case_skill_run_id:
+                        continue
+                    if str(row.get("status") or "") in TERMINAL_CASE_SKILL_RUN_STATUSES:
+                        continue
+                    mark_case_skill_runs_running(conn, [case_skill_run_id])
+                    append_review_run_event(
+                        conn,
+                        rid,
+                        event_type="skill_started",
+                        status="running",
+                        label="技能开始运行",
+                        payload=_skill_event_payload("skill_started", "running", row),
+                    )
+                    conn.commit()
+
+                    skill_state = _state_for_case_skill_run(state, row)
+                    final_state = run_engine_workflow(engine_profile, conn, skill_state, progress_callback=_callback)
+                    workflow_status = str(final_state.get("status") or "failed")
+                    case_status = "succeeded" if workflow_status == "success" else "failed"
+                    mark_case_skill_run_terminal(
+                        conn,
+                        case_skill_run_id,
+                        status=case_status,
+                        error_text=None if case_status == "succeeded" else workflow_status,
+                    )
+                    append_review_run_event(
+                        conn,
+                        rid,
+                        event_type="skill_succeeded" if case_status == "succeeded" else "skill_failed",
+                        status=case_status,
+                        label="技能运行完成" if case_status == "succeeded" else "技能运行失败",
+                        payload=_skill_event_payload(
+                            "skill_succeeded" if case_status == "succeeded" else "skill_failed",
+                            case_status,
+                            row,
+                        ),
+                    )
+                    conn.commit()
+                aggregate_status = persist_review_aggregate_status(conn, rid)
+                final_state["status"] = aggregate_status
+            else:
+                final_state = run_engine_workflow(engine_profile, conn, state, progress_callback=_callback)
             append_review_run_event(
                 conn,
                 rid,
@@ -230,6 +335,13 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
             return result
         except ReviewRunCancelled:
             cancelled_at = utc_now_iso()
+            if selected_skills:
+                mark_active_case_skill_runs_terminal(
+                    conn,
+                    rid,
+                    status="cancelled",
+                    error_text="review_cancelled",
+                )
             execute(
                 conn,
                 """
@@ -237,9 +349,9 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                 SET status = %s,
                     ended_at = %s
                 WHERE run_id = %s
-                  AND status NOT IN (%s, %s, %s, %s)
+                  AND status NOT IN (%s, %s, %s, %s, %s)
                 """,
-                ("cancelled", cancelled_at, rid, "success", "failed", "blocked", "cancelled"),
+                ("cancelled", cancelled_at, rid, "success", "partial_failed", "failed", "blocked", "cancelled"),
             )
             append_review_run_event(
                 conn,
@@ -262,6 +374,13 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                 # Use a fresh connection here because workflow DB errors can leave
                 # the primary transaction aborted until rollback.
                 with get_conn() as err_conn:
+                    if selected_skills:
+                        mark_active_case_skill_runs_terminal(
+                            err_conn,
+                            rid,
+                            status="failed",
+                            error_text=str(exc)[:500],
+                        )
                     execute(
                         err_conn,
                         "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",

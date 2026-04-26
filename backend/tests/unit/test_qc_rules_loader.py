@@ -13,7 +13,7 @@ def _rule_yaml(
     rule_code: str = "ER-TEMP",
     qc_type: str = "form_qc",
     is_active: bool = True,
-    clinical_reviewer: str = "legacy_p1_a3",
+    clinical_reviewer: str = "hospital_pilot",
     extra: str = "",
 ) -> str:
     return f"""
@@ -147,6 +147,54 @@ class TestQcRulesLoader(unittest.TestCase):
             with patch.object(loader, "_CATALOG_DIR", root):
                 with self.assertRaises(ValueError):
                     loader.load_active_catalog()
+
+    def test_active_legacy_reviewer_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(is_active=True, clinical_reviewer="legacy_p1_a3"),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_active_shadow_only_reason_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(extra='    shadow_only_reason: "seed only"\n'),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaises(ValueError):
+                    loader.load_active_catalog()
+
+    def test_non_chart_rule_can_use_payload_rule_type_without_top_level_qc_type(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                """
+version: chart_qc_rules_v1
+rules:
+  - rule_code: PA-TEMP
+    capability_type: pharma_analysis
+    rule_name: temp
+    rule_summary: temp
+    severity: minor
+    applicability:
+      scope: unscoped
+    is_active: true
+    clinical_reviewer: "hospital_pilot"
+    payload:
+      rule_type: medication_safety
+""",
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                catalog = loader.load_active_catalog()
+        self.assertEqual(catalog["active_rules"][0]["capability_type"], "pharma_analysis")
+        self.assertEqual(catalog["active_rules"][0]["qc_type"], "medication_safety")
 
     def test_augment_skill_bundle_is_pure_and_uses_catalog_rules(self) -> None:
         original = {"rules": [{"rule_id": "legacy"}], "name": "chart"}
