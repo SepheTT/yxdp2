@@ -44,8 +44,9 @@ load_env() {
   source "$ENV_FILE"
   set +a
 
+  export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
+    export SANDBOX_HOST_STORAGE_ROOT="$STORAGE_HOST_PATH"
   fi
 }
 
@@ -213,14 +214,15 @@ parse_args() {
 }
 
 clear_storage_paths() {
+  # storage 数据现在落在 STORAGE_HOST_PATH（具名卷 storage_data 的宿主路径）
+  [[ -d "$STORAGE_HOST_PATH" ]] || mkdir -p "$STORAGE_HOST_PATH"
   rm -rf \
-    "$ROOT_DIR/storage/uploads" \
-    "$ROOT_DIR/storage/parsed" \
-    "$ROOT_DIR/storage/reports" \
-    "$ROOT_DIR/storage/sandbox_staged" \
-    "$ROOT_DIR/storage/artifacts" \
-    "$ROOT_DIR/storage/bundles"
-  mkdir -p "$ROOT_DIR/storage"
+    "$STORAGE_HOST_PATH/uploads" \
+    "$STORAGE_HOST_PATH/parsed" \
+    "$STORAGE_HOST_PATH/reports" \
+    "$STORAGE_HOST_PATH/sandbox_staged" \
+    "$STORAGE_HOST_PATH/artifacts" \
+    "$STORAGE_HOST_PATH/bundles"
 }
 
 clear_qdrant_runtime() {
@@ -389,9 +391,13 @@ main() {
   fi
 
   if [[ -f "$RESTORE_DIR/storage.tar.gz" ]]; then
-    log "恢复 storage/"
+    log "恢复 storage/ (-> $STORAGE_HOST_PATH)"
     clear_storage_paths
-    tar -xzf "$RESTORE_DIR/storage.tar.gz" -C "$ROOT_DIR"
+    # 兼容两种 tar 格式：
+    #   - 老格式：tar 内 ./storage/uploads/...（来自 4-18 之前的 backup.sh）
+    #   - 新格式：tar 内 ./<basename($STORAGE_HOST_PATH)>/uploads/...
+    # --strip-components=1 一律抹掉首层，把内容直接落进 $STORAGE_HOST_PATH
+    tar -xzf "$RESTORE_DIR/storage.tar.gz" --strip-components=1 -C "$STORAGE_HOST_PATH"
   fi
 
   clear_qdrant_runtime

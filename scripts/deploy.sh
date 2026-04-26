@@ -94,9 +94,36 @@ load_env() {
   # IMAGE_TAG 从 RELEASE.json 自动设置，不依赖 .env.production
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
   export IMAGE_PULL_POLICY=never
+
+  # Storage 2A: 用户数据由具名卷 storage_data 承载，绑定到主机
+  # STORAGE_HOST_PATH（默认 /var/yxdp2/storage）。这避免了
+  # `git clean -fdx` 类操作能触达 storage/uploads（参考 2026-04-18 incident）。
+  export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
+    export SANDBOX_HOST_STORAGE_ROOT="$STORAGE_HOST_PATH"
   fi
+}
+
+# 校验 STORAGE_HOST_PATH 已存在并由当前用户可写。容器以非 root UID 运行，
+# 若目录由 docker compose up 自动创建会落到 root，导致 backend 写失败。
+ensure_storage_host_path() {
+  local path="$STORAGE_HOST_PATH"
+  if [[ ! -d "$path" ]]; then
+    die "STORAGE_HOST_PATH 目录不存在: $path
+请在生产主机上先创建并赋权（容器以 UID 1000 运行，按实际 backend 镜像用户调整）：
+  sudo mkdir -p '$path'
+  sudo chown -R 1000:1000 '$path'
+然后确认 .env.production 中 STORAGE_HOST_PATH=$path（或留空使用默认值）。"
+  fi
+  if [[ ! -w "$path" ]]; then
+    warn "STORAGE_HOST_PATH 在当前 shell 下不可写: $path（容器用户可能仍可写，继续）"
+  fi
+  # 子目录若已被 backend 容器初始化过则保留；首次安装时确保存在
+  mkdir -p \
+    "$path/uploads" \
+    "$path/parsed" \
+    "$path/reports" \
+    "$path/sandbox_staged" 2>/dev/null || true
 }
 
 load_image_tag_from_release() {
@@ -143,16 +170,14 @@ validate_required_env() {
 }
 
 ensure_directories() {
+  # storage/* 不再放在 repo 树下：由具名卷 storage_data → STORAGE_HOST_PATH 承载
   mkdir -p \
-    "$ROOT_DIR/storage/uploads" \
-    "$ROOT_DIR/storage/parsed" \
-    "$ROOT_DIR/storage/reports" \
-    "$ROOT_DIR/storage/sandbox_staged" \
     "$ROOT_DIR/infra/postgres" \
     "$ROOT_DIR/infra/redis" \
     "$ROOT_DIR/infra/qdrant" \
     "$ROOT_DIR/backups" \
     "$STATE_DIR"
+  ensure_storage_host_path
 }
 
 # ──────────────────────────────────────────
