@@ -594,62 +594,72 @@ function LifecycleConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  if (!op) return null;
-  const meta = ACTION_LABELS[op.action];
-  const impact = op.impact;
-  const blocked = op.action === "delete" && impact && impact.can_delete === false;
-  const cannotArchive = op.action === "archive" && impact && impact.can_archive === false;
-  const disabled = executing || op.loadingImpact || !!blocked || !!cannotArchive;
+  // Always render the dialog so Radix can run its close lifecycle (overlay
+  // unmount, body pointer-events restore). Conditionally rendering the whole
+  // wrapper based on `op` causes Radix to skip cleanup, leaving the page
+  // unclickable until manual refresh.
+  const meta = op ? ACTION_LABELS[op.action] : null;
+  const impact = op?.impact;
+  const blocked = !!(op?.action === "delete" && impact && impact.can_delete === false);
+  const cannotArchive = !!(op?.action === "archive" && impact && impact.can_archive === false);
+  const disabled = !op || executing || op.loadingImpact || blocked || cannotArchive;
 
   return (
-    <AlertDialog open onOpenChange={(open) => { if (!open) onCancel(); }}>
+    <AlertDialog
+      open={!!op}
+      onOpenChange={(open) => { if (!open && !executing) onCancel(); }}
+    >
       <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{meta.title}</AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-2">
-              <p>
-                确认{meta.verb}「<span className="font-semibold text-foreground">{op.skillName}</span>」吗？
-              </p>
-              {op.loadingImpact ? (
-                <p className="text-xs text-muted-foreground">正在加载影响面…</p>
-              ) : impact ? (
-                <div className="rounded-md border border-border-faint bg-muted/40 p-2 text-xs text-muted-foreground space-y-0.5">
-                  <div>历史运行记录: {impact.historical_run_count}（保留只读）</div>
-                  <div>关联会话: {impact.pinned_session_count}</div>
-                  <div>已安装实例: {impact.active_install_count}（active）/ {impact.archived_install_count}（archived）</div>
-                  <div>定时任务: {impact.scheduled_task_count}</div>
-                  <div>市场上架: {impact.listing_count}</div>
-                  {blocked ? (
-                    <div className="mt-1 text-danger-fg">
-                      不可删除：{impact.delete_block_reasons.join("、") || "存在阻塞依赖"}
+        {op && meta ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{meta.title}</AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="space-y-2">
+                  <p>
+                    确认{meta.verb}「<span className="font-semibold text-foreground">{op.skillName}</span>」吗？
+                  </p>
+                  {op.loadingImpact ? (
+                    <p className="text-xs text-muted-foreground">正在加载影响面…</p>
+                  ) : impact ? (
+                    <div className="rounded-md border border-border-faint bg-muted/40 p-2 text-xs text-muted-foreground space-y-0.5">
+                      <div>历史运行记录: {impact.historical_run_count}（保留只读）</div>
+                      <div>关联会话: {impact.pinned_session_count}</div>
+                      <div>已安装实例: {impact.active_install_count}（active）/ {impact.archived_install_count}（archived）</div>
+                      <div>定时任务: {impact.scheduled_task_count}</div>
+                      <div>市场上架: {impact.listing_count}</div>
+                      {blocked ? (
+                        <div className="mt-1 text-danger-fg">
+                          不可删除：{impact.delete_block_reasons.join("、") || "存在阻塞依赖"}
+                        </div>
+                      ) : null}
+                      {cannotArchive ? (
+                        <div className="mt-1 text-warning-fg">该技能当前不允许归档</div>
+                      ) : null}
                     </div>
+                  ) : op.action === "uninstall" ? (
+                    <p className="text-xs text-muted-foreground">卸载后将从你的"我的安装"列表移除，原 skill 不删，可重新安装。</p>
+                  ) : op.action === "restore" ? (
+                    <p className="text-xs text-muted-foreground">恢复后该技能重新可用。</p>
                   ) : null}
-                  {cannotArchive ? (
-                    <div className="mt-1 text-warning-fg">该技能当前不允许归档</div>
+                  {op.action === "delete" && !blocked ? (
+                    <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——技能与其所有版本将被永久删除。</p>
                   ) : null}
                 </div>
-              ) : op.action === "uninstall" ? (
-                <p className="text-xs text-muted-foreground">卸载后将从你的"我的安装"列表移除，原 skill 不删，可重新安装。</p>
-              ) : op.action === "restore" ? (
-                <p className="text-xs text-muted-foreground">恢复后该技能重新可用。</p>
-              ) : null}
-              {op.action === "delete" && !blocked ? (
-                <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——技能与其所有版本将被永久删除。</p>
-              ) : null}
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={executing}>取消</AlertDialogCancel>
-          <AlertDialogAction
-            onClick={(e) => { e.preventDefault(); if (!disabled) onConfirm(); }}
-            disabled={disabled}
-            className={meta.tone === "danger" ? "bg-red-600 hover:bg-red-700 focus:ring-red-600" : undefined}
-          >
-            {executing ? "处理中…" : `确认${meta.verb}`}
-          </AlertDialogAction>
-        </AlertDialogFooter>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={executing}>取消</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => { e.preventDefault(); if (!disabled) onConfirm(); }}
+                disabled={disabled}
+                className={meta.tone === "danger" ? "bg-red-600 hover:bg-red-700 focus:ring-red-600" : undefined}
+              >
+                {executing ? "处理中…" : `确认${meta.verb}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        ) : null}
       </AlertDialogContent>
     </AlertDialog>
   );
