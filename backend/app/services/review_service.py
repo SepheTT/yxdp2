@@ -13,7 +13,7 @@ import threading
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
-from app.graph.evidence_utils import is_valid_evidence_item
+from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_source_scope
 from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
@@ -29,7 +29,7 @@ from app.services.visibility_policy import visibility_where
 _logger = logging.getLogger(__name__)
 
 
-_TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled"}
+_TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled", "partial_failed"}
 _ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
 _ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
 
@@ -136,12 +136,12 @@ def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
     }
 
 
-async def _enqueue_review_workflow_job(redis_url: str, run_id: str) -> None:
+async def _enqueue_review_workflow_job(redis_url: str, run_id: str, *, job_id: str | None = None) -> None:
     from arq.connections import create_pool, RedisSettings
 
     redis = await create_pool(RedisSettings.from_dsn(redis_url))
     try:
-        await redis.enqueue_job("run_review_workflow", run_id, _job_id=run_id)
+        await redis.enqueue_job("run_review_workflow", run_id, _job_id=job_id or run_id)
     finally:
         close_coro = getattr(redis, "aclose", None)
         if close_coro is not None:
@@ -321,6 +321,16 @@ def janitor_cleanup_stale_review_runs(
         )
         if int(getattr(result, "rowcount", 0) or 0) <= 0:
             continue
+        conn.execute(
+            """UPDATE qc_run
+               SET status = 'failed',
+                   error_text = COALESCE(error_text, %s),
+                   completed_at = COALESCE(completed_at, %s)
+               WHERE review_run_id = %s
+                 AND is_active = TRUE
+                 AND status IN ('pending', 'running')""",
+            (reason[:500], now, run_id),
+        )
         _append_review_terminal_event(
             conn,
             run_id,
@@ -432,7 +442,7 @@ def _check_semantic_mismatch(finding: dict) -> str | None:
 
 
 def _format_evidence_ref(evidence: dict) -> str:
-    source_scope = str(evidence.get("source_scope") or "").lower()
+    source_scope = normalize_evidence_source_scope(evidence)
     source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
     doc_title = str(evidence.get("doc_title") or "unknown")
     page = evidence.get("page_no")
@@ -459,8 +469,8 @@ def _build_citation_summary(evidence: list[dict]) -> list[str]:
     # Filter to valid evidence only (excludes cross-domain, empty scope)
     # Keeps display consistent with _compute_citation_mix counting.
     valid_evidence = [item for item in evidence if is_valid_evidence_item(item)]
-    kb_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "kb"]
-    case_items = [item for item in valid_evidence if str(item.get("source_scope") or "").lower() == "case"]
+    kb_items = [item for item in valid_evidence if normalize_evidence_source_scope(item) == "kb"]
+    case_items = [item for item in valid_evidence if normalize_evidence_source_scope(item) == "case"]
     fallback_items = [item for item in valid_evidence if item not in kb_items and item not in case_items]
 
     selected: list[dict] = []
@@ -500,7 +510,7 @@ def _compute_citation_mix(findings: list[dict]) -> dict[str, float | int]:
         for item in finding.get("evidence") or []:
             if not is_valid_evidence_item(item):
                 continue
-            scope = str(item.get("source_scope") or "").lower()
+            scope = normalize_evidence_source_scope(item)
             if scope == "kb":
                 skill_kb_citation_count += 1
             elif scope == "case":
@@ -695,7 +705,7 @@ def _parse_reasoning_sections(reasoning_path: str | None) -> dict[str, str]:
 
 
 def _format_evidence_detail(item: dict) -> str:
-    source_scope = str(item.get("source_scope") or "").lower()
+    source_scope = normalize_evidence_source_scope(item)
     source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
     doc_title = str(item.get("doc_title") or "unknown")
     page_no = item.get("page_no")
@@ -711,7 +721,7 @@ def _format_evidence_detail(item: dict) -> str:
 
 
 def _pick_scope_evidence(evidence: list[dict], scope: str, limit: int = 2) -> list[str]:
-    matched = [item for item in (evidence or []) if str(item.get("source_scope") or "").lower() == scope]
+    matched = [item for item in (evidence or []) if normalize_evidence_source_scope(item) == scope]
     return [_format_evidence_detail(item) for item in matched[:limit]]
 
 
@@ -1149,6 +1159,7 @@ def _assert_review_types(review_types: list[str]) -> None:
         "ppi_medication_review",
         "antibiotic_medication_review",
         "medication_analysis_case_review",
+        "pharma_education_case_review",
         "chart_qc_case_review",
     }
     if not review_types:
@@ -1172,24 +1183,30 @@ def validate_and_prepare_graph_input(
     1. All skills exist and user has access
     2. Only analysis-type skills (execution_profile='medical_strict',
        applicable_review_type != 'general_task')
-    3. Each applicable_review_type at most once
+    3. Multiple skills may share one applicable_review_type. The legacy
+       review_types list is deduped while v1 execution remains skill_id-based.
     4. Each skill has a published version
     """
     if not skill_ids:
         raise ValueError("skill_ids cannot be empty")
+    normalized_skill_ids = [str(item or "").strip() for item in skill_ids if str(item or "").strip()]
+    if len(normalized_skill_ids) != len(skill_ids):
+        raise ValueError("skill_ids cannot contain empty values")
+    if len(normalized_skill_ids) != len(set(normalized_skill_ids)):
+        raise ValueError("skill_ids cannot contain duplicates")
 
     vis_sql, vis_params = visibility_where(user_id=user_id, role=role, table_alias="s")
 
-    placeholders = ",".join(["%s"] * len(skill_ids))
+    placeholders = ",".join(["%s"] * len(normalized_skill_ids))
     rows = fetch_all(
         conn,
         f"SELECT s.skill_id, s.applicable_review_type, s.execution_profile "
         f"FROM skills s WHERE s.skill_id IN ({placeholders}) AND ({vis_sql})",
-        tuple(skill_ids) + tuple(vis_params),
+        tuple(normalized_skill_ids) + tuple(vis_params),
     )
 
     found_ids = {r["skill_id"] for r in rows}
-    denied = set(skill_ids) - found_ids
+    denied = set(normalized_skill_ids) - found_ids
     if denied:
         raise ValueError(f"no access to skills: {denied}")
 
@@ -1199,14 +1216,19 @@ def validate_and_prepare_graph_input(
         if r["applicable_review_type"] == "general_task":
             raise ValueError(f"skill {r['skill_id']} is a general task skill")
 
-    review_types = [r["applicable_review_type"] for r in rows]
-    if len(review_types) != len(set(review_types)):
-        raise ValueError("cannot select multiple skills with the same analysis type")
+    by_id = {str(r["skill_id"]): r for r in rows}
+    review_types: list[str] = []
+    seen_review_types: set[str] = set()
+    for skill_id in normalized_skill_ids:
+        review_type = str(by_id[skill_id]["applicable_review_type"])
+        if review_type not in seen_review_types:
+            seen_review_types.add(review_type)
+            review_types.append(review_type)
 
     # Validate published versions
-    _assert_selected_skills(conn, skill_ids, review_types)
+    _assert_selected_skills(conn, normalized_skill_ids, review_types)
 
-    return review_types, skill_ids
+    return review_types, normalized_skill_ids
 
 
 def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_types: list[str]) -> list[str]:
@@ -1214,8 +1236,10 @@ def _assert_selected_skills(conn: Any, selected_skill_ids: list[str], review_typ
     seen: set[str] = set()
     for raw in selected_skill_ids or []:
         skill_id = str(raw or "").strip()
-        if not skill_id or skill_id in seen:
+        if not skill_id:
             continue
+        if skill_id in seen:
+            raise ValueError("selected_skill_ids cannot contain duplicates")
         seen.add(skill_id)
         normalized.append(skill_id)
 
@@ -1525,6 +1549,87 @@ def _resolve_review_approval_and_dept(conn, selected_skill_ids: list[str], user_
     return approval_status, department_id
 
 
+def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) -> list[dict[str, Any]]:
+    """Freeze selected skill metadata for v1 orchestration.
+
+    PR1 stores this on review_runs.selected_skills_json while the legacy
+    workflow still runs. PR2 consumes the same snapshot instead of resolving
+    latest skill versions inside worker retry paths.
+    """
+    if not selected_skill_ids:
+        return []
+    placeholders = ",".join(["%s"] * len(selected_skill_ids))
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT s.skill_id,
+               s.applicable_review_type,
+               COALESCE(s.capability_type, 'legacy_case_review') AS capability_type,
+               latest.skill_version_id,
+               latest.version_label
+        FROM skills s
+        LEFT JOIN LATERAL (
+            SELECT sv.skill_version_id, sv.version_label
+            FROM skill_versions sv
+            WHERE sv.skill_id = s.skill_id
+            ORDER BY
+                CASE WHEN sv.is_published = 1 THEN 0 ELSE 1 END,
+                sv.created_at DESC,
+                sv.skill_version_id DESC
+            LIMIT 1
+        ) AS latest ON TRUE
+        WHERE s.skill_id IN ({placeholders})
+        """,
+        tuple(selected_skill_ids),
+    )
+    by_id = {str(row.get("skill_id")): row for row in rows}
+    snapshots: list[dict[str, Any]] = []
+    for sequence_no, skill_id in enumerate(selected_skill_ids):
+        row = by_id.get(str(skill_id)) or {}
+        snapshots.append(
+            {
+                "skill_id": skill_id,
+                "skill_version_id": row.get("skill_version_id"),
+                "version_label": row.get("version_label"),
+                "capability_type": row.get("capability_type") or "legacy_case_review",
+                "review_type": row.get("applicable_review_type"),
+                "sequence_no": sequence_no,
+                "attempt_no": 1,
+            }
+        )
+    return snapshots
+
+
+def _split_skill_version_bundle(raw: Any) -> tuple[list[str], list[dict[str, Any]]]:
+    """Return legacy display labels plus structured v1 skill-version rows.
+
+    audit_runs.skill_version_bundle_json is intentionally dual-format during
+    PR1: older rows store a string list, newer rows store dict rows. The API
+    keeps skill_versions_used as string[] so existing exports/UI keep working.
+    """
+    if isinstance(raw, str):
+        raw = loads_json(raw, [])
+    if isinstance(raw, dict):
+        entries = raw.get("items") if isinstance(raw.get("items"), list) else [raw]
+    elif isinstance(raw, list):
+        entries = raw
+    else:
+        entries = []
+
+    labels: list[str] = []
+    bundle: list[dict[str, Any]] = []
+    for item in entries:
+        if isinstance(item, dict):
+            row = dict(item)
+            bundle.append(row)
+            label = row.get("version_label") or row.get("skill_version_id") or row.get("skill_id")
+            if label:
+                labels.append(str(label))
+        elif item is not None:
+            labels.append(str(item))
+    return labels, bundle
+
+
 def _normalize_case_version(value: Any) -> int:
     try:
         parsed = int(value)
@@ -1595,6 +1700,7 @@ def create_review(
     case_id_override: Optional[str] = None,
 ) -> tuple[str, str]:
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
+    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1647,16 +1753,17 @@ def create_review(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
@@ -1743,6 +1850,7 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     processing happens asynchronously in the background worker.
     """
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
+    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1791,15 +1899,16 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "queued",
@@ -1873,6 +1982,7 @@ async def create_review_queued(
 ) -> tuple[str, str]:
     """Create a case review run and hand it off to the durable ARQ queue."""
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
+    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
@@ -1923,16 +2033,17 @@ async def create_review_queued(
         conn,
         """
         INSERT INTO review_runs(
-          run_id, case_id, review_types_json, skill_ids_json, runner_scope, primary_skill_id,
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
           department_id, approval_status, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
             case_id,
             dumps_json(review_types),
             dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
             "case",
             selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
             "enqueueing",
@@ -2114,6 +2225,7 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
         case_version=case_version,
         user_id=effective_user_id,
         review_types=loads_json(run["review_types_json"], []),
+        selected_skills=loads_json(run.get("selected_skills_json"), []),
         runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
         files=case_files,
@@ -2345,28 +2457,40 @@ def get_review_detail(
     blocked_run = str(run.get("status") or "").lower() == "blocked"
 
     findings: list[dict] = []
+    review_artifacts: list[dict] = []
+    runtime_findings_payload: dict[str, Any] = {"case_skill_runs": [], "findings": [], "warnings": []}
     if not blocked_run:
-        findings = fetch_all(
-            conn,
-            "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
-            (run_id,),
-        )
+        from app.skill_runtime.load_findings import load_review_artifacts, load_review_findings
 
-        # Batch-fetch all evidence to avoid N+1 queries
-        finding_ids = [f["finding_id"] for f in findings]
         evidence_map: dict[str, list] = {}
-        if finding_ids:
-            all_evidence = fetch_all(
+        runtime_findings_payload = load_review_findings(conn, run_id)
+        review_artifacts = load_review_artifacts(conn, run_id)
+        if runtime_findings_payload.get("case_skill_runs"):
+            findings = list(runtime_findings_payload.get("findings") or [])
+        else:
+            findings = fetch_all(
                 conn,
-                "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
-                (finding_ids,),
+                "SELECT * FROM findings WHERE run_id = %s ORDER BY created_at ASC",
+                (run_id,),
             )
-            for ev in all_evidence:
-                evidence_map.setdefault(ev["finding_id"], []).append(ev)
+
+            # Batch-fetch all evidence to avoid N+1 queries
+            finding_ids = [f["finding_id"] for f in findings]
+            if finding_ids:
+                all_evidence = fetch_all(
+                    conn,
+                    "SELECT * FROM evidence_links WHERE finding_id = ANY(%s) ORDER BY created_at ASC",
+                    (finding_ids,),
+                )
+                for ev in all_evidence:
+                    evidence_map.setdefault(ev["finding_id"], []).append(ev)
 
         for finding in findings:
-            evidence = evidence_map.get(finding["finding_id"], [])
-            finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
+            evidence = finding.get("evidence") or evidence_map.get(finding["finding_id"], [])
+            if "trigger_conditions_json" in finding:
+                finding["trigger_conditions"] = loads_json(finding.pop("trigger_conditions_json"), [])
+            elif not isinstance(finding.get("trigger_conditions"), list):
+                finding["trigger_conditions"] = []
             finding["blocked"] = bool(finding.get("blocked"))
             finding["evidence"] = evidence
             finding["medication_name"] = _extract_medication_name(
@@ -2408,6 +2532,9 @@ def get_review_detail(
         "SELECT * FROM audit_runs WHERE run_id = %s ORDER BY created_at DESC LIMIT 1",
         (run_id,),
     )
+    skill_version_labels, skill_version_bundle = _split_skill_version_bundle(
+        audit["skill_version_bundle_json"] if audit else []
+    )
 
     detail = {
         "run_id": run_id,
@@ -2428,7 +2555,8 @@ def get_review_detail(
             if audit and audit.get("model_name")
             else get_settings().default_model_name
         ),
-        "skill_versions_used": loads_json(audit["skill_version_bundle_json"], []) if audit else [],
+        "skill_versions_used": skill_version_labels,
+        "skill_version_bundle": skill_version_bundle,
         "kb_snapshot_id": audit["kb_snapshot_id"] if audit else None,
         "created_at": run.get("created_at"),
         "started_at": run.get("started_at"),
@@ -2439,6 +2567,8 @@ def get_review_detail(
         "skill_kb_citation_count": citation_mix["skill_kb_citation_count"],
         "case_record_citation_count": citation_mix["case_record_citation_count"],
         "citation_mix_ratio": citation_mix["citation_mix_ratio"],
+        "case_skill_runs": runtime_findings_payload.get("case_skill_runs") or [],
+        "artifacts": review_artifacts,
         "findings": findings,
         # Phase 1: approval fields
         "approval_status": run.get("approval_status") or "none",
@@ -2460,12 +2590,14 @@ def get_review_detail(
     _owner = run.get("owner_user_id") or "system"
     _is_owner = (_owner == current_user_id)
     _approval = detail["approval_status"]
-    _run_success = (run.get("status") == "success")
+    _run_status = str(run.get("status") or "")
+    _run_success = (_run_status == "success")
+    _run_exportable = _run_status in {"success", "partial_failed"}
     _same_dept = bool(
         current_user_department and run.get("department_id")
         and current_user_department == run.get("department_id")
     )
-    detail["can_export"] = _run_success and _approval in ("none", "approved")
+    detail["can_export"] = _run_exportable and _approval in ("none", "approved")
     detail["can_approve"] = (
         _run_success
         and _approval == "pending"
@@ -2492,6 +2624,9 @@ def export_doctor_markdown(conn: Any, run_id: str) -> str:
     text = str(doctor_report.get("markdown") or "").strip()
     if not text:
         raise ValueError("doctor report is empty")
+    artifacts = _exportable_artifacts(detail)
+    if artifacts:
+        text = "\n".join([text, "", *_artifact_markdown_lines(artifacts)])
     report_path = get_settings().reports_dir / f"{run_id}.doctor.md"
     Path(report_path).write_text(text, encoding="utf-8")
     return text
@@ -2502,7 +2637,13 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
     if not detail:
         raise ValueError("run not found")
 
-    findings = sorted((detail.get("findings") or []), key=_finding_sort_key)
+    findings = sorted(_exportable_findings(detail), key=_finding_sort_key)
+    artifacts = _exportable_artifacts(detail)
+    failed_case_skill_runs = [
+        row
+        for row in (detail.get("case_skill_runs") or [])
+        if str(row.get("status") or "") == "failed"
+    ]
 
     lines = [
         f"# 用药分析报告 {run_id}",
@@ -2517,8 +2658,24 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
         f"- 技能版本：{', '.join(detail.get('skill_versions_used') or []) or '-'}",
         f"- 知识库快照：{detail.get('kb_snapshot_id') or '-'}",
         "",
-        "## 二、重点发现",
     ]
+
+    if str(detail.get("status") or "") == "partial_failed":
+        lines.extend(
+            [
+                "## 运行提示",
+                "- 本次 review 部分 skill 失败。以下报告只导出已成功 skill 的 findings / artifact。",
+            ]
+        )
+        if failed_case_skill_runs:
+            lines.append("- 失败 skill：")
+            for row in failed_case_skill_runs:
+                label = row.get("version_label") or row.get("skill_id") or row.get("case_skill_run_id")
+                error_text = row.get("error_text") or "-"
+                lines.append(f"  - {label}（{row.get('capability_type') or '-'}）：{error_text}")
+        lines.append("")
+
+    lines.append("## 二、重点发现")
 
     if not findings:
         lines.append("- 暂无结构化 findings。")
@@ -2554,7 +2711,7 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
             if not evidence:
                 lines.append("  - 无")
             for item in evidence:
-                source_scope = str(item.get("source_scope") or "").lower()
+                source_scope = normalize_evidence_source_scope(item)
                 source_label = "指南" if source_scope == "kb" else "病历" if source_scope == "case" else "证据"
                 lines.append(
                     "  - "
@@ -2563,7 +2720,79 @@ def export_review_markdown(conn: Any, run_id: str) -> str:
                 )
             lines.append("")
 
+    lines.extend(["", *_artifact_markdown_lines(artifacts)])
+
     report_text = "\n".join(lines)
     report_path = get_settings().reports_dir / f"{run_id}.md"
     Path(report_path).write_text(report_text, encoding="utf-8")
     return report_text
+
+
+def _exportable_case_skill_run_ids(detail: dict[str, Any]) -> set[str]:
+    case_skill_runs = detail.get("case_skill_runs") or []
+    if str(detail.get("status") or "") != "partial_failed":
+        return {
+            str(row.get("case_skill_run_id"))
+            for row in case_skill_runs
+            if row.get("case_skill_run_id")
+        }
+    return {
+        str(row.get("case_skill_run_id"))
+        for row in case_skill_runs
+        if row.get("case_skill_run_id") and str(row.get("status") or "") == "succeeded"
+    }
+
+
+def _exportable_findings(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    findings = [dict(row) for row in (detail.get("findings") or [])]
+    allowed_case_skill_run_ids = _exportable_case_skill_run_ids(detail)
+    if str(detail.get("status") or "") != "partial_failed" or not allowed_case_skill_run_ids:
+        return findings
+    return [
+        row
+        for row in findings
+        if str(row.get("case_skill_run_id") or "") in allowed_case_skill_run_ids
+    ]
+
+
+def _exportable_artifacts(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    artifacts = [dict(row) for row in (detail.get("artifacts") or [])]
+    allowed_case_skill_run_ids = _exportable_case_skill_run_ids(detail)
+    if str(detail.get("status") or "") != "partial_failed" or not allowed_case_skill_run_ids:
+        return artifacts
+    return [
+        row
+        for row in artifacts
+        if str(row.get("case_skill_run_id") or "") in allowed_case_skill_run_ids
+    ]
+
+
+def _artifact_markdown_lines(artifacts: list[dict[str, Any]]) -> list[str]:
+    lines = ["## 三、交付物"]
+    if not artifacts:
+        lines.append("- 暂无交付物。")
+        return lines
+    for idx, artifact in enumerate(artifacts, start=1):
+        title = artifact.get("title") or artifact.get("artifact_kind") or f"交付物 {idx}"
+        lines.append(f"### {idx}) {title}")
+        lines.append(f"- 类型：{artifact.get('artifact_kind') or '-'}")
+        lines.append(f"- 状态：{artifact.get('status') or '-'}")
+        content = artifact.get("content_json")
+        if isinstance(content, str):
+            content = loads_json(content, {})
+        if not isinstance(content, dict):
+            content = {}
+        summary = str(content.get("summary") or content.get("overall_summary") or "").strip()
+        if summary:
+            lines.append(f"- 摘要：{summary}")
+        sections = content.get("sections")
+        if isinstance(sections, list) and sections:
+            lines.append("- 内容：")
+            for section in sections:
+                if not isinstance(section, dict):
+                    continue
+                heading = section.get("title") or section.get("heading") or section.get("section_id") or "未命名段落"
+                body = section.get("content") or section.get("body") or section.get("text") or ""
+                lines.append(f"  - **{heading}**：{body or '-'}")
+        lines.append("")
+    return lines

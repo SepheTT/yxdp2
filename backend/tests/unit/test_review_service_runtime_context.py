@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.schemas.reviews import CreateReviewRequest, RuntimeOptions
-from app.services.review_service import _build_workflow_state, create_review, create_review_async
+from app.services.review_service import _build_workflow_state, create_review, create_review_async, validate_and_prepare_graph_input
 
 
 class ReviewServiceWorkflowStateTests(unittest.TestCase):
@@ -36,6 +36,40 @@ class ReviewServiceWorkflowStateTests(unittest.TestCase):
         state = _build_workflow_state(MagicMock(), "run-1")
 
         self.assertEqual(state["user_id"], "user-123")
+
+
+class ReviewServiceSkillSelectionTests(unittest.TestCase):
+    @patch("app.services.review_service.visibility_where", return_value=("1=1", []))
+    @patch("app.services.review_service.fetch_all")
+    def test_validate_allows_multiple_skills_with_same_review_type(self, mock_fetch_all, _mock_visibility) -> None:
+        mock_fetch_all.side_effect = [
+            [
+                {
+                    "skill_id": "skill-a",
+                    "applicable_review_type": "stroke_medication_review",
+                    "execution_profile": "medical_strict",
+                },
+                {
+                    "skill_id": "skill-b",
+                    "applicable_review_type": "stroke_medication_review",
+                    "execution_profile": "medical_strict",
+                },
+            ],
+            [
+                {"skill_id": "skill-a", "applicable_review_type": "stroke_medication_review", "has_published": 1},
+                {"skill_id": "skill-b", "applicable_review_type": "stroke_medication_review", "has_published": 1},
+            ],
+        ]
+
+        review_types, selected_skill_ids = validate_and_prepare_graph_input(
+            MagicMock(),
+            ["skill-a", "skill-b"],
+            user_id="user-1",
+            role="admin",
+        )
+
+        self.assertEqual(review_types, ["stroke_medication_review"])
+        self.assertEqual(selected_skill_ids, ["skill-a", "skill-b"])
 
 
 class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
@@ -89,7 +123,7 @@ class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
         self.assertEqual(status, "success")
         self.assertTrue(run_id)
         insert_params = mock_execute.call_args_list[0].args[2]
-        runtime_options = json.loads(insert_params[8])
+        runtime_options = json.loads(insert_params[9])
         self.assertEqual(runtime_options["_user_id"], "user-1")
         self.assertEqual(runtime_options["_accessible_kb_doc_ids"], ["doc-a", "doc-b"])
         mock_accessible.assert_called_once()
@@ -131,7 +165,7 @@ class ReviewServiceCreateReviewRuntimeInjectionTests(unittest.TestCase):
         self.assertTrue(run_id)
         mock_enqueue.assert_awaited_once()
         insert_params = mock_execute.call_args_list[0].args[2]
-        runtime_options = json.loads(insert_params[8])
+        runtime_options = json.loads(insert_params[9])
         self.assertEqual(runtime_options["_user_id"], "user-1")
         self.assertEqual(runtime_options["_accessible_kb_doc_ids"], ["doc-a", "doc-b"])
         mock_accessible.assert_called_once()

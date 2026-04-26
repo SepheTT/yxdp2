@@ -15,12 +15,13 @@ def audit_persist(state: GraphState, conn) -> GraphState:
     evidence_count = sum(len(item.get("evidence", [])) for item in findings)
     link_rate = 0.0 if not findings else evidence_count / max(1, len(findings))
     insufficient_count = sum(1 for item in findings if item.get("finding_type") in ("insufficient_info", "insufficient"))
+    evidence_breakdown = _evidence_status_breakdown(findings)
 
     payload = build_audit_payload(
         run_id=state["run_id"],
         report=report,
         trace=state.get("retrieval_trace", []),
-        skill_versions=state.get("skill_versions_used", []),
+        skill_versions=state.get("skill_version_bundle") or state.get("skill_versions_used", []),
         llm_events=state.get("llm_events", []),
     )
 
@@ -31,8 +32,8 @@ def audit_persist(state: GraphState, conn) -> GraphState:
           audit_id, run_id, skill_version_bundle_json, kb_snapshot_id,
           model_name, model_version, prompt_hash, retrieval_trace_json,
           final_report_hash, insufficient_judgement_count, evidence_link_rate,
-          error_type, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          error_type, evidence_status_breakdown_json, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             str(uuid.uuid4()),
@@ -47,6 +48,7 @@ def audit_persist(state: GraphState, conn) -> GraphState:
             insufficient_count,
             link_rate,
             None,
+            dumps_json(evidence_breakdown),
             utc_now_iso(),
         ),
     )
@@ -77,3 +79,24 @@ def audit_persist(state: GraphState, conn) -> GraphState:
         )
 
     return state
+
+
+def _evidence_status_breakdown(findings: list[dict]) -> dict[str, int]:
+    counts = {
+        "anchored": 0,
+        "needs_evidence": 0,
+        "observation_unanchored": 0,
+        "blocked": 0,
+    }
+    for item in findings:
+        if item.get("blocked", False):
+            counts["blocked"] += 1
+        elif item.get("evidence"):
+            counts["anchored"] += 1
+        elif item.get("finding_type") in ("insufficient_info", "insufficient"):
+            counts["needs_evidence"] += 1
+        elif item.get("source") == "ai_observation" or item.get("observation_unanchored"):
+            counts["observation_unanchored"] += 1
+        else:
+            counts["needs_evidence"] += 1
+    return counts

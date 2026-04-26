@@ -351,84 +351,262 @@ class ReviewWorkflow:
             audit_persist(state, self.conn)
             return finalize_run(state, self.conn, self._started_at)
 
+    def _get_or_create_default_case_skill_run(self, state: GraphState) -> dict[str, Any]:
+        """PR1 compatibility bridge: legacy workflow findings need a case_skill_run owner.
+
+        The physical table is still qc_run in PR1; case_skill_run is an updatable view.
+        Old workflow paths are single-attempt, so this helper creates/reuses one default
+        row per review_run while PR2 introduces first-class multi-skill orchestration.
+        """
+        run_id = str(state["run_id"])
+        current_case_skill_run_id = str(
+            state.get("current_case_skill_run_id") or state.get("case_skill_run_id") or ""
+        ).strip()
+        if current_case_skill_run_id:
+            existing_current = fetch_one(
+                self.conn,
+                """
+                SELECT qc_run_id AS case_skill_run_id, qc_run_id, skill_id, capability_type
+                FROM qc_run
+                WHERE review_run_id = %s
+                  AND qc_run_id = %s
+                """,
+                (run_id, current_case_skill_run_id),
+            )
+            if existing_current:
+                return existing_current
+
+        existing = fetch_one(
+            self.conn,
+            """
+            SELECT qc_run_id AS case_skill_run_id, qc_run_id, skill_id, capability_type
+            FROM qc_run
+            WHERE review_run_id = %s
+            ORDER BY is_active DESC, sequence_no ASC, attempt_no DESC, qc_run_id ASC
+            LIMIT 1
+            """,
+            (run_id,),
+        )
+        if existing:
+            return existing
+
+        skill_id, capability_type = self._default_skill_identity(state)
+        qc_run_id = f"{run_id}::legacy-csr"
+        execute(
+            self.conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, source_file_id, run_type,
+              schema_version, parser_version, rulebase_version,
+              prompt_version, model_name, git_sha, branch, dirty_tree,
+              skill_id, capability_type, status, sequence_no, attempt_no, is_active
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON CONFLICT (qc_run_id) DO UPDATE SET
+              source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
+              capability_type = COALESCE(qc_run.capability_type, EXCLUDED.capability_type),
+              status = COALESCE(qc_run.status, EXCLUDED.status),
+              sequence_no = COALESCE(qc_run.sequence_no, EXCLUDED.sequence_no),
+              attempt_no = COALESCE(qc_run.attempt_no, EXCLUDED.attempt_no),
+              is_active = COALESCE(qc_run.is_active, EXCLUDED.is_active)
+            """,
+            (
+                qc_run_id,
+                run_id,
+                self._first_state_source_file_id(state),
+                "full",
+                "v1_pr1",
+                state.get("parser_version"),
+                state.get("rulebase_version"),
+                state.get("prompt_version"),
+                state.get("model_name"),
+                state.get("git_sha"),
+                state.get("branch"),
+                bool(state.get("dirty_tree", False)),
+                skill_id,
+                capability_type,
+                "succeeded",
+                0,
+                1,
+                True,
+            ),
+        )
+        return fetch_one(
+            self.conn,
+            """
+            SELECT qc_run_id AS case_skill_run_id, qc_run_id, skill_id, capability_type
+            FROM qc_run WHERE review_run_id = %s
+            """,
+            (run_id,),
+        ) or {"case_skill_run_id": qc_run_id, "qc_run_id": qc_run_id, "skill_id": skill_id, "capability_type": capability_type}
+
+    def _default_skill_identity(self, state: GraphState) -> tuple[str | None, str]:
+        skill_ids = state.get("skill_ids_used") or []
+        skill_id = str(skill_ids[0]).strip() if skill_ids else ""
+        meta_bundle = state.get("skill_meta_bundle") or {}
+        capability_type = ""
+        if skill_id:
+            for meta in meta_bundle.values():
+                if isinstance(meta, dict) and str(meta.get("skill_id") or "").strip() == skill_id:
+                    capability_type = str(meta.get("capability_type") or "").strip()
+                    break
+        if not capability_type:
+            for meta in meta_bundle.values():
+                if isinstance(meta, dict):
+                    capability_type = str(meta.get("capability_type") or "").strip()
+                    if capability_type:
+                        if not skill_id:
+                            skill_id = str(meta.get("skill_id") or "").strip()
+                        break
+        if not capability_type:
+            capability_type = "legacy_case_review"
+        return (skill_id or None), capability_type
+
+    def _first_state_source_file_id(self, state: GraphState) -> str | None:
+        for item in state.get("files") or []:
+            source_file_id = str((item or {}).get("source_file_id") or "").strip()
+            if source_file_id:
+                return source_file_id
+        return None
+
+    @staticmethod
+    def _evidence_status_for_finding(item: dict[str, Any]) -> str:
+        if item.get("blocked", False):
+            return "blocked"
+        if item.get("evidence"):
+            return "anchored"
+        if item.get("finding_type") in {"insufficient_info", "insufficient"}:
+            return "needs_evidence"
+        if item.get("source") == "ai_observation" or item.get("observation_unanchored"):
+            return "observation_unanchored"
+        return "needs_evidence"
+
+    @staticmethod
+    def _finding_payload(item: dict[str, Any]) -> dict[str, Any]:
+        payload = dict(item)
+        payload.pop("evidence", None)
+        return payload
+
     def _persist_findings(self, state: GraphState) -> None:
         import json
         import uuid
 
         findings = state.get("findings", [])
-        persisted_findings: list[tuple[dict[str, Any], str]] = []
-        has_source_scope = True
-        # Keep persistence idempotent for the same run in case finalize is re-entered.
-        execute(
-            self.conn,
-            "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE run_id = %s)",
-            (state["run_id"],),
+        agg = state.get("aggregated_findings") or []
+        if not findings and agg:
+            findings = agg
+        blocked_without_finding_payload = (
+            not findings
+            and bool((state.get("flags") or {}).get("blocked") or state.get("errors"))
         )
-        execute(self.conn, "DELETE FROM findings WHERE run_id = %s", (state["run_id"],))
+        artifact_only_without_finding_payload = (
+            not findings
+            and not agg
+            and bool(state.get("platform_document_outputs"))
+        )
+        case_skill_run = self._get_or_create_default_case_skill_run(state)
+        case_skill_run_id = str(case_skill_run.get("case_skill_run_id") or case_skill_run.get("qc_run_id"))
+        capability_type = str(case_skill_run.get("capability_type") or "legacy_case_review")
+        has_source_scope = True
 
-        for item in findings:
-            raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
-            finding_id = f"{state['run_id']}::{raw_finding_id}"
-            persisted_findings.append((item, finding_id))
-            execute(
-                self.conn,
-                """
-                INSERT INTO findings(
-                  finding_id, run_id, finding_type, risk_level,
-                  trigger_conditions_json, reasoning_path, recommendation,
-                  confidence_score, blocked, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    finding_id,
-                    state["run_id"],
-                    item.get("finding_type", "to_verify"),
-                    item.get("risk_level"),
-                    __import__("json").dumps(item.get("trigger_conditions", []), ensure_ascii=False),
-                    item.get("reasoning_path"),
-                    item.get("recommendation"),
-                    item.get("confidence_score"),
-                    1 if item.get("blocked", False) else 0,
-                    utc_now_iso(),
-                ),
-            )
-
-            for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
-                # Always namespace evidence IDs with persisted finding_id.
-                # Upstream evidence_id may already contain "::" and can collide across runs.
-                evidence_id = f"{finding_id}::{evidence_idx}"
+        def _insert_finding_rows(items: list[dict[str, Any]]) -> list[tuple[dict[str, Any], str]]:
+            persisted: list[tuple[dict[str, Any], str]] = []
+            finding_namespace = str(state.get("current_case_skill_run_id") or state["run_id"])
+            for item in items:
+                raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
+                finding_id = f"{finding_namespace}::{raw_finding_id}"
+                persisted.append((item, finding_id))
                 execute(
                     self.conn,
                     """
-                    INSERT INTO evidence_links(
-                      evidence_id, finding_id, doc_title, doc_version,
-                      page_no, paragraph_id, quote_text, source_scope,
-                      source_kind, source_id, source_chunk_id, retrieval_score,
-                      is_cross_domain, created_at
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO findings(
+                      finding_id, run_id, finding_type, risk_level,
+                      trigger_conditions_json, reasoning_path, recommendation,
+                      confidence_score, blocked, case_skill_run_id, capability_type,
+                      source, evidence_status, severity, title, payload_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
-                        evidence_id,
                         finding_id,
-                        evidence.get("doc_title"),
-                        evidence.get("doc_version"),
-                        evidence.get("page_no"),
-                        evidence.get("paragraph_id"),
-                        evidence.get("quote_text"),
-                        evidence.get("source_scope"),
-                        evidence.get("source_kind"),
-                        evidence.get("source_id"),
-                        evidence.get("source_chunk_id"),
-                        evidence.get("retrieval_score"),
-                        bool(evidence.get("_cross_domain")),
+                        state["run_id"],
+                        item.get("finding_type", "to_verify"),
+                        item.get("risk_level"),
+                        __import__("json").dumps(item.get("trigger_conditions", []), ensure_ascii=False),
+                        item.get("reasoning_path"),
+                        item.get("recommendation"),
+                        item.get("confidence_score"),
+                        1 if item.get("blocked", False) else 0,
+                        case_skill_run_id,
+                        str(item.get("capability_type") or capability_type),
+                        str(item.get("source") or item.get("finding_source") or "llm"),
+                        self._evidence_status_for_finding(item),
+                        item.get("severity") or item.get("risk_level"),
+                        item.get("title") or item.get("finding_title") or item.get("summary"),
+                        json.dumps(self._finding_payload(item), ensure_ascii=False),
                         utc_now_iso(),
                     ),
                 )
 
+                for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
+                    # Always namespace evidence IDs with persisted finding_id.
+                    # Upstream evidence_id may already contain "::" and can collide across runs.
+                    evidence_id = f"{finding_id}::{evidence_idx}"
+                    execute(
+                        self.conn,
+                        """
+                        INSERT INTO evidence_links(
+                          evidence_id, finding_id, doc_title, doc_version,
+                          page_no, paragraph_id, quote_text, source_scope,
+                          source_kind, source_id, source_chunk_id, retrieval_score,
+                          is_cross_domain, source_subkind, chart_document_id, chart_section_id,
+                          kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (
+                            evidence_id,
+                            finding_id,
+                            evidence.get("doc_title"),
+                            evidence.get("doc_version"),
+                            evidence.get("page_no"),
+                            evidence.get("paragraph_id"),
+                            evidence.get("quote_text"),
+                            evidence.get("source_scope"),
+                            evidence.get("source_kind"),
+                            evidence.get("source_id"),
+                            evidence.get("source_chunk_id"),
+                            evidence.get("retrieval_score"),
+                            bool(evidence.get("_cross_domain")),
+                            evidence.get("source_subkind"),
+                            evidence.get("chart_document_id"),
+                            evidence.get("chart_section_id"),
+                            evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                            "finding",
+                            finding_id,
+                            utc_now_iso(),
+                        ),
+                    )
+            return persisted
+
+        persisted_findings: list[tuple[dict[str, Any], str]] = []
+        if not blocked_without_finding_payload and not artifact_only_without_finding_payload:
+            # Keep persistence idempotent for the current skill attempt. Do not
+            # delete sibling skills or superseded attempts; retry/audit views rely
+            # on those historical rows staying available.
+            execute(
+                self.conn,
+                "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE case_skill_run_id = %s)",
+                (case_skill_run_id,),
+            )
+            execute(self.conn, "DELETE FROM findings WHERE case_skill_run_id = %s", (case_skill_run_id,))
+
+            persisted_findings = _insert_finding_rows(findings)
+
+        from app.skill_runtime.artifacts import persist_platform_document_outputs
+
+        persist_platform_document_outputs(self.conn, state)
+
         self._persist_rule_gate_qc_rows(state, persisted_findings)
 
         # Persist aggregated findings + missing_facts_raw (dual-track)
-        agg = state.get("aggregated_findings") or []
         mfr = state.get("missing_facts_raw") or {}
         if agg or mfr:
             execute(
@@ -508,7 +686,7 @@ class ReviewWorkflow:
               schema_version, parser_version, rulebase_version,
               prompt_version, model_name, git_sha, branch, dirty_tree
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            ON CONFLICT (review_run_id) DO UPDATE SET
+            ON CONFLICT (qc_run_id) DO UPDATE SET
               source_file_id = COALESCE(EXCLUDED.source_file_id, qc_run.source_file_id),
               schema_version = COALESCE(qc_run.schema_version, EXCLUDED.schema_version)
             """,
@@ -535,6 +713,7 @@ class ReviewWorkflow:
             )
             chart_section_id = self._first_text(
                 item.get("chart_section_id"),
+                item.get("_chart_section_id"),
                 item.get("section_id"),
                 item.get("_section_id"),
             )
@@ -646,7 +825,7 @@ class ReviewWorkflow:
                     qc_finding_id,
                     self._first_text(evidence.get("source_file_id"), fallback_source_file_id),
                     self._first_text(evidence.get("chart_document_id"), fallback_chart_document_id),
-                    self._first_text(evidence.get("chart_section_id"), fallback_chart_section_id),
+                    self._first_text(evidence.get("chart_section_id"), evidence.get("_chart_section_id"), fallback_chart_section_id),
                     evidence.get("source_kind"),
                     evidence.get("source_id"),
                     evidence.get("source_chunk_id"),
@@ -685,7 +864,7 @@ class ReviewWorkflow:
                     f"{qc_finding_id}::target::{idx}",
                     qc_finding_id,
                     self._first_text(target.get("chart_document_id"), target.get("_chart_document_id")),
-                    self._first_text(target.get("chart_section_id"), target.get("section_id"), target.get("_section_id")),
+                    self._first_text(target.get("chart_section_id"), target.get("_chart_section_id"), target.get("section_id"), target.get("_section_id")),
                     self._first_text(target.get("source_file_id"), target.get("_source_file_id"), fallback_source_file_id),
                     self._first_text(target.get("target_role"), target.get("role"), "primary"),
                     json.dumps(target, ensure_ascii=False, default=str),

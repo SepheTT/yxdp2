@@ -51,7 +51,9 @@ export function parseRunSkillResult(result: unknown): RunSkillResultPayload | nu
   return null;
 }
 
-export function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifact {
+export function isStoredHtmlArtifact(
+  value: unknown,
+): value is ChatInlineArtifact & { kind: "stored_html"; artifact_type: "html" } {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<ChatInlineArtifact>;
   return candidate.kind === "stored_html"
@@ -60,7 +62,9 @@ export function isStoredHtmlArtifact(value: unknown): value is ChatInlineArtifac
     && typeof candidate.filename === "string";
 }
 
-export function isStoredSvgArtifact(value: unknown): value is ChatInlineArtifact {
+export function isStoredSvgArtifact(
+  value: unknown,
+): value is ChatInlineArtifact & { kind: "stored_svg"; artifact_type: "svg" } {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<ChatInlineArtifact>;
   return candidate.kind === "stored_svg"

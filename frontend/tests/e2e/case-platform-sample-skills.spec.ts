@@ -59,6 +59,10 @@ const SAMPLE_CODES = {
 const TERMINAL_STATUSES = new Set(["success", "failed", "blocked"]);
 const frontendDir = path.resolve(__dirname, "../..");
 const env = loadE2EEnv(frontendDir);
+// Tiny one-page PDF with extractable text. Case runner accepts clinical PDFs;
+// the scenario-specific text below is also copied into manual notes.
+const SAMPLE_CASE_PDF_BASE64 =
+  "JVBERi0xLjcKJcK1wrYKJSBXcml0dGVuIGJ5IE11UERGIDEuMjcuMgoKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvUGFnZXMgMiAwIFIvSW5mbzw8L1Byb2R1Y2VyKE11UERGIDEuMjcuMik+Pj4+CmVuZG9iagoKMiAwIG9iago8PC9UeXBlL1BhZ2VzL0NvdW50IDEvS2lkc1s0IDAgUl0+PgplbmRvYmoKCjMgMCBvYmoKPDwvRm9udDw8L2hlbHYgNSAwIFI+Pj4+CmVuZG9iagoKNCAwIG9iago8PC9UeXBlL1BhZ2UvTWVkaWFCb3hbMCAwIDU5NSA4NDJdL1JvdGF0ZSAwL1Jlc291cmNlcyAzIDAgUi9QYXJlbnQgMiAwIFIvQ29udGVudHNbNiAwIFJdPj4KZW5kb2JqCgo1IDAgb2JqCjw8L1R5cGUvRm9udC9TdWJ0eXBlL1R5cGUxL0Jhc2VGb250L0hlbHZldGljYS9FbmNvZGluZy9XaW5BbnNpRW5jb2Rpbmc+PgplbmRvYmoKCjYgMCBvYmoKPDwvTGVuZ3RoIDE4Ni9GaWx0ZXIvRmxhdGVEZWNvZGU+PgpzdHJlYW0KeNo1jr0OQiEMhXeegjeQFmghMQ4mLm4mbMbBXCEOOrj4/J5yr2kI/Tk9/dzHHZsjHxDklb1q8O3tds/++noi34a/7nMQ0iRVsnRNHOQhJItkZCRqf5RYuHNI0ClDiTmmgoxnvSBWjyHQSdGqQbIyeuYat8nqETGrc8+0EbvDOpKgUfTzdB/gyBpQk95RGZHtF2EQVRBhd6rXy30+oy1/2skFCrhWDkY0VXEjtvv9cGtnd2ru4n500EVWCmVuZHN0cmVhbQplbmRvYmoKCnhyZWYKMCA3CjAwMDAwMDAwMDAgNjU1MzUgZiAKMDAwMDAwMDA0MiAwMDAwMCBuIAowMDAwMDAwMTIwIDAwMDAwIG4gCjAwMDAwMDAxNzIgMDAwMDAgbiAKMDAwMDAwMDIxMyAwMDAwMCBuIAowMDAwMDAwMzIwIDAwMDAwIG4gCjAwMDAwMDA0MDkgMDAwMDAgbiAKCnRyYWlsZXIKPDwvU2l6ZSA3L1Jvb3QgMSAwIFIvSURbPDBFMTdDMzlGMEJDM0I5MzEwNjUxQzNBQjVBMkNDMjg2Pjw0NDc3QkQyRjlBOThFNkMwOEJDNDVGQkYzQjU4NTczMT5dPj4Kc3RhcnR4cmVmCjY2NAolJUVPRgo=";
 
 let api: APIRequestContext;
 let sampleSkills: SampleSkillsFixture;
@@ -196,14 +200,16 @@ async function openUnifiedRunPage(page: Page, skillId: string): Promise<void> {
 async function submitCaseRun(page: Page, fileName: string, content: string): Promise<string> {
   await page.getByTestId("case-file-input").setInputFiles({
     name: fileName,
-    mimeType: "text/plain",
-    buffer: Buffer.from(content, "utf8"),
+    mimeType: "application/pdf",
+    buffer: Buffer.from(SAMPLE_CASE_PDF_BASE64, "base64"),
   });
   await page.locator("#patient-id-masked").fill("CASE-E2E-001");
   await page.locator("#chief-complaint").fill("头晕伴乏力 3 天");
   await page.locator("#known-allergies").fill("青霉素");
   await page.locator("#comorbidities").fill("房颤\n高血压\n消化道出血史");
-  await page.locator("#manual-notes").fill("Playwright 验收病例，用于验证统一 /skill-runs case runner。");
+  await page.locator("#manual-notes").fill(
+    `Playwright 验收病例，用于验证统一 /skill-runs case runner。\n${content}`,
+  );
   await page.getByTestId("create-run-button").click();
   await expect(page.getByTestId("skill-run-status-card")).toBeVisible();
   return extractRunId(page);
@@ -260,7 +266,7 @@ test.describe("case platform sample skills acceptance", () => {
 
     const runId = await submitCaseRun(
       page,
-      "medication-case.txt",
+      "medication-case.pdf",
       [
         "患者，男，68岁。",
         "主诉：头晕伴乏力3天。",
@@ -275,11 +281,11 @@ test.describe("case platform sample skills acceptance", () => {
     expect(detail.status).toBe("success");
     expect(detail.analysis_result).toBeTruthy();
 
-    await expect(page.getByTestId("skill-run-status-badge")).toHaveText("success", { timeout: 15_000 });
+    await expect(page.getByTestId("skill-run-status-badge")).toHaveText(/^(success|成功)$/, { timeout: 15_000 });
     await expect(page.getByTestId("open-review-detail-link")).toBeVisible({ timeout: 15_000 });
 
     await page.getByTestId("open-review-detail-link").click();
-    await expect(page).toHaveURL(new RegExp(`/reviews/${runId}$`));
+    await expect(page).toHaveURL(new RegExp(`/skill-runs/${runId}$`));
     await expect(page.getByText("任务概览")).toBeVisible();
     await expect(page.getByText("结构化 Findings", { exact: true }).first()).toBeVisible();
   });
@@ -294,7 +300,7 @@ test.describe("case platform sample skills acceptance", () => {
 
     const runId = await submitCaseRun(
       page,
-      "chart-qc-case.txt",
+      "chart-qc-case.pdf",
       [
         "患者，女，57岁。",
         "现病史：因胸闷不适入院。",
@@ -309,11 +315,11 @@ test.describe("case platform sample skills acceptance", () => {
     expect(detail.status).toBe("success");
     expect(detail.analysis_result).toBeTruthy();
 
-    await expect(page.getByTestId("skill-run-status-badge")).toHaveText("success", { timeout: 15_000 });
+    await expect(page.getByTestId("skill-run-status-badge")).toHaveText(/^(success|成功)$/, { timeout: 15_000 });
     await expect(page.getByTestId("open-review-detail-link")).toBeVisible({ timeout: 15_000 });
 
     await page.getByTestId("open-review-detail-link").click();
-    await expect(page).toHaveURL(new RegExp(`/reviews/${runId}$`));
+    await expect(page).toHaveURL(new RegExp(`/skill-runs/${runId}$`));
     await expect(page.getByText("任务概览")).toBeVisible();
     await expect(page.getByText("结构化 Findings", { exact: true }).first()).toBeVisible();
   });

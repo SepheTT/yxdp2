@@ -11,7 +11,7 @@ rules:
       unknown_behavior: na
     bundle_type: document_pair
     required_documents: [pathology_report, lab_report]
-    is_active: true
+    is_active: false
     clinical_reviewer: "legacy_p1_a3"
     shadow_only_reason: "Schema seed; Phase C v1 does not run live cross-document evaluation."
   - rule_code: ER-CROSS-INACTIVE-SEED

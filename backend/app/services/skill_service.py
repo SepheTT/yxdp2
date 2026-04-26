@@ -1812,6 +1812,7 @@ def _create_medical_skill(conn, file_name: str, content: str, parse_result, over
         },
         "rule_templates": rule_templates,
         "risk_mapping_rules": risk_mapping_rules,
+        "skill_config": overrides.get("skill_config") or {},
     }
     version_id = create_skill_version(conn, skill_id, version_payload)
     compile_result = compile_version(conn, skill_id, version_id)

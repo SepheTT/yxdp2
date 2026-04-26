@@ -8,6 +8,7 @@ import {
   ApiRequestError,
   type KbBinding,
   type RuleCollectionOption,
+  type SkillItem,
   type SkillDataTable,
   type SkillRunConfigV2,
   type SkillRunDetail,
@@ -18,6 +19,7 @@ import {
   getUnifiedSkillRunEvents,
   listSkillBindings,
   listSkillDataTables,
+  listSkills,
   listRuleCollections,
   uploadFiles,
 } from "@/lib/api";
@@ -45,7 +47,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
+import { AlertTriangle, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
@@ -259,6 +261,21 @@ function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
   return values.filter((value): value is string => Boolean(value));
 }
 
+function pipelineStepRows(plan: Record<string, unknown>): Array<{
+  step: string;
+  sequenceNo: number;
+  scope: string;
+}> {
+  return asRecordArray(plan.steps)
+    .map((step, index) => ({
+      step: String(step.step ?? "").trim(),
+      sequenceNo: Number(step.sequence_no ?? index),
+      scope: String(step.scope ?? "per_skill").trim() || "per_skill",
+    }))
+    .filter((step) => step.step)
+    .sort((left, right) => left.sequenceNo - right.sequenceNo || left.step.localeCompare(right.step));
+}
+
 function packageSourceLabel(sourceType?: string | null): string | null {
   const value = String(sourceType ?? "").trim().toLowerCase();
   if (!value) {
@@ -342,6 +359,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const [dataTablesLoading, setDataTablesLoading] = useState(false);
   const [dataTablesError, setDataTablesError] = useState<string | null>(null);
   const [selectedTableIds, setSelectedTableIds] = useState<string[]>([]);
+  const [caseSkillOptions, setCaseSkillOptions] = useState<SkillItem[]>([]);
+  const [caseSkillOptionsLoading, setCaseSkillOptionsLoading] = useState(false);
+  const [caseSkillOptionsError, setCaseSkillOptionsError] = useState<string | null>(null);
+  const [selectedCompanionSkillIds, setSelectedCompanionSkillIds] = useState<string[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
@@ -355,6 +376,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
   const runContract = useMemo(() => asRecord(skillConfig.run_contract), [skillConfig]);
   const derivedViews = useMemo(() => asRecord(skillConfig.derived_views), [skillConfig]);
+  const pipelinePlan = useMemo(() => asRecord(skillConfig.pipeline_plan), [skillConfig]);
+  const pipelineSteps = useMemo(() => pipelineStepRows(pipelinePlan), [pipelinePlan]);
+  const pipelinePlanStatus = String(skillConfig.pipeline_plan_status ?? "").trim()
+    || (pipelineSteps.length > 0 ? (pipelinePlan.is_valid === false ? "invalid" : "valid") : "");
   const requiredCaseViews = useMemo(
     () => asStringArray(skillConfig.required_case_views),
     [skillConfig],
@@ -427,6 +452,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       setSelectedKbCollectionIds([]);
       setSelectedKbDocIds([]);
       setSelectedTableIds([]);
+      setSelectedCompanionSkillIds([]);
       setSafeMode(false);
 
       if (v2.skill_scope !== "general") {
@@ -587,6 +613,51 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }, [skillId, supportsDataSourceScope]);
 
   useEffect(() => {
+    if (config?.skill_scope !== "case") {
+      setCaseSkillOptions([]);
+      setCaseSkillOptionsError(null);
+      setCaseSkillOptionsLoading(false);
+      setSelectedCompanionSkillIds([]);
+      return;
+    }
+
+    let cancelled = false;
+    const loadCaseSkillOptions = async () => {
+      setCaseSkillOptionsLoading(true);
+      setCaseSkillOptionsError(null);
+      try {
+        const items = await listSkills({ status: "published", include_run_summary: true });
+        if (cancelled) {
+          return;
+        }
+        setCaseSkillOptions(
+          items
+            .filter((item) => item.skill_id !== skillId)
+            .filter((item) => (item.skill_scope ?? (item.applicable_review_type === "general_task" ? "general" : "case")) === "case")
+            .filter((item) => item.execution_profile !== "general_flexible")
+            .filter((item) => item.can_run !== false)
+            .sort((left, right) => left.skill_name.localeCompare(right.skill_name, "zh-CN")),
+        );
+      } catch (error) {
+        if (cancelled) {
+          return;
+        }
+        setCaseSkillOptions([]);
+        setCaseSkillOptionsError(error instanceof Error ? error.message : "加载可组合技能失败");
+      } finally {
+        if (!cancelled) {
+          setCaseSkillOptionsLoading(false);
+        }
+      }
+    };
+
+    void loadCaseSkillOptions();
+    return () => {
+      cancelled = true;
+    };
+  }, [config?.skill_scope, skillId]);
+
+  useEffect(() => {
     if (!supportsDataSourceScope) {
       return;
     }
@@ -653,6 +724,15 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     }));
   }, []);
 
+  const toggleCompanionSkill = useCallback((nextSkillId: string, checked: boolean) => {
+    setSelectedCompanionSkillIds((current) => {
+      if (checked) {
+        return current.includes(nextSkillId) ? current : [...current, nextSkillId];
+      }
+      return current.filter((item) => item !== nextSkillId);
+    });
+  }, []);
+
   const buildGeneralPayload = useCallback(async () => {
     if (missingGeneralFields.length > 0) {
       throw new Error(
@@ -717,6 +797,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
 
     return {
       skill_id: skillId,
+      skill_ids: selectedCompanionSkillIds,
       case_id: hasExistingCase ? caseId.trim() : undefined,
       input_files: !hasExistingCase ? uploadedFileIds : undefined,
       kb_scope: selectedKbCollectionIds.length > 0 || selectedKbDocIds.length > 0
@@ -767,6 +848,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     patientIdMasked,
     selectedKbCollectionIds,
     selectedKbDocIds,
+    selectedCompanionSkillIds,
     selectedRuleCollectionIds,
     selectedRuleIds,
     selectedFiles,
@@ -1262,6 +1344,35 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   {listLabel(optionalDerivedViews, "当前版本没有开启 optional derived views")}
                 </div>
 
+                {pipelineSteps.length > 0 ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <Label className="m-0">Pipeline</Label>
+                      <Badge variant={pipelinePlanStatus === "valid" ? "success" : "warning"}>
+                        {pipelinePlanStatus || "unknown"}
+                      </Badge>
+                    </div>
+                    <div className="grid gap-2">
+                      {pipelineSteps.map((step) => (
+                        <div
+                          key={`${step.sequenceNo}:${step.step}`}
+                          className="flex min-h-9 items-center justify-between gap-3 rounded-[8px] border border-border-faint px-3 py-2"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="w-6 shrink-0 text-xs tabular-nums text-muted-foreground">
+                              {step.sequenceNo + 1}
+                            </span>
+                            <span className="truncate font-mono text-xs">{step.step}</span>
+                          </div>
+                          <Badge variant={step.scope === "shared" ? "secondary" : "outline"}>
+                            {step.scope}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
                 <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary p-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <Label className="m-0">来源 Package</Label>
@@ -1425,6 +1536,68 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         如果填写 `case_id`，本次会复用已有病例；如果留空，则会用下方文件与病例信息创建新的 case run。
                       </AlertDescription>
                     </Alert>
+
+                    <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div>
+                          <div className="text-sm font-medium text-foreground">组合运行技能</div>
+                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                            当前 skill 会作为主 skill 运行；可额外选择同一病例上串行执行的 case skill。
+                          </p>
+                        </div>
+                        <Badge variant="outline">{1 + selectedCompanionSkillIds.length} 个 skill</Badge>
+                      </div>
+
+                      <div className="rounded-lg border border-border-faint bg-card px-3 py-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-medium">{config.skill_name}</div>
+                            <div className="text-badge text-muted-foreground">主 skill · {config.capability_type || "-"}</div>
+                          </div>
+                          <Badge variant="secondary">已选择</Badge>
+                        </div>
+                      </div>
+
+                      {caseSkillOptionsLoading ? (
+                        <div className="grid gap-2">
+                          <Skeleton className="h-12 w-full" />
+                          <Skeleton className="h-12 w-full" />
+                        </div>
+                      ) : caseSkillOptionsError ? (
+                        <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                          <AlertTriangle className="h-4 w-4" />
+                          <AlertDescription>{caseSkillOptionsError}</AlertDescription>
+                        </Alert>
+                      ) : caseSkillOptions.length === 0 ? (
+                        <div className="rounded-lg border border-dashed border-border-faint bg-card px-4 py-5 text-center text-sm text-muted-foreground">
+                          暂无其他可组合 case skill
+                        </div>
+                      ) : (
+                        <div className="grid gap-2 md:grid-cols-2">
+                          {caseSkillOptions.map((item) => {
+                            const checked = selectedCompanionSkillIds.includes(item.skill_id);
+                            return (
+                              <label
+                                key={item.skill_id}
+                                className="flex cursor-pointer items-start gap-3 rounded-lg border border-border-faint bg-card px-3 py-3 transition-colors hover:bg-secondary"
+                              >
+                                <Checkbox
+                                  checked={checked}
+                                  onCheckedChange={(nextChecked) => toggleCompanionSkill(item.skill_id, nextChecked === true)}
+                                  aria-label={`选择 ${item.skill_name}`}
+                                />
+                                <span className="min-w-0 space-y-1">
+                                  <span className="block truncate text-sm font-medium text-foreground">{item.skill_name}</span>
+                                  <span className="block text-badge text-muted-foreground">
+                                    {item.capability_type || item.applicable_review_type}
+                                  </span>
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
 
                     {ruleScopeCard}
                     {kbScopeCard}

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +16,8 @@ ReviewType = Literal[
     "chart_qc_case_review",
 ]
 
-RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
+RunStatus = Literal["enqueueing", "queued", "running", "success", "failed", "blocked", "cancelled", "partial_failed"]
+CaseSkillRunStatus = Literal["pending", "running", "succeeded", "failed", "cancelled"]
 FinalOutcome = Literal["normal", "insufficient_info", "blocked"]
 FindingType = Literal[
     "issue", "needs_plan", "ok", "insufficient",
@@ -63,6 +64,51 @@ class CreateReviewRequest(BaseModel):
 
 class RetryReviewRequest(BaseModel):
     reason: str = "manual_retry"
+
+
+class CaseSkillRunResponse(BaseModel):
+    case_skill_run_id: str
+    review_run_id: str
+    skill_id: Optional[str] = None
+    skill_version_id: Optional[str] = None
+    version_label: Optional[str] = None
+    capability_type: str
+    status: CaseSkillRunStatus
+    sequence_no: int
+    attempt_no: int
+    is_active: bool
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    error_text: Optional[str] = None
+    catalog_hash: Optional[str] = None
+
+
+class RetryCaseSkillRunRequest(BaseModel):
+    reason: Optional[str] = None
+
+
+class RetryCaseSkillRunResponse(BaseModel):
+    previous_case_skill_run_id: str
+    new_case_skill_run_id: str
+    status: Literal["pending"] = "pending"
+    attempt_no: int
+
+
+class SkillProgressEvent(BaseModel):
+    event_type: Literal[
+        "skill_started",
+        "skill_succeeded",
+        "skill_failed",
+        "skill_cancelled",
+        "skill_retry_enqueued",
+        "worker_heartbeat",
+    ]
+    case_skill_run_id: Optional[str] = None
+    skill_id: Optional[str] = None
+    capability_type: Optional[str] = None
+    attempt_no: Optional[int] = None
+    sequence_no: Optional[int] = None
+    error_text: Optional[str] = None
 
 
 class ReviewListItem(BaseModel):
@@ -134,6 +180,15 @@ class DoctorReport(BaseModel):
     markdown: str
 
 
+class SkillVersionBundleItem(BaseModel):
+    review_type: Optional[str] = None
+    skill_id: Optional[str] = None
+    skill_version_id: Optional[str] = None
+    version_label: Optional[str] = None
+    capability_type: Optional[str] = None
+    row_source: Optional[str] = None
+
+
 class ReviewDetailResponse(BaseModel):
     run_id: str
     case_name: Optional[str] = None
@@ -147,6 +202,7 @@ class ReviewDetailResponse(BaseModel):
     warnings: list[dict] = Field(default_factory=list)
     model_info: str
     skill_versions_used: list[str]
+    skill_version_bundle: list[SkillVersionBundleItem] = Field(default_factory=list)
     kb_snapshot_id: Optional[str] = None
     findings: list[FindingItem]
     doctor_report: Optional[DoctorReport] = None

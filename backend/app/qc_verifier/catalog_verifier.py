@@ -584,7 +584,13 @@ def evaluate_catalog_verifier(
     shadow_findings: list[dict[str, Any]],
 ) -> dict[str, Any]:
     review_run_id = _clean(state.get("run_id"))
-    active_rules = [rule for rule in catalog.get("active_rules") or [] if isinstance(rule, dict)]
+    current_capability = _current_capability_type(state)
+    active_rules = [
+        rule
+        for rule in catalog.get("active_rules") or []
+        if isinstance(rule, dict)
+        and (not current_capability or _rule_capability_type(rule) == current_capability)
+    ]
     active_rule_codes = {_clean(rule.get("rule_code")) for rule in active_rules}
     candidates, candidate_warnings = _normalize_candidates(state)
     documents = _document_contexts(state)
@@ -660,3 +666,29 @@ def verifier_failure_warning(exc: Exception) -> dict[str, str]:
         "exception_type": type(exc).__name__,
         "traceback": traceback.format_exc(),
     }
+
+
+def _current_capability_type(state: dict[str, Any]) -> str:
+    current = _clean(state.get("current_capability_type"))
+    if current:
+        return current
+    csr = state.get("current_case_skill_run")
+    if isinstance(csr, dict):
+        current = _clean(csr.get("capability_type"))
+        if current:
+            return current
+    selected = state.get("selected_skills")
+    if isinstance(selected, list) and len(selected) == 1 and isinstance(selected[0], dict):
+        return _clean(selected[0].get("capability_type"))
+    return ""
+
+
+def _rule_capability_type(rule: dict[str, Any]) -> str:
+    capability = _clean(rule.get("capability_type"))
+    if capability:
+        return capability
+    # Existing chart-QC catalog rules predate capability_type. Treat them as
+    # chart_qc so future pharma rules do not accidentally evaluate ER-* rules.
+    if _clean(rule.get("qc_type")):
+        return "chart_qc"
+    return ""

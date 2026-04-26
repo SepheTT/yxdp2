@@ -27,6 +27,7 @@ class SkillRunRuntimeOptions(BaseModel):
 
 class SkillRunCreateRequest(BaseModel):
     skill_id: str
+    skill_ids: list[str] = Field(default_factory=list)
     case_id: Optional[str] = None
     input_files: list[str] = Field(default_factory=list)
     general_input: dict[str, Any] = Field(default_factory=dict)

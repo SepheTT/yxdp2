@@ -34,6 +34,7 @@ from app.services.review_evidence_preview_service import (
 )
 from app.services.review_service import (
     _abort_review_workflow_job,
+    _enqueue_review_workflow_job,
     create_review_queued,
     get_review_detail,
     retry_review_queued,
@@ -45,6 +46,7 @@ from app.services.clinical_method_bundle_service import (
 from app.services.skill_service import _normalize_runtime_adapter
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
 from app.services.trace_view_service import parse_review_run_trace_view
+from app.skill_runtime.orchestrator import create_retry_case_skill_run_attempt
 
 
 class SkillRunRouteError(Exception):
@@ -393,6 +395,7 @@ def _build_case_review_request(
 ) -> tuple[CreateReviewRequest, str | None]:
     options = dict(payload.runtime_options.options or {})
     runtime_options = _build_case_runtime_options(payload)
+    selected_skill_ids = _case_skill_ids_for_payload(payload)
 
     if str(payload.case_id or "").strip():
         case_row = _load_case_for_skill_run(
@@ -408,7 +411,7 @@ def _build_case_review_request(
                 file_ids=[],
                 source_type=_normalize_case_source_type(case_row.get("source_type")),
                 visit_date=case_row.get("visit_date"),
-                skill_ids=[payload.skill_id],
+                skill_ids=selected_skill_ids,
                 patient_context=loads_json(case_row.get("patient_context_json"), {}),
                 runtime_options=runtime_options,
             ),
@@ -425,12 +428,29 @@ def _build_case_review_request(
             file_ids=list(payload.input_files),
             source_type=source_type,
             visit_date=options.get("visit_date"),
-            skill_ids=[payload.skill_id],
+            skill_ids=selected_skill_ids,
             patient_context=_extract_case_patient_context(options),
             runtime_options=runtime_options,
         ),
         None,
     )
+
+
+def _case_skill_ids_for_payload(payload: SkillRunCreateRequest) -> list[str]:
+    selected: list[str] = []
+    for raw in [payload.skill_id, *(payload.skill_ids or [])]:
+        skill_id = str(raw or "").strip()
+        if not skill_id:
+            continue
+        if skill_id in selected:
+            raise SkillRunRouteError(
+                422,
+                _error_detail("invalid_case_run_request", "skill_ids cannot contain duplicates"),
+            )
+        selected.append(skill_id)
+    if not selected:
+        raise SkillRunRouteError(422, _error_detail("invalid_case_run_request", "skill_id is required"))
+    return selected
 
 
 def _map_case_skill_run_error(exc: ValueError) -> SkillRunRouteError:
@@ -714,7 +734,13 @@ async def create_skill_run(
     except ValueError as exc:
         raise _map_case_skill_run_error(exc) from exc
     if is_chart_qc_skill(skill):
-        overlay = upsert_qc_run_overlay(conn, review_run_id=run_id, run_type="full")
+        overlay = upsert_qc_run_overlay(
+            conn,
+            review_run_id=run_id,
+            run_type="full",
+            skill_id=str(skill.get("skill_id") or payload.skill_id),
+            capability_type=str(skill.get("capability_type") or "chart_qc"),
+        )
         write_run_manifest(overlay)
     return {
         "run_id": run_id,
@@ -992,7 +1018,7 @@ def _ensure_case_skill_run_access(
 
 def _derive_case_detail_status(review_row: dict[str, Any], progress: dict[str, Any] | None) -> str:
     persisted_status = str(review_row.get("status") or "queued").strip() or "queued"
-    if persisted_status in {"success", "failed", "blocked", "cancelled"}:
+    if persisted_status in {"success", "partial_failed", "failed", "blocked", "cancelled"}:
         return persisted_status
 
     events = (progress or {}).get("events") if isinstance(progress, dict) else None
@@ -1006,7 +1032,7 @@ def _derive_case_detail_status(review_row: dict[str, Any], progress: dict[str, A
         return last_status or "success"
     if last_type == "error":
         return "failed"
-    if last_status in {"success", "failed", "blocked"}:
+    if last_status in {"success", "partial_failed", "failed", "blocked"}:
         return last_status
     return "running"
 
@@ -1102,7 +1128,7 @@ async def cancel_skill_run(
 
     current_status = str(review_row.get("status") or "").strip() or "queued"
     already_requested = bool(str(review_row.get("cancel_requested_at") or "").strip())
-    if current_status in {"success", "failed", "blocked", "cancelled"}:
+    if current_status in {"success", "partial_failed", "failed", "blocked", "cancelled"}:
         return {
             "run_id": run_id,
             "runner_scope": "case",
@@ -1118,10 +1144,10 @@ async def cancel_skill_run(
         SET cancel_requested_at = %s
         WHERE run_id = %s
           AND cancel_requested_at IS NULL
-          AND status NOT IN (%s, %s, %s, %s)
+          AND status NOT IN (%s, %s, %s, %s, %s)
         RETURNING run_id
         """,
-        (requested_at, run_id, "success", "failed", "blocked", "cancelled"),
+        (requested_at, run_id, "success", "partial_failed", "failed", "blocked", "cancelled"),
     ))
     if won_cancel:
         await _abort_review_workflow_job(get_settings().redis_url, run_id)
@@ -1140,7 +1166,7 @@ async def cancel_skill_run(
             "runner_scope": "case",
             "status": (
                 "cancel_requested"
-                if refreshed_cancel_requested and refreshed_status not in {"success", "failed", "blocked", "cancelled"}
+                if refreshed_cancel_requested and refreshed_status not in {"success", "partial_failed", "failed", "blocked", "cancelled"}
                 else refreshed_status
             ),
             "cancel_requested": refreshed_cancel_requested or already_requested,
@@ -1260,6 +1286,99 @@ async def retry_case_skill_run(
     except ValueError as exc:
         raise SkillRunRouteError(400, str(exc)) from exc
     return {"run_id": new_run_id, "status": status, "runner_scope": "case"}
+
+
+async def retry_case_skill_run_attempt(
+    conn: Any,
+    run_id: str,
+    case_skill_run_id: str,
+    *,
+    reason: str,
+    user_id: str,
+    role: str,
+    department: str | None,
+    is_department_head: bool,
+) -> dict[str, Any]:
+    review_row = _ensure_case_skill_run_access(
+        conn,
+        run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+    )
+    if role != "admin" and str(review_row.get("owner_user_id") or "") != user_id:
+        raise SkillRunRouteError(403, "can only retry your own analysis runs")
+    current_status = str(review_row.get("status") or "").strip()
+    if current_status not in {"failed", "partial_failed", "success"}:
+        raise SkillRunRouteError(
+            409,
+            _error_detail("review_not_retryable", "review must be terminal before retrying a skill"),
+        )
+
+    try:
+        new_attempt = create_retry_case_skill_run_attempt(conn, run_id, case_skill_run_id)
+    except ValueError as exc:
+        raise SkillRunRouteError(400, str(exc)) from exc
+
+    queued_at = utc_now_iso()
+    execute(
+        conn,
+        """
+        UPDATE review_runs
+           SET status = %s,
+               enqueued_at = %s,
+               ended_at = NULL,
+               error_text = NULL,
+               cancel_requested_at = NULL
+         WHERE run_id = %s
+        """,
+        ("queued", queued_at, run_id),
+    )
+    append_review_run_event(
+        conn,
+        run_id,
+        event_type="skill_retry_queued",
+        status="queued",
+        label="技能重跑已排队",
+        detail=reason[:500] if reason else None,
+        payload={
+            "type": "skill_retry_queued",
+            "status": "queued",
+            "case_skill_run_id": new_attempt["case_skill_run_id"],
+            "supersedes_case_skill_run_id": case_skill_run_id,
+            "skill_id": new_attempt["skill_id"],
+            "capability_type": new_attempt["capability_type"],
+            "attempt_no": new_attempt["attempt_no"],
+            "reason": reason,
+        },
+    )
+    conn.commit()
+    try:
+        await _enqueue_review_workflow_job(
+            get_settings().redis_url,
+            run_id,
+            job_id=f"{run_id}:retry:{new_attempt['case_skill_run_id']}",
+        )
+    except Exception as exc:
+        execute(
+            conn,
+            "UPDATE review_runs SET status = %s, error_text = %s WHERE run_id = %s",
+            ("failed", str(exc)[:500], run_id),
+        )
+        conn.commit()
+        raise SkillRunRouteError(500, _error_detail("retry_enqueue_failed", str(exc)[:500])) from exc
+    await asyncio.to_thread(
+        push_event,
+        run_id,
+        ProgressEvent(node="__skill_retry_queued__", status="queued", label="技能重跑已排队"),
+    )
+    return {
+        "run_id": run_id,
+        "status": "queued",
+        "runner_scope": "case",
+        "case_skill_run": new_attempt,
+    }
 
 
 def approve_case_skill_run(

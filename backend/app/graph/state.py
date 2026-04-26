@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
 
-RunStatus = Literal["queued", "running", "success", "failed", "blocked"]
+RunStatus = Literal["enqueueing", "queued", "running", "success", "failed", "blocked", "cancelled", "partial_failed"]
 FinalOutcome = Literal["normal", "insufficient_info", "blocked"]
 
 
@@ -17,6 +17,11 @@ class GraphState(TypedDict, total=False):
     case_version: int
     user_id: str
     review_types: list[str]
+    selected_skills: list[dict[str, Any]]
+    current_case_skill_run: dict[str, Any]
+    current_case_skill_run_id: str
+    current_skill_id: str
+    current_capability_type: str
     runtime_options: dict[str, Any]
     patient_context: dict[str, Any]
     files: list[dict[str, Any]]
@@ -39,6 +44,7 @@ class GraphState(TypedDict, total=False):
     per_rule_evidence: dict[str, list[dict[str, Any]]]
 
     skill_versions_used: list[str]
+    skill_version_bundle: list[dict[str, Any]]
     skill_ids_used: list[str]
     skill_dsl_bundle: dict[str, dict[str, Any]]
     skill_meta_bundle: dict[str, dict[str, Any]]

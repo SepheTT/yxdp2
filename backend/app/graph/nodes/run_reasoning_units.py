@@ -406,6 +406,8 @@ def _build_platform_finding(
         trigger_condition["section_id"] = join_keys["_section_id"]
     if join_keys.get("_chart_document_id"):
         trigger_condition["chart_document_id"] = join_keys["_chart_document_id"]
+    if join_keys.get("_chart_section_id"):
+        trigger_condition["chart_section_id"] = join_keys["_chart_section_id"]
     if join_keys.get("_source_file_id"):
         trigger_condition["source_file_id"] = join_keys["_source_file_id"]
     finding = {
@@ -441,9 +443,12 @@ def _resolve_platform_join_keys(
     if not context:
         return {}
     chart_document_by_section = context.get("chart_document_id_by_section_id")
+    chart_section_by_section = context.get("chart_section_id_by_section_id")
     source_file_by_section = context.get("source_file_id_by_section_id")
     if not isinstance(chart_document_by_section, dict):
         chart_document_by_section = {}
+    if not isinstance(chart_section_by_section, dict):
+        chart_section_by_section = {}
     if not isinstance(source_file_by_section, dict):
         source_file_by_section = {}
     for raw_section_id in selected_section_ids or []:
@@ -451,11 +456,14 @@ def _resolve_platform_join_keys(
         if not section_id:
             continue
         chart_document_id = str(chart_document_by_section.get(section_id) or "").strip()
+        chart_section_id = str(chart_section_by_section.get(section_id) or "").strip()
         source_file_id = str(source_file_by_section.get(section_id) or "").strip()
-        if chart_document_id or source_file_id:
+        if chart_document_id or chart_section_id or source_file_id:
             join_keys: dict[str, str] = {"_section_id": section_id}
             if chart_document_id:
                 join_keys["_chart_document_id"] = chart_document_id
+            if chart_section_id:
+                join_keys["_chart_section_id"] = chart_section_id
             if source_file_id:
                 join_keys["_source_file_id"] = source_file_id
             return join_keys
@@ -1626,7 +1634,13 @@ def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: i
 def _validate_document_completion(doc_output: dict[str, Any], unit: dict, state: GraphState) -> dict[str, Any]:
     """Validate summary/education output against basic completion policy."""
     policy = unit.get("completion_policy") or {}
-    min_sections = max(1, int(policy.get("min_output_sections") or 1))
+    unit_type = str(doc_output.get("unit_type") or unit.get("unit_type") or "summary")
+    raw_min_sections = policy.get("min_output_sections")
+    if raw_min_sections is None:
+        min_sections = 0 if unit_type == "education" else 1
+    else:
+        min_sections = int(raw_min_sections or 0)
+    min_sections = max(0 if unit_type == "education" else 1, min_sections)
     require_chart_quote = bool(policy.get("all_checkpoints_required"))
 
     if doc_output.get("error"):
@@ -1655,6 +1669,24 @@ def _validate_document_completion(doc_output: dict[str, Any], unit: dict, state:
             "node": "run_reasoning_units",
             "message": f"document unit {unit_name} produced only {actual_sections} sections (< {min_sections})",
         })
+
+    if unit_type == "education" and actual_sections == 0 and min_sections == 0:
+        key_points = output.get("key_points")
+        safety_warnings = output.get("safety_warnings")
+        has_body = bool(str(output.get("body") or "").strip())
+        has_points = isinstance(key_points, list) and any(str(item or "").strip() for item in key_points)
+        has_warnings = isinstance(safety_warnings, list) and any(str(item or "").strip() for item in safety_warnings)
+        if not (has_body or has_points or has_warnings):
+            unit_name = str(unit.get("unit_name") or "")
+            error_text = "教育卡输出为空：未找到正文、要点或安全提醒。"
+            if doc_output.get("error"):
+                doc_output["error"] = f"{doc_output['error']} {error_text}".strip()
+            else:
+                doc_output["error"] = error_text
+            state.setdefault("warnings", []).append({
+                "node": "run_reasoning_units",
+                "message": f"education unit {unit_name} produced empty content",
+            })
 
     if require_chart_quote and not _document_output_has_chart_quotes(output):
         unit_name = str(unit.get("unit_name") or "")

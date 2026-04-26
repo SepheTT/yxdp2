@@ -34,8 +34,11 @@ from app.services.skill_run_router_service import (
     get_skill_run_detail,
     list_skill_runs,
     retry_case_skill_run,
+    retry_case_skill_run_attempt,
     set_case_skill_run_visibility,
 )
+from app.services.review_access_policy import check_review_read_access
+from app.skill_runtime.load_findings import load_review_findings
 
 router = APIRouter(prefix="/skill-runs", tags=["skill-runs"])
 
@@ -249,6 +252,29 @@ def get_case_skill_run_detail_endpoint(
     return ok(result)
 
 
+@router.get("/{run_id}/case-skill-runs")
+def get_case_skill_runs_endpoint(
+    run_id: str,
+    include_superseded: bool = Query(default=False),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        role=current_user.role,
+        department=current_user.department,
+        is_department_head=current_user.is_department_head,
+    )
+    if acl_error == "run_not_found":
+        raise HTTPException(status_code=404, detail="run not found")
+    if acl_error:
+        raise HTTPException(status_code=403, detail=acl_error)
+    payload = load_review_findings(conn, run_id, include_superseded=include_superseded)
+    return ok({"case_skill_runs": payload["case_skill_runs"]})
+
+
 @router.get("/{run_id}/evidence-links/{evidence_id}/kb-chunk-preview")
 def get_case_skill_run_kb_evidence_chunk_preview_endpoint(
     run_id: str,
@@ -450,6 +476,32 @@ async def retry_case_skill_run_endpoint(
             reason=payload.reason,
             user_id=current_user.user_id,
             role=current_user.role,
+        )
+    except SkillRunRouteError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.post("/{run_id}/case-skill-runs/{case_skill_run_id}/retry")
+async def retry_case_skill_run_attempt_endpoint(
+    run_id: str,
+    case_skill_run_id: str,
+    payload: RetryReviewRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if not get_settings().skill_runs_create_accept:
+        _raise_skill_runs_maintenance_http_error()
+    try:
+        result = await retry_case_skill_run_attempt(
+            conn,
+            run_id,
+            case_skill_run_id,
+            reason=payload.reason,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

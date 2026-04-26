@@ -291,6 +291,78 @@ def normalize_rules(rules: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rules
 
 
+def _rule_emits_artifact(rule: dict[str, Any]) -> bool:
+    if not isinstance(rule, dict):
+        return False
+    if rule.get("emits_artifact") is True:
+        return True
+    return str(rule.get("rule_type") or "").strip().lower() == "artifact"
+
+
+def _skill_emits_artifact(dsl: dict[str, Any], skill_config: dict[str, Any] | None = None) -> bool:
+    if not isinstance(dsl, dict):
+        return False
+    artifact = dsl.get("artifact")
+    if isinstance(artifact, dict) and artifact:
+        return True
+    rules = dsl.get("rules")
+    if isinstance(rules, list) and any(_rule_emits_artifact(rule) for rule in rules if isinstance(rule, dict)):
+        return True
+    config = skill_config or {}
+    contract = config.get("artifact_contract") if isinstance(config, dict) else None
+    return isinstance(contract, dict) and contract.get("emits_artifact") is True
+
+
+def _artifact_reasoning_schema(review_type: str, dsl: dict[str, Any], skill_config: dict[str, Any]) -> dict[str, Any]:
+    artifact = dsl.get("artifact") if isinstance(dsl, dict) else None
+    artifact = artifact if isinstance(artifact, dict) else {}
+    contract = skill_config.get("artifact_contract") if isinstance(skill_config, dict) else None
+    contract = contract if isinstance(contract, dict) else {}
+    artifact_kind = str(
+        artifact.get("artifact_kind")
+        or contract.get("artifact_kind")
+        or "review_artifact"
+    )
+    unit_type = "education" if artifact_kind == "pharma_education_card" else "summary"
+    title = str(
+        artifact.get("title")
+        or contract.get("title")
+        or ("用药教育卡" if unit_type == "education" else "平台文档输出")
+    )
+    section_titles = [
+        str(item.get("title") or item.get("section_id") or "").strip()
+        for item in (artifact.get("sections") or [])
+        if isinstance(item, dict) and str(item.get("title") or item.get("section_id") or "").strip()
+    ]
+    section_hint = "、".join(section_titles[:6])
+    task_template = f"生成{title}。"
+    if section_hint:
+        task_template += f"建议覆盖：{section_hint}。"
+    return {
+        "source": "artifact_contract_synthesized",
+        "execution_mode": "platform_document_output",
+        "reasoning_units": [
+            {
+                "unit_id": f"{review_type}_artifact_output",
+                "unit_name": title,
+                "unit_type": unit_type,
+                "task_template": task_template,
+                "completion_policy": {
+                    "allow_insufficient_info": True,
+                    "missing_evidence_action": "block",
+                    "all_checkpoints_required": False,
+                    "min_output_sections": 0 if unit_type == "education" else 1,
+                },
+                "output_contract": {
+                    "artifact_kind": artifact_kind,
+                    "template_id": artifact.get("template_id") or contract.get("template_id"),
+                    "sections": artifact.get("sections") or [],
+                },
+            }
+        ],
+    }
+
+
 def _normalize_selected_skill_ids(state: GraphState) -> list[str]:
     runtime_options = state.get("runtime_options", {}) or {}
     raw = runtime_options.get("selected_skill_ids", [])
@@ -308,11 +380,65 @@ def _normalize_selected_skill_ids(state: GraphState) -> list[str]:
     return selected
 
 
+def _selected_skill_version_by_id(state: GraphState) -> dict[str, str]:
+    selected = state.get("selected_skills")
+    if not isinstance(selected, list):
+        return {}
+    versions: dict[str, str] = {}
+    for item in selected:
+        if not isinstance(item, dict):
+            continue
+        skill_id = str(item.get("skill_id") or "").strip()
+        version_id = str(item.get("skill_version_id") or "").strip()
+        if skill_id and version_id:
+            versions[skill_id] = version_id
+    return versions
+
+
 def _find_selected_published_skill(
-    conn, review_type: str, selected_skill_ids: list[str]
+    conn,
+    review_type: str,
+    selected_skill_ids: list[str],
+    selected_skill_version_by_id: dict[str, str] | None = None,
 ) -> dict | None:
     if not selected_skill_ids:
         return None
+    selected_skill_version_by_id = selected_skill_version_by_id or {}
+    pinned_skill_ids = [
+        skill_id
+        for skill_id in selected_skill_ids
+        if str(selected_skill_version_by_id.get(skill_id) or "").strip()
+    ]
+    if pinned_skill_ids:
+        pinned_skill_id = pinned_skill_ids[0]
+        pinned_version_id = str(selected_skill_version_by_id[pinned_skill_id]).strip()
+        return fetch_one(
+            conn,
+            """
+            SELECT s.skill_id, s.skill_code, s.execution_profile,
+                   s.skill_scope, s.capability_type,
+                   sv.skill_version_id, sv.version_label,
+                   sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
+                   sv.section_schema_json, sv.facts_contract_json,
+                   sv.report_template_json, sv.authoring_meta_json,
+                   sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+                   sv.clinical_intent, sv.logic_notes,
+                   COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
+            FROM skill_versions sv
+            JOIN skills s ON s.skill_id = sv.skill_id
+            LEFT JOIN (
+              SELECT skill_id, COUNT(1) AS bound_doc_count
+              FROM skill_kb_bindings
+              WHERE enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')
+              GROUP BY skill_id
+            ) kb ON kb.skill_id = s.skill_id
+            WHERE s.applicable_review_type = %s
+              AND s.skill_id = %s
+              AND sv.skill_version_id = %s
+            LIMIT 1
+            """,
+            (review_type, pinned_skill_id, pinned_version_id),
+        )
     placeholders = ",".join("%s" for _ in selected_skill_ids)
     return fetch_one(
         conn,
@@ -403,6 +529,7 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
 
 def load_skill_version(state: GraphState, conn) -> GraphState:
     versions: list[str] = []
+    version_bundle: list[dict[str, Any]] = []
     skill_ids: list[str] = []
     skill_dsl_bundle: dict[str, dict] = {}
     skill_meta_bundle: dict[str, dict] = {}
@@ -418,6 +545,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
     resolved_data_sources: list[dict[str, Any]] = []
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]] = {}
     selected_skill_ids = _normalize_selected_skill_ids(state)
+    selected_skill_version_by_id = _selected_skill_version_by_id(state)
     case_basic = {
         "case_id": str(state.get("case_id") or ""),
         "case_version": int(state.get("case_version") or 1),
@@ -425,7 +553,12 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
     for review_type in state.get("review_types", []):
         row_source = "auto"
-        row = _find_selected_published_skill(conn, review_type, selected_skill_ids)
+        row = _find_selected_published_skill(
+            conn,
+            review_type,
+            selected_skill_ids,
+            selected_skill_version_by_id,
+        )
         if row:
             row_source = "selected"
         if not row:
@@ -444,11 +577,22 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
         skill_ids.append(str(row["skill_id"]))
         versions.append(str(row["version_label"]))
+        version_bundle.append(
+            {
+                "review_type": review_type,
+                "skill_id": str(row.get("skill_id") or ""),
+                "skill_version_id": str(row.get("skill_version_id") or ""),
+                "version_label": str(row.get("version_label") or ""),
+                "capability_type": str(row.get("capability_type") or "") or None,
+                "row_source": row_source,
+            }
+        )
         dsl = loads_json(row.get("compiled_dsl_json"), {}) if row.get("compiled_dsl_json") else {}
         # Normalize rules with group defaults and overrides
         if isinstance(dsl.get("rules"), list):
             dsl["rules"] = normalize_rules(dsl["rules"])
         actionable_rule_count = sum(1 for rule in (dsl.get("rules") or []) if rule.get("emits_finding") is not False)
+        artifact_rule_count = sum(1 for rule in (dsl.get("rules") or []) if _rule_emits_artifact(rule))
         runtime_context = resolve_clinical_runtime_context(
             review_type=review_type,
             capability_type=str(row.get("capability_type") or ""),
@@ -485,6 +629,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "bound_doc_count": int(row.get("bound_doc_count") or 0),
             "row_source": row_source,
             "actionable_rule_count": actionable_rule_count,
+            "artifact_rule_count": artifact_rule_count,
             "skill_scope": str(row.get("skill_scope") or ""),
             "capability_type": str(row.get("capability_type") or "") or None,
         }
@@ -499,12 +644,13 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             case_id=case_basic["case_id"],
             case_version=case_basic["case_version"],
         )
-        skill_config_bundle[review_type] = resource_bundle.get("skill_config") or {}
+        skill_config = resource_bundle.get("skill_config") or {}
+        skill_config_bundle[review_type] = skill_config
         skill_meta_bundle[review_type]["required_case_views"] = (
-            resource_bundle.get("skill_config") or {}
+            skill_config
         ).get("required_case_views", [])
         skill_meta_bundle[review_type]["required_assets"] = (
-            resource_bundle.get("skill_config") or {}
+            skill_config
         ).get("required_assets", [])
 
         if resource_bundle.get("errors"):
@@ -546,6 +692,17 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
             skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
             skill_meta_bundle[review_type]["runtime_bundle_source"] = str(runtime_context.get("source") or "")
+        elif _skill_emits_artifact(dsl, skill_config):
+            skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
+            skill_meta_bundle[review_type]["reasoning_schema"] = _artifact_reasoning_schema(
+                review_type,
+                dsl,
+                skill_config,
+            )
+            skill_meta_bundle[review_type]["emits_artifact"] = True
+            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["runtime_bundle_source"] = "artifact_contract"
         elif actionable_rule_count > 0:
             skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
         else:
@@ -608,6 +765,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         domain_profile_bundle[review_type] = dp.to_dict()
 
     state["skill_versions_used"] = versions
+    state["skill_version_bundle"] = version_bundle
     state["skill_ids_used"] = skill_ids
     state["case_basic"] = case_basic
     state["skill_dsl_bundle"] = skill_dsl_bundle

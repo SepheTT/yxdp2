@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import copy
-from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_one
@@ -28,7 +27,7 @@ def _display_name(file_item: dict[str, Any]) -> str:
             return value
     stored_path = _clean(file_item.get("stored_path"))
     if stored_path:
-        return Path(stored_path).name
+        return stored_path.rstrip("/").rsplit("/", 1)[-1]
     return ""
 
 
@@ -196,6 +195,8 @@ def _chart_document_payloads(
                     "page_spans": [{"page": page_no} for page_no in pages],
                     "text_hash": text_hash,
                     "section_ids": _section_ids(section_file),
+                    "section_text": text,
+                    "section_type": _clean(section_file.get("section_type")) or None,
                     "classifier_input": classifier_input,
                     "subtype": subtype,
                 }
@@ -301,17 +302,59 @@ def _upsert_document_subtype_audit(conn: Any, payload: dict[str, Any]) -> str:
     return str((row or {}).get("subtype_audit_id") or subtype_audit_id)
 
 
+def _upsert_chart_section(conn: Any, payload: dict[str, Any]) -> str | None:
+    section_ids = [str(item or "").strip() for item in payload.get("section_ids") or [] if str(item or "").strip()]
+    chart_document_id = _clean(payload.get("chart_document_id"))
+    if not chart_document_id:
+        return None
+    primary_section_id = section_ids[0] if section_ids else f"{chart_document_id}#0"
+    try:
+        section_order = int(str(primary_section_id).rsplit("#", 1)[-1])
+    except (TypeError, ValueError):
+        section_order = 0
+    chart_section_id = _stable_id("csec", chart_document_id, primary_section_id)
+    row = fetch_one(
+        conn,
+        """
+        INSERT INTO chart_section(
+          chart_section_id, chart_document_id, section_order, section_title,
+          section_type, page_spans, section_text
+        ) VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s)
+        ON CONFLICT (chart_section_id) DO UPDATE SET
+          chart_document_id = EXCLUDED.chart_document_id,
+          section_order = EXCLUDED.section_order,
+          section_title = EXCLUDED.section_title,
+          section_type = EXCLUDED.section_type,
+          page_spans = EXCLUDED.page_spans,
+          section_text = EXCLUDED.section_text
+        RETURNING chart_section_id
+        """,
+        (
+            chart_section_id,
+            chart_document_id,
+            section_order,
+            _clean(payload.get("normalized_title")),
+            _clean(payload.get("section_type")) or None,
+            json.dumps(payload.get("page_spans") or [], ensure_ascii=False),
+            payload.get("section_text"),
+        ),
+    )
+    return str((row or {}).get("chart_section_id") or chart_section_id)
+
+
 def _build_context(documents: list[dict[str, Any]]) -> dict[str, Any]:
     by_finding_id: dict[str, str] = {}
     by_section_id: dict[str, str] = {}
     by_chart_document_id: dict[str, str] = {}
     by_source_file_candidates: dict[str, set[str]] = {}
     chart_document_id_by_section_id: dict[str, str] = {}
+    chart_section_id_by_section_id: dict[str, str] = {}
     source_file_id_by_section_id: dict[str, str] = {}
 
     for document in documents:
         subtype = _clean((document.get("subtype") or {}).get("final_subtype"))
         chart_document_id = _clean(document.get("chart_document_id"))
+        chart_section_id = _clean(document.get("chart_section_id"))
         source_file_id = _clean(document.get("source_file_id"))
         if chart_document_id and subtype:
             by_chart_document_id[chart_document_id] = subtype
@@ -325,6 +368,8 @@ def _build_context(documents: list[dict[str, Any]]) -> dict[str, Any]:
                 by_section_id[section_id_text] = subtype
             if chart_document_id:
                 chart_document_id_by_section_id[section_id_text] = chart_document_id
+            if chart_section_id:
+                chart_section_id_by_section_id[section_id_text] = chart_section_id
             if source_file_id:
                 source_file_id_by_section_id[section_id_text] = source_file_id
 
@@ -339,6 +384,7 @@ def _build_context(documents: list[dict[str, Any]]) -> dict[str, Any]:
         "document_subtype_by_chart_document_id": by_chart_document_id,
         "document_subtype_by_source_file_id": by_source_file_id,
         "chart_document_id_by_section_id": chart_document_id_by_section_id,
+        "chart_section_id_by_section_id": chart_section_id_by_section_id,
         "source_file_id_by_section_id": source_file_id_by_section_id,
     }
 
@@ -382,6 +428,9 @@ def populate_chart_assets(conn: Any, state: GraphState) -> GraphState:
         document["source_file_id"] = actual_source_file_id
         persisted_chart_document_id = _upsert_chart_document(conn, document)
         document["chart_document_id"] = persisted_chart_document_id
+        persisted_chart_section_id = _upsert_chart_section(conn, document)
+        if persisted_chart_section_id:
+            document["chart_section_id"] = persisted_chart_section_id
         _upsert_document_subtype_audit(conn, document)
         persisted_documents.append(document)
 

@@ -41,7 +41,13 @@ class TestQcRunClaimLifecycle(unittest.TestCase):
             result = asyncio.run(create_skill_run(mock_conn, self._payload(), user_id="u1", is_admin=False))
 
         self.assertEqual(result["run_id"], "run-1")
-        mock_overlay.assert_called_once_with(mock_conn, review_run_id="run-1", run_type="full")
+        mock_overlay.assert_called_once_with(
+            mock_conn,
+            review_run_id="run-1",
+            run_type="full",
+            skill_id="sk-1",
+            capability_type="chart_qc",
+        )
         mock_manifest.assert_called_once()
 
     def test_non_chart_qc_skill_does_not_write_overlay(self):

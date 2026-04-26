@@ -14,16 +14,23 @@ FRONTEND_HOST="${CASE_PLATFORM_FRONTEND_HOST:-127.0.0.1}"
 PLAYWRIGHT_GREP="${CASE_PLATFORM_PLAYWRIGHT_GREP:-case platform sample skills acceptance}"
 BACKEND_LOG="${CASE_PLATFORM_BACKEND_LOG:-/tmp/case-platform-v15-backend.log}"
 FRONTEND_LOG="${CASE_PLATFORM_FRONTEND_LOG:-/tmp/case-platform-v15-frontend.log}"
+WORKER_LOG="${CASE_PLATFORM_WORKER_LOG:-/tmp/case-platform-v15-worker.log}"
 PYTHON_BIN="${CASE_PLATFORM_PYTHON_BIN:-}"
+ARQ_BIN="${CASE_PLATFORM_ARQ_BIN:-}"
 NEXT_BIN="${CASE_PLATFORM_NEXT_BIN:-$ROOT_DIR/frontend/node_modules/.bin/next}"
 
 backend_pid=""
 frontend_pid=""
+worker_pid=""
 
 cleanup() {
   if [[ -n "${frontend_pid}" ]] && kill -0 "${frontend_pid}" 2>/dev/null; then
     kill "${frontend_pid}" 2>/dev/null || true
     wait "${frontend_pid}" 2>/dev/null || true
+  fi
+  if [[ -n "${worker_pid}" ]] && kill -0 "${worker_pid}" 2>/dev/null; then
+    kill "${worker_pid}" 2>/dev/null || true
+    wait "${worker_pid}" 2>/dev/null || true
   fi
   if [[ -n "${backend_pid}" ]] && kill -0 "${backend_pid}" 2>/dev/null; then
     kill "${backend_pid}" 2>/dev/null || true
@@ -46,6 +53,22 @@ pick_python_bin() {
     return
   fi
   echo "python"
+}
+
+pick_arq_bin() {
+  if [[ -n "${ARQ_BIN}" ]]; then
+    echo "${ARQ_BIN}"
+    return
+  fi
+  if [[ -x "${ROOT_DIR}/backend/.venv/bin/arq" ]]; then
+    echo "${ROOT_DIR}/backend/.venv/bin/arq"
+    return
+  fi
+  if command -v arq >/dev/null 2>&1; then
+    command -v arq
+    return
+  fi
+  echo ""
 }
 
 require_file() {
@@ -85,9 +108,14 @@ wait_for_http() {
 }
 
 PYTHON_CMD="$(pick_python_bin)"
+ARQ_CMD="$(pick_arq_bin)"
 
 require_file "${NEXT_BIN}" "Next.js binary"
 require_file "${ROOT_DIR}/frontend/package.json" "frontend package.json"
+if [[ -z "${ARQ_CMD}" ]]; then
+  echo "FAIL: missing arq executable. Install backend dependencies or set CASE_PLATFORM_ARQ_BIN." >&2
+  exit 1
+fi
 require_port_free "${BACKEND_HOST}" "${BACKEND_PORT}" "backend"
 require_port_free "${FRONTEND_HOST}" "${FRONTEND_PORT}" "frontend"
 
@@ -97,11 +125,13 @@ echo "frontend: http://${FRONTEND_HOST}:${FRONTEND_PORT}"
 echo "grep:     ${PLAYWRIGHT_GREP}"
 echo "logs:"
 echo "  backend  -> ${BACKEND_LOG}"
+echo "  worker   -> ${WORKER_LOG}"
 echo "  frontend -> ${FRONTEND_LOG}"
 
 cd "${ROOT_DIR}"
 AUTH_DEBUG_MODE=true \
 FEATURE_GENERAL_ENGINE=true \
+PDF_ENGINE_ROUTER_ENABLED=false \
 "${PYTHON_CMD}" -m uvicorn app.main:app \
   --host "${BACKEND_HOST}" \
   --port "${BACKEND_PORT}" \
@@ -109,6 +139,20 @@ FEATURE_GENERAL_ENGINE=true \
 backend_pid="$!"
 
 wait_for_http "http://${BACKEND_HOST}:${BACKEND_PORT}/health" "backend"
+
+cd "${ROOT_DIR}/backend"
+AUTH_DEBUG_MODE=true \
+FEATURE_GENERAL_ENGINE=true \
+PDF_ENGINE_ROUTER_ENABLED=false \
+"${ARQ_CMD}" app.worker.WorkerSettings >"${WORKER_LOG}" 2>&1 &
+worker_pid="$!"
+
+sleep 2
+if ! kill -0 "${worker_pid}" 2>/dev/null; then
+  echo "FAIL: review worker exited during startup. Log follows:" >&2
+  sed -n '1,200p' "${WORKER_LOG}" >&2 || true
+  exit 1
+fi
 
 cd "${ROOT_DIR}/frontend"
 NEXT_PUBLIC_API_BASE_URL=/api/v1 \
