@@ -1,0 +1,34 @@
+# auto-merged from medical_dict by scripts/apply_medical_dictionary.py
+# source: scripts/output/medical_dict/linearrag_resources/body_part.txt
+# kind: body_part
+# last updated: 2026-04-26T10:42:59.192211+00:00
+# total terms: 28
+上肢
+下肢
+乳腺
+全身
+关节
+内分泌系统
+前列腺
+口腔
+呼吸系统
+咽喉
+四肢
+头部
+子宫
+心脏
+心血管系统
+泌尿系统
+消化系统
+生殖系统
+皮肤
+神经系统
+肌肉
+背部
+胸部
+腰部
+腹部
+膀胱
+颈部
+骨骼
+# end auto-merged from medical_dict
