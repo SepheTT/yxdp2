@@ -245,7 +245,7 @@ test.describe("case platform sample skills acceptance", () => {
     expect(detail.runner_scope).toBe("general");
     expect(detail.status).toBe("success");
 
-    await expect(page.getByTestId("skill-run-status-badge")).toHaveText("success", { timeout: 15_000 });
+    await expect(page.getByTestId("skill-run-status-badge")).toHaveText(/^(success|成功)$/, { timeout: 15_000 });
     await expect(page.getByTestId("skill-run-status-card")).toContainText(/神经内科|护士站|021-10086|\[mock\]/);
   });
 
