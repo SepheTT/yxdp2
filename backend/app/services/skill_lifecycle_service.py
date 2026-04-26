@@ -219,34 +219,50 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
 # ─── Guarded Delete ──────────────────────────────────────────────
 
 
-def guarded_delete_skill(conn: Any, skill_id: str) -> dict:
-    """Delete a skill only if it has no dependencies. Returns impact on failure."""
+def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> dict:
+    """Delete a skill. By default refuses if any dependency exists.
+    With force=True (admin-only at the API layer) it pre-cleans every
+    NO-ACTION FK ref so the underlying delete_skill can proceed."""
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise ValueError("skill not found")
 
     impact = compute_lifecycle_impact(conn, skill_id)
-    can_delete, block_reasons = _can_delete(skill.get("status", "draft"), impact)
 
-    if not can_delete:
-        return {
-            "deleted": False,
-            "error": "SKILL_DELETE_BLOCKED",
-            "delete_block_reasons": block_reasons,
-            "impact": impact,
-        }
+    if not force:
+        can_delete, block_reasons = _can_delete(skill.get("status", "draft"), impact)
 
-    # Defensive check: scheduled_tasks
-    task_count = fetch_one(
-        conn,
-        "SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE skill_id = %s",
-        (skill_id,),
-    )
-    if (task_count or {}).get("cnt", 0) > 0:
-        raise RuntimeError(f"defensive check failed: scheduled_tasks still exist for skill {skill_id}")
+        if not can_delete:
+            return {
+                "deleted": False,
+                "error": "SKILL_DELETE_BLOCKED",
+                "delete_block_reasons": block_reasons,
+                "impact": impact,
+            }
+
+        # Defensive check: scheduled_tasks (only in non-force; force handles below)
+        task_count = fetch_one(
+            conn,
+            "SELECT COUNT(*) AS cnt FROM scheduled_tasks WHERE skill_id = %s",
+            (skill_id,),
+        )
+        if (task_count or {}).get("cnt", 0) > 0:
+            raise RuntimeError(f"defensive check failed: scheduled_tasks still exist for skill {skill_id}")
+    else:
+        # Force mode: clean every FK ref to skills.skill_id that delete_skill
+        # doesn't already cover (PostgreSQL FKs are all ON DELETE NO ACTION).
+        # chat_sessions.pinned_skill_id → NULL (preserve session, just unpin)
+        execute(conn, "UPDATE chat_sessions SET pinned_skill_id = NULL WHERE pinned_skill_id = %s", (skill_id,))
+        # Drop dependent rows
+        execute(conn, "DELETE FROM scheduled_tasks WHERE skill_id = %s", (skill_id,))
+        execute(conn, "DELETE FROM qc_run WHERE skill_id = %s", (skill_id,))
+        execute(conn, "DELETE FROM data_table_query_log WHERE skill_id = %s", (skill_id,))
+        execute(conn, "DELETE FROM skill_publish_approval_tokens WHERE skill_id = %s", (skill_id,))
+        # NULL out (don't delete) skill_packages.materialized_skill_id
+        execute(conn, "UPDATE skill_packages SET materialized_skill_id = NULL WHERE materialized_skill_id = %s", (skill_id,))
 
     from app.services.skill_service import delete_skill
     delete_skill(conn, skill_id)
     conn.commit()
 
-    return {"deleted": True}
+    return {"deleted": True, "force": force, "impact": impact if force else None}
