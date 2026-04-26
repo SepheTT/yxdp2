@@ -84,6 +84,53 @@ def fetch_case_skill_runs(
     )
 
 
+def deactivate_orphan_case_skill_runs(
+    conn: Any,
+    review_run_id: str,
+    selected_skills: list[dict[str, Any]],
+) -> list[str]:
+    """Mark active case_skill_runs whose skill_id is not in selected_skills as inactive.
+
+    Today selected_skills is per-review immutable, so this guard is normally a
+    no-op. It exists so a future selected-skills editing interface, or a manual
+    DB tweak, cannot leave stale active rows pointing at skills that have been
+    removed from the review.
+    """
+    selected = _validate_selected_skills(selected_skills)
+    selected_ids = sorted({item["skill_id"] for item in selected})
+    if not selected_ids:
+        return []
+    placeholders = ",".join(["%s"] * len(selected_ids))
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT case_skill_run_id
+          FROM case_skill_run
+         WHERE review_run_id = %s
+           AND is_active = TRUE
+           AND skill_id IS NOT NULL
+           AND skill_id NOT IN ({placeholders})
+        """,
+        (review_run_id, *selected_ids),
+    )
+    if not rows:
+        return []
+    orphan_ids = [str(row.get("case_skill_run_id") or "") for row in rows if row.get("case_skill_run_id")]
+    execute(
+        conn,
+        f"""
+        UPDATE qc_run
+           SET is_active = FALSE
+         WHERE review_run_id = %s
+           AND is_active = TRUE
+           AND skill_id IS NOT NULL
+           AND skill_id NOT IN ({placeholders})
+        """,
+        (review_run_id, *selected_ids),
+    )
+    return orphan_ids
+
+
 def ensure_initial_case_skill_runs(
     conn: Any,
     review_run_id: str,
@@ -93,6 +140,7 @@ def ensure_initial_case_skill_runs(
 ) -> list[dict[str, Any]]:
     """Create attempt_no=1 rows once; on retry/re-entry, return existing rows."""
     selected = _validate_selected_skills(selected_skills)
+    deactivate_orphan_case_skill_runs(conn, review_run_id, selected)
     existing = fetch_case_skill_runs(conn, review_run_id, is_active=True)
     existing_by_skill_id = {
         str(row.get("skill_id") or ""): row

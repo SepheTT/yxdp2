@@ -48,6 +48,7 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
             }
         ]
         with patch.object(orchestrator, "fetch_case_skill_runs", side_effect=[existing, existing]) as mock_fetch, \
+             patch.object(orchestrator, "fetch_all", return_value=[]), \
              patch.object(orchestrator, "execute") as mock_execute:
             rows = orchestrator.ensure_initial_case_skill_runs(
                 object(),
@@ -90,6 +91,7 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
             {"skill_id": "pharma", "capability_type": "pharma_analysis", "sequence_no": 1},
         ]
         with patch.object(orchestrator, "fetch_case_skill_runs", side_effect=[existing, final_rows]), \
+             patch.object(orchestrator, "fetch_all", return_value=[]), \
              patch.object(orchestrator, "execute") as mock_execute:
             rows = orchestrator.ensure_initial_case_skill_runs(object(), "rr", selected, catalog_hash="hash-1")
 
@@ -151,6 +153,78 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
         self.assertIn("INSERT INTO qc_run", mock_execute.call_args_list[0].args[1])
         self.assertIn("superseded_by", mock_execute.call_args_list[1].args[1])
         self.assertIn("is_active = TRUE", mock_execute.call_args_list[2].args[1])
+
+    def test_deactivate_orphan_case_skill_runs_marks_unselected_inactive(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        orphan_rows = [{"case_skill_run_id": "rr::orphan::attempt-1"}]
+        with patch.object(orchestrator, "fetch_all", return_value=orphan_rows) as mock_fetch_all, \
+             patch.object(orchestrator, "execute") as mock_execute:
+            ids = orchestrator.deactivate_orphan_case_skill_runs(
+                object(),
+                "rr",
+                [
+                    {"skill_id": "chart", "capability_type": "chart_qc", "sequence_no": 0},
+                    {"skill_id": "pharma", "capability_type": "pharma_analysis", "sequence_no": 1},
+                ],
+            )
+
+        self.assertEqual(ids, ["rr::orphan::attempt-1"])
+        select_call = mock_fetch_all.call_args
+        self.assertIn("SELECT", select_call.args[1])
+        self.assertIn("is_active = TRUE", select_call.args[1])
+        self.assertIn("skill_id NOT IN", select_call.args[1])
+        # selected_ids passed in sorted order (chart, pharma)
+        self.assertEqual(select_call.args[2], ("rr", "chart", "pharma"))
+
+        update_call = mock_execute.call_args
+        self.assertIn("UPDATE qc_run", update_call.args[1])
+        self.assertIn("SET is_active = FALSE", update_call.args[1])
+        self.assertIn("skill_id NOT IN", update_call.args[1])
+        self.assertEqual(update_call.args[2], ("rr", "chart", "pharma"))
+
+    def test_deactivate_orphan_case_skill_runs_noop_when_no_orphans(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        with patch.object(orchestrator, "fetch_all", return_value=[]) as mock_fetch_all, \
+             patch.object(orchestrator, "execute") as mock_execute:
+            ids = orchestrator.deactivate_orphan_case_skill_runs(
+                object(),
+                "rr",
+                [{"skill_id": "chart", "capability_type": "chart_qc", "sequence_no": 0}],
+            )
+
+        self.assertEqual(ids, [])
+        mock_fetch_all.assert_called_once()
+        mock_execute.assert_not_called()
+
+    def test_ensure_initial_case_skill_runs_invokes_orphan_guard(self) -> None:
+        from app.skill_runtime import orchestrator
+
+        existing = [
+            {
+                "case_skill_run_id": "csr-chart",
+                "skill_id": "chart",
+                "capability_type": "chart_qc",
+                "sequence_no": 0,
+                "attempt_no": 1,
+                "status": "pending",
+                "is_active": True,
+            }
+        ]
+        selected = [{"skill_id": "chart", "capability_type": "chart_qc", "sequence_no": 0}]
+        with patch.object(orchestrator, "deactivate_orphan_case_skill_runs") as mock_guard, \
+             patch.object(orchestrator, "fetch_case_skill_runs", side_effect=[existing, existing]), \
+             patch.object(orchestrator, "execute"):
+            orchestrator.ensure_initial_case_skill_runs(object(), "rr", selected)
+
+        mock_guard.assert_called_once()
+        # First positional arg is conn, second is review_run_id, third is normalized selected
+        self.assertEqual(mock_guard.call_args.args[1], "rr")
+        self.assertEqual(
+            [s["skill_id"] for s in mock_guard.call_args.args[2]],
+            ["chart"],
+        )
 
 
 if __name__ == "__main__":
