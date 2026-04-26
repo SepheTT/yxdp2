@@ -95,6 +95,10 @@ def deactivate_orphan_case_skill_runs(
     no-op. It exists so a future selected-skills editing interface, or a manual
     DB tweak, cannot leave stale active rows pointing at skills that have been
     removed from the review.
+
+    Active rows with NULL skill_id are also deactivated: they cannot match any
+    selected skill, and leaving them active would let the worker iterate over a
+    blank-skill row and misattribute findings/artifacts.
     """
     selected = _validate_selected_skills(selected_skills)
     selected_ids = sorted({item["skill_id"] for item in selected})
@@ -108,8 +112,7 @@ def deactivate_orphan_case_skill_runs(
           FROM case_skill_run
          WHERE review_run_id = %s
            AND is_active = TRUE
-           AND skill_id IS NOT NULL
-           AND skill_id NOT IN ({placeholders})
+           AND (skill_id IS NULL OR skill_id NOT IN ({placeholders}))
         """,
         (review_run_id, *selected_ids),
     )
@@ -123,8 +126,7 @@ def deactivate_orphan_case_skill_runs(
            SET is_active = FALSE
          WHERE review_run_id = %s
            AND is_active = TRUE
-           AND skill_id IS NOT NULL
-           AND skill_id NOT IN ({placeholders})
+           AND (skill_id IS NULL OR skill_id NOT IN ({placeholders}))
         """,
         (review_run_id, *selected_ids),
     )

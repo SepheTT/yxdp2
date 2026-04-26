@@ -213,6 +213,12 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
     skill_version has been edited or unpublished. Stored in
     general_runs.skill_version_snapshot_json. Distinct from the smaller
     skill_snapshot_json which only captures identity for trace formatting.
+
+    Only fields that are safe to surface to any reader of the run detail are
+    captured; skill-internal config (agent_policy_json, tool_runtime_json,
+    compiled_dsl_json, etc. — see skill_access_policy.HIDDEN_SKILL_FIELDS) is
+    deliberately excluded. Owners who need those can resolve the live row via
+    skill_version_id.
     """
     snapshot = {
         "skill_id": version.get("skill_id"),
@@ -222,8 +228,6 @@ def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
         "runtime_adapter": version.get("runtime_adapter"),
         "execution_protocol": version.get("execution_protocol"),
         "clinical_intent": version.get("clinical_intent"),
-        "agent_policy_json": version.get("agent_policy_json"),
-        "tool_runtime_json": version.get("tool_runtime_json"),
         "published_at": version.get("published_at"),
     }
     return {key: value for key, value in snapshot.items() if value is not None}

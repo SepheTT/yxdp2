@@ -173,6 +173,9 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
         select_call = mock_fetch_all.call_args
         self.assertIn("SELECT", select_call.args[1])
         self.assertIn("is_active = TRUE", select_call.args[1])
+        # NULL skill_id rows must be caught too — leaving them active would let the
+        # worker iterate a blank-skill row and misattribute findings/artifacts.
+        self.assertIn("skill_id IS NULL", select_call.args[1])
         self.assertIn("skill_id NOT IN", select_call.args[1])
         # selected_ids passed in sorted order (chart, pharma)
         self.assertEqual(select_call.args[2], ("rr", "chart", "pharma"))
@@ -180,6 +183,7 @@ class SkillRuntimeOrchestratorTests(unittest.TestCase):
         update_call = mock_execute.call_args
         self.assertIn("UPDATE qc_run", update_call.args[1])
         self.assertIn("SET is_active = FALSE", update_call.args[1])
+        self.assertIn("skill_id IS NULL", update_call.args[1])
         self.assertIn("skill_id NOT IN", update_call.args[1])
         self.assertEqual(update_call.args[2], ("rr", "chart", "pharma"))
 

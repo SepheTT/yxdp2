@@ -610,7 +610,10 @@ async def stream_skill_run(
                             safe_mode=safe_mode,
                             runtime_file_ids=runtime_file_ids,
                             run_id_override=run_id,
-                            options_override={"_source": source},
+                            # Pass the full payload so run_skill_sync's UPSERT does
+                            # not overwrite inputs_json's kb_scope / data_source_scope
+                            # / runtime options that were captured at INSERT time.
+                            options_override=dict(options_payload),
                         )
 
                 result = await asyncio.to_thread(

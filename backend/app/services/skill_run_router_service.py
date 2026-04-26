@@ -913,6 +913,16 @@ def list_skill_runs(
 
 
 def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, Any] | None) -> dict[str, Any]:
+    analysis_result: dict[str, Any] = {
+        "output": detail.get("output"),
+        "artifacts": detail.get("artifacts", []),
+        "warnings": detail.get("warnings", []),
+    }
+    if detail.get("output_object") is not None:
+        analysis_result["output_object"] = detail.get("output_object")
+    if detail.get("output_file") is not None:
+        analysis_result["output_file"] = detail.get("output_file")
+
     return {
         "run_id": detail["run_id"],
         "runner_scope": "general",
@@ -922,11 +932,9 @@ def _normalize_general_run_detail(detail: dict[str, Any], skill_meta: dict[str, 
         "capability_type": (skill_meta or {}).get("capability_type"),
         "result_schema_version": None,
         "case_snapshot_version": None,
-        "analysis_result": {
-            "output": detail.get("output"),
-            "artifacts": detail.get("artifacts", []),
-            "warnings": detail.get("warnings", []),
-        },
+        "analysis_result": analysis_result,
+        "skill_version_snapshot": detail.get("skill_version_snapshot"),
+        "inputs": detail.get("inputs"),
         "derived_views": None,
         "derived_views_status": "skipped",
         "error": detail.get("error"),

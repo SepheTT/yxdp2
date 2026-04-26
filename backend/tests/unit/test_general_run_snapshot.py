@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
 class BuildSkillVersionSnapshotTests(unittest.TestCase):
-    def test_keeps_known_fields_drops_none(self) -> None:
+    def test_keeps_safe_fields_drops_none(self) -> None:
         from app.services.general_task_service import build_skill_version_snapshot
 
         snap = build_skill_version_snapshot(
@@ -22,8 +22,6 @@ class BuildSkillVersionSnapshotTests(unittest.TestCase):
                 "runtime_adapter": "tool_runtime_v1",
                 "execution_protocol": "tool_call",
                 "clinical_intent": None,
-                "agent_policy_json": "{\"max_steps\":60}",
-                "tool_runtime_json": None,
                 "published_at": "2026-04-26T00:00:00Z",
                 "extra_unknown_field": "should be dropped",
             }
@@ -34,10 +32,41 @@ class BuildSkillVersionSnapshotTests(unittest.TestCase):
         self.assertEqual(snap["version_label"], "v0.0.1")
         self.assertEqual(snap["runtime_mode"], "deep_agent")
         self.assertEqual(snap["execution_protocol"], "tool_call")
-        self.assertEqual(snap["agent_policy_json"], "{\"max_steps\":60}")
         self.assertNotIn("clinical_intent", snap)
-        self.assertNotIn("tool_runtime_json", snap)
         self.assertNotIn("extra_unknown_field", snap)
+
+    def test_excludes_hidden_skill_fields(self) -> None:
+        """agent_policy_json / tool_runtime_json must not leak into the run detail snapshot.
+
+        skill_access_policy.HIDDEN_SKILL_FIELDS hides agent_policy_json from non-owner
+        readers; the snapshot is exposed to anyone who can read the run, so it must
+        not carry those fields even though they exist on the version row.
+        """
+        from app.services.general_task_service import build_skill_version_snapshot
+        from app.services.skill_access_policy import HIDDEN_SKILL_FIELDS
+
+        snap = build_skill_version_snapshot(
+            {
+                "skill_id": "sk-1",
+                "skill_version_id": "sv-1",
+                "agent_policy_json": "{\"max_steps\":60,\"sandbox_image\":\"private\"}",
+                "tool_runtime_json": "{\"allowed_tools\":[\"shell\"]}",
+                "compiled_dsl_json": "{\"rules\":[]}",
+                "rule_templates_json": "[]",
+                "input_schema_json": "{}",
+                "output_schema_json": "{}",
+                "skill_md_path": "/private/path.md",
+                "skill_md_file_id": "fid-internal",
+                "bundle_root_path": "/private/bundle",
+                "logic_notes": "internal note",
+                "contraindication_notes": "internal note",
+                "validation_messages_json": "[]",
+                "risk_mapping_rules_json": "[]",
+            }
+        )
+
+        for field in HIDDEN_SKILL_FIELDS:
+            self.assertNotIn(field, snap, f"{field} must not be present in run detail snapshot")
 
 
 class BuildInputsSnapshotTests(unittest.TestCase):
@@ -164,6 +193,62 @@ class GetGeneralTaskExposesSnapshotFieldsTests(unittest.TestCase):
         self.assertEqual(result["output_file"]["file_id"], "f-1")
         self.assertEqual(result["output_file"]["name"], "report.pdf")
         self.assertEqual(result["output_file"]["size_bytes"], 4096)
+
+
+class UnifiedRouterForwardsNewFieldsTests(unittest.TestCase):
+    """The /skill-runs/{id} unified path must surface the snapshot fields, not just output."""
+
+    def _detail(self, **overrides):
+        base = {
+            "run_id": "run-1",
+            "skill_id": "sk-1",
+            "status": "success",
+            "engine_profile": "general_flexible",
+            "output": "ok",
+            "artifacts": [],
+            "warnings": [],
+            "skill_version_snapshot": {"skill_version_id": "sv-1", "version_label": "v0.0.1"},
+            "inputs": {"input_text": "hi", "input_files": [], "options": {"_source": "chat"}},
+            "output_object": None,
+            "output_file": None,
+            "error": None,
+            "error_stage": None,
+            "created_at": "2026-04-26T00:00:00Z",
+            "started_at": "2026-04-26T00:00:00Z",
+            "ended_at": "2026-04-26T00:00:01Z",
+            "duration_ms": 1000,
+            "trace": None,
+            "workflow_trace": None,
+            "trace_version": None,
+            "events": [],
+        }
+        base.update(overrides)
+        return base
+
+    def test_normalize_general_run_detail_forwards_snapshot_and_inputs(self) -> None:
+        from app.services.skill_run_router_service import _normalize_general_run_detail
+
+        out = _normalize_general_run_detail(self._detail(), {"capability_type": "general"})
+        self.assertEqual(
+            out["skill_version_snapshot"],
+            {"skill_version_id": "sv-1", "version_label": "v0.0.1"},
+        )
+        self.assertEqual(out["inputs"]["input_text"], "hi")
+        self.assertEqual(out["inputs"]["options"], {"_source": "chat"})
+        self.assertEqual(out["analysis_result"]["output"], "ok")
+        self.assertNotIn("output_object", out["analysis_result"])
+        self.assertNotIn("output_file", out["analysis_result"])
+
+    def test_normalize_general_run_detail_attaches_output_object_and_file_when_present(self) -> None:
+        from app.services.skill_run_router_service import _normalize_general_run_detail
+
+        detail = self._detail(
+            output_object={"summary": "done"},
+            output_file={"file_id": "f-1", "name": "out.pdf", "size_bytes": 1024},
+        )
+        out = _normalize_general_run_detail(detail, None)
+        self.assertEqual(out["analysis_result"]["output_object"], {"summary": "done"})
+        self.assertEqual(out["analysis_result"]["output_file"]["file_id"], "f-1")
 
 
 if __name__ == "__main__":
