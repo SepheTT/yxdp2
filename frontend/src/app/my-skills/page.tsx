@@ -746,27 +746,30 @@ function SkillActionArea({
                 {shareAction.shared ? "取消分享" : "分享"}
               </DropdownMenuItem>
             ) : null}
+            {/* Defer dialog open by one tick: opening AlertDialog inside DropdownMenu's
+                onSelect (which closes the menu) causes their scroll-lock counters to
+                race, leaving body `pointer-events:none` after dialog cancel. */}
             {onRestore ? (
-              <DropdownMenuItem onSelect={() => onRestore()}>
+              <DropdownMenuItem onSelect={() => setTimeout(onRestore, 0)}>
                 <RotateCcw className="mr-2 h-3.5 w-3.5" />
                 恢复
               </DropdownMenuItem>
             ) : null}
             {onArchive ? (
-              <DropdownMenuItem onSelect={() => onArchive()}>
+              <DropdownMenuItem onSelect={() => setTimeout(onArchive, 0)}>
                 <Archive className="mr-2 h-3.5 w-3.5" />
                 归档
               </DropdownMenuItem>
             ) : null}
             {onUninstall ? (
-              <DropdownMenuItem onSelect={() => onUninstall()}>
+              <DropdownMenuItem onSelect={() => setTimeout(onUninstall, 0)}>
                 <PackageX className="mr-2 h-3.5 w-3.5" />
                 卸载
               </DropdownMenuItem>
             ) : null}
             {onDelete ? (
               <DropdownMenuItem
-                onSelect={() => onDelete()}
+                onSelect={() => setTimeout(onDelete, 0)}
                 className="text-red-600 focus:bg-red-50 focus:text-red-600"
               >
                 <Trash2 className="mr-2 h-3.5 w-3.5" />
