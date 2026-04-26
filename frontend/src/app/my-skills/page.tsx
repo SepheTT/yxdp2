@@ -7,9 +7,15 @@ import {
   type LaunchContract,
   type SkillItem,
   type SkillInstall,
+  type SkillLifecycleImpact,
   listSkills,
   listMyInstalls,
   setSkillVisibility,
+  archiveSkill,
+  restoreSkill,
+  deleteSkill,
+  uninstallMarketSkill,
+  getSkillLifecycleImpact,
 } from "@/lib/api";
 import { getSkillEntryShellLabel, getSkillPrimaryRunHref } from "@/lib/skill-launch";
 import { useAuth } from "@/lib/auth-context";
@@ -32,8 +38,29 @@ import {
 } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Share2, Pencil, Play, Sparkles, Clock3, MoreHorizontal } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Share2, Pencil, Play, Sparkles, Clock3, MoreHorizontal, Archive, Trash2, RotateCcw, PackageX } from "lucide-react";
 import { toast } from "sonner";
+
+type LifecycleAction = "archive" | "restore" | "delete" | "uninstall";
+
+interface PendingLifecycleOp {
+  action: LifecycleAction;
+  skillId: string;
+  skillName: string;
+  installId?: string;        // only for "uninstall"
+  impact?: SkillLifecycleImpact | null;
+  loadingImpact: boolean;
+}
 
 const CATEGORY_BADGE_VARIANT: Record<string, "info" | "success" | "secondary"> = {
   drug: "info",
@@ -127,11 +154,17 @@ function SkillCard({
   showActions,
   onShare,
   allowRun = false,
+  onArchive,
+  onRestore,
+  onDelete,
 }: {
   skill: SkillItem;
   showActions?: boolean;
   onShare?: (skillId: string, shared: boolean) => void;
   allowRun?: boolean;
+  onArchive?: (skillId: string, skillName: string) => void;
+  onRestore?: (skillId: string, skillName: string) => void;
+  onDelete?: (skillId: string, skillName: string) => void;
 }) {
   const categoryLabel = skillCategoryLabel(skill.skill_category);
   const modeLabel = getSkillEntryShellLabel(
@@ -180,8 +213,12 @@ function SkillCard({
             launchContract={skill.launch_contract}
             executionProfile={skill.execution_profile}
             allowRun={allowRun && !!skill.can_run}
+            archived={skill.status === "archived"}
             editHref={showActions ? `/skills/${skill.skill_id}/edit` : undefined}
             shareAction={onShare ? { shared: skill.visibility_scope === "shared", onToggle: onShare } : undefined}
+            onArchive={onArchive && skill.status !== "archived" ? () => onArchive(skill.skill_id, skill.skill_name) : undefined}
+            onRestore={onRestore && skill.status === "archived" ? () => onRestore(skill.skill_id, skill.skill_name) : undefined}
+            onDelete={onDelete ? () => onDelete(skill.skill_id, skill.skill_name) : undefined}
           />
         </div>
       </CardContent>
@@ -189,7 +226,15 @@ function SkillCard({
   );
 }
 
-function InstallCard({ install, allowRun = false }: { install: SkillInstall; allowRun?: boolean }) {
+function InstallCard({
+  install,
+  allowRun = false,
+  onUninstall,
+}: {
+  install: SkillInstall;
+  allowRun?: boolean;
+  onUninstall?: (installId: string, skillName: string) => void;
+}) {
   const categoryLabel = skillCategoryLabel(install.skill_category);
   const modeLabel = getSkillEntryShellLabel(
     install.preferred_entry_shell ?? null,
@@ -248,6 +293,7 @@ function InstallCard({ install, allowRun = false }: { install: SkillInstall; all
             executionProfile={install.execution_profile}
             allowRun={allowRun && install.skill_status !== "archived"}
             archived={install.skill_status === "archived"}
+            onUninstall={onUninstall ? () => onUninstall(install.install_id, install.display_name || install.skill_name || "技能") : undefined}
           />
         </div>
       </CardContent>
@@ -302,6 +348,63 @@ export default function MySkillsPage(): JSX.Element {
       await loadAll();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "操作失败");
+    }
+  }
+
+  // ─── Lifecycle actions (archive/restore/delete/uninstall) ────────
+  const [pendingOp, setPendingOp] = useState<PendingLifecycleOp | null>(null);
+  const [executing, setExecuting] = useState(false);
+
+  function requestLifecycleOp(op: Omit<PendingLifecycleOp, "impact" | "loadingImpact">): void {
+    // Restore + uninstall don't need impact preview (low-risk, easily reversible);
+    // archive + delete pull live impact stats from the server before confirming.
+    const needsImpact = op.action === "archive" || op.action === "delete";
+    setPendingOp({ ...op, impact: null, loadingImpact: needsImpact });
+    if (needsImpact) {
+      getSkillLifecycleImpact(op.skillId)
+        .then((impact) => {
+          setPendingOp((prev) => (prev && prev.skillId === op.skillId
+            ? { ...prev, impact, loadingImpact: false }
+            : prev));
+        })
+        .catch((err) => {
+          toast.error(err instanceof Error ? err.message : "获取影响面失败");
+          setPendingOp((prev) => (prev && prev.skillId === op.skillId
+            ? { ...prev, loadingImpact: false }
+            : prev));
+        });
+    }
+  }
+
+  async function executePendingOp(): Promise<void> {
+    if (!pendingOp) return;
+    setExecuting(true);
+    try {
+      switch (pendingOp.action) {
+        case "archive":
+          await archiveSkill(pendingOp.skillId);
+          toast.success("已归档");
+          break;
+        case "restore":
+          await restoreSkill(pendingOp.skillId);
+          toast.success("已恢复");
+          break;
+        case "delete":
+          await deleteSkill(pendingOp.skillId);
+          toast.success("已删除");
+          break;
+        case "uninstall":
+          if (!pendingOp.installId) throw new Error("缺少 install_id");
+          await uninstallMarketSkill(pendingOp.installId);
+          toast.success("已卸载");
+          break;
+      }
+      setPendingOp(null);
+      await loadAll();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "操作失败");
+    } finally {
+      setExecuting(false);
     }
   }
 
@@ -387,6 +490,9 @@ export default function MySkillsPage(): JSX.Element {
                         showActions
                         onShare={handleShare}
                         allowRun={canUsePublicRun}
+                        onArchive={(id, name) => requestLifecycleOp({ action: "archive", skillId: id, skillName: name })}
+                        onRestore={(id, name) => requestLifecycleOp({ action: "restore", skillId: id, skillName: name })}
+                        onDelete={(id, name) => requestLifecycleOp({ action: "delete", skillId: id, skillName: name })}
                       />
                     ))}
                   </div>
@@ -405,7 +511,17 @@ export default function MySkillsPage(): JSX.Element {
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {installs.map((install) => (
-                      <InstallCard key={install.install_id} install={install} allowRun={canUsePublicRun} />
+                      <InstallCard
+                        key={install.install_id}
+                        install={install}
+                        allowRun={canUsePublicRun}
+                        onUninstall={(installId, name) => requestLifecycleOp({
+                          action: "uninstall",
+                          skillId: install.installed_skill_id,
+                          skillName: name,
+                          installId,
+                        })}
+                      />
                     ))}
                   </div>
                 )}
@@ -450,7 +566,102 @@ export default function MySkillsPage(): JSX.Element {
           </div>
         </section>
       </Main>
+      <LifecycleConfirmDialog
+        op={pendingOp}
+        executing={executing}
+        onCancel={() => !executing && setPendingOp(null)}
+        onConfirm={executePendingOp}
+      />
     </>
+  );
+}
+
+const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string; tone: "danger" | "warning" | "info" }> = {
+  archive:   { title: "归档技能",   verb: "归档",   tone: "warning" },
+  restore:   { title: "恢复技能",   verb: "恢复",   tone: "info" },
+  delete:    { title: "永久删除技能", verb: "删除", tone: "danger" },
+  uninstall: { title: "卸载技能",   verb: "卸载",   tone: "warning" },
+};
+
+function LifecycleConfirmDialog({
+  op,
+  executing,
+  onCancel,
+  onConfirm,
+}: {
+  op: PendingLifecycleOp | null;
+  executing: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  // Always render the dialog so Radix can run its close lifecycle (overlay
+  // unmount, body pointer-events restore). Conditionally rendering the whole
+  // wrapper based on `op` causes Radix to skip cleanup, leaving the page
+  // unclickable until manual refresh.
+  const meta = op ? ACTION_LABELS[op.action] : null;
+  const impact = op?.impact;
+  const blocked = !!(op?.action === "delete" && impact && impact.can_delete === false);
+  const cannotArchive = !!(op?.action === "archive" && impact && impact.can_archive === false);
+  const disabled = !op || executing || op.loadingImpact || blocked || cannotArchive;
+
+  return (
+    <AlertDialog
+      open={!!op}
+      onOpenChange={(open) => { if (!open && !executing) onCancel(); }}
+    >
+      <AlertDialogContent>
+        {op && meta ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{meta.title}</AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="space-y-2">
+                  <p>
+                    确认{meta.verb}「<span className="font-semibold text-foreground">{op.skillName}</span>」吗？
+                  </p>
+                  {op.loadingImpact ? (
+                    <p className="text-xs text-muted-foreground">正在加载影响面…</p>
+                  ) : impact ? (
+                    <div className="rounded-md border border-border-faint bg-muted/40 p-2 text-xs text-muted-foreground space-y-0.5">
+                      <div>历史运行记录: {impact.historical_run_count}（保留只读）</div>
+                      <div>关联会话: {impact.pinned_session_count}</div>
+                      <div>已安装实例: {impact.active_install_count}（active）/ {impact.archived_install_count}（archived）</div>
+                      <div>定时任务: {impact.scheduled_task_count}</div>
+                      <div>市场上架: {impact.listing_count}</div>
+                      {blocked ? (
+                        <div className="mt-1 text-danger-fg">
+                          不可删除：{impact.delete_block_reasons.join("、") || "存在阻塞依赖"}
+                        </div>
+                      ) : null}
+                      {cannotArchive ? (
+                        <div className="mt-1 text-warning-fg">该技能当前不允许归档</div>
+                      ) : null}
+                    </div>
+                  ) : op.action === "uninstall" ? (
+                    <p className="text-xs text-muted-foreground">卸载后将从你的"我的安装"列表移除，原 skill 不删，可重新安装。</p>
+                  ) : op.action === "restore" ? (
+                    <p className="text-xs text-muted-foreground">恢复后该技能重新可用。</p>
+                  ) : null}
+                  {op.action === "delete" && !blocked ? (
+                    <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——技能与其所有版本将被永久删除。</p>
+                  ) : null}
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={executing}>取消</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(e) => { e.preventDefault(); if (!disabled) onConfirm(); }}
+                disabled={disabled}
+                className={meta.tone === "danger" ? "bg-red-600 hover:bg-red-700 focus:ring-red-600" : undefined}
+              >
+                {executing ? "处理中…" : `确认${meta.verb}`}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        ) : null}
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -464,6 +675,10 @@ function SkillActionArea({
   archived = false,
   editHref,
   shareAction,
+  onArchive,
+  onRestore,
+  onDelete,
+  onUninstall,
 }: {
   skillId: string;
   skillName: string;
@@ -477,10 +692,14 @@ function SkillActionArea({
     shared: boolean;
     onToggle: (skillId: string, shared: boolean) => void;
   };
+  onArchive?: () => void;
+  onRestore?: () => void;
+  onDelete?: () => void;
+  onUninstall?: () => void;
 }) {
   const router = useRouter();
   const preferredShell = preferredEntryShell ?? null;
-  const hasMenu = Boolean(editHref || shareAction);
+  const hasMenu = Boolean(editHref || shareAction || onArchive || onRestore || onDelete || onUninstall);
 
   const handleDirectRun = () => {
     router.push(getSkillPrimaryRunHref(skillId, preferredShell, launchContract));
@@ -525,6 +744,33 @@ function SkillActionArea({
             {shareAction ? (
               <DropdownMenuItem onSelect={() => shareAction.onToggle(skillId, !shareAction.shared)}>
                 {shareAction.shared ? "取消分享" : "分享"}
+              </DropdownMenuItem>
+            ) : null}
+            {onRestore ? (
+              <DropdownMenuItem onSelect={() => onRestore()}>
+                <RotateCcw className="mr-2 h-3.5 w-3.5" />
+                恢复
+              </DropdownMenuItem>
+            ) : null}
+            {onArchive ? (
+              <DropdownMenuItem onSelect={() => onArchive()}>
+                <Archive className="mr-2 h-3.5 w-3.5" />
+                归档
+              </DropdownMenuItem>
+            ) : null}
+            {onUninstall ? (
+              <DropdownMenuItem onSelect={() => onUninstall()}>
+                <PackageX className="mr-2 h-3.5 w-3.5" />
+                卸载
+              </DropdownMenuItem>
+            ) : null}
+            {onDelete ? (
+              <DropdownMenuItem
+                onSelect={() => onDelete()}
+                className="text-red-600 focus:bg-red-50 focus:text-red-600"
+              >
+                <Trash2 className="mr-2 h-3.5 w-3.5" />
+                删除
               </DropdownMenuItem>
             ) : null}
           </DropdownMenuContent>
