@@ -21,7 +21,7 @@
 未完成：
 
 - V2 declarative runner 尚未接管生产执行路径。
-- PR #166 follow-up cleanup 尚未做。
+- ~~PR #166 follow-up cleanup 尚未做。~~ → 已通过分支 `codex/v1-followup-cleanup` 完成（commits `37ab4be`、`91d1d1d`、`aec73bd`）。
 - GitHub CI 不是当前开发主判据；本地 Docker smoke 是当前主判据。
 
 ## 1. 推荐分支一：`codex/v1-followup-cleanup`
@@ -39,28 +39,27 @@ git switch -c codex/v1-followup-cleanup
 
 ### 1.1 必做项
 
-1. 集中 education artifact kind 映射。
-   - 现状：`pharma_education_card` / `education` 的映射分散在 runtime 与 skill-version load 逻辑里。
-   - 目标：抽成单一常量或 helper，两个调用点共享。
-   - 验收：新增 unit test，证明新增 education-style artifact kind 时只改一处。
+1. ✅ **done** — 集中 education artifact kind 映射。
+   - 已抽到 `backend/app/skill_runtime/education_artifacts.py`：`EDUCATION_UNIT_TYPE` / `EDUCATION_ARTIFACT_KIND` / `EDUCATION_ARTIFACT_KINDS` 常量 + `is_education_artifact()` / `unit_type_for_artifact_kind()` / `artifact_kind_for_unit_type()` helper。
+   - `skill_runtime/artifacts.py` 与 `graph/nodes/load_skill_version.py` 改用 helper。
+   - 回归测试 `tests/unit/test_skill_runtime_education_artifacts.py`：扩展 `EDUCATION_ARTIFACT_KINDS` 后两个调用点都自动识别。
+   - commit: `37ab4be`
 
-2. 明确并防御 selected-skill orphan active rows。
-   - 当前 selected_skills per-review 不可变，因此正常不可触发。
-   - 目标：要么补防御 SQL，把不在 selected_skills 中的 active `case_skill_run` 标 inactive；要么在代码和测试里明确 selected_skills immutable contract。
-   - 推荐：实现防御 SQL，成本低，未来不怕 selected-skill 编辑接口。
+2. ✅ **done** — selected-skill orphan active rows 防御 SQL。
+   - 新增 `deactivate_orphan_case_skill_runs()`，在 `ensure_initial_case_skill_runs()` 头部调用。
+   - 把 `is_active = TRUE` 但 `skill_id NOT IN selected_skills` 的 case_skill_run 标 inactive。正常无 orphan 时为单 SELECT no-op。
+   - 回归测试见 `tests/unit/test_skill_runtime_orchestrator.py` 三个新 case。
+   - commit: `91d1d1d`
 
-3. 补 `general_runs` 新增 nullable snapshot/output 列的写入策略。
-   - 已有列：`skill_version_snapshot_json`、`inputs_json`、`output_object_json`、`output_file_*`。
-   - 目标：先决定哪些字段现在应该写，哪些保留 nullable future use。
-   - 推荐最小实现：
-     - 创建 general run 时写 `skill_version_snapshot_json`。
-     - 创建 general run 时写 `inputs_json`。
-     - 只有真实产生 structured output / output file 的路径才写 `output_object_json` / `output_file_*`。
-   - 验收：fresh DB general sample run detail 不仅不 500，还能看到 snapshot/input fields。
+3. ✅ **done** — `general_runs` nullable 列写入策略。
+   - 创建时写 `skill_version_snapshot_json` + `inputs_json`（4 处 INSERT/UPDATE：`create_general_task` / `run_scheduled_task` 两个 INSERT 分支 + UPDATE 分支 / `skill_run_service.create_skill_run_stream`）。
+   - `output_object_json` / `output_file_*` 留 nullable，仅在真实产生 structured output / file 的路径写（本次未引入新写入点）。
+   - `get_general_task()` 返回新增 `skill_version_snapshot` / `inputs` / `output_object` / `output_file` 字段；snapshot 列为 NULL 时仍正常返回（不 500）。
+   - 回归测试 `tests/unit/test_general_run_snapshot.py`。
+   - commit: `aec73bd`
 
-4. 更新短状态文档。
-   - 如果完成上述 cleanup，把本文件对应条目改成 done。
-   - 不要再维护旧 worktree 路径为主的状态描述。
+4. ✅ **done** — 更新短状态文档。
+   - 本次完成上述三项 cleanup；不再维护旧 worktree 路径为主的状态描述。
 
 ### 1.2 本地验证
 

@@ -206,6 +206,56 @@ def _sanitize_text(text: str, max_len: int) -> str:
     return cleaned
 
 
+def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
+    """Snapshot the skill_version row at run-creation time.
+
+    Frozen so detail views and reruns can render even if the underlying
+    skill_version has been edited or unpublished. Stored in
+    general_runs.skill_version_snapshot_json. Distinct from the smaller
+    skill_snapshot_json which only captures identity for trace formatting.
+
+    Only fields that are safe to surface to any reader of the run detail are
+    captured; skill-internal config (agent_policy_json, tool_runtime_json,
+    compiled_dsl_json, etc. — see skill_access_policy.HIDDEN_SKILL_FIELDS) is
+    deliberately excluded. Owners who need those can resolve the live row via
+    skill_version_id.
+    """
+    snapshot = {
+        "skill_id": version.get("skill_id"),
+        "skill_version_id": version.get("skill_version_id"),
+        "version_label": version.get("version_label"),
+        "runtime_mode": version.get("runtime_mode"),
+        "runtime_adapter": version.get("runtime_adapter"),
+        "execution_protocol": version.get("execution_protocol"),
+        "clinical_intent": version.get("clinical_intent"),
+        "published_at": version.get("published_at"),
+    }
+    return {key: value for key, value in snapshot.items() if value is not None}
+
+
+def build_inputs_snapshot(
+    *,
+    input_text: str | None = None,
+    input_files: Any = None,
+    options: Any = None,
+    extras: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Snapshot the canonical input payload at run-creation time.
+
+    Stored in general_runs.inputs_json so detail views can render the exact
+    inputs that were captured, even after input_text truncation or option
+    sanitization at INSERT time.
+    """
+    snapshot: dict[str, Any] = {
+        "input_text": input_text or "",
+        "input_files": list(input_files) if isinstance(input_files, (list, tuple)) else [],
+        "options": dict(options) if isinstance(options, dict) else {},
+    }
+    if extras:
+        snapshot.update(extras)
+    return snapshot
+
+
 def _resolve_skill_owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
@@ -546,16 +596,26 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         if _u:
             _dept_id = _u.get("department") or None
 
+    skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
+    inputs_snapshot_json = dumps_json(
+        build_inputs_snapshot(
+            input_text=payload.get("input_text", ""),
+            input_files=payload.get("input_files", []),
+            options=task_options,
+        )
+    )
+
     execute(
         conn,
         """INSERT INTO general_runs
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
-            skill_snapshot_json, status, runtime_mode, execution_protocol,
+            skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+            status, runtime_mode, execution_protocol,
             bound_files_snapshot_json, caller_is_admin,
             file_role_context_snapshot, department_id, visibility_scope, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -565,6 +625,8 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             dumps_json(payload.get("input_files", [])),
             dumps_json(task_options),
             dumps_json(skill_snapshot),
+            skill_version_snapshot_json,
+            inputs_snapshot_json,
             runtime_mode,
             execution_protocol,
             bound_files_snapshot,
@@ -838,6 +900,15 @@ def run_skill_sync(
     prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
     options_json = dumps_json(options_override) if options_override else None
 
+    skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
+    inputs_snapshot_json = dumps_json(
+        build_inputs_snapshot(
+            input_text=input_text,
+            input_files=runtime_file_ids,
+            options=options_override,
+        )
+    )
+
     # Phase 2: snapshot user department for access control
     _run_dept_id = None
     if user_id and user_id != "system":
@@ -859,7 +930,17 @@ def run_skill_sync(
                    input_files_json = %s,
                    options_json = %s,
                    skill_snapshot_json = %s,
+                   skill_version_snapshot_json = %s,
+                   inputs_json = %s,
                    output = NULL,
+                   output_object_json = NULL,
+                   output_file_id = NULL,
+                   output_file_name = NULL,
+                   output_file_size_bytes = NULL,
+                   output_file_sha256 = NULL,
+                   output_file_storage_key = NULL,
+                   output_file_content_type = NULL,
+                   output_file_storage_backend = NULL,
                    status = 'running',
                    error_text = NULL,
                    runtime_mode = %s,
@@ -889,6 +970,8 @@ def run_skill_sync(
                 input_files_json,
                 options_json,
                 dumps_json(skill_snapshot),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
                 runtime_mode,
                 execution_protocol,
                 bound_files_snapshot,
@@ -911,11 +994,12 @@ def run_skill_sync(
             """INSERT INTO general_runs
                (run_id, skill_id, skill_version_id, user_id, engine_profile,
                 input_text, input_files_json, options_json,
-                skill_snapshot_json, status, runtime_mode, execution_protocol,
+                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
                 scheduled_task_id, department_id, visibility_scope, parent_run_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, 'running', %s,
+                       %s, %s, %s, %s, %s, %s, 'running', %s,
                        %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
@@ -926,6 +1010,8 @@ def run_skill_sync(
                 input_files_json,
                 options_json,
                 dumps_json(skill_snapshot),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
                 runtime_mode,
                 execution_protocol,
                 bound_files_snapshot,
@@ -944,11 +1030,12 @@ def run_skill_sync(
             """INSERT INTO general_runs
                (run_id, skill_id, skill_version_id, user_id, engine_profile,
                 input_text, input_files_json, options_json,
-                skill_snapshot_json, status, runtime_mode, execution_protocol,
+                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
                 department_id, visibility_scope, parent_run_id, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, 'running', %s,
+                       %s, %s, %s, %s, %s, %s, 'running', %s,
                        %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
@@ -959,6 +1046,8 @@ def run_skill_sync(
                 input_files_json,
                 options_json,
                 dumps_json(skill_snapshot),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
                 runtime_mode,
                 execution_protocol,
                 bound_files_snapshot,
@@ -1284,6 +1373,22 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
 
     trace, workflow_trace, trace_version = parse_general_run_trace_view(row)
 
+    skill_version_snapshot = loads_json(row.get("skill_version_snapshot_json"), None)
+    inputs_snapshot = loads_json(row.get("inputs_json"), None)
+    output_object = loads_json(row.get("output_object_json"), None)
+
+    output_file: dict[str, Any] | None = None
+    if row.get("output_file_id"):
+        output_file = {
+            "file_id": row.get("output_file_id"),
+            "name": row.get("output_file_name"),
+            "size_bytes": row.get("output_file_size_bytes"),
+            "sha256": row.get("output_file_sha256"),
+            "storage_key": row.get("output_file_storage_key"),
+            "content_type": row.get("output_file_content_type"),
+            "storage_backend": row.get("output_file_storage_backend"),
+        }
+
     return {
         "run_id": row["run_id"],
         "skill_id": row["skill_id"],
@@ -1293,6 +1398,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "runtime_mode": row.get("runtime_mode", "default"),
         "execution_protocol": _normalize_execution_protocol(row.get("execution_protocol")),
         "output": row.get("output"),
+        "output_object": output_object,
+        "output_file": output_file,
         "error": row.get("error_text"),
         "error_stage": row.get("error_stage"),
         "artifacts": _sanitize_artifacts(artifacts),
@@ -1300,6 +1407,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "trace": trace,
         "workflow_trace": workflow_trace,
         "trace_version": trace_version,
+        "skill_version_snapshot": skill_version_snapshot,
+        "inputs": inputs_snapshot,
         "started_at": row.get("started_at"),
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
