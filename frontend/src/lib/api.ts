@@ -1531,8 +1531,12 @@ export async function restoreSkill(skillId: string): Promise<unknown> {
   });
 }
 
-export async function deleteSkill(skillId: string): Promise<unknown> {
-  return requestJson(`/skills/${skillId}`, {
+export async function deleteSkill(
+  skillId: string,
+  opts?: { force?: boolean },
+): Promise<unknown> {
+  const path = opts?.force ? `/skills/${skillId}?force=true` : `/skills/${skillId}`;
+  return requestJson(path, {
     method: "DELETE",
     headers: userHeaders(),
   });
