@@ -315,6 +315,7 @@ export default function MySkillsPage(): JSX.Element {
   const { user } = useAuth();
   const userId = user?.user_id;
   const canUsePublicRun = user?.role === "admin" || user?.role === "member";
+  const isAdmin = user?.role === "admin";
 
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
@@ -539,7 +540,16 @@ export default function MySkillsPage(): JSX.Element {
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {systemSkills.map((skill) => (
-                      <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
+                      <SkillCard
+                        key={skill.skill_id}
+                        skill={skill}
+                        allowRun={canUsePublicRun}
+                        // admin can manage system-owned skill lifecycle
+                        // (backend can_manage_skill_lifecycle already permits this).
+                        onArchive={isAdmin ? (id, name) => requestLifecycleOp({ action: "archive", skillId: id, skillName: name }) : undefined}
+                        onRestore={isAdmin ? (id, name) => requestLifecycleOp({ action: "restore", skillId: id, skillName: name }) : undefined}
+                        onDelete={isAdmin ? (id, name) => requestLifecycleOp({ action: "delete", skillId: id, skillName: name }) : undefined}
+                      />
                     ))}
                   </div>
                 )}
@@ -557,7 +567,15 @@ export default function MySkillsPage(): JSX.Element {
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {sharedSkills.map((skill) => (
-                      <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
+                      <SkillCard
+                        key={skill.skill_id}
+                        skill={skill}
+                        allowRun={canUsePublicRun}
+                        // admin can manage shared skills they don't own (lifecycle service permits)
+                        onArchive={isAdmin ? (id, name) => requestLifecycleOp({ action: "archive", skillId: id, skillName: name }) : undefined}
+                        onRestore={isAdmin ? (id, name) => requestLifecycleOp({ action: "restore", skillId: id, skillName: name }) : undefined}
+                        onDelete={isAdmin ? (id, name) => requestLifecycleOp({ action: "delete", skillId: id, skillName: name }) : undefined}
+                      />
                     ))}
                   </div>
                 )}
