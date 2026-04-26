@@ -1,0 +1,153 @@
+"""V1 / V2 runner dispatch decision.
+
+The V2 declarative pipeline runner is gated behind ``V2_RUNNER_ENABLED`` and
+two allowlists (skill_id, capability_type). When the flag is off, or the skill
+is not on either allowlist, or the skill version has no valid pipeline_plan,
+the worker stays on the V1 LangGraph path.
+
+This module is intentionally side-effect free: it only inspects the inputs
+and returns a decision. The worker is responsible for performing the actual
+dispatch and recording ``execution_path`` on the case_skill_run row.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from typing import Any
+
+from app.core.config import get_settings
+from app.core.database import loads_json
+from app.skills_runtime.pipeline_plan import (
+    CompiledPipelinePlan,
+    PipelineStepPlan,
+    compile_pipeline_plan,
+)
+
+
+EXECUTION_PATH_V1 = "v1"
+EXECUTION_PATH_V2_DECLARATIVE = "v2_declarative"
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class V2RouteDecision:
+    """Result of evaluating whether a single case_skill_run should run on V2."""
+
+    use_v2: bool
+    execution_path: str
+    plan: CompiledPipelinePlan | None = None
+    reason: str = ""
+
+    @property
+    def reason_summary(self) -> str:
+        return self.reason or ("v2_eligible" if self.use_v2 else "v1_default")
+
+
+def should_use_v2_runner(
+    *,
+    skill_id: str | None,
+    capability_type: str | None,
+    skill_version: dict[str, Any] | None,
+    settings: Any | None = None,
+) -> V2RouteDecision:
+    """Decide whether this skill execution should go through V2.
+
+    Routing rules (any failure → V1):
+      1. ``V2_RUNNER_ENABLED`` must be true.
+      2. ``skill_id`` must be on ``V2_RUNNER_SKILL_ALLOWLIST`` OR
+         ``capability_type`` must be on ``V2_RUNNER_CAPABILITY_ALLOWLIST``.
+      3. The skill_version must carry a non-empty ``pipeline_plan``.
+      4. The compiled pipeline_plan must be valid (no compile errors).
+    """
+
+    cfg = settings if settings is not None else get_settings()
+
+    if not getattr(cfg, "v2_runner_enabled", False):
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="flag_off",
+        )
+
+    sid = (skill_id or "").strip()
+    cap = (capability_type or "").strip()
+    skill_allow = set(getattr(cfg, "v2_runner_skill_allowlist", ()) or ())
+    cap_allow = set(getattr(cfg, "v2_runner_capability_allowlist", ()) or ())
+    if not (sid and sid in skill_allow) and not (cap and cap in cap_allow):
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="not_in_allowlist",
+        )
+
+    plan_payload = _extract_pipeline_plan(skill_version or {})
+    if not plan_payload:
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="no_pipeline_plan",
+        )
+
+    plan = _compile_plan(plan_payload, capability_type=cap)
+    if not plan.is_valid:
+        logger.warning(
+            "v2_runner: plan invalid for skill_id=%s capability=%s errors=%s",
+            sid,
+            cap,
+            list(plan.errors),
+        )
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="invalid_pipeline_plan",
+            plan=plan,
+        )
+
+    return V2RouteDecision(
+        use_v2=True,
+        execution_path=EXECUTION_PATH_V2_DECLARATIVE,
+        plan=plan,
+        reason="v2_eligible",
+    )
+
+
+def _extract_pipeline_plan(skill_version: dict[str, Any]) -> Any:
+    """Pull the raw pipeline list off a skill_version row.
+
+    Markdown import stores the parsed list under
+    ``skill_config_json["pipeline"]``. Some callers may also pre-compile and
+    stash a pipeline_plan dict — we accept both.
+    """
+    skill_config = loads_json(skill_version.get("skill_config_json"), {})
+    if not isinstance(skill_config, dict):
+        return None
+
+    pipeline = skill_config.get("pipeline")
+    if isinstance(pipeline, list) and pipeline:
+        return pipeline
+
+    plan_dict = skill_config.get("pipeline_plan")
+    if isinstance(plan_dict, dict):
+        steps = plan_dict.get("steps")
+        if isinstance(steps, list) and steps:
+            return [
+                {
+                    "step": step.get("step"),
+                    "sequence_no": step.get("sequence_no"),
+                    "config": step.get("config") if isinstance(step.get("config"), dict) else {},
+                }
+                for step in steps
+                if isinstance(step, dict) and step.get("step")
+            ]
+    return None
+
+
+def _compile_plan(raw_pipeline: Any, *, capability_type: str) -> CompiledPipelinePlan:
+    return compile_pipeline_plan(raw_pipeline, capability_type=capability_type)
+
+
+def collect_default_v2_steps(plan: CompiledPipelinePlan) -> tuple[PipelineStepPlan, ...]:
+    """Return the steps in execution order as the runner will see them."""
+    return tuple(plan.steps)

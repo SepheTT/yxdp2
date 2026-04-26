@@ -1,0 +1,149 @@
+"""V2 declarative runner: finding + artifact side-effect handlers.
+
+Mirrors the SQL contract of ``ReviewWorkflow._persist_findings`` while
+assuming the worker has already populated ``current_case_skill_run`` on the
+state. The evidence invariant is preserved: a non-insufficient_info finding
+that carries no evidence is written with ``evidence_status='needs_evidence'``
+(or ``blocked`` when explicitly flagged), so the existing UI filter
+(``evidence_status <> 'blocked'``) hides black-box conclusions.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+from app.core.database import execute, utc_now_iso
+
+
+def _evidence_status_for_finding(item: dict[str, Any]) -> str:
+    if item.get("blocked", False):
+        return "blocked"
+    if item.get("evidence"):
+        return "anchored"
+    if item.get("finding_type") in {"insufficient_info", "insufficient"}:
+        return "needs_evidence"
+    if item.get("source") == "ai_observation" or item.get("observation_unanchored"):
+        return "observation_unanchored"
+    return "needs_evidence"
+
+
+def _finding_payload(item: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(item)
+    payload.pop("evidence", None)
+    return payload
+
+
+def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
+    """Persist findings + evidence_links for a single V2 declarative case_skill_run.
+
+    Idempotent: any prior findings/evidence rows for this case_skill_run are
+    cleared first so a retried V2 run does not double-count. Returns the
+    number of finding rows written.
+    """
+    findings = state.get("findings") or []
+    case_skill_run = state.get("current_case_skill_run") or {}
+    case_skill_run_id = str(
+        case_skill_run.get("case_skill_run_id")
+        or state.get("current_case_skill_run_id")
+        or ""
+    ).strip()
+    if not case_skill_run_id:
+        raise RuntimeError("V2 finding persistence requires current_case_skill_run on state")
+    capability_type = str(
+        case_skill_run.get("capability_type")
+        or state.get("current_capability_type")
+        or "legacy_case_review"
+    )
+    run_id = str(state.get("run_id") or "").strip()
+    if not run_id:
+        raise RuntimeError("V2 finding persistence requires run_id on state")
+
+    execute(
+        conn,
+        "DELETE FROM evidence_links WHERE finding_id IN (SELECT finding_id FROM findings WHERE case_skill_run_id = %s)",
+        (case_skill_run_id,),
+    )
+    execute(
+        conn,
+        "DELETE FROM findings WHERE case_skill_run_id = %s",
+        (case_skill_run_id,),
+    )
+
+    persisted = 0
+    for item in findings:
+        if not isinstance(item, dict):
+            continue
+        raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
+        finding_id = f"{case_skill_run_id}::{raw_finding_id}"
+        execute(
+            conn,
+            """
+            INSERT INTO findings(
+              finding_id, run_id, finding_type, risk_level,
+              trigger_conditions_json, reasoning_path, recommendation,
+              confidence_score, blocked, case_skill_run_id, capability_type,
+              source, evidence_status, severity, title, payload_json, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                finding_id,
+                run_id,
+                item.get("finding_type", "to_verify"),
+                item.get("risk_level"),
+                json.dumps(item.get("trigger_conditions", []), ensure_ascii=False),
+                item.get("reasoning_path"),
+                item.get("recommendation"),
+                item.get("confidence_score"),
+                1 if item.get("blocked", False) else 0,
+                case_skill_run_id,
+                str(item.get("capability_type") or capability_type),
+                str(item.get("source") or item.get("finding_source") or "llm"),
+                _evidence_status_for_finding(item),
+                item.get("severity") or item.get("risk_level"),
+                item.get("title") or item.get("finding_title") or item.get("summary"),
+                json.dumps(_finding_payload(item), ensure_ascii=False),
+                utc_now_iso(),
+            ),
+        )
+        for evidence_idx, evidence in enumerate(item.get("evidence") or [], start=1):
+            if not isinstance(evidence, dict):
+                continue
+            evidence_id = f"{finding_id}::{evidence_idx}"
+            execute(
+                conn,
+                """
+                INSERT INTO evidence_links(
+                  evidence_id, finding_id, doc_title, doc_version,
+                  page_no, paragraph_id, quote_text, source_scope,
+                  source_kind, source_id, source_chunk_id, retrieval_score,
+                  is_cross_domain, source_subkind, chart_document_id, chart_section_id,
+                  kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    evidence_id,
+                    finding_id,
+                    evidence.get("doc_title"),
+                    evidence.get("doc_version"),
+                    evidence.get("page_no"),
+                    evidence.get("paragraph_id"),
+                    evidence.get("quote_text"),
+                    evidence.get("source_scope"),
+                    evidence.get("source_kind"),
+                    evidence.get("source_id"),
+                    evidence.get("source_chunk_id"),
+                    evidence.get("retrieval_score"),
+                    bool(evidence.get("_cross_domain")),
+                    evidence.get("source_subkind"),
+                    evidence.get("chart_document_id"),
+                    evidence.get("chart_section_id"),
+                    evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                    "finding",
+                    finding_id,
+                    utc_now_iso(),
+                ),
+            )
+        persisted += 1
+    return persisted

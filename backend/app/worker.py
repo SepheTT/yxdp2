@@ -20,7 +20,7 @@ except Exception:  # pragma: no cover - metrics fallback
     start_http_server = None  # type: ignore[assignment]
 
 from app.core.config import get_settings
-from app.core.database import execute, get_conn, utc_now_iso
+from app.core.database import execute, fetch_one, get_conn, utc_now_iso
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.profile_router import run_engine_workflow
 from app.graph.progress import ProgressEvent, push_complete, push_error, push_event
@@ -40,10 +40,13 @@ from app.skill_runtime.orchestrator import (
     ensure_initial_case_skill_runs,
     freeze_catalog_snapshot_for_review,
     mark_active_case_skill_runs_terminal,
+    mark_case_skill_run_execution_path,
     mark_case_skill_runs_running,
     mark_case_skill_run_terminal,
     persist_review_aggregate_status,
 )
+from app.skills_runtime.dispatch import should_use_v2_runner
+from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +139,34 @@ def _skill_event_payload(event_type: str, status: str, row: dict[str, Any]) -> d
         "sequence_no": row.get("sequence_no"),
         "attempt_no": row.get("attempt_no"),
     }
+
+
+def _load_skill_version_for_dispatch(conn: Any, skill_id: str) -> dict[str, Any] | None:
+    """Load the latest published skill_version for V1/V2 dispatch decisions.
+
+    We only need ``skill_config_json`` (for the declarative pipeline_plan); the
+    worker still relies on the V1 ``load_skill_version`` graph node for full
+    runtime context. Returning ``None`` lets dispatch fall through to V1.
+
+    Note: ``capability_type`` lives on the ``skills`` table, not on
+    ``skill_versions`` — dispatch already receives capability_type from the
+    case_skill_run row, so we don't need to join here.
+    """
+    if not skill_id:
+        return None
+    row = fetch_one(
+        conn,
+        """
+        SELECT skill_version_id, skill_id, skill_config_json,
+               runtime_mode, runtime_adapter
+          FROM skill_versions
+         WHERE skill_id = %s AND is_published = 1
+         ORDER BY created_at DESC, skill_version_id DESC
+         LIMIT 1
+        """,
+        (skill_id,),
+    )
+    return dict(row) if row else None
 
 
 def _state_for_case_skill_run(base_state: dict[str, Any], row: dict[str, Any]) -> dict[str, Any]:
@@ -287,14 +318,49 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                     conn.commit()
 
                     skill_state = _state_for_case_skill_run(state, row)
-                    final_state = run_engine_workflow(engine_profile, conn, skill_state, progress_callback=_callback)
-                    workflow_status = str(final_state.get("status") or "failed")
+                    skill_version_row = _load_skill_version_for_dispatch(
+                        conn, str(row.get("skill_id") or "")
+                    )
+                    decision = should_use_v2_runner(
+                        skill_id=str(row.get("skill_id") or ""),
+                        capability_type=str(row.get("capability_type") or ""),
+                        skill_version=skill_version_row,
+                    )
+                    mark_case_skill_run_execution_path(
+                        conn, case_skill_run_id, decision.execution_path
+                    )
+                    conn.commit()
+                    case_error_text: str | None = None
+                    if decision.use_v2:
+                        try:
+                            final_state = execute_v2_declarative(
+                                conn, skill_state, decision=decision
+                            )
+                            workflow_status = str(final_state.get("status") or "failed")
+                        except V2RunnerError as exc:
+                            logger.exception(
+                                "V2 declarative runner failed for case_skill_run_id=%s; "
+                                "isolating failure to this skill (no V1 fallback).",
+                                case_skill_run_id,
+                            )
+                            workflow_status = "failed"
+                            case_error_text = f"v2_declarative: {exc}"
+                            final_state = {"status": "failed", "execution_path": decision.execution_path}
+                    else:
+                        final_state = run_engine_workflow(
+                            engine_profile, conn, skill_state, progress_callback=_callback
+                        )
+                        workflow_status = str(final_state.get("status") or "failed")
                     case_status = "succeeded" if workflow_status == "success" else "failed"
                     mark_case_skill_run_terminal(
                         conn,
                         case_skill_run_id,
                         status=case_status,
-                        error_text=None if case_status == "succeeded" else workflow_status,
+                        error_text=(
+                            None
+                            if case_status == "succeeded"
+                            else (case_error_text or workflow_status)
+                        ),
                     )
                     append_review_run_event(
                         conn,

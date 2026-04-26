@@ -235,6 +235,8 @@ export type ReviewDetail = {
 
 export type CaseSkillRunStatus = "pending" | "running" | "succeeded" | "failed" | "cancelled";
 
+export type CaseSkillRunExecutionPath = "v1" | "v2_declarative";
+
 export type CaseSkillRun = {
   case_skill_run_id: string;
   review_run_id?: string;
@@ -252,6 +254,7 @@ export type CaseSkillRun = {
   completed_at?: string | null;
   error_text?: string | null;
   catalog_hash?: string | null;
+  execution_path?: CaseSkillRunExecutionPath | null;
 };
 
 export type CaseSkillRunsResponse = {

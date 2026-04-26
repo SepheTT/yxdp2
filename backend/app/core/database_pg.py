@@ -660,6 +660,7 @@ qc_run = Table(
     Column("attempt_no", Integer, server_default="1"),
     Column("is_active", Boolean, server_default="true"),
     Column("superseded_by", String, ForeignKey("qc_run.qc_run_id")),
+    Column("execution_path", String, nullable=False, server_default="v1"),
     CheckConstraint(
         "run_type IN ('formal','content','cross','full','replay')",
         name="qc_run_type_ck",
@@ -667,6 +668,10 @@ qc_run = Table(
     CheckConstraint(
         "(status IS NULL) OR (status IN ('pending','running','succeeded','failed','cancelled'))",
         name="ck_case_skill_run_status",
+    ),
+    CheckConstraint(
+        "execution_path IN ('v1','v2_declarative')",
+        name="ck_qc_run_execution_path",
     ),
 )
 
@@ -1789,6 +1794,13 @@ def init_pg_tables() -> None:
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS attempt_no INTEGER DEFAULT 1",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS superseded_by VARCHAR REFERENCES qc_run(qc_run_id)",
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS execution_path VARCHAR NOT NULL DEFAULT 'v1'",
+        """DO $$ BEGIN
+            ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS ck_qc_run_execution_path;
+            ALTER TABLE qc_run
+              ADD CONSTRAINT ck_qc_run_execution_path
+              CHECK (execution_path IN ('v1','v2_declarative'));
+        END $$""",
         """DO $$ BEGIN
             ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS qc_run_review_run_id_fkey;
             ALTER TABLE qc_run
@@ -2010,7 +2022,8 @@ def init_pg_tables() -> None:
              error_text,
              attempt_no,
              is_active,
-             superseded_by
+             superseded_by,
+             execution_path
            FROM qc_run""",
         # PR-B4: platform context columns on review_runs
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS platform_context_json TEXT",

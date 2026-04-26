@@ -75,7 +75,7 @@ def fetch_case_skill_runs(
         f"""
         SELECT case_skill_run_id, review_run_id, skill_id, capability_type, status,
                sequence_no, attempt_no, is_active, superseded_by, catalog_hash,
-               started_at, completed_at, error_text
+               started_at, completed_at, error_text, execution_path
           FROM case_skill_run
          WHERE {' AND '.join(where)}
          ORDER BY sequence_no ASC, attempt_no ASC, case_skill_run_id ASC
@@ -295,6 +295,25 @@ def create_retry_case_skill_run_attempt(
         "superseded_by": None,
         "catalog_hash": old.get("rulebase_version"),
     }
+
+
+def mark_case_skill_run_execution_path(
+    conn: Any,
+    case_skill_run_id: str,
+    execution_path: str,
+) -> None:
+    """Record which runner (V1 / V2 declarative) handled this case_skill_run."""
+    if execution_path not in {"v1", "v2_declarative"}:
+        raise ValueError(f"unsupported execution_path: {execution_path}")
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET execution_path = %s
+         WHERE qc_run_id = %s
+        """,
+        (execution_path, case_skill_run_id),
+    )
 
 
 def mark_case_skill_runs_running(conn: Any, case_skill_run_ids: list[str]) -> None:

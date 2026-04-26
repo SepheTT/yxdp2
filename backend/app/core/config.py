@@ -15,6 +15,11 @@ def _parse_optional_bool(val: str | None) -> bool | None:
     return val.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _parse_csv_env(name: str) -> tuple[str, ...]:
+    raw = os.getenv(name, "") or ""
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
+
+
 def _parse_json_mapping_env(raw: str | None, *, field_name: str) -> dict[str, str]:
     value = str(raw or "").strip()
     if not value:
@@ -98,6 +103,12 @@ class Settings:
     # PR1: Feature flags (all default OFF)
     feature_skill_profile_router: bool
     feature_general_engine: bool
+    # V2 declarative runner takeover (default OFF). When enabled, only the
+    # explicit skill_id / capability_type allowlists are routed through the V2
+    # pipeline runner; everything else stays on V1.
+    v2_runner_enabled: bool
+    v2_runner_skill_allowlist: tuple[str, ...]
+    v2_runner_capability_allowlist: tuple[str, ...]
     skill_runs_create_accept: bool
     worker_metrics_port: int
     review_run_reaper_interval_seconds: int
@@ -418,6 +429,9 @@ def _get_settings_cached() -> Settings:
         debug_override_token=os.getenv("DEBUG_OVERRIDE_TOKEN", "").strip(),
         feature_skill_profile_router=os.getenv("FEATURE_SKILL_PROFILE_ROUTER", "false").lower() in {"1", "true", "yes", "on"},
         feature_general_engine=os.getenv("FEATURE_GENERAL_ENGINE", "false").lower() in {"1", "true", "yes", "on"},
+        v2_runner_enabled=os.getenv("V2_RUNNER_ENABLED", "false").lower() in {"1", "true", "yes", "on"},
+        v2_runner_skill_allowlist=_parse_csv_env("V2_RUNNER_SKILL_ALLOWLIST"),
+        v2_runner_capability_allowlist=_parse_csv_env("V2_RUNNER_CAPABILITY_ALLOWLIST"),
         skill_runs_create_accept=os.getenv("SKILL_RUNS_CREATE_ACCEPT", "true").lower() in {"1", "true", "yes", "on"},
         worker_metrics_port=int(os.getenv("WORKER_METRICS_PORT", "8001")),
         review_run_reaper_interval_seconds=int(os.getenv("REVIEW_RUN_REAPER_INTERVAL_SECONDS", "60")),
