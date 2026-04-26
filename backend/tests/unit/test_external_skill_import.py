@@ -704,13 +704,13 @@ class TestAgentPolicy(unittest.TestCase):
         self.assertTrue(policy["allow_code_execution"])
 
     def test_max_steps_clamped(self):
-        """Test 11a3: max_steps=100 → clamped to 50."""
+        """max_steps over the upper cap (200) is clamped down."""
         policy = _build_agent_policy(
             has_scripts=True,
             runtime_mode="deep_agent",
-            frontmatter_policy={"max_steps": 100},
+            frontmatter_policy={"max_steps": 500},
         )
-        self.assertEqual(policy["max_steps"], 50)
+        self.assertEqual(policy["max_steps"], 200)
 
     def test_max_steps_min_clamped(self):
         policy = _build_agent_policy(

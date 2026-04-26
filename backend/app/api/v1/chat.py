@@ -28,6 +28,49 @@ from app.llm.chat_tools import CHAT_TOOLS as _ALL_CHAT_TOOLS, TOOL_EXECUTORS
 # Module-level bounded thread pool for chat tool execution.
 # Limits cross-request concurrency so timed-out threads don't exhaust the default pool.
 _TOOL_EXECUTOR_POOL = ThreadPoolExecutor(max_workers=16, thread_name_prefix="chat-tool")
+
+# Per-tool-call timeout for run_skill (chat layer wrapper around general_runs.execute).
+# Ceiling of 3600s matches IMPORT_POLICY_OVERRIDABLE.timeout_seconds upper bound;
+# floor of 60s matches the lower bound. Default falls back to 600s when the skill
+# version doesn't declare its own agent_policy.timeout_seconds.
+_RUN_SKILL_TIMEOUT_DEFAULT = 600
+_RUN_SKILL_TIMEOUT_FLOOR = 60
+_RUN_SKILL_TIMEOUT_CEIL = 3600
+
+
+def _resolve_run_skill_timeout(tc_args: dict) -> int:
+    """Look up agent_policy.timeout_seconds for the requested skill; fall back to
+    _RUN_SKILL_TIMEOUT_DEFAULT and clamp into [floor, ceil].
+    Best-effort: any error returns the default (no exception bubbles up)."""
+    skill_name = str((tc_args or {}).get("skill_name") or "").strip()
+    if not skill_name:
+        return _RUN_SKILL_TIMEOUT_DEFAULT
+    try:
+        with get_conn() as conn:
+            row = fetch_one(conn, """
+                SELECT sv.agent_policy_json
+                FROM skill_versions sv
+                JOIN skills s ON s.skill_id = sv.skill_id
+                WHERE LOWER(s.skill_name) = LOWER(%s)
+                  AND s.status = 'published'
+                  AND sv.is_published = 1
+                ORDER BY sv.created_at DESC
+                LIMIT 1
+            """, (skill_name,))
+        if not row or not row.get("agent_policy_json"):
+            return _RUN_SKILL_TIMEOUT_DEFAULT
+        ap = row["agent_policy_json"]
+        if isinstance(ap, str):
+            ap = json.loads(ap)
+        if not isinstance(ap, dict):
+            return _RUN_SKILL_TIMEOUT_DEFAULT
+        t = ap.get("timeout_seconds")
+        if not isinstance(t, int) or t <= 0:
+            return _RUN_SKILL_TIMEOUT_DEFAULT
+        return max(_RUN_SKILL_TIMEOUT_FLOOR, min(_RUN_SKILL_TIMEOUT_CEIL, t))
+    except Exception:
+        logger.debug("resolve_run_skill_timeout failed for %r", skill_name, exc_info=True)
+        return _RUN_SKILL_TIMEOUT_DEFAULT
 from app.llm.data_stream_format import (
     data_stream_headers,
     format_data_part,
@@ -2206,8 +2249,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                                 ),
                             )
                         )
-                        # run_skill needs longer timeout (multi-round LLM + tool calls)
-                        effective_timeout = 600 if tc["name"] == "run_skill" else tool_timeout
+                        # run_skill: per-skill timeout from agent_policy.timeout_seconds
+                        # (clamped to [60, 3600]); falls back to 600 if skill doesn't declare it.
+                        effective_timeout = (
+                            _resolve_run_skill_timeout(tc["args"])
+                            if tc["name"] == "run_skill"
+                            else tool_timeout
+                        )
                         deadline = time.time() + effective_timeout
                         timed_out = False
                         while not tool_future.done():

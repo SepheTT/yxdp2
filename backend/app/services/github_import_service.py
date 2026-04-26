@@ -268,8 +268,11 @@ IMPORT_POLICY_DEFAULTS = {
 }
 
 IMPORT_POLICY_OVERRIDABLE = {
-    "max_steps": (int, 20, 1, 50),
-    "timeout_seconds": (int, 300, 60, 600),
+    # Caps raised so heavy deep_agent skills (e.g. magazine-web-ppt generating
+    # multi-page HTML) can declare what they actually need without DB hacks.
+    # max_steps: 50 → 200; timeout_seconds: 600 → 3600 (1-hour ceiling).
+    "max_steps": (int, 20, 1, 200),
+    "timeout_seconds": (int, 300, 60, 3600),
 }
 
 
