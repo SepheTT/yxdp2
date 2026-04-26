@@ -315,6 +315,7 @@ export default function MySkillsPage(): JSX.Element {
   const { user } = useAuth();
   const userId = user?.user_id;
   const canUsePublicRun = user?.role === "admin" || user?.role === "member";
+  const isAdmin = user?.role === "admin";
 
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [installs, setInstalls] = useState<SkillInstall[]>([]);
@@ -389,10 +390,14 @@ export default function MySkillsPage(): JSX.Element {
           await restoreSkill(pendingOp.skillId);
           toast.success("已恢复");
           break;
-        case "delete":
-          await deleteSkill(pendingOp.skillId);
-          toast.success("已删除");
+        case "delete": {
+          // admin can force-cascade past block_reasons; non-admin still hits the gate.
+          const blocked = !!(pendingOp.impact && pendingOp.impact.can_delete === false);
+          const useForce = isAdmin && blocked;
+          await deleteSkill(pendingOp.skillId, useForce ? { force: true } : undefined);
+          toast.success(useForce ? "已强制删除（包含历史记录）" : "已删除");
           break;
+        }
         case "uninstall":
           if (!pendingOp.installId) throw new Error("缺少 install_id");
           await uninstallMarketSkill(pendingOp.installId);
@@ -539,7 +544,16 @@ export default function MySkillsPage(): JSX.Element {
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {systemSkills.map((skill) => (
-                      <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
+                      <SkillCard
+                        key={skill.skill_id}
+                        skill={skill}
+                        allowRun={canUsePublicRun}
+                        // admin can manage system-owned skill lifecycle
+                        // (backend can_manage_skill_lifecycle already permits this).
+                        onArchive={isAdmin ? (id, name) => requestLifecycleOp({ action: "archive", skillId: id, skillName: name }) : undefined}
+                        onRestore={isAdmin ? (id, name) => requestLifecycleOp({ action: "restore", skillId: id, skillName: name }) : undefined}
+                        onDelete={isAdmin ? (id, name) => requestLifecycleOp({ action: "delete", skillId: id, skillName: name }) : undefined}
+                      />
                     ))}
                   </div>
                 )}
@@ -557,7 +571,15 @@ export default function MySkillsPage(): JSX.Element {
                 ) : (
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                     {sharedSkills.map((skill) => (
-                      <SkillCard key={skill.skill_id} skill={skill} allowRun={canUsePublicRun} />
+                      <SkillCard
+                        key={skill.skill_id}
+                        skill={skill}
+                        allowRun={canUsePublicRun}
+                        // admin can manage shared skills they don't own (lifecycle service permits)
+                        onArchive={isAdmin ? (id, name) => requestLifecycleOp({ action: "archive", skillId: id, skillName: name }) : undefined}
+                        onRestore={isAdmin ? (id, name) => requestLifecycleOp({ action: "restore", skillId: id, skillName: name }) : undefined}
+                        onDelete={isAdmin ? (id, name) => requestLifecycleOp({ action: "delete", skillId: id, skillName: name }) : undefined}
+                      />
                     ))}
                   </div>
                 )}
@@ -569,6 +591,7 @@ export default function MySkillsPage(): JSX.Element {
       <LifecycleConfirmDialog
         op={pendingOp}
         executing={executing}
+        isAdmin={isAdmin}
         onCancel={() => !executing && setPendingOp(null)}
         onConfirm={executePendingOp}
       />
@@ -586,11 +609,13 @@ const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string; tone
 function LifecycleConfirmDialog({
   op,
   executing,
+  isAdmin = false,
   onCancel,
   onConfirm,
 }: {
   op: PendingLifecycleOp | null;
   executing: boolean;
+  isAdmin?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
@@ -602,7 +627,9 @@ function LifecycleConfirmDialog({
   const impact = op?.impact;
   const blocked = !!(op?.action === "delete" && impact && impact.can_delete === false);
   const cannotArchive = !!(op?.action === "archive" && impact && impact.can_archive === false);
-  const disabled = !op || executing || op.loadingImpact || blocked || cannotArchive;
+  // Admin can override delete block via force-cascade (cleans dependents first).
+  const adminForcing = isAdmin && blocked;
+  const disabled = !op || executing || op.loadingImpact || (blocked && !isAdmin) || cannotArchive;
 
   return (
     <AlertDialog
@@ -628,7 +655,7 @@ function LifecycleConfirmDialog({
                       <div>已安装实例: {impact.active_install_count}（active）/ {impact.archived_install_count}（archived）</div>
                       <div>定时任务: {impact.scheduled_task_count}</div>
                       <div>市场上架: {impact.listing_count}</div>
-                      {blocked ? (
+                      {blocked && !isAdmin ? (
                         <div className="mt-1 text-danger-fg">
                           不可删除：{impact.delete_block_reasons.join("、") || "存在阻塞依赖"}
                         </div>
@@ -642,7 +669,14 @@ function LifecycleConfirmDialog({
                   ) : op.action === "restore" ? (
                     <p className="text-xs text-muted-foreground">恢复后该技能重新可用。</p>
                   ) : null}
-                  {op.action === "delete" && !blocked ? (
+                  {op.action === "delete" && adminForcing ? (
+                    <div className="rounded-md border border-danger-border/60 bg-danger-bg/50 p-2 text-xs text-danger-fg space-y-0.5">
+                      <div className="font-semibold">⚠️ 强制删除（admin 模式）</div>
+                      <div>将级联清除所有依赖：历史 run / install / 市场上架 / 调度任务 / 评测记录等。</div>
+                      <div>关联 chat 会话的 pinned 标记会被清空（会话本身保留）。</div>
+                      <div>所有数据不可恢复。</div>
+                    </div>
+                  ) : op.action === "delete" && !blocked ? (
                     <p className="text-xs text-danger-fg">⚠️ 此操作不可逆——技能与其所有版本将被永久删除。</p>
                   ) : null}
                 </div>
@@ -655,7 +689,7 @@ function LifecycleConfirmDialog({
                 disabled={disabled}
                 className={meta.tone === "danger" ? "bg-red-600 hover:bg-red-700 focus:ring-red-600" : undefined}
               >
-                {executing ? "处理中…" : `确认${meta.verb}`}
+                {executing ? "处理中…" : adminForcing ? "强制删除" : `确认${meta.verb}`}
               </AlertDialogAction>
             </AlertDialogFooter>
           </>

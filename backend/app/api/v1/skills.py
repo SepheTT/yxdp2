@@ -374,17 +374,24 @@ def restore_skill_item(
 
 
 @router.delete("/{skill_id}")
-def delete_skill_item(skill_id: str, conn=Depends(get_db), current_user: CurrentUser = Depends(require_role("member"))):
+def delete_skill_item(
+    skill_id: str,
+    force: bool = False,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     from app.services.skill_lifecycle_service import guarded_delete_skill, can_manage_skill_lifecycle
     skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
     if not skill:
         raise HTTPException(status_code=404, detail="skill not found")
     if not can_manage_skill_lifecycle(vars(current_user), skill):
         raise HTTPException(status_code=403, detail="无权管理该技能的生命周期")
-    result = guarded_delete_skill(conn, skill_id)
+    if force and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="force delete 仅限管理员")
+    result = guarded_delete_skill(conn, skill_id, force=force)
     if not result.get("deleted"):
         raise HTTPException(status_code=409, detail=result)
-    return ok({"skill_id": skill_id})
+    return ok({"skill_id": skill_id, "force": result.get("force", False)})
 
 
 @router.get("/{skill_id}/versions")
