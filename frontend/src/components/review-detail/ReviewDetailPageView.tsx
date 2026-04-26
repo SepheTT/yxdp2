@@ -143,6 +143,29 @@ function compactFindingId(findingId: string): string {
   return parts[parts.length - 1] || raw;
 }
 
+function compactCapabilityCode(value?: string | null): string {
+  if (value === "chart_qc") return "QC";
+  if (value === "pharma_analysis") return "PHA";
+  if (value === "pharma_education") return "EDU";
+  if (value === "legacy_case_review") return "LEG";
+  const normalized = String(value || "").trim();
+  if (!normalized) {
+    return "";
+  }
+  return normalized
+    .split(/[_\s-]+/)
+    .filter(Boolean)
+    .map((part) => part.slice(0, 1).toUpperCase())
+    .join("")
+    .slice(0, 4);
+}
+
+function compactFindingDisplayId(finding: FindingItem): string {
+  const shortId = compactFindingId(finding.finding_id);
+  const capabilityCode = compactCapabilityCode(finding.capability_type);
+  return capabilityCode ? `${capabilityCode} · ${shortId}` : shortId;
+}
+
 function normalizeQuote(value: string): string {
   return (value || "").replace(/\s+/g, " ").trim();
 }
@@ -1099,7 +1122,9 @@ function StructuredFindingCard({
                 <Badge variant={riskLevelBadgeVariant(finding.risk_level)}>
                   {riskLevelLabel(finding.risk_level)}
                 </Badge>
-                <Badge variant="secondary">{compactFindingId(finding.finding_id)}</Badge>
+                <Badge variant="secondary" title={finding.finding_id}>
+                  {compactFindingDisplayId(finding)}
+                </Badge>
                 {finding.source === "imported" && (
                   <Badge variant="secondary" className="text-[10px]">
                     <Sparkles className="mr-0.5 size-2.5" />LLM 辅助判定

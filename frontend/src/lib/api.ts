@@ -128,6 +128,8 @@ export type EvidenceItem = {
 
 export type FindingItem = {
   finding_id: string;
+  case_skill_run_id?: string | null;
+  capability_type?: string | null;
   finding_type: "issue" | "needs_plan" | "ok" | "insufficient" | "reasonable" | "unreasonable" | "to_verify" | "insufficient_info";
   medication_name?: string | null;
   conclusion_text?: string | null;
