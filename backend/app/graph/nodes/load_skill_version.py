@@ -11,6 +11,10 @@ from app.qc_rules.loader import augment_skill_bundle, load_active_catalog
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
+from app.skill_runtime.education_artifacts import (
+    EDUCATION_UNIT_TYPE,
+    unit_type_for_artifact_kind,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -323,11 +327,11 @@ def _artifact_reasoning_schema(review_type: str, dsl: dict[str, Any], skill_conf
         or contract.get("artifact_kind")
         or "review_artifact"
     )
-    unit_type = "education" if artifact_kind == "pharma_education_card" else "summary"
+    unit_type = unit_type_for_artifact_kind(artifact_kind)
     title = str(
         artifact.get("title")
         or contract.get("title")
-        or ("用药教育卡" if unit_type == "education" else "平台文档输出")
+        or ("用药教育卡" if unit_type == EDUCATION_UNIT_TYPE else "平台文档输出")
     )
     section_titles = [
         str(item.get("title") or item.get("section_id") or "").strip()
@@ -351,7 +355,7 @@ def _artifact_reasoning_schema(review_type: str, dsl: dict[str, Any], skill_conf
                     "allow_insufficient_info": True,
                     "missing_evidence_action": "block",
                     "all_checkpoints_required": False,
-                    "min_output_sections": 0 if unit_type == "education" else 1,
+                    "min_output_sections": 0 if unit_type == EDUCATION_UNIT_TYPE else 1,
                 },
                 "output_contract": {
                     "artifact_kind": artifact_kind,
