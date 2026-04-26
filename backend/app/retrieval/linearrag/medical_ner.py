@@ -1,7 +1,7 @@
 """Chinese medical NER for LinearRAG Tri-Graph construction.
 
 Priority: dictionary (longest-match) -> regex -> spaCy (optional supplement).
-Entity types: DRUG / DISEASE / SYMPTOM / LAB / PROCEDURE
+Entity types: DRUG / DISEASE / SYMPTOM / LAB / PROCEDURE / BODY_PART
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ _spacy_loaded = False
 
 class MedicalEntity(NamedTuple):
     text: str
-    type: str  # DRUG / DISEASE / SYMPTOM / LAB / PROCEDURE
+    type: str  # DRUG / DISEASE / SYMPTOM / LAB / PROCEDURE / BODY_PART
     start: int
     end: int
 
@@ -27,17 +27,34 @@ _RESOURCES_PKG = "app.retrieval.linearrag.resources"
 
 def _load_dictionary(filename: str) -> list[str]:
     """Load dictionary entries from a packaged resource file, one per line, skip comments."""
+    manual_entries, auto_entries = _load_dictionary_sections(filename)
+    return manual_entries + auto_entries
+
+
+def _load_dictionary_sections(filename: str) -> tuple[list[str], list[str]]:
+    """Load manual and auto-merged dictionary sections separately."""
     try:
         ref = importlib.resources.files(_RESOURCES_PKG).joinpath(filename)
         text = ref.read_text(encoding="utf-8")
     except (FileNotFoundError, ModuleNotFoundError, TypeError):
-        return []
-    entries: list[str] = []
+        return [], []
+    manual_entries: list[str] = []
+    auto_entries: list[str] = []
+    in_auto_block = False
     for line in text.splitlines():
         line = line.strip()
+        if line == "# auto-merged from medical_dict by scripts/apply_medical_dictionary.py":
+            in_auto_block = True
+            continue
+        if line == "# end auto-merged from medical_dict":
+            in_auto_block = False
+            continue
         if line and not line.startswith("#"):
-            entries.append(line)
-    return entries
+            if in_auto_block:
+                auto_entries.append(line)
+            else:
+                manual_entries.append(line)
+    return manual_entries, auto_entries
 
 
 # Pre-compiled dictionary regex patterns (built once at module load).
@@ -52,10 +69,61 @@ def _build_dict_pattern(entries: list[str]) -> re.Pattern[str] | None:
     return re.compile("|".join(escaped))
 
 
-_DRUG_DICT_ENTRIES = _load_dictionary("drug_names.txt")
-_DISEASE_DICT_ENTRIES = _load_dictionary("disease_names.txt")
+class _DictionaryMatcher:
+    """Trie-based longest matcher for large packaged dictionaries."""
+
+    _END = ""
+
+    def __init__(self, entries: list[str]) -> None:
+        root: dict[str, dict] = {}
+        for entry in sorted(set(entries), key=len, reverse=True):
+            if not entry:
+                continue
+            node = root
+            for char in entry:
+                node = node.setdefault(char, {})
+            node[self._END] = {}
+        self._root = root
+
+    def finditer(self, text: str):
+        if not self._root:
+            return
+        text_len = len(text)
+        for start in range(text_len):
+            node = self._root
+            longest_end: int | None = None
+            for idx in range(start, text_len):
+                node = node.get(text[idx])
+                if node is None:
+                    break
+                if self._END in node:
+                    longest_end = idx + 1
+            if longest_end is not None:
+                yield start, longest_end, text[start:longest_end]
+
+
+_DRUG_MANUAL_DICT_ENTRIES, _DRUG_AUTO_DICT_ENTRIES = _load_dictionary_sections("drug_names.txt")
+_DISEASE_MANUAL_DICT_ENTRIES, _DISEASE_AUTO_DICT_ENTRIES = _load_dictionary_sections("disease_names.txt")
+_SYMPTOM_MANUAL_DICT_ENTRIES, _SYMPTOM_AUTO_DICT_ENTRIES = _load_dictionary_sections("symptom_names.txt")
+_PROCEDURE_MANUAL_DICT_ENTRIES, _PROCEDURE_AUTO_DICT_ENTRIES = _load_dictionary_sections("procedure_names.txt")
+_BODY_PART_MANUAL_DICT_ENTRIES, _BODY_PART_AUTO_DICT_ENTRIES = _load_dictionary_sections("body_part_names.txt")
+_DRUG_DICT_ENTRIES = _DRUG_MANUAL_DICT_ENTRIES + _DRUG_AUTO_DICT_ENTRIES
+_DISEASE_DICT_ENTRIES = _DISEASE_MANUAL_DICT_ENTRIES + _DISEASE_AUTO_DICT_ENTRIES
+_SYMPTOM_DICT_ENTRIES = _SYMPTOM_MANUAL_DICT_ENTRIES + _SYMPTOM_AUTO_DICT_ENTRIES
+_PROCEDURE_DICT_ENTRIES = _PROCEDURE_MANUAL_DICT_ENTRIES + _PROCEDURE_AUTO_DICT_ENTRIES
+_BODY_PART_DICT_ENTRIES = _BODY_PART_MANUAL_DICT_ENTRIES + _BODY_PART_AUTO_DICT_ENTRIES
 _DRUG_DICT_RE = _build_dict_pattern(_DRUG_DICT_ENTRIES)
 _DISEASE_DICT_RE = _build_dict_pattern(_DISEASE_DICT_ENTRIES)
+_DRUG_MANUAL_DICT_MATCHER = _DictionaryMatcher(_DRUG_MANUAL_DICT_ENTRIES)
+_DRUG_AUTO_DICT_MATCHER = _DictionaryMatcher(_DRUG_AUTO_DICT_ENTRIES)
+_DISEASE_MANUAL_DICT_MATCHER = _DictionaryMatcher(_DISEASE_MANUAL_DICT_ENTRIES)
+_DISEASE_AUTO_DICT_MATCHER = _DictionaryMatcher(_DISEASE_AUTO_DICT_ENTRIES)
+_SYMPTOM_MANUAL_DICT_MATCHER = _DictionaryMatcher(_SYMPTOM_MANUAL_DICT_ENTRIES)
+_SYMPTOM_AUTO_DICT_MATCHER = _DictionaryMatcher(_SYMPTOM_AUTO_DICT_ENTRIES)
+_PROCEDURE_MANUAL_DICT_MATCHER = _DictionaryMatcher(_PROCEDURE_MANUAL_DICT_ENTRIES)
+_PROCEDURE_AUTO_DICT_MATCHER = _DictionaryMatcher(_PROCEDURE_AUTO_DICT_ENTRIES)
+_BODY_PART_MANUAL_DICT_MATCHER = _DictionaryMatcher(_BODY_PART_MANUAL_DICT_ENTRIES)
+_BODY_PART_AUTO_DICT_MATCHER = _DictionaryMatcher(_BODY_PART_AUTO_DICT_ENTRIES)
 
 
 # ─── Rule-based NER patterns (regex fallback) ────────────────────────
@@ -142,20 +210,35 @@ def extract_entities(text: str) -> list[MedicalEntity]:
 # ─── Layer 1: Dictionary NER ─────────────────────────────────────────
 
 def _dictionary_ner(text: str, add_fn) -> None:
-    """Scan text against dictionary entries using pre-compiled regex."""
-    for pattern, ent_type in [
-        (_DRUG_DICT_RE, "DRUG"),
-        (_DISEASE_DICT_RE, "DISEASE"),
+    """Scan text against dictionary entries using trie longest-match."""
+    candidates: list[tuple[int, int, int, str, str]] = []
+    for priority, matcher, ent_type in [
+        (0, _DRUG_MANUAL_DICT_MATCHER, "DRUG"),
+        (1, _DRUG_AUTO_DICT_MATCHER, "DRUG"),
+        (2, _PROCEDURE_MANUAL_DICT_MATCHER, "PROCEDURE"),
+        (3, _PROCEDURE_AUTO_DICT_MATCHER, "PROCEDURE"),
+        (4, _DISEASE_MANUAL_DICT_MATCHER, "DISEASE"),
+        (5, _DISEASE_AUTO_DICT_MATCHER, "DISEASE"),
+        (6, _SYMPTOM_MANUAL_DICT_MATCHER, "SYMPTOM"),
+        (7, _SYMPTOM_AUTO_DICT_MATCHER, "SYMPTOM"),
+        (8, _BODY_PART_MANUAL_DICT_MATCHER, "BODY_PART"),
+        (9, _BODY_PART_AUTO_DICT_MATCHER, "BODY_PART"),
     ]:
-        if pattern is None:
+        for start, end, surface in matcher.finditer(text):
+            candidates.append((start, end, priority, ent_type, surface))
+
+    candidates.sort(key=lambda item: (item[0], item[2], -(item[1] - item[0])))
+    dict_occupied: list[tuple[int, int]] = []
+    for start, end, _priority, ent_type, surface in candidates:
+        if _overlaps(start, end, dict_occupied):
             continue
-        for match in pattern.finditer(text):
-            add_fn(MedicalEntity(
-                text=match.group(),
-                type=ent_type,
-                start=match.start(),
-                end=match.end(),
-            ))
+        dict_occupied.append((start, end))
+        add_fn(MedicalEntity(
+            text=surface,
+            type=ent_type,
+            start=start,
+            end=end,
+        ))
 
 
 # ─── Layer 2: Rule-based NER ─────────────────────────────────────────
