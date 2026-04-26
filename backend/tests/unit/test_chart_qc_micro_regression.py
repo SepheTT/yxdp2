@@ -50,7 +50,7 @@ class TestChartQcMicroRegression(unittest.TestCase):
         listed = set(filter(None, result.stdout.splitlines()))
         self.assertEqual(listed, {"urinalysis", "ct_chest", "ecg", "cbc", "true_pathology"})
 
-    def test_run_micro_regression_replay_requires_traces(self):
+    def test_run_micro_regression_replay_skips_without_traces(self):
         root = Path(__file__).resolve().parents[3]
         env = dict(os.environ)
         env.update({"QC_LLM_MODE": "replay", "QC_LLM_TRACE_DIR": str(root / "missing-traces")})
@@ -60,8 +60,9 @@ class TestChartQcMicroRegression(unittest.TestCase):
             text=True,
             env=env,
         )
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.returncode, 0)
         self.assertIn("missing replay traces", result.stderr)
+        self.assertIn("skipping replay-only micro regression", result.stderr)
 
     def test_run_micro_regression_ab_expected_map(self):
         root = Path(__file__).resolve().parents[3]

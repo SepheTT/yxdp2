@@ -1,26 +1,15 @@
 "use client";
 
-import type { LaunchContract, PreferredEntryShell } from "@/lib/api";
+import {
+  preferredEntryShellFromLaunchContract,
+  type LaunchContract,
+  type PreferredEntryShell,
+} from "@/lib/api";
 
 type LegacyPreferredEntryShell = PreferredEntryShell | "general_run";
 
 function isPreferredEntryShell(value: unknown): value is LegacyPreferredEntryShell {
   return value === "chat" || value === "general_run" || value === "case_workspace";
-}
-
-function resolveShellFromLaunchContract(
-  launchContract?: LaunchContract | null,
-): PreferredEntryShell | null {
-  if (!launchContract) {
-    return null;
-  }
-  if (launchContract.mode === "chat") {
-    return "chat";
-  }
-  if (launchContract.mode === "workspace") {
-    return "case_workspace";
-  }
-  return null;
 }
 
 export function getSkillPrimaryRunHref(
@@ -37,9 +26,9 @@ export function getSkillPrimaryRunHref(
     }
   }
   const resolvedShell =
-    resolveShellFromLaunchContract(
+    preferredEntryShellFromLaunchContract(
       isPreferredEntryShell(shellOrLaunch) ? fallbackLaunchContract : shellOrLaunch,
-    ) ?? resolveShellFromLaunchContract(fallbackLaunchContract);
+    ) ?? preferredEntryShellFromLaunchContract(fallbackLaunchContract);
   if (resolvedShell === "chat") {
     return `/skills/${skillId}/chat`;
   }
@@ -56,7 +45,7 @@ export function getSkillEntryShellLabel(
   const resolvedShell =
     preferredEntryShell === "general_run"
       ? "chat"
-      : preferredEntryShell ?? resolveShellFromLaunchContract(launchContract);
+      : preferredEntryShell ?? preferredEntryShellFromLaunchContract(launchContract);
 
   if (resolvedShell === "chat") {
     return "对话";

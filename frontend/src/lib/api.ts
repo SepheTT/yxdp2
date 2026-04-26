@@ -451,6 +451,21 @@ export type SkillScope = "case" | "general";
 export type EntryShellPolicy = "auto" | "chat" | "case_workspace";
 export type PreferredEntryShell = "chat" | "case_workspace";
 
+export function preferredEntryShellFromLaunchContract(
+  launchContract?: LaunchContract | null,
+): PreferredEntryShell | null {
+  if (!launchContract) {
+    return null;
+  }
+  if (launchContract.mode === "chat") {
+    return "chat";
+  }
+  if (launchContract.mode === "workspace") {
+    return "case_workspace";
+  }
+  return null;
+}
+
 export type SkillRunConfigV2 = {
   skill_id: string;
   skill_name: string;

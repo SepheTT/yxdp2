@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import copy
-from pathlib import Path
 from typing import Any
 
 from app.core.database import fetch_one
@@ -28,7 +27,7 @@ def _display_name(file_item: dict[str, Any]) -> str:
             return value
     stored_path = _clean(file_item.get("stored_path"))
     if stored_path:
-        return Path(stored_path).name
+        return stored_path.rstrip("/").rsplit("/", 1)[-1]
     return ""
 
 

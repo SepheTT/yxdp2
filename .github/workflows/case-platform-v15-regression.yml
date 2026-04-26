@@ -142,6 +142,7 @@ jobs:
           name: case-platform-v15-logs
           path: |
             /tmp/case-platform-v15-backend.log
+            /tmp/case-platform-v15-worker.log
             /tmp/case-platform-v15-frontend.log
 
   qc-llm-replay:

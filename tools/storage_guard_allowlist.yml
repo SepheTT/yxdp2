@@ -12,6 +12,7 @@
     "backend/app/services/general_task_service.py",
     "backend/app/services/library_file_service.py",
     "backend/app/services/ingest_service.py",
+    "backend/app/services/upload_service.py",
     "backend/app/services/storage_integrity_service.py",
     "backend/app/api/v1/chat.py"
   ],
@@ -23,6 +24,7 @@
     "backend/app/services/general_task_service.py",
     "backend/app/services/library_file_service.py",
     "backend/app/services/ingest_service.py",
+    "backend/app/services/upload_service.py",
     "backend/app/services/storage_integrity_service.py",
     "backend/app/api/v1/chat.py"
   ],
