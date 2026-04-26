@@ -177,9 +177,11 @@ class SkillRuntimeArtifactsTests(unittest.TestCase):
             ],
         }
 
-        artifact_ids = persist_platform_document_outputs(object(), state)
+        with self.assertLogs("app.skill_runtime.artifacts", level="WARNING") as logs:
+            artifact_ids = persist_platform_document_outputs(object(), state)
 
         self.assertEqual(artifact_ids, ["rr-1::csr-edu::artifact::1"])
+        self.assertTrue(any("missing-template" in message for message in logs.output))
         insert_call = next(
             call
             for call in mock_execute.call_args_list

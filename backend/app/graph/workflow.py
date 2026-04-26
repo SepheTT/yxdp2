@@ -604,12 +604,9 @@ class ReviewWorkflow:
 
         persist_platform_document_outputs(self.conn, state)
 
-        # Persist aggregated findings + missing_facts_raw (dual-track)
-        if not persisted_findings and agg:
-            persisted_findings = _insert_finding_rows(agg)
-
         self._persist_rule_gate_qc_rows(state, persisted_findings)
 
+        # Persist aggregated findings + missing_facts_raw (dual-track)
         mfr = state.get("missing_facts_raw") or {}
         if agg or mfr:
             execute(

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections import defaultdict
 from typing import Any
 
@@ -12,6 +13,8 @@ _UNIT_ARTIFACT_KIND = {
     "education": "pharma_education_card",
     "summary": "case_summary",
 }
+
+logger = logging.getLogger(__name__)
 
 
 def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[str]:
@@ -88,7 +91,14 @@ def persist_platform_document_outputs(conn: Any, state: dict[str, Any]) -> list[
                 index=index,
                 artifact_contract_by_review_type=artifact_contract_by_review_type,
             )
-            row["template_id"] = _existing_template_id(conn, row.get("template_id"))
+            requested_template_id = str(row.get("template_id") or "").strip()
+            row["template_id"] = _existing_template_id(conn, requested_template_id)
+            if requested_template_id and not row["template_id"]:
+                logger.warning(
+                    "artifact template_id %r is missing; persisting artifact %r without template_id",
+                    requested_template_id,
+                    row["artifact_id"],
+                )
             execute(
                 conn,
                 """
