@@ -545,16 +545,32 @@ async def stream_skill_run(
         if _u_row:
             _run_dept = _u_row.get("department") or None
 
+    from app.services.general_task_service import build_inputs_snapshot, build_skill_version_snapshot
+
+    options_payload = {"_source": source, **runtime_payload}
+    skill_version_snapshot_json = json.dumps(
+        build_skill_version_snapshot(version), ensure_ascii=False
+    )
+    inputs_snapshot_json = json.dumps(
+        build_inputs_snapshot(
+            input_text=input_text,
+            input_files=runtime_file_ids,
+            options=options_payload,
+        ),
+        ensure_ascii=False,
+    )
+
     execute(
         conn,
         """INSERT INTO general_runs
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
-            skill_snapshot_json, status, runtime_mode,
+            skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+            status, runtime_mode,
             bound_files_snapshot_json, caller_is_admin,
             file_role_context_snapshot, department_id, visibility_scope, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -562,8 +578,10 @@ async def stream_skill_run(
             user_id,
             input_text[:2000],
             json.dumps(runtime_file_ids, ensure_ascii=False),
-            json.dumps({"_source": source, **runtime_payload}, ensure_ascii=False),
+            json.dumps(options_payload, ensure_ascii=False),
             json.dumps(skill_snapshot, ensure_ascii=False),
+            skill_version_snapshot_json,
+            inputs_snapshot_json,
             runtime_mode,
             bound_files_snapshot,
             1 if is_admin else 0,
