@@ -191,35 +191,47 @@ class V2HaltSemanticsTests(unittest.TestCase):
                 execute_v2_declarative(object(), _state(), decision=_decision())
         self.assertIn("status=blocked", str(cm.exception))
 
-    def test_blocked_does_not_halt_pipeline_runs_finalize(self) -> None:
-        """V1 routes blocked_kb -> finalize so the run still produces an
-        analysis_result_json + audit. V2 must keep the pipeline going past a
-        blocked step so finalize_run / audit_persist still execute."""
+    def test_blocked_skips_business_steps_but_runs_terminal(self) -> None:
+        """V1 routes blocked_kb / blocked_structured_facts / blocked_skills past
+        all business nodes straight to finalize_run. V2 must mirror that:
+        once flags.blocked is set, llm_reason / bind_evidence / persist_*
+        must NOT run, but generate_report / finalize_run / audit_persist must."""
         from app.skills_runtime import v2_driver
         from app.skills_runtime.pipeline_runner import PipelineStepRegistry
         from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
 
-        finalize_calls: list[dict] = []
+        called: list[str] = []
 
-        def parse(s, *_a, **_kw):
-            return {**s, "flags": {"blocked": True}}
-
-        def finalize(s, *_a, **_kw):
-            finalize_calls.append(dict(s))
-            return s
+        def _record(name):
+            def _h(state, *_a, **_kw):
+                called.append(name)
+                return state
+            return _h
 
         registry = PipelineStepRegistry()
-        registry.register("parse_pdf", parse)
-        registry.register("chunk_documents", lambda s, *a, **k: s)
-        registry.register("llm_reason", lambda s, *a, **k: s)
-        registry.register("persist_finding", lambda s, *a, **k: s)
-        registry.register("finalize_run", finalize)
+        registry.register("parse_pdf", lambda s, *a, **k: {**s, "flags": {"blocked": True}})
+        registry.register("chunk_documents", _record("chunk_documents"))
+        registry.register("llm_reason", _record("llm_reason"))
+        registry.register("bind_evidence", _record("bind_evidence"))
+        registry.register("persist_finding", _record("persist_finding"))
+        registry.register("generate_report", _record("generate_report"))
+        registry.register("audit_persist", _record("audit_persist"))
+        registry.register("finalize_run", _record("finalize_run"))
 
         from app.skills_runtime.pipeline_plan import compile_pipeline_plan
         from app.skills_runtime.dispatch import V2RouteDecision
 
         plan = compile_pipeline_plan(
-            ["parse_pdf", "chunk_documents", "llm_reason", "persist_finding", "finalize_run"],
+            [
+                "parse_pdf",
+                "chunk_documents",
+                "llm_reason",
+                "bind_evidence",
+                "generate_report",
+                "persist_finding",
+                "audit_persist",
+                "finalize_run",
+            ],
             capability_type="pharma_analysis",
         )
         decision = V2RouteDecision(
@@ -233,9 +245,15 @@ class V2HaltSemanticsTests(unittest.TestCase):
             with self.assertRaises(V2RunnerError):
                 execute_v2_declarative(object(), _state(), decision=decision)
 
-        # finalize_run must have been invoked even though the pipeline blocked early
-        self.assertEqual(len(finalize_calls), 1)
-        self.assertTrue(finalize_calls[0].get("flags", {}).get("blocked"))
+        # Business steps after blocked must NOT have been called
+        self.assertNotIn("chunk_documents", called)
+        self.assertNotIn("llm_reason", called)
+        self.assertNotIn("bind_evidence", called)
+        self.assertNotIn("persist_finding", called)
+        # Terminal steps DID run
+        self.assertIn("generate_report", called)
+        self.assertIn("audit_persist", called)
+        self.assertIn("finalize_run", called)
 
     def test_errors_halt_pipeline_skips_subsequent_steps(self) -> None:
         """A hard error halts the pipeline; finalize must not run because

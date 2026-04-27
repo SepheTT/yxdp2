@@ -121,6 +121,27 @@ def _should_halt(state: dict[str, Any]) -> bool:
     return bool(errors)
 
 
+# Steps that V1's blocked-edge routes still allow to run (they write
+# review_runs.analysis_result_json / audit / finalize state). Anything else
+# is "business" and would be expensive or write spurious intermediate output
+# in a blocked run, so V2 skips it after flags.blocked is set.
+_TERMINAL_STEPS_AFTER_BLOCKED = {
+    "generate_report",
+    "finalize_run",
+    "audit_persist",
+}
+
+
+def _skip_after_blocked(step: Any, state: dict[str, Any]) -> bool:
+    """Once flags.blocked is set, skip all non-terminal steps so V2 mirrors
+    V1's blocked_kb / blocked_skills / blocked_structured_facts edges that
+    jump straight to finalize."""
+    flags = state.get("flags") or {}
+    if not flags.get("blocked"):
+        return False
+    return step.step not in _TERMINAL_STEPS_AFTER_BLOCKED
+
+
 def execute_v2_declarative(
     conn: Any,
     state: dict[str, Any],
@@ -169,6 +190,7 @@ def execute_v2_declarative(
             context=context,
             registry=registry,
             halt_after_step=_should_halt,
+            skip_step=_skip_after_blocked,
         )
     except Exception as exc:
         if savepoint_active:

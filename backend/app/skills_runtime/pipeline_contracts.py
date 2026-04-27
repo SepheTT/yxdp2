@@ -89,6 +89,20 @@ _CONTRACTS: dict[str, PipelineBlockContract] = {
         capabilities=("*",),
         raises_skill_failure=("clinical_facts_failed",),
     ),
+    "build_extension_facts": PipelineBlockContract(
+        step="build_extension_facts",
+        inputs=("patient_facts", "clinical_decision_facts"),
+        outputs=("extension_facts",),
+        capabilities=("*",),
+        idempotency="self",
+    ),
+    "derive_skill_views": PipelineBlockContract(
+        step="derive_skill_views",
+        inputs=("extension_facts",),
+        outputs=("derived_views",),
+        capabilities=("*",),
+        idempotency="self",
+    ),
     "load_skill_version": PipelineBlockContract(
         step="load_skill_version",
         inputs=("current_skill_id",),

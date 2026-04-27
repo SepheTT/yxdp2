@@ -45,8 +45,10 @@ VALID_PIPELINE = [
     "retrieve_evidence",
     "bind_evidence",
     "catalog_evaluate",
+    "generate_report",
     "persist_finding",
     "persist_artifact",
+    "finalize_run",
 ]
 
 
@@ -253,8 +255,10 @@ class HandlerCoverageGuardTests(unittest.TestCase):
                     "retrieve_evidence",
                     "bind_evidence",
                     "catalog_evaluate",
+                    "generate_report",
                     "persist_finding",
                     "persist_artifact",
+                    "finalize_run",
                 ]
             ),
             settings=_settings(
@@ -263,6 +267,71 @@ class HandlerCoverageGuardTests(unittest.TestCase):
             ),
         )
         self.assertTrue(decision.use_v2)
+
+
+class TerminalStepGuardTests(unittest.TestCase):
+    """V2 pipelines that persist findings/artifacts must also include
+    finalize_run, and persist_* must come AFTER generate_report (so V1's
+    fallback-finding synthesis path is preserved)."""
+
+    def test_persist_finding_without_finalize_falls_back_v1(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_persist_finding_before_generate_report_falls_back_v1(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "persist_finding",
+                    "generate_report",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
 
 
 class HydrationGuardTests(unittest.TestCase):
@@ -428,7 +497,9 @@ class HydrationGuardTests(unittest.TestCase):
                     "pre_retrieve_kb",
                     "run_reasoning_units",
                     "catalog_evaluate",
+                    "generate_report",
                     "persist_artifact",
+                    "finalize_run",
                 ],
                 capability_type="pharma_education",
             ),

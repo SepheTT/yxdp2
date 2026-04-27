@@ -135,6 +135,21 @@ def should_use_v2_runner(
             plan=plan,
         )
 
+    terminal_issues = _missing_terminal_steps(plan)
+    if terminal_issues:
+        logger.warning(
+            "v2_runner: plan missing terminal steps for skill_id=%s capability=%s issues=%s",
+            sid,
+            cap,
+            terminal_issues,
+        )
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="missing_terminal_steps",
+            plan=plan,
+        )
+
     return V2RouteDecision(
         use_v2=True,
         execution_path=EXECUTION_PATH_V2_DECLARATIVE,
@@ -180,6 +195,39 @@ _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
     "populate_chart_assets": ("build_document_sections",),
     "extract_chart_sections": ("build_document_sections",),
 }
+
+
+_PERSIST_STEPS = {"persist_finding", "persist_artifact"}
+
+
+def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
+    """V2 pipelines that persist findings/artifacts must also finalize.
+
+    Without ``finalize_run`` the V2 path leaves ``review_runs.analysis_result_json``,
+    ``overall_summary``, ``final_outcome`` and ``trace_json`` stale even
+    though the per-finding rows landed. The unified UI reads from those
+    columns, so omitting finalize_run silently shows users an old report.
+    """
+    has_persist = any(step.step in _PERSIST_STEPS for step in plan.steps)
+    if not has_persist:
+        return []
+    has_finalize = any(step.step == "finalize_run" for step in plan.steps)
+    if not has_finalize:
+        return [
+            "pipeline writes findings/artifacts but lacks finalize_run; review_runs and audit will be stale"
+        ]
+    # V1 also persists findings *after* generate_report (so the report can
+    # synthesize fallback findings). Mirror that ordering.
+    seen_generate_report = False
+    for step in plan.steps:
+        if step.step == "generate_report":
+            seen_generate_report = True
+        if step.step in _PERSIST_STEPS and not seen_generate_report:
+            return [
+                f"{step.step} appears before generate_report; V1 finalize_run synthesizes "
+                "fallback findings into the report, so persistence must run after generate_report",
+            ]
+    return []
 
 
 def _hydration_issues(plan: CompiledPipelinePlan) -> list[str]:
