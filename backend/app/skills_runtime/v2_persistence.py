@@ -123,22 +123,23 @@ def _maybe_persist_rule_gate_qc_rows(
     *before* checking how many new rows to insert, so a retried run that
     yields zero findings still cleans up stale rule-gate rows from the
     previous attempt. Bailing out early would leave that stale state behind.
+
+    Also note: do NOT swallow exceptions from the helper. V1's
+    ``ReviewWorkflow._persist_findings`` calls this method directly without
+    a try/except, so failures (Python errors, schema drift, signature
+    mismatch) propagate to the caller. Swallowing here would let chart_qc
+    runs report ``status='success'`` while qc_finding /qc_evidence /
+    qc_finding_targets writes are silently dropped — exactly the kind of
+    audit drift the rule_gate persistence is supposed to prevent. Letting
+    the exception propagate triggers the worker's V2RunnerError isolation
+    path, marking the case_skill_run failed (consistent with V1).
     """
-    try:
-        from app.graph.workflow import ReviewWorkflow
+    from app.graph.workflow import ReviewWorkflow
 
-        workflow = ReviewWorkflow.__new__(ReviewWorkflow)
-        workflow.conn = conn
-        workflow._progress_callback = lambda *_a, **_kw: None
-        workflow._persist_rule_gate_qc_rows(state, persisted_findings)
-    except Exception:
-        # Audit row write failure must not abort the V2 run; log and move on.
-        import logging as _logging
-
-        _logging.getLogger(__name__).exception(
-            "V2 rule-gate qc_finding persistence failed (case_skill_run_id=%s)",
-            (state.get("current_case_skill_run") or {}).get("case_skill_run_id"),
-        )
+    workflow = ReviewWorkflow.__new__(ReviewWorkflow)
+    workflow.conn = conn
+    workflow._progress_callback = lambda *_a, **_kw: None
+    workflow._persist_rule_gate_qc_rows(state, persisted_findings)
 
 
 def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:

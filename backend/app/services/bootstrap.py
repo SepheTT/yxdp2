@@ -272,10 +272,18 @@ SAMPLE_SKILLS = [
                 "chart_qc_rule_gate_v2",
                 "catalog_evaluate",
                 "aggregate_findings",
+                # V1 wiring (graph/workflow.py edges 330-334) is
+                # aggregate_findings -> generate_report -> build_report_inputs
+                # -> compile_chart_qc_report -> project_compiler_shadow ->
+                # finalize. generate_report writes state.report (including
+                # fallback findings + blocked-aware summary) which the
+                # downstream compile/projection consume; running the shadow
+                # before generate_report would write qc_projection_manifest /
+                # qc_finding rows against pre-report state and diverge from V1.
+                "generate_report",
                 "build_report_inputs",
                 "compile_chart_qc_report",
                 "project_compiler_shadow",
-                "generate_report",
                 "persist_finding",
                 "audit_persist",
                 "finalize_run",

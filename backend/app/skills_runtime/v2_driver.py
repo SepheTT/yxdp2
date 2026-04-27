@@ -125,32 +125,28 @@ _TERMINAL_STEPS_AFTER_BLOCKED = frozenset({
 })
 
 
-# Steps after which V1 has a conditional blocked-edge that routes to finalize.
-# Only when *one of these* sets ``flags.blocked`` does V1 actually short-circuit
-# downstream business nodes; for nodes after the kb gate (bind_evidence,
-# assess_findings, postprocess_findings, ...) V1 has NO blocked edge — the
-# finding-level ``blocked=True`` they raise is a per-row tag that V1 still
-# routes through reasoning/aggregate/report. Mirror that here so a per-finding
-# blocked tag does not erroneously skip the rest of the V2 pipeline.
+# V1 has exactly four conditional edges that short-circuit on flags.blocked:
 #
-# The set covers every V1 node that runs *before* one of the four blocked
-# gates (check_ingest, check_structured_facts, check_skills, check_kb), so the
-# next gate would have caught the flag.
+#   ingest_case             -> check_ingest_blocked
+#   extract_clinical_facts_v1 -> check_structured_facts_blocked
+#   load_skill_version      -> check_skills_blocked
+#   retrieve_evidence       -> check_kb_blocked
+#
+# When any *upstream* node raises flags.blocked, V1 still continues running
+# every node up to the *next* of these four gates, then routes to finalize.
+# Other nodes that raise the flag (run_reasoning_units, run_skill_reasoning,
+# bind_evidence, assess_findings, postprocess, ...) have *no* downstream
+# blocked-edge — V1 just keeps running through reasoning/aggregate/report.
+#
+# So V2 must NOT short-circuit on the originating step. It must wait until a
+# V1 gate step has run while flags.blocked is True; only then are subsequent
+# business steps skipped. Recording "the first step that raised the flag" is
+# wrong (it skips the section between that step and the next gate, which V1
+# still runs).
 _V1_BLOCKED_GATE_STEPS = frozenset({
     "ingest_case",
-    "parse_pdf",
-    "chunk_documents",
-    "extract_patient_facts",
     "extract_clinical_facts_v1",
     "load_skill_version",
-    "build_document_sections",
-    "populate_chart_assets",
-    "extract_chart_sections",
-    "build_extension_facts",
-    "derive_skill_views",
-    "llm_reason",
-    "run_reasoning_units",
-    "pre_retrieve_kb",
     "retrieve_evidence",
 })
 
@@ -159,29 +155,29 @@ def _make_blocked_gate_callbacks() -> tuple[
     Callable[[dict[str, Any]], bool],
     Callable[[Any, dict[str, Any]], bool],
 ]:
-    """Return (halt, skip) closures that track which step set ``flags.blocked``.
+    """Return (halt, skip) closures implementing V1-equivalent blocked routing.
 
-    V1 only short-circuits downstream nodes when an *upstream* node (one that
-    has a downstream blocked-edge in the graph) raises the blocked flag.
-    bind_evidence / assess_findings / postprocess set the flag too (when
-    evidence is missing) but V1 has no conditional check after them, so the
-    pipeline continues into reasoning / aggregate / report. V2 must mirror
-    that: only skip downstream business steps when the originating step is in
-    ``_V1_BLOCKED_GATE_STEPS``.
+    Skip downstream business steps only AFTER a V1-conditional-gate step has
+    finished running with flags.blocked already True. This matches V1's graph
+    routing: a blocked flag raised by, say, parse_pdf is held until V1 reaches
+    the check_structured_facts gate after extract_clinical_facts_v1; everything
+    in between (chunk_and_index, extract_patient_facts) still runs in V1, so
+    V2 must run it too. Likewise, bind_evidence raising flags.blocked never
+    short-circuits in V1 (no gate after it), so V2 keeps assess_findings /
+    postprocess / aggregate / generate_report running.
     """
-    state_box: dict[str, Any] = {"set_by": None, "last_blocked": False}
-
-    def _record_transition(state: dict[str, Any]) -> bool:
-        flags = state.get("flags") or {}
-        is_blocked = bool(flags.get("blocked"))
-        if is_blocked and not state_box["last_blocked"]:
-            step_meta = state.get("current_pipeline_step") or {}
-            state_box["set_by"] = step_meta.get("step")
-        state_box["last_blocked"] = is_blocked
-        return is_blocked
+    state_box: dict[str, Any] = {"gate_passed": False}
 
     def _halt(state: dict[str, Any]) -> bool:
-        is_blocked = _record_transition(state)
+        flags = state.get("flags") or {}
+        is_blocked = bool(flags.get("blocked"))
+        if is_blocked and not state_box["gate_passed"]:
+            # If the step that just ran is one of V1's blocked-edge gates and
+            # blocked is set, V1 would have routed to blocked_* / finalize at
+            # this point. From here on V2 should skip business steps.
+            step_meta = state.get("current_pipeline_step") or {}
+            if step_meta.get("step") in _V1_BLOCKED_GATE_STEPS:
+                state_box["gate_passed"] = True
         # Halt only on hard errors. Do NOT halt on flags.blocked alone — V1
         # routes blocked_* edges to finalize_run so the run still produces an
         # analysis_result_json + audit. We let the pipeline continue so
@@ -198,11 +194,7 @@ def _make_blocked_gate_callbacks() -> tuple[
             return False
         if step.step in _TERMINAL_STEPS_AFTER_BLOCKED:
             return False
-        # Only short-circuit when V1 would have routed the blocked edge —
-        # i.e. when an upstream gate step raised the flag. Per-finding
-        # blocked tags from bind_evidence/postprocess flip flags.blocked but
-        # V1 keeps running, so V2 must too.
-        return state_box["set_by"] in _V1_BLOCKED_GATE_STEPS
+        return state_box["gate_passed"]
 
     return _halt, _skip
 

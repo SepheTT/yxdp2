@@ -191,12 +191,11 @@ class V2HaltSemanticsTests(unittest.TestCase):
                 execute_v2_declarative(object(), _state(), decision=_decision())
         self.assertIn("status=blocked", str(cm.exception))
 
-    def test_blocked_skips_business_but_keeps_persist_and_finalize(self) -> None:
-        """V1's blocked edges route past expensive reasoning nodes but still
-        run the finalize tail (persist + audit + finalize_run) so blocked
-        findings already produced by bind_evidence land in DB and review_runs
-        / audit_runs reflect the blocked outcome. V2 must mirror that — skip
-        new reasoning, keep persistence."""
+    def test_blocked_at_gate_step_skips_subsequent_business_steps(self) -> None:
+        """When a V1-conditional-gate step (extract_clinical_facts_v1) raises
+        flags.blocked, V1 routes to finalize at the next conditional edge.
+        V2 must mirror: skip business steps after the gate runs, but keep
+        persist + audit + finalize tail so blocked findings + audit land."""
         from app.skills_runtime import v2_driver
         from app.skills_runtime.pipeline_runner import PipelineStepRegistry
         from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
@@ -210,8 +209,15 @@ class V2HaltSemanticsTests(unittest.TestCase):
             return _h
 
         registry = PipelineStepRegistry()
-        registry.register("parse_pdf", lambda s, *a, **k: {**s, "flags": {"blocked": True}})
+        registry.register("parse_pdf", _record("parse_pdf"))
         registry.register("chunk_documents", _record("chunk_documents"))
+        registry.register("extract_patient_facts", _record("extract_patient_facts"))
+        # extract_clinical_facts_v1 is the V1 gate after check_structured_facts.
+        registry.register(
+            "extract_clinical_facts_v1",
+            lambda s, *a, **k: {**s, "flags": {"blocked": True}},
+        )
+        registry.register("load_skill_version", _record("load_skill_version"))
         registry.register("llm_reason", _record("llm_reason"))
         registry.register("bind_evidence", _record("bind_evidence"))
         registry.register("persist_finding", _record("persist_finding"))
@@ -226,6 +232,9 @@ class V2HaltSemanticsTests(unittest.TestCase):
             [
                 "parse_pdf",
                 "chunk_documents",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
                 "llm_reason",
                 "bind_evidence",
                 "generate_report",
@@ -246,8 +255,12 @@ class V2HaltSemanticsTests(unittest.TestCase):
             with self.assertRaises(V2RunnerError):
                 execute_v2_declarative(object(), _state(), decision=decision)
 
-        # Expensive business steps after blocked must NOT have been called
-        self.assertNotIn("chunk_documents", called)
+        # Pre-gate steps ran (V1 also runs them).
+        self.assertIn("parse_pdf", called)
+        self.assertIn("chunk_documents", called)
+        self.assertIn("extract_patient_facts", called)
+        # Business steps AFTER the gate must NOT have been called.
+        self.assertNotIn("load_skill_version", called)
         self.assertNotIn("llm_reason", called)
         self.assertNotIn("bind_evidence", called)
         # Persist + audit + finalize tail DID run so blocked findings,
@@ -454,10 +467,12 @@ class V2BlockedSourceDistinguishingTests(unittest.TestCase):
                 f"step {name} must still run when bind_evidence raised flags.blocked",
             )
 
-    def test_upstream_gate_blocked_still_short_circuits(self) -> None:
-        """Sanity check: when an upstream gate step (parse_pdf) raises the
-        blocked flag, downstream business steps ARE skipped — only the
-        terminal tail runs."""
+    def test_blocked_at_non_gate_propagates_to_next_v1_gate(self) -> None:
+        """A non-gate step (parse_pdf) raising flags.blocked must NOT
+        short-circuit immediately. V1 keeps running until extract_clinical_facts_v1's
+        check_structured_facts gate; everything between (chunk_documents,
+        extract_patient_facts, extract_clinical_facts_v1) must still execute,
+        then routing kicks in for downstream business steps."""
         from app.skills_runtime import v2_driver
         from app.skills_runtime.dispatch import V2RouteDecision
         from app.skills_runtime.pipeline_plan import compile_pipeline_plan
@@ -473,9 +488,90 @@ class V2BlockedSourceDistinguishingTests(unittest.TestCase):
             return _h
 
         registry = PipelineStepRegistry()
+        # parse_pdf raises blocked but is NOT a V1 conditional gate.
         registry.register("parse_pdf", lambda s, *a, **k: {**s, "flags": {"blocked": True}})
         registry.register("chunk_documents", _record("chunk_documents"))
+        registry.register("extract_patient_facts", _record("extract_patient_facts"))
+        # extract_clinical_facts_v1 is the V1 gate. After it runs with blocked
+        # already set, V2 should start skipping subsequent business steps.
+        registry.register("extract_clinical_facts_v1", _record("extract_clinical_facts_v1"))
+        registry.register("load_skill_version", _record("load_skill_version"))
         registry.register("llm_reason", _record("llm_reason"))
+        registry.register("bind_evidence", _record("bind_evidence"))
+        registry.register("generate_report", _record("generate_report"))
+        registry.register("persist_finding", _record("persist_finding"))
+        registry.register("audit_persist", _record("audit_persist"))
+        registry.register("finalize_run", _record("finalize_run"))
+
+        plan = compile_pipeline_plan(
+            [
+                "parse_pdf",
+                "chunk_documents",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
+                "llm_reason",
+                "bind_evidence",
+                "generate_report",
+                "persist_finding",
+                "audit_persist",
+                "finalize_run",
+            ],
+            capability_type="pharma_analysis",
+        )
+        decision = V2RouteDecision(
+            use_v2=True, execution_path="v2_declarative", plan=plan, reason="v2_eligible"
+        )
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(object(), _state(), decision=decision)
+
+        # All steps up to and including the V1 gate ran (V1 also runs them).
+        for name in ("chunk_documents", "extract_patient_facts", "extract_clinical_facts_v1"):
+            self.assertIn(name, called, f"{name} must run before next V1 gate")
+        # Steps after the gate are skipped.
+        self.assertNotIn("load_skill_version", called)
+        self.assertNotIn("llm_reason", called)
+        self.assertNotIn("bind_evidence", called)
+        # Terminal tail still runs.
+        for name in ("generate_report", "persist_finding", "audit_persist", "finalize_run"):
+            self.assertIn(name, called)
+
+    def test_run_reasoning_units_blocked_does_not_skip_until_retrieve_evidence(
+        self,
+    ) -> None:
+        """run_reasoning_units raising flags.blocked must NOT cause V2 to
+        skip retrieve_evidence/bind/aggregate — V1 has no edge after
+        run_reasoning_units; the next gate is after retrieve_evidence."""
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.dispatch import V2RouteDecision
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        called: list[str] = []
+
+        def _record(name):
+            def _h(state, *_a, **_kw):
+                called.append(name)
+                return state
+            return _h
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", _record("parse_pdf"))
+        registry.register("chunk_documents", _record("chunk_documents"))
+        registry.register("extract_patient_facts", _record("extract_patient_facts"))
+        registry.register("extract_clinical_facts_v1", _record("extract_clinical_facts_v1"))
+        registry.register("load_skill_version", _record("load_skill_version"))
+        registry.register("pre_retrieve_kb", _record("pre_retrieve_kb"))
+        # run_reasoning_units raises blocked but is not a V1 gate.
+        registry.register(
+            "run_reasoning_units",
+            lambda s, *a, **k: {**s, "flags": {"blocked": True}},
+        )
+        registry.register("llm_reason", _record("llm_reason"))
+        registry.register("retrieve_evidence", _record("retrieve_evidence"))
         registry.register("bind_evidence", _record("bind_evidence"))
         registry.register("assess_findings_with_llm", _record("assess_findings_with_llm"))
         registry.register("generate_report", _record("generate_report"))
@@ -487,7 +583,13 @@ class V2BlockedSourceDistinguishingTests(unittest.TestCase):
             [
                 "parse_pdf",
                 "chunk_documents",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
+                "pre_retrieve_kb",
+                "run_reasoning_units",
                 "llm_reason",
+                "retrieve_evidence",
                 "bind_evidence",
                 "assess_findings_with_llm",
                 "generate_report",
@@ -505,12 +607,14 @@ class V2BlockedSourceDistinguishingTests(unittest.TestCase):
             with self.assertRaises(V2RunnerError):
                 execute_v2_declarative(object(), _state(), decision=decision)
 
-        # Business steps after parse_pdf must NOT run.
-        self.assertNotIn("chunk_documents", called)
-        self.assertNotIn("llm_reason", called)
+        # llm_reason and retrieve_evidence MUST run after run_reasoning_units
+        # raised blocked — V1 has no edge between them. bind_evidence onward
+        # is the part V1 skips (check_kb gate).
+        self.assertIn("llm_reason", called)
+        self.assertIn("retrieve_evidence", called)
         self.assertNotIn("bind_evidence", called)
         self.assertNotIn("assess_findings_with_llm", called)
-        # Terminal tail still runs.
+        # Terminal tail runs.
         for name in ("generate_report", "persist_finding", "audit_persist", "finalize_run"):
             self.assertIn(name, called)
 
