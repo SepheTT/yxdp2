@@ -92,21 +92,33 @@ def _release_savepoint(conn: Any) -> None:
 
 
 def _v2_status_from_state(state: dict[str, Any]) -> str:
-    """Mirror finalize_run's status semantics so V2 can't pass off blocked or
-    error states as 'success'."""
+    """Mirror finalize_run's status policy so V2 can't pass off blocked or
+    error states as 'success'.
+
+    Note ``flags.blocked`` takes precedence over ``errors`` to match
+    finalize_run.py: a blocked outcome is a *legitimate* terminal state with
+    a report and audit attached, not a hard runtime failure.
+    """
     errors = state.get("errors") or []
     flags = state.get("flags") or {}
-    if errors:
-        return "failed"
     if flags.get("blocked"):
         return "blocked"
+    if errors:
+        return "failed"
     return "success"
 
 
 def _should_halt(state: dict[str, Any]) -> bool:
+    """Halt only on hard errors. Do NOT halt on flags.blocked alone — V1
+    routes blocked_kb / blocked_strict edges to finalize_run so the run still
+    produces an analysis_result_json + audit. We let the pipeline continue so
+    finalize_run / audit_persist (when included by the skill author) can
+    write the same blocked artifacts."""
     errors = state.get("errors") or []
     flags = state.get("flags") or {}
-    return bool(errors) or bool(flags.get("blocked"))
+    if flags.get("blocked"):
+        return False
+    return bool(errors)
 
 
 def execute_v2_declarative(
@@ -170,13 +182,23 @@ def execute_v2_declarative(
             f"V2 declarative pipeline failed for case_skill_run {case_skill_run_id}: {exc}"
         ) from exc
 
-    # Honor V1's blocked/error short-circuit semantics. Any flags.blocked or
-    # state.errors that survived the pipeline must surface as a non-success
-    # status so the worker marks this case_skill_run failed.
+    # Honor V1's blocked/error semantics:
+    #   * "failed" (errors, no blocked)  -> rollback so partial writes don't
+    #     leak; raise V2RunnerError so worker marks case_skill_run failed.
+    #   * "blocked" (with or without errors) -> RELEASE the savepoint so
+    #     finalize_run / audit_persist writes that already happened in the
+    #     pipeline are preserved (matching V1's blocked_kb -> finalize edge);
+    #     still raise V2RunnerError so the worker marks the case_skill_run
+    #     failed (consistent with V1, where finalize_run.status == 'blocked'
+    #     also maps to case_status='failed' via the worker).
     derived_status = _v2_status_from_state(final_state)
     if derived_status != "success":
-        if savepoint_active:
-            _rollback_savepoint(conn)
+        if derived_status == "blocked":
+            if savepoint_active:
+                _release_savepoint(conn)
+        else:
+            if savepoint_active:
+                _rollback_savepoint(conn)
         logger.warning(
             "V2 declarative pipeline halted with status=%s for case_skill_run_id=%s",
             derived_status,

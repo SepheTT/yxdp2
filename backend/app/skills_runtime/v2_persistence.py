@@ -171,9 +171,26 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                 utc_now_iso(),
             ),
         )
-        for evidence_idx, evidence in enumerate(item.get("evidence") or [], start=1):
-            if not isinstance(evidence, dict):
-                continue
+        # Skip placeholder / invalid evidence dicts so we don't pollute
+        # evidence_links with rows that have no usable anchor (which would
+        # also throw off A/B evidence-key counts).
+        evidence_rows = [
+            ev
+            for ev in item.get("evidence") or []
+            if isinstance(ev, dict)
+            and is_valid_evidence_item(ev)
+            and (
+                ev.get("source_id")
+                or ev.get("source_chunk_id")
+                or ev.get("kb_chunk_id")
+                or ev.get("chart_section_id")
+                or ev.get("chart_document_id")
+                or ev.get("page_no")
+                or ev.get("quote_text")
+                or ev.get("paragraph_id")
+            )
+        ]
+        for evidence_idx, evidence in enumerate(evidence_rows, start=1):
             evidence_id = f"{finding_id}::{evidence_idx}"
             execute(
                 conn,

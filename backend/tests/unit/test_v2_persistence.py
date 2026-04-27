@@ -137,6 +137,48 @@ class PersistV2FindingsTests(unittest.TestCase):
         self.assertEqual(params[8], 1)
         self.assertEqual(params[12], "blocked")
 
+    def test_invalid_evidence_rows_skipped_at_insert(self) -> None:
+        """Even when a finding has at least one anchored evidence (so the
+        finding ends up evidence_status='anchored'), placeholder evidence
+        items in the same list must NOT be written to evidence_links — they
+        would skew A/B counts and clutter reviewer UI."""
+        from app.skills_runtime import v2_persistence
+
+        with patch.object(v2_persistence, "execute") as mock_execute, \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
+            v2_persistence.persist_v2_findings(
+                object(),
+                self._state([
+                    {
+                        "finding_id": "f-mixed",
+                        "finding_type": "issue",
+                        "evidence": [
+                            {
+                                "doc_title": "doc",
+                                "page_no": 5,
+                                "source_kind": "kb",
+                                "source_id": "doc-1",
+                                "quote_text": "valid evidence",
+                            },
+                            {},  # empty placeholder must be skipped
+                            {"page_no": 7},  # no source_scope/kind -> invalid
+                        ],
+                    }
+                ]),
+            )
+        evidence_inserts = [
+            call for call in mock_execute.call_args_list
+            if "INSERT INTO evidence_links" in call.args[1]
+        ]
+        # only the one valid evidence row should be written
+        self.assertEqual(len(evidence_inserts), 1)
+        # finding evidence_status should be 'anchored' since one valid item exists
+        finding_inserts = [
+            call for call in mock_execute.call_args_list
+            if "INSERT INTO findings" in call.args[1]
+        ]
+        self.assertEqual(finding_inserts[0].args[2][12], "anchored")
+
     def test_observation_unanchored_is_not_blocked(self) -> None:
         """ai_observation findings without evidence are intentionally surfaced as
         observation_unanchored (not blocked) so reviewers can still see them."""

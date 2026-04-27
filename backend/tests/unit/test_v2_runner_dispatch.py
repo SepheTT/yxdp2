@@ -38,6 +38,7 @@ VALID_PIPELINE = [
     "parse_pdf",
     "chunk_documents",
     "extract_patient_facts",
+    "extract_clinical_facts_v1",
     "load_skill_version",
     "pre_retrieve_kb",
     "llm_reason",
@@ -245,6 +246,7 @@ class HandlerCoverageGuardTests(unittest.TestCase):
                     "parse_pdf",
                     "chunk_documents",
                     "extract_patient_facts",
+                    "extract_clinical_facts_v1",
                     "load_skill_version",
                     "pre_retrieve_kb",
                     "llm_reason",
@@ -319,6 +321,95 @@ class HydrationGuardTests(unittest.TestCase):
         self.assertFalse(decision.use_v2)
         self.assertEqual(decision.reason, "incomplete_pipeline")
 
+    def test_persist_finding_without_bind_evidence_falls_back_v1(self) -> None:
+        """A pipeline that retrieves but never binds evidence would persist
+        unanchored findings. dispatch must catch this."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
+    def test_build_document_sections_before_load_skill_version_falls_back_v1(self) -> None:
+        """build_document_sections reads skill_authoring_bundle from
+        load_skill_version; ordering matters."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "build_document_sections",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
+    def test_clinical_facts_required_before_llm_reason(self) -> None:
+        """V1 always runs extract_clinical_facts_v1; load_skill_version + the
+        reasoning nodes consume clinical_decision_facts."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
     def test_run_reasoning_units_satisfies_dependents(self) -> None:
         """run_reasoning_units is an alternative to llm_reason; catalog_evaluate
         must accept either."""
@@ -332,6 +423,7 @@ class HydrationGuardTests(unittest.TestCase):
                     "parse_pdf",
                     "chunk_documents",
                     "extract_patient_facts",
+                    "extract_clinical_facts_v1",
                     "load_skill_version",
                     "pre_retrieve_kb",
                     "run_reasoning_units",

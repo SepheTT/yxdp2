@@ -116,7 +116,9 @@ def build_legacy_graph_step_registry(
 
     from datetime import datetime, timezone
 
+    from app.core.config import get_settings
     from app.graph.nodes.aggregate_findings import aggregate_findings
+    from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
     from app.graph.nodes.audit_persist import audit_persist
     from app.graph.nodes.bind_evidence import bind_evidence_node
     from app.graph.nodes.build_document_sections import build_document_sections
@@ -125,6 +127,10 @@ def build_legacy_graph_step_registry(
     from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
     from app.graph.nodes.extract_patient_facts import extract_patient_facts
     from app.graph.nodes.finalize_run import finalize_run
+    from app.graph.nodes.finding_postprocess import (
+        apply_chart_qc_rule_gate_v2_to_findings,
+        postprocess_findings,
+    )
     from app.graph.nodes.generate_report import generate_report
     from app.graph.nodes.load_skill_version import load_skill_version
     from app.graph.nodes.parse_pdf import parse_pdf
@@ -158,6 +164,28 @@ def build_legacy_graph_step_registry(
     registry.register("llm_reason", _state_only(run_skill_reasoning))
     registry.register("run_reasoning_units", _state_only(run_reasoning_units))
     registry.register("bind_evidence", _state_only(bind_evidence_node))
+    registry.register("assess_findings_with_llm", _state_only(assess_findings_with_llm))
+
+    def _postprocess_findings_handler(state, _step, _ctx):
+        findings = list(state.get("findings") or [])
+        state["findings"] = postprocess_findings(findings)
+        return state
+
+    registry.register("postprocess_findings", _postprocess_findings_handler)
+
+    def _chart_qc_rule_gate_handler(state, _step, _ctx):
+        settings = get_settings()
+        warnings = state.setdefault("warnings", [])
+        findings = list(state.get("findings") or [])
+        state["findings"] = apply_chart_qc_rule_gate_v2_to_findings(
+            findings,
+            enabled=bool(getattr(settings, "chart_qc_rule_gate_v2", False)),
+            qc_verifier_context=state.get("qc_verifier_context"),
+            warnings=warnings,
+        )
+        return state
+
+    registry.register("chart_qc_rule_gate_v2", _chart_qc_rule_gate_handler)
     registry.register("catalog_evaluate", _state_only(evaluate_catalog_shadow))
     registry.register("aggregate_findings", _state_only(aggregate_findings))
     registry.register("generate_report", _state_only(generate_report))

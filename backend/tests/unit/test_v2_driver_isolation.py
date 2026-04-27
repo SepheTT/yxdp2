@@ -191,6 +191,86 @@ class V2HaltSemanticsTests(unittest.TestCase):
                 execute_v2_declarative(object(), _state(), decision=_decision())
         self.assertIn("status=blocked", str(cm.exception))
 
+    def test_blocked_does_not_halt_pipeline_runs_finalize(self) -> None:
+        """V1 routes blocked_kb -> finalize so the run still produces an
+        analysis_result_json + audit. V2 must keep the pipeline going past a
+        blocked step so finalize_run / audit_persist still execute."""
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        finalize_calls: list[dict] = []
+
+        def parse(s, *_a, **_kw):
+            return {**s, "flags": {"blocked": True}}
+
+        def finalize(s, *_a, **_kw):
+            finalize_calls.append(dict(s))
+            return s
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", parse)
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+        registry.register("finalize_run", finalize)
+
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.dispatch import V2RouteDecision
+
+        plan = compile_pipeline_plan(
+            ["parse_pdf", "chunk_documents", "llm_reason", "persist_finding", "finalize_run"],
+            capability_type="pharma_analysis",
+        )
+        decision = V2RouteDecision(
+            use_v2=True,
+            execution_path="v2_declarative",
+            plan=plan,
+            reason="v2_eligible",
+        )
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(object(), _state(), decision=decision)
+
+        # finalize_run must have been invoked even though the pipeline blocked early
+        self.assertEqual(len(finalize_calls), 1)
+        self.assertTrue(finalize_calls[0].get("flags", {}).get("blocked"))
+
+    def test_errors_halt_pipeline_skips_subsequent_steps(self) -> None:
+        """A hard error halts the pipeline; finalize must not run because
+        the savepoint will be rolled back to drop partial writes."""
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        finalize_calls: list[dict] = []
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: {**s, "errors": ["pdf_busted"]})
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+        registry.register("finalize_run", lambda s, *a, **k: finalize_calls.append(dict(s)) or s)
+
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.dispatch import V2RouteDecision
+
+        plan = compile_pipeline_plan(
+            ["parse_pdf", "chunk_documents", "llm_reason", "persist_finding", "finalize_run"],
+            capability_type="pharma_analysis",
+        )
+        decision = V2RouteDecision(
+            use_v2=True, execution_path="v2_declarative", plan=plan, reason="v2_eligible"
+        )
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(object(), _state(), decision=decision)
+
+        # finalize must NOT have been invoked — the halt fired on the first step
+        self.assertEqual(finalize_calls, [])
+
 
 class V2SavepointFailClosedTests(unittest.TestCase):
     """If SAVEPOINT cannot be opened or released, V2 must not pretend success."""

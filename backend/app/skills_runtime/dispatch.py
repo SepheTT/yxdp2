@@ -148,13 +148,20 @@ def should_use_v2_runner(
 # return "success" with empty findings — hard to diagnose. Fall back to V1
 # instead so the existing path keeps producing real output.
 _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
+    # build_document_sections itself reads skill_authoring_bundle written by
+    # load_skill_version, so the section step must come *after* the version
+    # is loaded — otherwise the node early-returns and chart asset hydration
+    # silently skips.
+    "build_document_sections": ("load_skill_version",),
     "llm_reason": (
         "extract_patient_facts",
+        "extract_clinical_facts_v1",
         "load_skill_version",
         "pre_retrieve_kb",
     ),
     "run_reasoning_units": (
         "extract_patient_facts",
+        "extract_clinical_facts_v1",
         "load_skill_version",
         "pre_retrieve_kb",
     ),
@@ -163,6 +170,11 @@ _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
     "bind_evidence": ("retrieve_evidence",),
     # catalog_evaluate operates on findings — needs at least one reasoning step.
     "catalog_evaluate": ("llm_reason",),
+    # persist_finding writes findings + evidence_links; bind_evidence is what
+    # attaches anchored evidence onto findings. Without it, persist_finding
+    # writes either fully blocked rows or silently drops anchors and diverges
+    # from V1 output.
+    "persist_finding": ("bind_evidence",),
     # populate_chart_assets / extract_chart_sections need build_document_sections
     # output before they can locate chart_document/chart_section anchors.
     "populate_chart_assets": ("build_document_sections",),
