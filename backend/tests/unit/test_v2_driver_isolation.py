@@ -191,11 +191,12 @@ class V2HaltSemanticsTests(unittest.TestCase):
                 execute_v2_declarative(object(), _state(), decision=_decision())
         self.assertIn("status=blocked", str(cm.exception))
 
-    def test_blocked_skips_business_steps_but_runs_terminal(self) -> None:
-        """V1 routes blocked_kb / blocked_structured_facts / blocked_skills past
-        all business nodes straight to finalize_run. V2 must mirror that:
-        once flags.blocked is set, llm_reason / bind_evidence / persist_*
-        must NOT run, but generate_report / finalize_run / audit_persist must."""
+    def test_blocked_skips_business_but_keeps_persist_and_finalize(self) -> None:
+        """V1's blocked edges route past expensive reasoning nodes but still
+        run the finalize tail (persist + audit + finalize_run) so blocked
+        findings already produced by bind_evidence land in DB and review_runs
+        / audit_runs reflect the blocked outcome. V2 must mirror that — skip
+        new reasoning, keep persistence."""
         from app.skills_runtime import v2_driver
         from app.skills_runtime.pipeline_runner import PipelineStepRegistry
         from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
@@ -245,12 +246,13 @@ class V2HaltSemanticsTests(unittest.TestCase):
             with self.assertRaises(V2RunnerError):
                 execute_v2_declarative(object(), _state(), decision=decision)
 
-        # Business steps after blocked must NOT have been called
+        # Expensive business steps after blocked must NOT have been called
         self.assertNotIn("chunk_documents", called)
         self.assertNotIn("llm_reason", called)
         self.assertNotIn("bind_evidence", called)
-        self.assertNotIn("persist_finding", called)
-        # Terminal steps DID run
+        # Persist + audit + finalize tail DID run so blocked findings,
+        # review_runs and audit_runs all land properly.
+        self.assertIn("persist_finding", called)
         self.assertIn("generate_report", called)
         self.assertIn("audit_persist", called)
         self.assertIn("finalize_run", called)

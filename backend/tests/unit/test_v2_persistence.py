@@ -274,5 +274,50 @@ class PersistV2FindingsTests(unittest.TestCase):
         self.assertEqual(finding_inserts[0].args[2][0], "csr-1::raw-id")
 
 
+class RuleGateDelegationTests(unittest.TestCase):
+    """V1's rule_gate qc_finding side effects must still fire under V2 when
+    chart_qc_rule_gate_v2 + legacy compiler are enabled."""
+
+    def test_rule_gate_helper_invoked_with_persisted_findings(self) -> None:
+        from app.skills_runtime import v2_persistence
+
+        with patch.object(v2_persistence, "execute"), \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"), \
+             patch.object(v2_persistence, "_maybe_persist_rule_gate_qc_rows") as mock_rule_gate:
+            v2_persistence.persist_v2_findings(
+                object(),
+                {
+                    "run_id": "rr-1",
+                    "current_case_skill_run": {
+                        "case_skill_run_id": "csr-1",
+                        "skill_id": "sk-chart",
+                        "capability_type": "chart_qc",
+                    },
+                    "current_case_skill_run_id": "csr-1",
+                    "current_capability_type": "chart_qc",
+                    "findings": [
+                        {
+                            "finding_id": "rg1",
+                            "finding_type": "issue",
+                            "evidence": [
+                                {
+                                    "doc_title": "doc",
+                                    "page_no": 2,
+                                    "source_kind": "kb",
+                                    "source_id": "doc-1",
+                                    "quote_text": "ok",
+                                }
+                            ],
+                        }
+                    ],
+                },
+            )
+        mock_rule_gate.assert_called_once()
+        # the helper must receive the (item, finding_id) tuples, not the raw findings list
+        passed_findings = mock_rule_gate.call_args.args[2]
+        self.assertEqual(len(passed_findings), 1)
+        self.assertEqual(passed_findings[0][1], "csr-1::rg1")
+
+
 if __name__ == "__main__":
     unittest.main()

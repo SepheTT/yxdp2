@@ -98,6 +98,44 @@ def _finding_payload(item: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
+def _maybe_persist_rule_gate_qc_rows(
+    conn: Any,
+    state: dict[str, Any],
+    persisted_findings: list[tuple[dict[str, Any], str]],
+) -> None:
+    """Bridge V2 persistence to ReviewWorkflow._persist_rule_gate_qc_rows.
+
+    V1 writes ``suppressed_by_rule_gate=TRUE`` rows into ``qc_finding`` /
+    ``qc_evidence`` / ``qc_finding_targets`` when chart_qc rule-gate v2 is
+    enabled and the legacy compiler path is active. Reproducing those SQL
+    blocks here would mean copy-pasting ~120 lines of class internals; we
+    instead piggyback on the existing implementation by constructing a
+    ReviewWorkflow shell (skipping the graph build) and calling the method
+    directly.
+
+    The method itself early-returns when settings disable the path
+    (CHART_QC_RULE_GATE_V2 off, or CHART_QC_COMPILER == 'new_shadow'), so
+    callers don't need to gate further.
+    """
+    if not persisted_findings:
+        return
+    try:
+        from app.graph.workflow import ReviewWorkflow
+
+        workflow = ReviewWorkflow.__new__(ReviewWorkflow)
+        workflow.conn = conn
+        workflow._progress_callback = lambda *_a, **_kw: None
+        workflow._persist_rule_gate_qc_rows(state, persisted_findings)
+    except Exception:
+        # Audit row write failure must not abort the V2 run; log and move on.
+        import logging as _logging
+
+        _logging.getLogger(__name__).exception(
+            "V2 rule-gate qc_finding persistence failed (case_skill_run_id=%s)",
+            (state.get("current_case_skill_run") or {}).get("case_skill_run_id"),
+        )
+
+
 def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
     """Persist findings + evidence_links for a single V2 declarative case_skill_run.
 
@@ -134,6 +172,7 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
         (case_skill_run_id,),
     )
 
+    persisted_rows: list[tuple[dict[str, Any], str]] = []
     persisted = 0
     for raw_item in findings:
         if not isinstance(raw_item, dict):
@@ -227,6 +266,12 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                 ),
             )
         persisted += 1
+        persisted_rows.append((item, finding_id))
+
+    # Mirror ReviewWorkflow._persist_rule_gate_qc_rows for chart_qc legacy-compiler
+    # paths so suppressed_by_rule_gate=TRUE rows still land in qc_finding /
+    # qc_evidence / qc_finding_targets when CHART_QC_RULE_GATE_V2 is enabled.
+    _maybe_persist_rule_gate_qc_rows(conn, state, persisted_rows)
 
     # Mirror ReviewWorkflow._persist_findings: also flush the aggregated /
     # missing-facts buckets onto review_runs so the V2 detail view + audit

@@ -122,21 +122,26 @@ def _should_halt(state: dict[str, Any]) -> bool:
     return bool(errors)
 
 
-# Steps that V1's blocked-edge routes still allow to run (they write
-# review_runs.analysis_result_json / audit / finalize state). Anything else
-# is "business" and would be expensive or write spurious intermediate output
-# in a blocked run, so V2 skips it after flags.blocked is set.
+# Steps that V1's blocked-edge routes still allow to run after a blocked flag
+# is set. V1 routes blocked_kb / blocked_skills / blocked_structured_facts past
+# the *expensive* reasoning nodes but still through the persist + finalize
+# tail (so blocked findings produced by bind_evidence and the blocked status
+# itself land in DB). V2 mirrors that: skip llm_reason / retrieve_evidence
+# etc., but keep persist_finding / persist_artifact / generate_report /
+# audit_persist / finalize_run.
 _TERMINAL_STEPS_AFTER_BLOCKED = {
     "generate_report",
-    "finalize_run",
+    "persist_finding",
+    "persist_artifact",
     "audit_persist",
+    "finalize_run",
 }
 
 
 def _skip_after_blocked(step: Any, state: dict[str, Any]) -> bool:
-    """Once flags.blocked is set, skip all non-terminal steps so V2 mirrors
-    V1's blocked_kb / blocked_skills / blocked_structured_facts edges that
-    jump straight to finalize."""
+    """Once flags.blocked is set, skip business steps but keep persist /
+    finalize tail so V1-equivalent blocked findings still land in DB and
+    review_runs / audit_runs reflect the blocked outcome."""
     flags = state.get("flags") or {}
     if not flags.get("blocked"):
         return False

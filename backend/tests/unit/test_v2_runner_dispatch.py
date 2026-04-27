@@ -338,6 +338,64 @@ class TerminalStepGuardTests(unittest.TestCase):
         self.assertFalse(decision.use_v2)
         self.assertEqual(decision.reason, "missing_terminal_steps")
 
+    def test_no_persist_pipeline_still_requires_audit_and_finalize(self) -> None:
+        """A diagnostic V2 pipeline that doesn't persist findings still has
+        to write audit + finalize_run; audit invariant is non-negotiable."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "catalog_evaluate",
+                    "generate_report",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_pipeline_without_finalize_never_eligible(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "audit_persist",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
     def test_audit_persist_required_when_persisting(self) -> None:
         """AGENTS.md mandates audit landing in DB; V2 must include
         audit_persist whenever it persists findings/artifacts."""

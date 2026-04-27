@@ -209,20 +209,16 @@ def _step_index(plan: CompiledPipelinePlan, name: str) -> int | None:
 
 
 def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
-    """V2 pipelines that persist findings/artifacts must finalize correctly.
+    """Every V2 pipeline must terminate with audit_persist + finalize_run.
 
     The ordering V1 guarantees and that V2 must mirror:
         ``... -> generate_report -> persist_finding/persist_artifact -> audit_persist -> finalize_run``
 
-    Without ``finalize_run`` last, ``review_runs.analysis_result_json``,
-    ``overall_summary``, ``final_outcome`` and ``trace_json`` stay stale.
-    Without ``audit_persist`` between persistence and finalize the audit
-    invariant from AGENTS.md ("审计必须落库") fails on V2 runs.
+    AGENTS.md mandates "审计必须落库" — so audit_persist + finalize_run are
+    required even on a no-persist V2 pipeline. Otherwise an allowlisted
+    diagnostic / report-only V2 run would update ``review_runs`` without
+    ever writing ``audit_runs`` / ``trace_json``.
     """
-    has_persist = any(step.step in _PERSIST_STEPS for step in plan.steps)
-    if not has_persist:
-        return []
-
     finalize_idx = _step_index(plan, "finalize_run")
     generate_idx = _step_index(plan, "generate_report")
     audit_idx = _step_index(plan, "audit_persist")
@@ -231,31 +227,38 @@ def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
     ]
 
     issues: list[str] = []
+
+    # Always-required terminal steps.
     if finalize_idx is None:
         issues.append(
-            "pipeline writes findings/artifacts but lacks finalize_run; review_runs would stay stale"
-        )
-    if generate_idx is None:
-        issues.append(
-            "pipeline writes findings/artifacts but lacks generate_report; analysis_result_json would be empty"
+            "V2 pipelines must include finalize_run as the last step; otherwise "
+            "review_runs.analysis_result_json / overall_summary / trace_json stay stale"
         )
     if audit_idx is None:
         issues.append(
-            "pipeline writes findings/artifacts but lacks audit_persist; audit_runs would never get the V2 trace"
+            "V2 pipelines must include audit_persist (AGENTS.md audit invariant); "
+            "without it audit_runs would never get the V2 run's trace"
         )
 
-    # Order checks only run when the steps actually exist.
-    if generate_idx is not None and persist_indices and min(persist_indices) < generate_idx:
-        issues.append(
-            "persist_finding/persist_artifact appears before generate_report; "
-            "V1 synthesizes fallback findings into the report, so persistence must run after generate_report"
-        )
-    if audit_idx is not None and persist_indices and audit_idx < max(persist_indices):
-        issues.append(
-            "audit_persist must run after persist_finding/persist_artifact"
-        )
-    if finalize_idx is not None and persist_indices and finalize_idx < max(persist_indices):
-        issues.append("finalize_run must run after persist_finding/persist_artifact")
+    # Conditional checks for persist ordering.
+    if persist_indices:
+        if generate_idx is None:
+            issues.append(
+                "pipeline writes findings/artifacts but lacks generate_report; "
+                "analysis_result_json would be empty"
+            )
+        if generate_idx is not None and min(persist_indices) < generate_idx:
+            issues.append(
+                "persist_finding/persist_artifact appears before generate_report; "
+                "V1 synthesizes fallback findings into the report, so persistence must "
+                "run after generate_report"
+            )
+        if audit_idx is not None and audit_idx < max(persist_indices):
+            issues.append(
+                "audit_persist must run after persist_finding/persist_artifact"
+            )
+        if finalize_idx is not None and finalize_idx < max(persist_indices):
+            issues.append("finalize_run must run after persist_finding/persist_artifact")
     if finalize_idx is not None and audit_idx is not None and finalize_idx < audit_idx:
         issues.append("finalize_run must run after audit_persist")
     if finalize_idx is not None and generate_idx is not None and finalize_idx < generate_idx:
