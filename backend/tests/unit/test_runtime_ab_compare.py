@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 
 from app.skills_runtime.ab_compare import compare_runtime_payloads
@@ -271,6 +272,86 @@ class TestRuleKeyFallbackChain(unittest.TestCase):
         self.assertEqual(
             {k[0] for k in cmp.extra_findings}, {"cp-9"}
         )
+
+    def test_raw_payload_json_string_is_lazy_parsed(self) -> None:
+        """Callers handing the comparator raw DB rows (carrying
+        ``payload_json`` as a JSON string instead of ``payload`` as a dict)
+        must still get rule-level diffs. Otherwise any future caller that
+        forgets to pre-parse the column will silently re-introduce the
+        bucket-collapse bug the harness fix already addressed."""
+        baseline = {
+            "findings": [
+                {
+                    "source": "llm",
+                    "evidence_status": "blocked",
+                    "capability_type": "chart_qc",
+                    "payload_json": json.dumps({"rule_id": "chart-qc-001"}),
+                },
+                {
+                    "source": "llm",
+                    "evidence_status": "blocked",
+                    "capability_type": "chart_qc",
+                    "payload_json": json.dumps({"rule_id": "chart-qc-002"}),
+                },
+            ],
+            "evidence_status_breakdown": {"blocked": 2},
+        }
+        candidate = {
+            "findings": [
+                {
+                    "source": "llm",
+                    "evidence_status": "blocked",
+                    "capability_type": "chart_qc",
+                    "payload_json": json.dumps({"rule_id": "chart-qc-001"}),
+                },
+                {
+                    "source": "llm",
+                    "evidence_status": "blocked",
+                    "capability_type": "chart_qc",
+                    "payload_json": json.dumps({"rule_id": "chart-qc-099"}),
+                },
+            ],
+            "evidence_status_breakdown": {"blocked": 2},
+        }
+
+        cmp = compare_runtime_payloads(baseline, candidate)
+
+        self.assertFalse(cmp.is_equivalent)
+        self.assertEqual({k[0] for k in cmp.missing_findings}, {"chart-qc-002"})
+        self.assertEqual({k[0] for k in cmp.extra_findings}, {"chart-qc-099"})
+
+    def test_malformed_payload_json_falls_through_to_empty_payload(self) -> None:
+        """Bad JSON in payload_json must not crash the comparator. The
+        finding key just collapses to '' for that row — same as if no
+        rule identifier was present anywhere — and the row top-level is
+        still consulted."""
+        baseline = {
+            "findings": [
+                {
+                    "rule_code": "RX-1",
+                    "source": "rule",
+                    "evidence_status": "anchored",
+                    "capability_type": "pharma_analysis",
+                    "payload_json": "{not valid json",
+                }
+            ],
+            "evidence_status_breakdown": {"anchored": 1},
+        }
+        candidate = {
+            "findings": [
+                {
+                    "rule_code": "RX-1",
+                    "source": "rule",
+                    "evidence_status": "anchored",
+                    "capability_type": "pharma_analysis",
+                    "payload_json": "[not even an object]",
+                }
+            ],
+            "evidence_status_breakdown": {"anchored": 1},
+        }
+        cmp = compare_runtime_payloads(baseline, candidate)
+        # Top-level rule_code still drives the key; malformed JSON ignored.
+        self.assertTrue(cmp.is_equivalent)
 
     def test_rule_code_takes_precedence_over_rule_id(self) -> None:
         """When both fields exist (V1 path that also stamps rule_id for

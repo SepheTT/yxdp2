@@ -9,11 +9,20 @@ expected execution_path mapping per capability.
 
 What it does, end-to-end
 ------------------------
-1. Calls ensure_seed_data so the seed sample skills are the freshest published
-   rows (the chart_qc fix on this branch). This guarantees that
-   _resolve_selected_skill_snapshots picks the seed v1.0.0 rows that carry
-   skill_config.pipeline + pipeline_plan even on a dirty dev DB where someone
-   manually published a custom chart_qc draft on top.
+1. Runs a sample-skill freshness preflight (read-only). It does NOT call
+   ensure_seed_data by default — that helper rewrites shared seed assets
+   (kb_documents / retrieval_chunks / chart_qc rule collections) and has
+   been observed to leave the same fixture's V1 phase blocked on the very
+   next run. Default mode just verifies invariants and bails with an
+   actionable error if the DB has drifted:
+     - the three sample skills exist (skill_code lookup)
+     - each has a published version
+     - the freshest published row carries skill_config.pipeline (so
+       _resolve_selected_skill_snapshots will hand the V2 dispatch a
+       version with a runnable pipeline_plan, not a pipeline-less draft)
+   When the preflight fails, pass ``--refresh-seed-bootstrap`` once to
+   re-run ensure_seed_data and re-promote the seed rows. Avoid leaving
+   that flag on for repeat runs — it's the source of the V1 flakiness.
 
 2. For phase V1:
      - V2_RUNNER_ENABLED = false (allowlists empty).
@@ -46,7 +55,8 @@ Usage
     PYTHONPATH=backend backend/.venv/bin/python \
         backend/scripts/run_v2_fixture_ab_acceptance.py \
         --file-id <uploaded-file-id> \
-        [--report-path /tmp/yxdp2-v2-fixture-ab.json]
+        [--report-path /tmp/yxdp2-v2-fixture-ab.json] \
+        [--refresh-seed-bootstrap]    # only on dirty dev DB
 
 Required environment
 --------------------
@@ -119,6 +129,74 @@ def _resolve_sample_skill_ids(conn: Any) -> dict[str, str]:
             raise SystemExit(f"sample skill not seeded: {skill_code}")
         out[skill_code] = str(row["skill_id"])
     return out
+
+
+def _preflight_sample_skill_freshness(conn: Any) -> None:
+    """Read-only check that the DB is in a state V2 dispatch can use.
+
+    Verifies, for each sample skill, that ``_resolve_selected_skill_snapshots``
+    will hand the V2 dispatch a version that carries ``skill_config.pipeline``.
+    If any sample skill's freshest published version has no pipeline, the V2
+    runner would silently fall back to V1 for that skill — exactly the
+    regression we are guarding against.
+
+    On failure, exits with an actionable hint pointing at
+    ``--refresh-seed-bootstrap``. We deliberately do NOT call
+    ensure_seed_data automatically: that helper rewrites shared seed assets
+    (kb_documents, retrieval_chunks, chart_qc rule collections) and has
+    been observed to leave the same fixture's V1 phase blocked on the
+    next run. The user opts in only when the dev DB has actually drifted.
+    """
+    from app.core.database import fetch_one, loads_json
+    from app.services.review_service import _resolve_selected_skill_snapshots
+
+    skill_id_by_code = _resolve_sample_skill_ids(conn)
+    skill_ids = [skill_id_by_code[code] for code, _ in _SAMPLE_SKILL_CODES]
+    snapshots = _resolve_selected_skill_snapshots(conn, skill_ids)
+    snap_by_skill = {str(s.get("skill_id") or ""): s for s in snapshots}
+
+    failures: list[str] = []
+    for skill_code, capability in _SAMPLE_SKILL_CODES:
+        skill_id = skill_id_by_code[skill_code]
+        snap = snap_by_skill.get(skill_id) or {}
+        version_id = str(snap.get("skill_version_id") or "").strip()
+        if not version_id:
+            failures.append(
+                f"{skill_code} ({capability}): no published version on this DB"
+            )
+            continue
+
+        version_row = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id, skill_config_json, release_note
+              FROM skill_versions
+             WHERE skill_version_id = %s
+            """,
+            (version_id,),
+        ) or {}
+        skill_config = loads_json(version_row.get("skill_config_json"), {}) or {}
+        if not isinstance(skill_config, dict):
+            skill_config = {}
+        pipeline = skill_config.get("pipeline")
+        has_pipeline = isinstance(pipeline, list) and len(pipeline) > 0
+        if not has_pipeline:
+            failures.append(
+                f"{skill_code} ({capability}): freshest published version "
+                f"{version_id} has no skill_config.pipeline — V2 dispatch "
+                f"would fall back to V1 (release_note="
+                f"{version_row.get('release_note')!r})"
+            )
+
+    if failures:
+        msg = (
+            "Sample-skill freshness preflight failed — V2 acceptance cannot run "
+            "deterministically against this DB:\n  - "
+            + "\n  - ".join(failures)
+            + "\n\nRe-seed the sample skills once with "
+              "--refresh-seed-bootstrap, then re-run without that flag."
+        )
+        raise SystemExit(msg)
 
 
 def _verify_file_exists(conn: Any, file_id: str) -> dict[str, Any]:
@@ -528,14 +606,34 @@ def main() -> int:
         help="Where to write the diff JSON report (default: <repo>/tmp/v2_fixture_ab_report.json)",
     )
     parser.add_argument(
-        "--skip-bootstrap",
+        "--refresh-seed-bootstrap",
         action="store_true",
         help=(
-            "Don't call ensure_seed_data first. Use only if the dev DB is "
-            "guaranteed to already have the freshest sample-case-* seed rows."
+            "Run ensure_seed_data before the A/B phases to re-promote the "
+            "sample skill seed rows. Use ONLY when the freshness preflight "
+            "fails (dirty dev DB where someone published a custom draft on "
+            "top of a sample skill). Off by default because ensure_seed_data "
+            "rewrites shared seed assets (kb_documents / retrieval_chunks / "
+            "chart_qc rule collections) and can leave the same fixture's V1 "
+            "phase blocked on the immediate next run."
         ),
     )
+    parser.add_argument(
+        "--skip-bootstrap",
+        action="store_true",
+        help=argparse.SUPPRESS,  # deprecated alias for the new default
+    )
     args = parser.parse_args()
+
+    if args.skip_bootstrap and not args.refresh_seed_bootstrap:
+        # Deprecated flag — silently honored: the new default already skips
+        # bootstrap, so passing --skip-bootstrap is a no-op. Print a hint so
+        # callers update their scripts.
+        print(
+            "[deprecated] --skip-bootstrap is now the default; flag ignored. "
+            "Use --refresh-seed-bootstrap to explicitly re-seed.",
+            flush=True,
+        )
 
     from app.core.database import get_conn, init_db
     from app.services.bootstrap import ensure_seed_data
@@ -543,13 +641,18 @@ def main() -> int:
 
     init_db()
 
-    if not args.skip_bootstrap:
+    if args.refresh_seed_bootstrap:
+        print(
+            "[preflight] running ensure_seed_data (--refresh-seed-bootstrap)",
+            flush=True,
+        )
         with get_conn() as conn:
             ensure_seed_data(conn, ensure_retrieval_schema=False)
             conn.commit()
 
     with get_conn() as conn:
         _verify_file_exists(conn, args.file_id)
+        _preflight_sample_skill_freshness(conn)
         skill_id_by_code = _resolve_sample_skill_ids(conn)
 
     skill_ids = [skill_id_by_code[code] for code, _ in _SAMPLE_SKILL_CODES]

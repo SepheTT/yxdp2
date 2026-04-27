@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
@@ -95,8 +96,34 @@ def _finding_key_set(findings: list[dict[str, Any]]) -> set[FindingKey]:
     return {_finding_key(row) for row in findings}
 
 
+def _coerce_payload_dict(row: dict[str, Any]) -> dict[str, Any]:
+    """Return the finding's payload as a dict, regardless of how the caller
+    handed us the row.
+
+    Three shapes are supported so callers can pass raw DB rows directly
+    without first normalizing them:
+      1. ``row['payload']`` is already a dict (the harness path).
+      2. ``row['payload_json']`` is a JSON string (raw DB row from
+         ``findings.payload_json``). Parsed lazily; malformed JSON returns
+         ``{}`` so the comparator degrades gracefully.
+      3. neither field — payload is absent, return ``{}``.
+    """
+    payload = row.get("payload")
+    if isinstance(payload, dict):
+        return payload
+    raw = row.get("payload_json")
+    if isinstance(raw, (str, bytes)):
+        try:
+            decoded = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        if isinstance(decoded, dict):
+            return decoded
+    return {}
+
+
 def _finding_key(row: dict[str, Any]) -> FindingKey:
-    payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    payload = _coerce_payload_dict(row)
     # Plan §2.1.4 names this slot ``rule_code``, but the V1 hardcoded path
     # and the V2 declarative path label the same "rule identification" field
     # differently: V1 chart_qc compiler emits ``rule_code`` directly, V2
