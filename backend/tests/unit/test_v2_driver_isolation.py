@@ -155,6 +155,99 @@ class V2SavepointTests(unittest.TestCase):
         self.assertEqual(len(sp_release), 1)
 
 
+class V2HaltSemanticsTests(unittest.TestCase):
+    """V1 has conditional edges that short-circuit on flags.blocked / state.errors.
+    V2 must not silently mark such runs as success."""
+
+    def test_state_errors_force_failed_status(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: {**s, "errors": ["pdf_busted"]})
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError) as cm:
+                execute_v2_declarative(object(), _state(), decision=_decision())
+        self.assertIn("status=failed", str(cm.exception))
+
+    def test_flags_blocked_force_blocked_status(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: {**s, "flags": {"blocked": True}})
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError) as cm:
+                execute_v2_declarative(object(), _state(), decision=_decision())
+        self.assertIn("status=blocked", str(cm.exception))
+
+
+class V2SavepointFailClosedTests(unittest.TestCase):
+    """If SAVEPOINT cannot be opened or released, V2 must not pretend success."""
+
+    class _OpenFailsConn:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def execute(self, sql, *a, **kw):
+            self.calls.append(sql)
+            if sql.startswith("SAVEPOINT "):
+                raise RuntimeError("SAVEPOINT denied")
+            return self
+
+    class _ReleaseFailsConn:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def execute(self, sql, *a, **kw):
+            self.calls.append(sql)
+            if sql.startswith("RELEASE SAVEPOINT "):
+                raise RuntimeError("RELEASE denied")
+            return self
+
+    def test_savepoint_open_failure_raises_runner_error(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: s)
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        conn = self._OpenFailsConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(conn, _state(), decision=_decision())
+
+    def test_savepoint_release_failure_raises_runner_error(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: s)
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        conn = self._ReleaseFailsConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(conn, _state(), decision=_decision())
+
+
 class V2SuccessPathTests(unittest.TestCase):
     def test_success_state_marked_with_execution_path(self) -> None:
         from app.skills_runtime import v2_driver

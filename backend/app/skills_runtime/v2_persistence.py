@@ -15,13 +15,42 @@ import uuid
 from typing import Any
 
 from app.core.database import execute, utc_now_iso
+from app.graph.evidence_utils import is_valid_evidence_item
 
 
 _INSUFFICIENT_TYPES = {"insufficient_info", "insufficient"}
 
 
+def _has_anchorable_evidence(item: dict[str, Any]) -> bool:
+    """A finding has anchorable evidence when at least one item is valid AND
+    carries identifying coordinates (source_id or kb_chunk_id or chart_section_id
+    or page_no/quote_text). ``evidence=[{}]`` and other empty placeholders
+    intentionally do not count.
+    """
+    raw = item.get("evidence")
+    if not isinstance(raw, list):
+        return False
+    for ev in raw:
+        if not isinstance(ev, dict):
+            continue
+        if not is_valid_evidence_item(ev):
+            continue
+        anchor = (
+            ev.get("source_id")
+            or ev.get("source_chunk_id")
+            or ev.get("kb_chunk_id")
+            or ev.get("chart_section_id")
+            or ev.get("chart_document_id")
+        )
+        page_or_quote = ev.get("page_no") or ev.get("quote_text") or ev.get("paragraph_id")
+        if anchor or page_or_quote:
+            return True
+    return False
+
+
 def _enforce_evidence_invariant(item: dict[str, Any]) -> dict[str, Any]:
-    """Force the project invariant: a non-insufficient finding without evidence is blocked.
+    """Force the project invariant: a non-insufficient finding without
+    *anchorable* evidence is blocked.
 
     V1 enforces this upstream in the bind_evidence graph node before findings
     reach _persist_findings. V2 pipelines may omit bind_evidence, so we apply
@@ -29,11 +58,15 @@ def _enforce_evidence_invariant(item: dict[str, Any]) -> dict[str, Any]:
     filter excludes ``evidence_status='blocked'`` (see load_review_findings),
     so this prevents black-box conclusions from leaking into the run detail.
 
+    Empty placeholder evidence (e.g. ``evidence=[{}]``) does NOT satisfy the
+    invariant; ``_has_anchorable_evidence`` requires a usable anchor so the
+    downstream evidence_links INSERT is meaningful.
+
     Returns a new dict; never mutates the caller's payload.
     """
     enforced = dict(item)
     finding_type = str(enforced.get("finding_type") or "")
-    has_evidence = bool(enforced.get("evidence"))
+    has_evidence = _has_anchorable_evidence(enforced)
     is_observation = (
         enforced.get("source") == "ai_observation"
         or enforced.get("observation_unanchored")
@@ -50,7 +83,7 @@ def _enforce_evidence_invariant(item: dict[str, Any]) -> dict[str, Any]:
 def _evidence_status_for_finding(item: dict[str, Any]) -> str:
     if item.get("blocked", False):
         return "blocked"
-    if item.get("evidence"):
+    if _has_anchorable_evidence(item):
         return "anchored"
     if item.get("finding_type") in _INSUFFICIENT_TYPES:
         return "needs_evidence"

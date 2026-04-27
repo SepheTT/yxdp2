@@ -37,8 +37,12 @@ def _skill_version(pipeline=None, capability_type="pharma_analysis", **overrides
 VALID_PIPELINE = [
     "parse_pdf",
     "chunk_documents",
+    "extract_patient_facts",
+    "load_skill_version",
     "pre_retrieve_kb",
     "llm_reason",
+    "retrieve_evidence",
+    "bind_evidence",
     "catalog_evaluate",
     "persist_finding",
     "persist_artifact",
@@ -244,11 +248,97 @@ class HandlerCoverageGuardTests(unittest.TestCase):
                     "load_skill_version",
                     "pre_retrieve_kb",
                     "llm_reason",
+                    "retrieve_evidence",
                     "bind_evidence",
                     "catalog_evaluate",
                     "persist_finding",
                     "persist_artifact",
                 ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertTrue(decision.use_v2)
+
+
+class HydrationGuardTests(unittest.TestCase):
+    """Plan §2 acceptance: a V2 pipeline must include the V1 hydration prereqs
+    (extract_patient_facts, load_skill_version, pre_retrieve_kb) before
+    llm_reason; bind_evidence requires retrieve_evidence first; etc. Otherwise
+    fall back to V1 to avoid silent "success with no findings"."""
+
+    def test_llm_reason_without_patient_facts_falls_back_v1(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
+    def test_bind_evidence_without_retrieve_evidence_falls_back_v1(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "bind_evidence",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
+    def test_run_reasoning_units_satisfies_dependents(self) -> None:
+        """run_reasoning_units is an alternative to llm_reason; catalog_evaluate
+        must accept either."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_education",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "run_reasoning_units",
+                    "catalog_evaluate",
+                    "persist_artifact",
+                ],
+                capability_type="pharma_education",
             ),
             settings=_settings(
                 v2_runner_enabled=True,

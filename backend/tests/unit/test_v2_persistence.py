@@ -91,6 +91,52 @@ class PersistV2FindingsTests(unittest.TestCase):
         # evidence_status column is at index 12
         self.assertEqual(params[12], "blocked")
 
+    def test_empty_evidence_dict_does_not_count_as_anchored(self) -> None:
+        """A finding with evidence=[{}] (no source_id, no page_no, no scope) is
+        not anchorable and must be persisted as blocked, not anchored."""
+        from app.skills_runtime import v2_persistence
+
+        with patch.object(v2_persistence, "execute") as mock_execute, \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
+            v2_persistence.persist_v2_findings(
+                object(),
+                self._state([
+                    {"finding_id": "f-empty", "finding_type": "issue", "evidence": [{}]}
+                ]),
+            )
+        params = next(
+            call.args[2] for call in mock_execute.call_args_list
+            if "INSERT INTO findings" in call.args[1]
+        )
+        self.assertEqual(params[8], 1)
+        self.assertEqual(params[12], "blocked")
+
+    def test_evidence_without_source_scope_does_not_count_as_anchored(self) -> None:
+        """is_valid_evidence_item filters out evidence without a normalized
+        source_scope. Such evidence must not flip the finding to anchored."""
+        from app.skills_runtime import v2_persistence
+
+        with patch.object(v2_persistence, "execute") as mock_execute, \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
+            v2_persistence.persist_v2_findings(
+                object(),
+                self._state([
+                    {
+                        "finding_id": "f-noscope",
+                        "finding_type": "issue",
+                        "evidence": [{"page_no": 1}],
+                    }
+                ]),
+            )
+        params = next(
+            call.args[2] for call in mock_execute.call_args_list
+            if "INSERT INTO findings" in call.args[1]
+        )
+        # No source_scope / source_kind => is_valid_evidence_item returns False
+        # => has_anchorable returns False => blocked
+        self.assertEqual(params[8], 1)
+        self.assertEqual(params[12], "blocked")
+
     def test_observation_unanchored_is_not_blocked(self) -> None:
         """ai_observation findings without evidence are intentionally surfaced as
         observation_unanchored (not blocked) so reviewers can still see them."""

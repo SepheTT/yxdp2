@@ -44,14 +44,23 @@ def _supports_savepoint(conn: Any) -> bool:
 
 
 def _open_savepoint(conn: Any) -> bool:
+    """Open the V2 savepoint. Raises V2RunnerError if it fails on a real conn.
+
+    A failure here means the connection is in an unknown state — continuing
+    the V2 pipeline would silently drop the sibling-isolation guarantee.
+    Fail closed so the caller (worker) can mark this case_skill_run failed
+    with a fresh transaction.
+    """
     if not _supports_savepoint(conn):
         return False
     try:
         conn.execute(f"SAVEPOINT {_V2_SAVEPOINT_NAME}")
         return True
-    except Exception:
+    except Exception as exc:
         logger.exception("V2 driver failed to open SAVEPOINT %s", _V2_SAVEPOINT_NAME)
-        return False
+        raise V2RunnerError(
+            f"V2 driver could not establish DB savepoint: {exc}"
+        ) from exc
 
 
 def _rollback_savepoint(conn: Any) -> None:
@@ -68,12 +77,36 @@ def _rollback_savepoint(conn: Any) -> None:
 
 
 def _release_savepoint(conn: Any) -> None:
+    """Release the V2 savepoint after a successful run. Raises V2RunnerError
+    if release fails — at that point the V2 writes are in an undefined commit
+    state and we should not pretend success."""
     if not _supports_savepoint(conn):
         return
     try:
         conn.execute(f"RELEASE SAVEPOINT {_V2_SAVEPOINT_NAME}")
-    except Exception:
+    except Exception as exc:
         logger.exception("V2 driver failed to RELEASE SAVEPOINT %s after success", _V2_SAVEPOINT_NAME)
+        raise V2RunnerError(
+            f"V2 driver could not release DB savepoint: {exc}"
+        ) from exc
+
+
+def _v2_status_from_state(state: dict[str, Any]) -> str:
+    """Mirror finalize_run's status semantics so V2 can't pass off blocked or
+    error states as 'success'."""
+    errors = state.get("errors") or []
+    flags = state.get("flags") or {}
+    if errors:
+        return "failed"
+    if flags.get("blocked"):
+        return "blocked"
+    return "success"
+
+
+def _should_halt(state: dict[str, Any]) -> bool:
+    errors = state.get("errors") or []
+    flags = state.get("flags") or {}
+    return bool(errors) or bool(flags.get("blocked"))
 
 
 def execute_v2_declarative(
@@ -123,6 +156,7 @@ def execute_v2_declarative(
             state,
             context=context,
             registry=registry,
+            halt_after_step=_should_halt,
         )
     except Exception as exc:
         if savepoint_active:
@@ -136,9 +170,26 @@ def execute_v2_declarative(
             f"V2 declarative pipeline failed for case_skill_run {case_skill_run_id}: {exc}"
         ) from exc
 
+    # Honor V1's blocked/error short-circuit semantics. Any flags.blocked or
+    # state.errors that survived the pipeline must surface as a non-success
+    # status so the worker marks this case_skill_run failed.
+    derived_status = _v2_status_from_state(final_state)
+    if derived_status != "success":
+        if savepoint_active:
+            _rollback_savepoint(conn)
+        logger.warning(
+            "V2 declarative pipeline halted with status=%s for case_skill_run_id=%s",
+            derived_status,
+            case_skill_run_id,
+        )
+        raise V2RunnerError(
+            f"V2 pipeline halted with status={derived_status} (errors={final_state.get('errors')!r}, "
+            f"blocked={(final_state.get('flags') or {}).get('blocked')!r})"
+        )
+
     if savepoint_active:
         _release_savepoint(conn)
 
-    final_state.setdefault("status", "success")
+    final_state["status"] = "success"
     final_state["execution_path"] = EXECUTION_PATH_V2_DECLARATIVE
     return final_state

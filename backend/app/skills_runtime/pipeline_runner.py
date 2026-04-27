@@ -54,8 +54,15 @@ def run_compiled_pipeline(
     context: PipelineExecutionContext,
     registry: PipelineStepRegistry,
     scopes: set[str] | None = None,
+    halt_after_step: Callable[[dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
-    """Execute a compiled declarative pipeline through an explicit registry."""
+    """Execute a compiled declarative pipeline through an explicit registry.
+
+    ``halt_after_step`` is called with the current state after each handler
+    runs. Returning True stops the pipeline early (no more steps execute) so
+    callers can replicate V1's blocked/error short-circuit edges. The state
+    is still returned to the caller, who can decide success / failed / blocked.
+    """
     if not plan.is_valid:
         raise InvalidPipelinePlan("; ".join(plan.errors) or "invalid pipeline plan")
 
@@ -87,6 +94,9 @@ def run_compiled_pipeline(
         updated = handler(current_state, step, context)
         if updated is not None:
             current_state = updated
+        if halt_after_step is not None and halt_after_step(current_state):
+            current_state["pipeline_halted_at"] = step.step
+            break
 
     return current_state
 
@@ -104,16 +114,24 @@ def build_legacy_graph_step_registry(
     """
     registry = PipelineStepRegistry()
 
+    from datetime import datetime, timezone
+
     from app.graph.nodes.aggregate_findings import aggregate_findings
+    from app.graph.nodes.audit_persist import audit_persist
     from app.graph.nodes.bind_evidence import bind_evidence_node
+    from app.graph.nodes.build_document_sections import build_document_sections
     from app.graph.nodes.chunk_and_index import chunk_and_index
     from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
     from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
     from app.graph.nodes.extract_patient_facts import extract_patient_facts
+    from app.graph.nodes.finalize_run import finalize_run
+    from app.graph.nodes.generate_report import generate_report
     from app.graph.nodes.load_skill_version import load_skill_version
     from app.graph.nodes.parse_pdf import parse_pdf
     from app.graph.nodes.populate_chart_assets import populate_chart_assets
     from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
+    from app.graph.nodes.retrieve_evidence import retrieve_evidence
+    from app.graph.nodes.run_reasoning_units import run_reasoning_units
     from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
     from app.skill_runtime.artifacts import persist_platform_document_outputs
 
@@ -129,16 +147,27 @@ def build_legacy_graph_step_registry(
 
     registry.register("parse_pdf", _state_only(parse_pdf))
     registry.register("chunk_documents", _state_only(chunk_and_index))
+    registry.register("build_document_sections", _with_conn(build_document_sections))
     registry.register("extract_patient_facts", _state_only(extract_patient_facts))
     registry.register("extract_clinical_facts_v1", _state_only(extract_clinical_facts_v1))
     registry.register("load_skill_version", _with_conn(load_skill_version))
     registry.register("extract_chart_sections", _with_conn(populate_chart_assets))
     registry.register("populate_chart_assets", _with_conn(populate_chart_assets))
     registry.register("pre_retrieve_kb", _with_conn(pre_retrieve_kb))
+    registry.register("retrieve_evidence", _with_conn(retrieve_evidence))
     registry.register("llm_reason", _state_only(run_skill_reasoning))
+    registry.register("run_reasoning_units", _state_only(run_reasoning_units))
     registry.register("bind_evidence", _state_only(bind_evidence_node))
     registry.register("catalog_evaluate", _state_only(evaluate_catalog_shadow))
     registry.register("aggregate_findings", _state_only(aggregate_findings))
+    registry.register("generate_report", _state_only(generate_report))
+
+    def _finalize_run_handler(state, _step, ctx):
+        started_at = state.get("_v2_started_at") or datetime.now(timezone.utc)
+        return finalize_run(state, conn, started_at)
+
+    registry.register("finalize_run", _finalize_run_handler)
+    registry.register("audit_persist", _with_conn(audit_persist))
 
     def _persist_artifact(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
         persist_platform_document_outputs(conn, state)

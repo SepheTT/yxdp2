@@ -120,12 +120,71 @@ def should_use_v2_runner(
             plan=plan,
         )
 
+    hydration_issues = _hydration_issues(plan)
+    if hydration_issues:
+        logger.warning(
+            "v2_runner: plan has hydration gaps for skill_id=%s capability=%s issues=%s",
+            sid,
+            cap,
+            hydration_issues,
+        )
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="incomplete_pipeline",
+            plan=plan,
+        )
+
     return V2RouteDecision(
         use_v2=True,
         execution_path=EXECUTION_PATH_V2_DECLARATIVE,
         plan=plan,
         reason="v2_eligible",
     )
+
+
+# Steps whose V1 graph nodes silently no-op without specific upstream hydration.
+# An allowlisted skill that omits these prereqs would otherwise enter V2 and
+# return "success" with empty findings — hard to diagnose. Fall back to V1
+# instead so the existing path keeps producing real output.
+_HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
+    "llm_reason": (
+        "extract_patient_facts",
+        "load_skill_version",
+        "pre_retrieve_kb",
+    ),
+    "run_reasoning_units": (
+        "extract_patient_facts",
+        "load_skill_version",
+        "pre_retrieve_kb",
+    ),
+    # bind_evidence reads from _evidence_candidates which retrieve_evidence
+    # writes; without retrieve_evidence the bind step has nothing to anchor.
+    "bind_evidence": ("retrieve_evidence",),
+    # catalog_evaluate operates on findings — needs at least one reasoning step.
+    "catalog_evaluate": ("llm_reason",),
+    # populate_chart_assets / extract_chart_sections need build_document_sections
+    # output before they can locate chart_document/chart_section anchors.
+    "populate_chart_assets": ("build_document_sections",),
+    "extract_chart_sections": ("build_document_sections",),
+}
+
+
+def _hydration_issues(plan: CompiledPipelinePlan) -> list[str]:
+    seen: set[str] = set()
+    issues: list[str] = []
+    for step in plan.steps:
+        prereqs = _HYDRATION_PREREQS.get(step.step, ())
+        # ``run_reasoning_units`` and ``llm_reason`` are alternatives; if either
+        # has run, the other can be skipped and dependents are still satisfied.
+        for prereq in prereqs:
+            if prereq in seen:
+                continue
+            if prereq == "llm_reason" and "run_reasoning_units" in seen:
+                continue
+            issues.append(f"{step.step} requires '{prereq}' earlier in the pipeline")
+        seen.add(step.step)
+    return issues
 
 
 def _missing_step_handlers(plan: CompiledPipelinePlan) -> list[str]:
