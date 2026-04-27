@@ -214,6 +214,85 @@ def _verify_file_exists(conn: Any, file_id: str) -> dict[str, Any]:
     return dict(row)
 
 
+def _warm_pdf_parser(file_id: str) -> tuple[int, str]:
+    """Pre-warm parse_pdf_routed on the fixture before any A/B phase runs.
+
+    Why this matters
+    ----------------
+    parse_pdf_routed (docling_parser.parse_document) picks among docling /
+    text_layer / ocrmypdf / paddleocr based on _char_count thresholds.
+    On a cold process the first parse can land in the "success_ocrmypdf"
+    branch (text_layer + ocrmypdf only), and subsequent parses — once
+    docling's lazy state is warm — land in "success_docling_ocrmypdf",
+    producing different text length for the same file. We measured 127
+    chars cold vs 111 chars warm on the standard A/B fixture (a 938-byte
+    smoke PDF), traced via:
+
+        $ # fresh process each time
+        $ for i in 1 2 3; do python -c "parse_pdf_routed(...)"; done
+        process 1: len=127 status=success_ocrmypdf
+        process 2: len=111 status=success_docling_ocrmypdf
+        process 3: len=111 status=success_docling_ocrmypdf
+
+    Because the harness runs V1 first and V2 second within the same
+    process, V1 saw the cold result and V2 saw the warm result — leading
+    to V1's extract_patient_facts producing real medications/diagnoses
+    while V2's produced empty lists, and the comparator catching the
+    diff as a "regression". The actual cause is parser warm-up, not V2.
+
+    What this does
+    --------------
+    Calls parse_pdf_routed once on the fixture and discards the result.
+    Both A/B phases then see the warm-state output and produce
+    deterministic patient_facts. We use ``parse_strategy='legacy'`` and
+    ``vlm_page_limit_mode='truncate'`` so the warm-up exercises the
+    exact same code path the workflow's parse_pdf node will hit.
+
+    Returns the (text_length, parse_status) of the warm-up parse so the
+    caller can record it for diagnostics.
+    """
+    from app.parsing.pdf_router import parse_pdf_routed
+    from pathlib import Path
+    from app.core.database import get_conn, fetch_one
+
+    with get_conn() as conn:
+        row = fetch_one(
+            conn,
+            "SELECT stored_path, storage_key FROM files WHERE file_id = %s",
+            (file_id,),
+        )
+    if not row:
+        raise SystemExit(f"file_id={file_id} not found for parser warm-up")
+    stored_path = row.get("stored_path")
+    if not stored_path:
+        raise SystemExit(
+            f"file_id={file_id} has no stored_path; warm-up needs the local file"
+        )
+    path = Path(stored_path)
+    if not path.exists():
+        raise SystemExit(f"stored_path {path} for file_id={file_id} does not exist")
+
+    # Three consecutive parses: the first transitions the process from
+    # cold to warm (this is the call we deliberately throw away — its
+    # output may be the cold-only "success_ocrmypdf" branch). The second
+    # and third confirm the warm output is stable; if they ever differ,
+    # the V1 and V2 phases would still see different text and the
+    # comparator would catch a phantom "regression". Bail loudly so a
+    # future parser change can't sneak nondeterminism back in.
+    parse_pdf_routed(path, parse_strategy="legacy", vlm_page_limit_mode="truncate")
+    warm_a = parse_pdf_routed(path, parse_strategy="legacy", vlm_page_limit_mode="truncate")
+    warm_b = parse_pdf_routed(path, parse_strategy="legacy", vlm_page_limit_mode="truncate")
+    if warm_a.text != warm_b.text or warm_a.parse_status != warm_b.parse_status:
+        raise SystemExit(
+            "PDF parser non-determinism persists after warm-up:\n"
+            f"  warm_a len={len(warm_a.text)} status={warm_a.parse_status}\n"
+            f"  warm_b len={len(warm_b.text)} status={warm_b.parse_status}\n"
+            "Investigate parse_pdf_routed before treating A/B failures as "
+            "V2 regressions."
+        )
+    return len(warm_b.text), warm_b.parse_status
+
+
 def _create_review_run(
     conn: Any,
     *,
@@ -585,95 +664,36 @@ def _exec_path_summary(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description=(
-            "Real-fixture A/B acceptance for V2 declarative runner. Creates two "
-            "review_runs from the same uploaded file: one with V2_RUNNER_ENABLED=false "
-            "(baseline) and one with V2_RUNNER_ENABLED=true and the three sample "
-            "capabilities allowlisted (candidate). Compares outputs and asserts the "
-            "candidate routed every sample skill through v2_declarative."
-        )
-    )
-    parser.add_argument(
-        "--file-id",
-        required=True,
-        help="file_id of an already-uploaded PDF that the seed sample skills can run on",
-    )
-    parser.add_argument(
-        "--report-path",
-        default=str(Path(BACKEND_DIR).parent / "tmp" / "v2_fixture_ab_report.json"),
-        help="Where to write the diff JSON report (default: <repo>/tmp/v2_fixture_ab_report.json)",
-    )
-    parser.add_argument(
-        "--refresh-seed-bootstrap",
-        action="store_true",
-        help=(
-            "Run ensure_seed_data before the A/B phases to re-promote the "
-            "sample skill seed rows. Use ONLY when the freshness preflight "
-            "fails (dirty dev DB where someone published a custom draft on "
-            "top of a sample skill). Off by default because ensure_seed_data "
-            "rewrites shared seed assets (kb_documents / retrieval_chunks / "
-            "chart_qc rule collections) and can leave the same fixture's V1 "
-            "phase blocked on the immediate next run."
-        ),
-    )
-    parser.add_argument(
-        "--skip-bootstrap",
-        action="store_true",
-        help=argparse.SUPPRESS,  # deprecated alias for the new default
-    )
-    args = parser.parse_args()
+def _run_one_ab_round(
+    *,
+    file_id: str,
+    skill_ids: list[str],
+    allow_caps: tuple[str, ...],
+    expected_caps: set[str],
+    round_label: str,
+) -> tuple[dict[str, Any], list[str]]:
+    """Run one V1+V2 phase pair and return (report, failures).
 
-    if args.skip_bootstrap and not args.refresh_seed_bootstrap:
-        # Deprecated flag — silently honored: the new default already skips
-        # bootstrap, so passing --skip-bootstrap is a no-op. Print a hint so
-        # callers update their scripts.
-        print(
-            "[deprecated] --skip-bootstrap is now the default; flag ignored. "
-            "Use --refresh-seed-bootstrap to explicitly re-seed.",
-            flush=True,
-        )
-
-    from app.core.database import get_conn, init_db
-    from app.services.bootstrap import ensure_seed_data
+    Pure function: no argparse, no preflight, no bootstrap. The caller
+    is responsible for warm-up + preflight before invoking this.
+    """
     from app.skills_runtime.ab_compare import compare_runtime_payloads
 
-    init_db()
-
-    if args.refresh_seed_bootstrap:
-        print(
-            "[preflight] running ensure_seed_data (--refresh-seed-bootstrap)",
-            flush=True,
-        )
-        with get_conn() as conn:
-            ensure_seed_data(conn, ensure_retrieval_schema=False)
-            conn.commit()
-
-    with get_conn() as conn:
-        _verify_file_exists(conn, args.file_id)
-        _preflight_sample_skill_freshness(conn)
-        skill_id_by_code = _resolve_sample_skill_ids(conn)
-
-    skill_ids = [skill_id_by_code[code] for code, _ in _SAMPLE_SKILL_CODES]
-    allow_caps = tuple(cap for _, cap in _SAMPLE_SKILL_CODES)
-
     v1_phase = _phase_run(
-        phase_name="V1",
+        phase_name=f"{round_label}/V1",
         enable_v2=False,
         allow_caps=(),
-        file_id=args.file_id,
+        file_id=file_id,
         skill_ids=skill_ids,
     )
     v2_phase = _phase_run(
-        phase_name="V2",
+        phase_name=f"{round_label}/V2",
         enable_v2=True,
         allow_caps=allow_caps,
-        file_id=args.file_id,
+        file_id=file_id,
         skill_ids=skill_ids,
     )
 
-    # Build payloads.
     full_v1 = _build_payload_for_capability(v1_phase["findings"], v1_phase["evidence"], v1_phase["artifacts"])
     full_v2 = _build_payload_for_capability(v2_phase["findings"], v2_phase["evidence"], v2_phase["artifacts"])
 
@@ -695,7 +715,8 @@ def main() -> int:
     v2_summary = _exec_path_summary(v2_phase["case_skill_runs"])
 
     report = {
-        "file_id": args.file_id,
+        "round": round_label,
+        "file_id": file_id,
         "v1_run_id": v1_phase["run_id"],
         "v2_run_id": v2_phase["run_id"],
         "full": full_dump,
@@ -703,32 +724,14 @@ def main() -> int:
         "runs": {"v1": v1_summary, "v2": v2_summary},
     }
 
-    report_path = Path(args.report_path)
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"\nWrote A/B report → {report_path}")
-
-    # Acceptance criteria.
     failures: list[str] = []
 
-    expected_caps = {cap for _, cap in _SAMPLE_SKILL_CODES}
     v1_caps = {row["capability_type"] for row in v1_summary}
     v2_caps = {row["capability_type"] for row in v2_summary}
     if v1_caps != expected_caps:
-        failures.append(f"V1 phase missing case_skill_run capabilities: expected={expected_caps} got={v1_caps}")
+        failures.append(f"V1 phase missing capabilities: expected={expected_caps} got={v1_caps}")
     if v2_caps != expected_caps:
-        failures.append(f"V2 phase missing case_skill_run capabilities: expected={expected_caps} got={v2_caps}")
-
-    # Acceptance keys: routing + parity, not status. A chart_qc run may
-    # legitimately end with status='failed' / error_text='blocked' (V1's
-    # blocked_kb / blocked_skills / blocked_structured_facts edges are
-    # part of normal product behavior). The §2.1.4 requirement is
-    #   1. Both phases reach a terminal state for every sample skill.
-    #   2. V1 phase routes everything through v1; V2 phase routes
-    #      everything through v2_declarative.
-    #   3. Per-capability and full-fixture payloads compare equivalent.
-    # If the V1 baseline blocked, V2 must block in the same way (still
-    # equivalent under the comparator since both produce zero findings).
+        failures.append(f"V2 phase missing capabilities: expected={expected_caps} got={v2_caps}")
 
     terminal_statuses = {"succeeded", "failed", "cancelled"}
 
@@ -757,9 +760,6 @@ def main() -> int:
                 f"status={row['status']!r}"
             )
 
-    # Ensure each capability ended in the SAME status on both phases — a
-    # routing-only acceptance is meaningless if V1 succeeded and V2 failed
-    # (or vice versa) for the same skill.
     v1_status_by_cap = {row["capability_type"]: row["status"] for row in v1_summary}
     v2_status_by_cap = {row["capability_type"]: row["status"] for row in v2_summary}
     for cap in expected_caps:
@@ -771,28 +771,202 @@ def main() -> int:
             )
 
     if not cmp_full.is_equivalent:
-        failures.append(
-            "comparator full-fixture diff is non-empty; see 'full' section of the report"
-        )
+        failures.append("comparator full-fixture diff is non-empty; see 'full' section")
 
     for cap, dump in per_cap.items():
         if not dump["is_equivalent"]:
-            failures.append(
-                f"comparator per-capability diff non-empty for {cap}; see report"
-            )
+            failures.append(f"comparator per-capability diff non-empty for {cap}")
 
-    if failures:
-        print("\nACCEPTANCE FAILED:")
-        for issue in failures:
-            print(f"  - {issue}")
+    return report, failures
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Real-fixture A/B acceptance for V2 declarative runner. Creates two "
+            "review_runs from the same uploaded file: one with V2_RUNNER_ENABLED=false "
+            "(baseline) and one with V2_RUNNER_ENABLED=true and the three sample "
+            "capabilities allowlisted (candidate). Compares outputs and asserts the "
+            "candidate routed every sample skill through v2_declarative."
+        )
+    )
+    parser.add_argument(
+        "--file-id",
+        required=True,
+        help="file_id of an already-uploaded PDF that the seed sample skills can run on",
+    )
+    parser.add_argument(
+        "--report-path",
+        default=str(Path(BACKEND_DIR).parent / "tmp" / "v2_fixture_ab_report.json"),
+        help=(
+            "Where to write the diff JSON report. With --repeat > 1 each round "
+            "writes to <stem>.round-N<suffix> and a top-level <stem>.summary.json "
+            "is also written. Default: <repo>/tmp/v2_fixture_ab_report.json"
+        ),
+    )
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help=(
+            "Run the A/B comparison this many consecutive rounds against the same "
+            "fixture. The harness only counts as PASSED if every round passes. "
+            "Use --repeat 3 (or higher) when promoting changes that should "
+            "stabilize V1/V2 parity."
+        ),
+    )
+    parser.add_argument(
+        "--refresh-seed-bootstrap",
+        action="store_true",
+        help=(
+            "Run ensure_seed_data before the A/B phases to re-promote the "
+            "sample skill seed rows. Use ONLY when the freshness preflight "
+            "fails (dirty dev DB where someone published a custom draft on "
+            "top of a sample skill). Off by default because ensure_seed_data "
+            "rewrites shared seed assets (kb_documents / retrieval_chunks / "
+            "chart_qc rule collections) and can leave the same fixture's V1 "
+            "phase blocked on the immediate next run."
+        ),
+    )
+    parser.add_argument(
+        "--skip-bootstrap",
+        action="store_true",
+        help=argparse.SUPPRESS,  # deprecated alias for the new default
+    )
+    args = parser.parse_args()
+
+    if args.skip_bootstrap and not args.refresh_seed_bootstrap:
+        print(
+            "[deprecated] --skip-bootstrap is now the default; flag ignored. "
+            "Use --refresh-seed-bootstrap to explicitly re-seed.",
+            flush=True,
+        )
+    if args.repeat < 1:
+        raise SystemExit("--repeat must be >= 1")
+
+    from app.core.database import get_conn, init_db
+    from app.services.bootstrap import ensure_seed_data
+
+    init_db()
+
+    if args.refresh_seed_bootstrap:
+        print("[preflight] running ensure_seed_data (--refresh-seed-bootstrap)", flush=True)
+        with get_conn() as conn:
+            ensure_seed_data(conn, ensure_retrieval_schema=False)
+            conn.commit()
+
+    with get_conn() as conn:
+        _verify_file_exists(conn, args.file_id)
+        _preflight_sample_skill_freshness(conn)
+        skill_id_by_code = _resolve_sample_skill_ids(conn)
+
+    # Pre-warm the PDF parser so V1's first parse and V2's second parse
+    # both observe the same warm-state output. Without this the docling
+    # cold/warm transition (success_ocrmypdf vs success_docling_ocrmypdf)
+    # can hand V1 and V2 different parsed_text and the comparator catches
+    # a phantom regression that's actually a parser warm-up artifact.
+    print(f"[preflight] warming PDF parser on file_id={args.file_id} ...", flush=True)
+    warm_len, warm_status = _warm_pdf_parser(args.file_id)
+    print(f"[preflight] parser warm: text_len={warm_len} status={warm_status}", flush=True)
+
+    skill_ids = [skill_id_by_code[code] for code, _ in _SAMPLE_SKILL_CODES]
+    allow_caps = tuple(cap for _, cap in _SAMPLE_SKILL_CODES)
+    expected_caps = {cap for _, cap in _SAMPLE_SKILL_CODES}
+
+    base_report_path = Path(args.report_path)
+    base_report_path.parent.mkdir(parents=True, exist_ok=True)
+
+    rounds: list[dict[str, Any]] = []
+    overall_failures: list[tuple[int, list[str]]] = []
+
+    for round_no in range(1, args.repeat + 1):
+        label = f"round-{round_no}/{args.repeat}"
+        print(f"\n=== {label} ===", flush=True)
+        report, failures = _run_one_ab_round(
+            file_id=args.file_id,
+            skill_ids=skill_ids,
+            allow_caps=allow_caps,
+            expected_caps=expected_caps,
+            round_label=label,
+        )
+        rounds.append(report)
+
+        # Per-round JSON: <stem>.round-N<suffix> when repeat > 1; otherwise
+        # write to the bare report path (back-compat with single-shot use).
+        if args.repeat == 1:
+            round_path = base_report_path
+        else:
+            round_path = base_report_path.with_name(
+                f"{base_report_path.stem}.round-{round_no}{base_report_path.suffix}"
+            )
+        round_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"  → wrote {round_path}", flush=True)
+        v1_line = ", ".join(
+            f"{x['capability_type']}={x['status']}({x['execution_path']})"
+            for x in report["runs"]["v1"]
+        )
+        v2_line = ", ".join(
+            f"{x['capability_type']}={x['status']}({x['execution_path']})"
+            for x in report["runs"]["v2"]
+        )
+        print(f"  V1: {v1_line}", flush=True)
+        print(f"  V2: {v2_line}", flush=True)
+        if failures:
+            overall_failures.append((round_no, failures))
+            print(f"  ROUND {round_no} FAILED:", flush=True)
+            for issue in failures:
+                print(f"    - {issue}", flush=True)
+        else:
+            print(f"  ROUND {round_no} PASSED", flush=True)
+
+    # Aggregated summary so callers can see at-a-glance which rounds
+    # passed/failed without diffing per-round JSON files.
+    summary = {
+        "file_id": args.file_id,
+        "repeat": args.repeat,
+        "warm_text_len": warm_len,
+        "warm_parse_status": warm_status,
+        "rounds": [
+            {
+                "round": r["round"],
+                "v1_run_id": r["v1_run_id"],
+                "v2_run_id": r["v2_run_id"],
+                "v1_status": [
+                    {"capability_type": x["capability_type"], "status": x["status"], "execution_path": x["execution_path"]}
+                    for x in r["runs"]["v1"]
+                ],
+                "v2_status": [
+                    {"capability_type": x["capability_type"], "status": x["status"], "execution_path": x["execution_path"]}
+                    for x in r["runs"]["v2"]
+                ],
+                "is_equivalent_full": r["full"]["is_equivalent"],
+                "is_equivalent_per_cap": {c: d["is_equivalent"] for c, d in r["per_capability"].items()},
+            }
+            for r in rounds
+        ],
+        "passed_rounds": [
+            r["round"]
+            for idx, r in enumerate(rounds, start=1)
+            if not any(fr == idx for fr, _ in overall_failures)
+        ],
+        "failed_rounds": [{"round": fr, "failures": fs} for fr, fs in overall_failures],
+    }
+    summary_path = base_report_path.with_name(f"{base_report_path.stem}.summary{base_report_path.suffix}")
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\n→ wrote summary {summary_path}", flush=True)
+
+    if overall_failures:
+        print(f"\nACCEPTANCE FAILED across {len(overall_failures)}/{args.repeat} round(s)")
+        for rno, fs in overall_failures:
+            print(f"  round {rno}:")
+            for issue in fs:
+                print(f"    - {issue}")
         return 1
 
-    print("\nACCEPTANCE PASSED")
-    print(f"  V1 run_id = {v1_phase['run_id']}")
-    print(f"  V2 run_id = {v2_phase['run_id']}")
-    print(f"  V2 execution_path: " + ", ".join(
-        f"{r['capability_type']}->{r['execution_path']}" for r in v2_summary
-    ))
+    print(f"\nACCEPTANCE PASSED across {args.repeat}/{args.repeat} rounds")
+    for r in rounds:
+        v2_paths = ", ".join(f"{x['capability_type']}->{x['execution_path']}" for x in r["runs"]["v2"])
+        print(f"  {r['round']}: V1 run={r['v1_run_id']} | V2 run={r['v2_run_id']} | V2 routing: {v2_paths}")
     return 0
 
 
