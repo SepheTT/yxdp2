@@ -174,10 +174,18 @@ _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
         "load_skill_version",
         "pre_retrieve_kb",
     ),
+    # run_reasoning_units reads document_sections_bundle (section_files /
+    # section_schema) and skill_authoring_bundle to pick which section files
+    # each unit consumes. V1 always runs build_document_sections (after
+    # load_skill_version) before reasoning; without it run_reasoning_units
+    # silently sees empty section_files and produces empty
+    # platform_document_outputs — persist_artifact then no-ops and the
+    # worker still marks success.
     "run_reasoning_units": (
         "extract_patient_facts",
         "extract_clinical_facts_v1",
         "load_skill_version",
+        "build_document_sections",
         "pre_retrieve_kb",
     ),
     # bind_evidence reads from _evidence_candidates which retrieve_evidence
@@ -200,6 +208,16 @@ _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
     # output before they can locate chart_document/chart_section anchors.
     "populate_chart_assets": ("build_document_sections",),
     "extract_chart_sections": ("build_document_sections",),
+    # chart_qc compiler tail must run as build_report_inputs ->
+    # compile_chart_qc_report -> project_compiler_shadow. compile reads the
+    # report_inputs that build_report_inputs writes; project_compiler_shadow
+    # consumes the compiled_report that compile_chart_qc_report writes back
+    # into state.report. project running before compile would silently
+    # no-op on the pre-compile state.report and the qc_projection_manifest
+    # / qc_finding shadow rows would never land — the V2 run still reports
+    # success.
+    "compile_chart_qc_report": ("build_report_inputs",),
+    "project_compiler_shadow": ("compile_chart_qc_report",),
     # pre_retrieve_kb reads skill_ids_used / skill_kb_binding which
     # load_skill_version writes into state. Running pre_retrieve_kb first
     # would write empty kb_evidence_context / per_rule_evidence and the

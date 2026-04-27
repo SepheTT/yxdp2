@@ -258,6 +258,7 @@ class HandlerCoverageGuardTests(unittest.TestCase):
                     "extract_patient_facts",
                     "extract_clinical_facts_v1",
                     "load_skill_version",
+                    "build_document_sections",  # required by run_reasoning_units
                     "pre_retrieve_kb",
                     "llm_reason",
                     "run_reasoning_units",  # producer for platform_document_outputs
@@ -575,6 +576,45 @@ class TerminalStepGuardTests(unittest.TestCase):
         )
         self.assertTrue(decision.use_v2)
 
+    def test_chart_qc_compiler_tail_out_of_order_falls_back_v1(self) -> None:
+        """project_compiler_shadow before compile_chart_qc_report would
+        no-op on the pre-compile state.report and the shadow projection
+        rows (qc_projection_manifest / qc_finding) would never land. Reject."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="chart_qc",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "build_document_sections",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "project_compiler_shadow",  # before compile — must reject
+                    "build_report_inputs",
+                    "compile_chart_qc_report",
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                ],
+                capability_type="chart_qc",
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_capability_allowlist=("chart_qc",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
     def test_trailing_step_after_finalize_run_falls_back_v1(self) -> None:
         """finalize_run must be the absolute last step — trailing steps would
         mutate state after audit_runs / review_runs / findings have already
@@ -801,6 +841,7 @@ class HydrationGuardTests(unittest.TestCase):
                     "extract_patient_facts",
                     "extract_clinical_facts_v1",
                     "load_skill_version",
+                    "build_document_sections",  # required by run_reasoning_units
                     "pre_retrieve_kb",
                     "run_reasoning_units",
                     "catalog_evaluate",
@@ -844,6 +885,44 @@ class HydrationGuardTests(unittest.TestCase):
                     "audit_persist",
                     "finalize_run",
                 ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
+    def test_run_reasoning_units_without_build_document_sections_falls_back_v1(
+        self,
+    ) -> None:
+        """run_reasoning_units reads document_sections_bundle (section_files /
+        section_schema) populated by build_document_sections. Without that
+        upstream step, run_reasoning_units silently selects no section files
+        and produces empty platform_document_outputs — persist_artifact then
+        no-ops and the worker still marks success."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_education",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    # build_document_sections intentionally omitted.
+                    "pre_retrieve_kb",
+                    "run_reasoning_units",
+                    "generate_report",
+                    "persist_artifact",
+                    "audit_persist",
+                    "finalize_run",
+                ],
+                capability_type="pharma_education",
             ),
             settings=_settings(
                 v2_runner_enabled=True,
