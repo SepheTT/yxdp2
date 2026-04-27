@@ -299,7 +299,7 @@ def _wait_for_terminal_qc_runs(conn: Any, run_id: str) -> list[dict[str, Any]]:
 
 
 def _fetch_findings_for_run(conn: Any, run_id: str) -> list[dict[str, Any]]:
-    from app.core.database import fetch_all
+    from app.core.database import fetch_all, loads_json
 
     rows = fetch_all(
         conn,
@@ -315,7 +315,28 @@ def _fetch_findings_for_run(conn: Any, run_id: str) -> list[dict[str, Any]]:
         """,
         (run_id,),
     )
-    return [dict(r) for r in rows]
+    parsed: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        # ab_compare._finding_key reads from row['payload'] (a dict), not
+        # from the raw payload_json column. Without parsing here, every
+        # rule key inside payload_json (rule_code / rule_id / checkpoint_id)
+        # is invisible to the comparator and chart_qc's V2 blocked findings
+        # collapse to a single ('', 'llm', 'blocked', 'chart_qc') bucket.
+        # Parse once and surface payload as a dict so per-rule diffs render.
+        payload = loads_json(item.get("payload_json"), {}) or {}
+        if not isinstance(payload, dict):
+            payload = {}
+        item["payload"] = payload
+        # Promote the rule identifier to the row top-level so a downstream
+        # consumer that re-keys (for example, JSON dumps that lose nested
+        # structure) still has it. Mirrors the V1 hardcoded-row shape.
+        if not item.get("rule_code") and payload.get("rule_code"):
+            item["rule_code"] = payload.get("rule_code")
+        if not item.get("rule_id") and payload.get("rule_id"):
+            item["rule_id"] = payload.get("rule_id")
+        parsed.append(item)
+    return parsed
 
 
 def _fetch_evidence_for_findings(conn: Any, finding_ids: list[str]) -> list[dict[str, Any]]:

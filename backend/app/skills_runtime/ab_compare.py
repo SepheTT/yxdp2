@@ -97,8 +97,27 @@ def _finding_key_set(findings: list[dict[str, Any]]) -> set[FindingKey]:
 
 def _finding_key(row: dict[str, Any]) -> FindingKey:
     payload = row.get("payload") if isinstance(row.get("payload"), dict) else {}
+    # Plan §2.1.4 names this slot ``rule_code``, but the V1 hardcoded path
+    # and the V2 declarative path label the same "rule identification" field
+    # differently: V1 chart_qc compiler emits ``rule_code`` directly, V2
+    # rule_engine emits ``rule_id`` (mirrored under the persisted
+    # ``payload_json``), and earlier general-skill paths used ``checkpoint_id``
+    # / ``_checkpoint_id``. Reading only the literal ``rule_code`` collapses
+    # all V2 chart_qc blocked findings into a single bucket, hiding genuine
+    # rule-level drift behind a count match. The fallback chain below treats
+    # them as one logical key so missing/extra findings fingerprint the
+    # actual rule, regardless of which path produced the row.
+    rule_key = (
+        row.get("rule_code")
+        or payload.get("rule_code")
+        or row.get("rule_id")
+        or payload.get("rule_id")
+        or row.get("checkpoint_id")
+        or payload.get("checkpoint_id")
+        or payload.get("_checkpoint_id")
+    )
     return (
-        _str(row.get("rule_code") or payload.get("rule_code") or row.get("checkpoint_id")),
+        _str(rule_key),
         _str(row.get("source")),
         _str(row.get("evidence_status")),
         _str(row.get("capability_type")),

@@ -185,5 +185,124 @@ class TestRuntimeAbCompare(unittest.TestCase):
         self.assertTrue(cmp.is_equivalent)
 
 
+class TestRuleKeyFallbackChain(unittest.TestCase):
+    """V1 hardcoded path emits ``rule_code`` directly. V2 declarative path
+    (rule_engine + persisted payload_json) emits ``rule_id``. Older general
+    skill paths used ``checkpoint_id`` / ``_checkpoint_id``. The comparator
+    must treat all of them as the same logical "rule identification" slot,
+    otherwise V2 chart_qc blocked findings collapse into a single bucket
+    keyed on '' and rule-level drift hides behind matching counts.
+    """
+
+    def _make_finding(self, **fields: object) -> dict[str, object]:
+        base = {
+            "source": "llm",
+            "evidence_status": "blocked",
+            "capability_type": "chart_qc",
+        }
+        base.update(fields)
+        return base
+
+    def test_payload_rule_id_distinguishes_chart_qc_blocked_findings(self) -> None:
+        """Persisted V2 chart_qc findings carry the rule key in
+        ``payload['rule_id']`` (no top-level rule_code). Two findings with
+        different rule_ids must not collapse into the same comparator key."""
+        baseline = {
+            "findings": [
+                self._make_finding(payload={"rule_id": "chart-qc-001"}),
+                self._make_finding(payload={"rule_id": "chart-qc-002"}),
+            ],
+            "evidence_status_breakdown": {"blocked": 2},
+        }
+        candidate = {
+            "findings": [
+                self._make_finding(payload={"rule_id": "chart-qc-001"}),
+                self._make_finding(payload={"rule_id": "chart-qc-099"}),
+            ],
+            "evidence_status_breakdown": {"blocked": 2},
+        }
+
+        cmp = compare_runtime_payloads(baseline, candidate)
+
+        self.assertFalse(cmp.is_equivalent)
+        missing_rules = {key[0] for key in cmp.missing_findings}
+        extra_rules = {key[0] for key in cmp.extra_findings}
+        self.assertEqual(missing_rules, {"chart-qc-002"})
+        self.assertEqual(extra_rules, {"chart-qc-099"})
+
+    def test_top_level_rule_id_used_when_no_payload(self) -> None:
+        baseline = {
+            "findings": [self._make_finding(rule_id="chart-qc-001")],
+            "evidence_status_breakdown": {"blocked": 1},
+        }
+        candidate = {
+            "findings": [self._make_finding(rule_id="chart-qc-002")],
+            "evidence_status_breakdown": {"blocked": 1},
+        }
+
+        cmp = compare_runtime_payloads(baseline, candidate)
+
+        self.assertFalse(cmp.is_equivalent)
+        self.assertEqual(cmp.missing_findings[0][0], "chart-qc-001")
+        self.assertEqual(cmp.extra_findings[0][0], "chart-qc-002")
+
+    def test_payload_underscored_checkpoint_id_fallback(self) -> None:
+        """Older general-skill payloads used ``_checkpoint_id``; comparator
+        must still see it after rule_code/rule_id are exhausted."""
+        baseline = {
+            "findings": [
+                self._make_finding(payload={"_checkpoint_id": "cp-1"}),
+                self._make_finding(payload={"_checkpoint_id": "cp-2"}),
+            ],
+            "evidence_status_breakdown": {"blocked": 2},
+        }
+        candidate = {
+            "findings": [
+                self._make_finding(payload={"_checkpoint_id": "cp-1"}),
+                self._make_finding(payload={"_checkpoint_id": "cp-9"}),
+            ],
+            "evidence_status_breakdown": {"blocked": 2},
+        }
+        cmp = compare_runtime_payloads(baseline, candidate)
+        self.assertFalse(cmp.is_equivalent)
+        self.assertEqual(
+            {k[0] for k in cmp.missing_findings}, {"cp-2"}
+        )
+        self.assertEqual(
+            {k[0] for k in cmp.extra_findings}, {"cp-9"}
+        )
+
+    def test_rule_code_takes_precedence_over_rule_id(self) -> None:
+        """When both fields exist (V1 path that also stamps rule_id for
+        downstream consumers), rule_code wins so V1↔V1 diffs stay stable
+        even if the V2 mirror later changes how rule_id is generated."""
+        baseline = {
+            "findings": [
+                {
+                    "rule_code": "RX-1",
+                    "rule_id": "internal-7",
+                    "source": "rule",
+                    "evidence_status": "anchored",
+                    "capability_type": "pharma_analysis",
+                }
+            ],
+            "evidence_status_breakdown": {"anchored": 1},
+        }
+        candidate = {
+            "findings": [
+                {
+                    "rule_code": "RX-1",
+                    "rule_id": "internal-DIFFERENT",
+                    "source": "rule",
+                    "evidence_status": "anchored",
+                    "capability_type": "pharma_analysis",
+                }
+            ],
+            "evidence_status_breakdown": {"anchored": 1},
+        }
+        cmp = compare_runtime_payloads(baseline, candidate)
+        self.assertTrue(cmp.is_equivalent)
+
+
 if __name__ == "__main__":
     unittest.main()
