@@ -281,6 +281,19 @@ def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
     if finalize_idx is not None and generate_idx is not None and finalize_idx < generate_idx:
         issues.append("finalize_run must run after generate_report")
 
+    # finalize_run must be the absolute last step. Any step after finalize_run
+    # would mutate state.report / state.findings / state.case_skill_run after
+    # review_runs.analysis_result_json, audit_runs.trace_json, and
+    # findings.* have already been committed — that's straight schema /
+    # audit drift since the persisted rows reflect the pre-trailing-step
+    # snapshot. Reject so the worker stays on V1.
+    if finalize_idx is not None and finalize_idx != len(plan.steps) - 1:
+        trailing = [step.step for step in plan.steps[finalize_idx + 1 :]]
+        issues.append(
+            "finalize_run must be the last step in the pipeline; trailing steps "
+            f"would mutate state after audit/findings already committed: {trailing}"
+        )
+
     return issues
 
 

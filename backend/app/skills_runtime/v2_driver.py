@@ -36,7 +36,29 @@ _V2_SAVEPOINT_NAME = "v2_run_savepoint"
 
 
 class V2RunnerError(RuntimeError):
-    """Raised when the V2 declarative runner fails for one case_skill_run."""
+    """Raised when the V2 declarative runner ends without status='success'.
+
+    ``derived_status`` distinguishes the two cases the worker must treat
+    differently:
+
+      * ``"blocked"`` — V1-equivalent blocked outcome (extract / load /
+        retrieve gate raised flags.blocked, or strict-KB blocked the run).
+        v2_driver RELEASEd the savepoint so audit_persist / persist_finding /
+        finalize_run writes are pending in the worker's outer transaction.
+        The worker must COMMIT (not rollback) to preserve those writes,
+        matching V1's blocked_*->finalize edges that produce a real blocked
+        report + audit row.
+
+      * ``"failed"`` — hard error (state.errors set, savepoint open/release
+        failed, or a step handler raised). v2_driver ROLLBACKed the
+        savepoint; partial writes are gone. The worker should mark the
+        case_skill_run failed on a fresh conn and rollback the primary conn
+        in case it was left in an aborted-tx state.
+    """
+
+    def __init__(self, message: str, *, derived_status: str = "failed") -> None:
+        super().__init__(message)
+        self.derived_status = derived_status
 
 
 def _supports_savepoint(conn: Any) -> bool:
@@ -60,7 +82,8 @@ def _open_savepoint(conn: Any) -> bool:
     except Exception as exc:
         logger.exception("V2 driver failed to open SAVEPOINT %s", _V2_SAVEPOINT_NAME)
         raise V2RunnerError(
-            f"V2 driver could not establish DB savepoint: {exc}"
+            f"V2 driver could not establish DB savepoint: {exc}",
+            derived_status="failed",
         ) from exc
 
 
@@ -87,8 +110,12 @@ def _release_savepoint(conn: Any) -> None:
         conn.execute(f"RELEASE SAVEPOINT {_V2_SAVEPOINT_NAME}")
     except Exception as exc:
         logger.exception("V2 driver failed to RELEASE SAVEPOINT %s after success", _V2_SAVEPOINT_NAME)
+        # Writes are in an undefined commit state — treat as a hard failure
+        # so the worker rollbacks the primary conn rather than committing
+        # potentially-corrupt savepoint contents.
         raise V2RunnerError(
-            f"V2 driver could not release DB savepoint: {exc}"
+            f"V2 driver could not release DB savepoint: {exc}",
+            derived_status="failed",
         ) from exc
 
 
@@ -207,7 +234,10 @@ def execute_v2_declarative(
 ) -> dict[str, Any]:
     """Drive a single case_skill_run through the declarative V2 pipeline."""
     if not decision.use_v2 or decision.plan is None:
-        raise V2RunnerError("execute_v2_declarative called without a v2 decision")
+        raise V2RunnerError(
+            "execute_v2_declarative called without a v2 decision",
+            derived_status="failed",
+        )
 
     case_skill_run = state.get("current_case_skill_run") or {}
     review_run_id = str(state.get("run_id") or "")
@@ -222,9 +252,15 @@ def execute_v2_declarative(
     )
 
     if not case_skill_run_id:
-        raise V2RunnerError("V2 driver requires current_case_skill_run_id on state")
+        raise V2RunnerError(
+            "V2 driver requires current_case_skill_run_id on state",
+            derived_status="failed",
+        )
     if not review_run_id:
-        raise V2RunnerError("V2 driver requires run_id on state")
+        raise V2RunnerError(
+            "V2 driver requires run_id on state",
+            derived_status="failed",
+        )
 
     context = PipelineExecutionContext(
         conn=conn,
@@ -264,16 +300,19 @@ def execute_v2_declarative(
             skill_id,
         )
         raise V2RunnerError(
-            f"V2 declarative pipeline failed for case_skill_run {case_skill_run_id}: {exc}"
+            f"V2 declarative pipeline failed for case_skill_run {case_skill_run_id}: {exc}",
+            derived_status="failed",
         ) from exc
 
     # Honor V1's blocked/error semantics:
     #   * "failed" (errors, no blocked)  -> rollback so partial writes don't
-    #     leak; raise V2RunnerError so worker marks case_skill_run failed.
+    #     leak; raise V2RunnerError(derived_status="failed") so worker marks
+    #     case_skill_run failed on a fresh conn and rollbacks primary conn.
     #   * "blocked" (with or without errors) -> RELEASE the savepoint so
     #     finalize_run / audit_persist writes that already happened in the
     #     pipeline are preserved (matching V1's blocked_kb -> finalize edge);
-    #     still raise V2RunnerError so the worker marks the case_skill_run
+    #     raise V2RunnerError(derived_status="blocked") so the worker COMMITS
+    #     primary conn (preserving those writes) and marks the case_skill_run
     #     failed (consistent with V1, where finalize_run.status == 'blocked'
     #     also maps to case_status='failed' via the worker).
     derived_status = _v2_status_from_state(final_state)
@@ -291,7 +330,8 @@ def execute_v2_declarative(
         )
         raise V2RunnerError(
             f"V2 pipeline halted with status={derived_status} (errors={final_state.get('errors')!r}, "
-            f"blocked={(final_state.get('flags') or {}).get('blocked')!r})"
+            f"blocked={(final_state.get('flags') or {}).get('blocked')!r})",
+            derived_status=derived_status,
         )
 
     if savepoint_active:

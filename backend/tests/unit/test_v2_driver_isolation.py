@@ -619,6 +619,65 @@ class V2BlockedSourceDistinguishingTests(unittest.TestCase):
             self.assertIn(name, called)
 
 
+class V2RunnerErrorDerivedStatusTests(unittest.TestCase):
+    """V2RunnerError must carry derived_status so the worker can distinguish
+    blocked (preserve writes via commit) from failed (rollback / fresh conn)."""
+
+    def test_blocked_status_tags_v2_runner_error(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register(
+            "parse_pdf",
+            lambda s, *a, **k: {**s, "flags": {"blocked": True}},
+        )
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError) as cm:
+                execute_v2_declarative(object(), _state(), decision=_decision())
+        self.assertEqual(cm.exception.derived_status, "blocked")
+
+    def test_errors_status_tags_v2_runner_error_failed(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: {**s, "errors": ["pdf_busted"]})
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError) as cm:
+                execute_v2_declarative(object(), _state(), decision=_decision())
+        self.assertEqual(cm.exception.derived_status, "failed")
+
+    def test_step_handler_exception_tags_v2_runner_error_failed(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        def _boom(*args, **kwargs):
+            raise RuntimeError("step boom")
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda *a, **k: _boom())
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError) as cm:
+                execute_v2_declarative(object(), _state(), decision=_decision())
+        self.assertEqual(cm.exception.derived_status, "failed")
+
+
 class V2SuccessPathTests(unittest.TestCase):
     def test_success_state_marked_with_execution_path(self) -> None:
         from app.skills_runtime import v2_driver

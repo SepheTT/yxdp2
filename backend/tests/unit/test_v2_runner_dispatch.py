@@ -493,6 +493,41 @@ class TerminalStepGuardTests(unittest.TestCase):
         self.assertFalse(decision.use_v2)
         self.assertEqual(decision.reason, "missing_terminal_steps")
 
+    def test_trailing_step_after_finalize_run_falls_back_v1(self) -> None:
+        """finalize_run must be the absolute last step — trailing steps would
+        mutate state after audit_runs / review_runs / findings have already
+        been committed by the finalize tail."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                    "postprocess_findings",  # trailing — must reject
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
     def test_persist_finding_before_generate_report_falls_back_v1(self) -> None:
         from app.skills_runtime.dispatch import should_use_v2_runner
 

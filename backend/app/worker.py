@@ -382,6 +382,7 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                     conn.commit()
                     case_error_text: str | None = None
                     v2_runner_error_seen = False
+                    v2_runner_blocked = False
                     if decision.use_v2:
                         try:
                             final_state = execute_v2_declarative(
@@ -398,46 +399,90 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                             case_error_text = f"v2_declarative: {exc}"
                             final_state = {"status": "failed", "execution_path": decision.execution_path}
                             v2_runner_error_seen = True
+                            v2_runner_blocked = (
+                                getattr(exc, "derived_status", "failed") == "blocked"
+                            )
                     else:
                         final_state = run_engine_workflow(
                             engine_profile, conn, skill_state, progress_callback=_callback
                         )
                         workflow_status = str(final_state.get("status") or "failed")
                     case_status = "succeeded" if workflow_status == "success" else "failed"
-                    # When V2 errored, the worker conn may have been left in
-                    # an aborted-tx state by a savepoint open/release failure
-                    # (V2 already attempted ROLLBACK TO SAVEPOINT internally,
-                    # but it is not always sufficient — e.g. when SAVEPOINT
-                    # itself failed because the conn was already poisoned by
-                    # an earlier statement). Calling mark_case_skill_run_terminal
-                    # on that conn would re-raise InFailedSqlTransaction and
-                    # bubble out to the outer fresh-conn handler that marks
-                    # ALL active siblings failed — silently breaking sibling
-                    # isolation. Use a fresh conn and only fall back to the
-                    # primary conn when the fresh-conn write succeeds.
                     if v2_runner_error_seen:
-                        try:
-                            with get_conn() as terminal_conn:
+                        if v2_runner_blocked:
+                            # V2 ended in blocked status: v2_driver RELEASEd
+                            # the savepoint and audit_persist / persist_finding /
+                            # finalize_run writes are pending in the primary
+                            # conn's outer transaction (matching V1's
+                            # blocked_*->finalize edges). COMMIT here so those
+                            # writes survive; rollbacking would silently
+                            # discard the blocked report + audit row that V1
+                            # would have produced.
+                            try:
+                                conn.commit()
                                 mark_case_skill_run_terminal(
-                                    terminal_conn,
+                                    conn,
                                     case_skill_run_id,
                                     status=case_status,
                                     error_text=case_error_text or workflow_status,
                                 )
-                                terminal_conn.commit()
-                        except Exception:
-                            logger.exception(
-                                "V2 driver fallback: failed to mark case_skill_run_id=%s terminal on fresh conn",
-                                case_skill_run_id,
-                            )
-                        # Best-effort: clear any aborted-tx state on the
-                        # primary conn so subsequent siblings can use it.
-                        try:
-                            conn.rollback()
-                        except Exception:
-                            logger.exception(
-                                "V2 driver fallback: failed to rollback primary conn after V2RunnerError"
-                            )
+                            except Exception:
+                                logger.exception(
+                                    "V2 driver: blocked-path commit/mark failed for case_skill_run_id=%s; "
+                                    "falling back to fresh conn (V2 writes may be lost)",
+                                    case_skill_run_id,
+                                )
+                                try:
+                                    conn.rollback()
+                                except Exception:
+                                    logger.exception(
+                                        "V2 driver: rollback after blocked-path commit failure also raised"
+                                    )
+                                try:
+                                    with get_conn() as terminal_conn:
+                                        mark_case_skill_run_terminal(
+                                            terminal_conn,
+                                            case_skill_run_id,
+                                            status=case_status,
+                                            error_text=case_error_text or workflow_status,
+                                        )
+                                        terminal_conn.commit()
+                                except Exception:
+                                    logger.exception(
+                                        "V2 driver: fresh-conn fallback mark also failed for case_skill_run_id=%s",
+                                        case_skill_run_id,
+                                    )
+                        else:
+                            # V2 ended in failed status: v2_driver ROLLBACKed
+                            # the savepoint and the primary conn may be in an
+                            # aborted-tx state (e.g. SAVEPOINT itself failed
+                            # because of an earlier statement). Mark terminal
+                            # on a fresh conn so an aborted primary doesn't
+                            # bubble out to the outer fresh-conn handler that
+                            # would mark ALL active siblings failed — that
+                            # would silently break sibling isolation.
+                            try:
+                                with get_conn() as terminal_conn:
+                                    mark_case_skill_run_terminal(
+                                        terminal_conn,
+                                        case_skill_run_id,
+                                        status=case_status,
+                                        error_text=case_error_text or workflow_status,
+                                    )
+                                    terminal_conn.commit()
+                            except Exception:
+                                logger.exception(
+                                    "V2 driver fallback: failed to mark case_skill_run_id=%s terminal on fresh conn",
+                                    case_skill_run_id,
+                                )
+                            # Clear any aborted-tx state on the primary conn
+                            # so subsequent siblings can use it.
+                            try:
+                                conn.rollback()
+                            except Exception:
+                                logger.exception(
+                                    "V2 driver fallback: failed to rollback primary conn after V2RunnerError"
+                                )
                     else:
                         mark_case_skill_run_terminal(
                             conn,
