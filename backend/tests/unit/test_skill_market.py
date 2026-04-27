@@ -446,8 +446,9 @@ class TestInstallServiceLogic(unittest.TestCase):
 
 
 class TestListingPackageSummary(unittest.TestCase):
+    @patch("app.services.market_service.resolve_latest_published")
     @patch("app.services.market_service.fetch_all")
-    def test_list_listings_includes_package_summary(self, mock_fetch_all):
+    def test_list_listings_includes_package_summary(self, mock_fetch_all, mock_resolve_latest):
         from app.services.market_service import list_listings
 
         mock_fetch_all.side_effect = [
@@ -481,20 +482,6 @@ class TestListingPackageSummary(unittest.TestCase):
             ],
             [
                 {
-                    "skill_id": "sk-1",
-                    "runtime_mode": "default",
-                    "runtime_adapter": "prompt",
-                    "output_object_types_json": '["consult_answer"]',
-                    "launch_contract_json": '{"mode":"chat","entry_label":"开始","result_surface":"chat_session","supports_inline_edit":false,"export_formats":[],"history_mode":"session"}',
-                    "reasoning_schema_json": None,
-                    "is_published": 1,
-                    "rn_latest": 1,
-                    "rn_pub": 1,
-                    "package_id": "pkg-1",
-                }
-            ],
-            [
-                {
                     "package_id": "pkg-1",
                     "source_type": "github",
                     "source_ref": "https://github.com/acme/repo/tree/main/skills/demo",
@@ -506,6 +493,16 @@ class TestListingPackageSummary(unittest.TestCase):
                 }
             ],
         ]
+        mock_resolve_latest.return_value = {
+            "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "runtime_adapter": "prompt",
+            "output_object_types_json": '["consult_answer"]',
+            "launch_contract_json": '{"mode":"chat","entry_label":"开始","result_surface":"chat_session","supports_inline_edit":false,"export_formats":[],"history_mode":"session"}',
+            "reasoning_schema_json": None,
+            "is_published": 1,
+            "package_id": "pkg-1",
+        }
 
         result = list_listings(MagicMock(), include_all=True)
 

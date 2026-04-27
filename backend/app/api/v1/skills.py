@@ -42,6 +42,7 @@ from app.services.skill_service import (
     validate_version,
 )
 from app.services.skill_package_service import get_skill_package, list_skill_packages
+from app.services.skill_normalizer.restriction import grant_approval_token, lift_restriction
 from app.services.local_skill_package_service import (
     LocalPackageUpload,
     import_local_skill_package,
@@ -56,10 +57,25 @@ _NOT_FOUND_KEYWORDS = ("not found",)
 
 def _raise_for_value_error(exc: ValueError) -> None:
     """Map service-layer ValueError to the correct HTTP status code."""
-    msg = str(exc).lower()
+    raw = str(exc)
+    msg = raw.lower()
     if any(kw in msg for kw in _NOT_FOUND_KEYWORDS):
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=raw) from exc
+    if raw in {
+        "publish_restricted_requires_approval_token",
+        "approve_next_publish_forbidden",
+        "lift_restriction_forbidden",
+    }:
+        raise HTTPException(status_code=403, detail=raw) from exc
+    raise HTTPException(status_code=422, detail=raw) from exc
+
+
+def _can_approve_next_publish(current_user: CurrentUser) -> bool:
+    return current_user.role == "admin" or current_user.is_department_head
+
+
+def _can_lift_restriction(current_user: CurrentUser) -> bool:
+    return current_user.role == "admin" or current_user.is_department_head
 
 
 @router.get("")
@@ -416,7 +432,12 @@ def get_skill_versions(
         if not is_dept_visible and skill_vis not in ("shared", "system"):
             raise HTTPException(404, "skill not found")
     try:
-        items = list_skill_versions(conn, skill_id)
+        items = list_skill_versions(
+            conn,
+            skill_id,
+            viewer_user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     items = [filter_skill_version_fields(v, current_user, skill) for v in items]
@@ -462,12 +483,75 @@ def validate_skill_version(skill_id: str, payload: ValidateSkillRequest, conn=De
 
 
 @router.post("/{skill_id}/publish")
-def publish_skill_version(skill_id: str, payload: PublishSkillRequest, conn=Depends(get_db)):
+def publish_skill_version(
+    skill_id: str,
+    payload: PublishSkillRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
     try:
-        warnings = publish_version(conn, skill_id, payload.version_id, payload.release_note)
+        warnings = publish_version(
+            conn,
+            skill_id,
+            payload.version_id,
+            payload.release_note,
+            user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            approval_token_id=payload.approval_token_id,
+        )
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "version_id": payload.version_id, "status": "published", "warnings": warnings})
+
+
+class _ApproveNextPublishRequest(_BaseModel):
+    expires_at: Optional[str] = None
+
+
+class _LiftRestrictionRequest(_BaseModel):
+    note: Optional[str] = None
+
+
+@router.post("/{skill_id}/approve-next-publish")
+def approve_next_publish(
+    skill_id: str,
+    payload: Optional[_ApproveNextPublishRequest] = None,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if not _can_approve_next_publish(current_user):
+        raise HTTPException(status_code=403, detail="approve_next_publish_forbidden")
+    try:
+        result = grant_approval_token(
+            conn,
+            skill_id=skill_id,
+            granted_by=current_user.user_id,
+            expires_at=(payload.expires_at if payload else None),
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.post("/{skill_id}/lift-restriction")
+def lift_skill_publish_restriction(
+    skill_id: str,
+    payload: Optional[_LiftRestrictionRequest] = None,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    if not _can_lift_restriction(current_user):
+        raise HTTPException(status_code=403, detail="lift_restriction_forbidden")
+    try:
+        result = lift_restriction(
+            conn,
+            skill_id=skill_id,
+            approver_user_id=current_user.user_id,
+            approver_note=((payload.note if payload else None) or ""),
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
 
 
 @router.get("/{skill_id}/kb-recommendations")

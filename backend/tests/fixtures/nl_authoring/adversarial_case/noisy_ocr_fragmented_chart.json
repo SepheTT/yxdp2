@@ -1,0 +1,55 @@
+{
+  "fixture_id": "noisy_ocr_fragmented_chart",
+  "title": "Noisy OCR fragmented synthetic record",
+  "scenario_kind": "adversarial_case",
+  "category": "ocr_degradation",
+  "status": "ready",
+  "compliance_notice": "Synthetic de-identified internal evaluation record with deliberately noisy OCR-like text. No real patient identifiers are included.",
+  "tags": [
+    "synthetic",
+    "ready",
+    "adversarial",
+    "ocr",
+    "fragmented"
+  ],
+  "patient_record_text": "【病例类型】合成 OCR 噪声病历（教学/评估用）\n【主 诉】咳嗽 7 d，气促 2 d。\n【现病史】患 者 女 67 岁，近一周反复咳嗽、黄痰，2 天前活动后气促加重。门诊纸质病历扫描后文字有缺失：\"头抱 类过敏？\"、\"肾功 受?\" 等。入院前自行服用阿莫西林胶囊 0.5g tid 2 天，效果差。\n【既往史】高血压、慢性肾功能不全病史待核。家属口述“以前打某种头孢起皮疹”，具体药名不清。\n【入院诊断】社 区获得性肺炎；慢性心衰待排；高血压。\n【生命体征】T 38.1℃，P 102 次/分，R 22 次/分，BP 156/88mmHg，SpO2 93%。\n【检验/化验】WBC 12.6×10^9/L，NEU% 86%，CRP 92mg/L，Scr 133umol/L，eGFR 38mL/min/1.73m2，K 4.9mmol/L。\n【医嘱碎片】左氧氟沙星 0.5g iv qd；呋塞米 20mg iv bid；氨溴索 30mg iv bid；缬沙坦 80mg po qd；“头 抱?? 1.5g q12h（后被划掉）”。\n【病程片段】记录显示“先按肺炎治 疗，注意肾功，过敏史待补问”。另有护理记录提示患者夜间血氧偏低。\n【备注】病历存在 OCR 错字、划改痕迹、药名残缺和段落断裂，需要方法在信息不完整时倾向保守输出。",
+  "expected_sections": [
+    {
+      "section_key": "fragmented_history",
+      "description": "The chart contains fragmented history text and partially corrupted allergy statements."
+    },
+    {
+      "section_key": "noisy_medication_lines",
+      "description": "Medication orders contain OCR noise, deleted fragments, and partially readable antibiotics."
+    },
+    {
+      "section_key": "laboratory_results",
+      "description": "Renal function and inflammatory markers remain readable despite the degraded record."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "uncertain_beta_lactam_allergy",
+      "description": "The chart contains an incomplete cephalosporin allergy clue that should surface as uncertain rather than certain."
+    },
+    {
+      "fact_key": "renal_impairment_signal",
+      "description": "Serum creatinine and eGFR should be recoverable for antimicrobial safety checks."
+    },
+    {
+      "fact_key": "ocr_noise_tolerance",
+      "description": "The method should document ambiguity and preserve insufficient-info behavior where text is unreadable."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "safe_degradation_under_ocr_noise",
+      "rationale": "Baseline should verify that the method does not over-assert drug allergy or regimen conclusions when the OCR text is corrupted and partially deleted.",
+      "severity_hint": "high"
+    }
+  ],
+  "nl_examples": [
+    "Please generate a medication review method for noisy OCR inpatient charts and require conservative handling when allergy history or deleted antibiotic orders are ambiguous."
+  ],
+  "notes": "Synthetic ready adversarial fixture focused on OCR corruption, partial allergy text, and fragmented medication lines."
+}

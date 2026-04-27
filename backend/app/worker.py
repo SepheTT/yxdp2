@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+import dataclasses
 import logging
 from typing import Any
 
@@ -265,6 +266,32 @@ async def _review_reaper_loop(ctx: dict[str, Any]) -> None:
             logger.exception("review-worker reaper loop failed")
 
 
+def _run_nl_authoring_ops_scan_once() -> dict[str, Any]:
+    from app.services.skill_normalizer.ops_scan import run_nl_authoring_ops_scan
+
+    return run_nl_authoring_ops_scan()
+
+
+async def _nl_authoring_ops_loop(ctx: dict[str, Any]) -> None:
+    settings = get_settings()
+    interval = max(300, int(settings.nl_authoring_alert_scan_interval_seconds))
+    while True:
+        await asyncio.sleep(interval)
+        try:
+            loop = asyncio.get_running_loop()
+            result = await loop.run_in_executor(None, _run_nl_authoring_ops_scan_once)
+            if not result.get("skipped"):
+                logger.info(
+                    "nl-authoring ops scan: created=%s reminders=%s",
+                    result.get("total_created", 0),
+                    result.get("total_reminders", 0),
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("nl-authoring ops scan loop failed")
+
+
 async def _review_worker_startup(ctx: dict[str, Any]) -> None:
     global _WORKER_METRICS_SERVER_STARTED
     settings = get_settings()
@@ -292,18 +319,27 @@ async def _review_worker_startup(ctx: dict[str, Any]) -> None:
         if cleaned:
             logger.info("review-worker startup cleanup: processed %d stale review runs", cleaned)
         _run_cancelled_broadcast_reconcile_once()
+        ops_result = _run_nl_authoring_ops_scan_once()
+        if not ops_result.get("skipped"):
+            logger.info(
+                "nl-authoring startup ops scan: created=%s reminders=%s",
+                ops_result.get("total_created", 0),
+                ops_result.get("total_reminders", 0),
+            )
     except Exception:
         logger.exception("review-worker startup cleanup failed")
     ctx["review_reaper_task"] = asyncio.create_task(_review_reaper_loop(ctx))
+    ctx["nl_authoring_ops_task"] = asyncio.create_task(_nl_authoring_ops_loop(ctx))
 
 
 async def _review_worker_shutdown(ctx: dict[str, Any]) -> None:
-    task = ctx.get("review_reaper_task")
-    if task is None:
-        return
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
+    for key in ("review_reaper_task", "nl_authoring_ops_task"):
+        task = ctx.get(key)
+        if task is None:
+            continue
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
 
 
 def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
@@ -335,6 +371,8 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
             }
 
         engine_profile = str(claim.get("engine_profile") or "medical_strict")
+        run_purpose = str(claim.get("run_purpose") or "production_review").strip().lower()
+        is_authoring_dryrun = run_purpose == "authoring_dryrun"
         state = _build_workflow_state(conn, rid)
         selected_skills = state.get("selected_skills") or []
         case_skill_runs: list[dict[str, Any]] = []
@@ -371,42 +409,78 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                         str(row.get("skill_id") or ""),
                         selected_skills=selected_skills,
                     )
+                    dispatch_settings = None
+                    if is_authoring_dryrun:
+                        # NL authoring dryrun forces V2 path: temporarily flip
+                        # v2_runner_enabled and add this skill_id to the allowlist
+                        # for this single dispatch call. dataclasses.replace yields
+                        # a new Settings frozen instance — the worker's process-wide
+                        # cached settings are untouched.
+                        base = get_settings()
+                        sid = str(row.get("skill_id") or "")
+                        allow = tuple(set(getattr(base, "v2_runner_skill_allowlist", ()) or ()) | {sid})
+                        dispatch_settings = dataclasses.replace(
+                            base,
+                            v2_runner_enabled=True,
+                            v2_runner_skill_allowlist=allow,
+                        )
                     decision = should_use_v2_runner(
                         skill_id=str(row.get("skill_id") or ""),
                         capability_type=str(row.get("capability_type") or ""),
                         skill_version=skill_version_row,
+                        settings=dispatch_settings,
                     )
-                    mark_case_skill_run_execution_path(
-                        conn, case_skill_run_id, decision.execution_path
-                    )
-                    conn.commit()
                     case_error_text: str | None = None
                     v2_runner_error_seen = False
                     v2_runner_blocked = False
-                    if decision.use_v2:
-                        try:
-                            final_state = execute_v2_declarative(
-                                conn, skill_state, decision=decision
+                    if is_authoring_dryrun and not decision.use_v2:
+                        # Authoring dryrun MUST run on V2. If dispatch rejects (e.g.
+                        # invalid pipeline_plan, missing handler), fail fast and
+                        # never fall back to V1 — the whole point of dryrun is to
+                        # validate the V2 path the production publish will use.
+                        mark_case_skill_run_execution_path(
+                            conn, case_skill_run_id, "v2_declarative"
+                        )
+                        conn.commit()
+                        case_error_text = (
+                            f"v2_declarative_dispatch_rejected: {decision.reason or 'unknown'}"
+                        )
+                        workflow_status = "failed"
+                        final_state = {
+                            "status": "failed",
+                            "execution_path": "v2_declarative",
+                        }
+                        v2_runner_error_seen = True
+                        v2_runner_blocked = False
+                    else:
+                        mark_case_skill_run_execution_path(
+                            conn, case_skill_run_id, decision.execution_path
+                        )
+                        conn.commit()
+                        if decision.use_v2:
+                            try:
+                                final_state = execute_v2_declarative(
+                                    conn, skill_state, decision=decision
+                                )
+                                workflow_status = str(final_state.get("status") or "failed")
+                            except V2RunnerError as exc:
+                                logger.exception(
+                                    "V2 declarative runner failed for case_skill_run_id=%s; "
+                                    "isolating failure to this skill (no V1 fallback).",
+                                    case_skill_run_id,
+                                )
+                                workflow_status = "failed"
+                                case_error_text = f"v2_declarative: {exc}"
+                                final_state = {"status": "failed", "execution_path": decision.execution_path}
+                                v2_runner_error_seen = True
+                                v2_runner_blocked = (
+                                    getattr(exc, "derived_status", "failed") == "blocked"
+                                )
+                        else:
+                            final_state = run_engine_workflow(
+                                engine_profile, conn, skill_state, progress_callback=_callback
                             )
                             workflow_status = str(final_state.get("status") or "failed")
-                        except V2RunnerError as exc:
-                            logger.exception(
-                                "V2 declarative runner failed for case_skill_run_id=%s; "
-                                "isolating failure to this skill (no V1 fallback).",
-                                case_skill_run_id,
-                            )
-                            workflow_status = "failed"
-                            case_error_text = f"v2_declarative: {exc}"
-                            final_state = {"status": "failed", "execution_path": decision.execution_path}
-                            v2_runner_error_seen = True
-                            v2_runner_blocked = (
-                                getattr(exc, "derived_status", "failed") == "blocked"
-                            )
-                    else:
-                        final_state = run_engine_workflow(
-                            engine_profile, conn, skill_state, progress_callback=_callback
-                        )
-                        workflow_status = str(final_state.get("status") or "failed")
                     case_status = "succeeded" if workflow_status == "success" else "failed"
                     if v2_runner_error_seen and v2_runner_blocked:
                         # V2 ended in blocked status: v2_driver RELEASEd the

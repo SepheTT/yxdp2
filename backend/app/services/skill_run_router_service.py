@@ -104,10 +104,8 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
             SELECT runtime_adapter, runtime_mode
             FROM skill_versions
             WHERE skill_id = s.skill_id
-            ORDER BY
-                CASE WHEN is_published = 1 THEN 0 ELSE 1 END,
-                created_at DESC,
-                skill_version_id DESC
+              AND is_published = 1
+            ORDER BY created_at DESC, skill_version_id DESC
             LIMIT 1
         ) AS latest ON TRUE
         WHERE s.skill_id = %s
@@ -115,6 +113,8 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
         (skill_id,),
     )
     if not row:
+        return None
+    if row.get("runtime_adapter") is None and row.get("runtime_mode") is None:
         return None
 
     runtime_mode = str(row.get("runtime_mode") or "default")
@@ -855,7 +855,7 @@ def list_skill_runs(
 
     where_sql = f" WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
     base_sql = """
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         LEFT JOIN review_runs rr ON rr.run_id = srv.run_id
         LEFT JOIN review_cases rc ON rc.case_id = rr.case_id
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
@@ -969,7 +969,7 @@ def _load_skill_run_base_row(conn: Any, run_id: str) -> dict[str, Any] | None:
         conn,
         """
         SELECT run_id, runner_scope, skill_id, status, owner_user_id, user_id, cancel_requested_at
-        FROM skill_runs_view
+        FROM production_skill_runs_view
         WHERE run_id = %s
         """,
         (run_id,),
@@ -1503,7 +1503,7 @@ def get_skill_run_detail(
         conn,
         """
         SELECT run_id, runner_scope, skill_id, status
-        FROM skill_runs_view
+        FROM production_skill_runs_view
         WHERE run_id = %s
         """,
         (run_id,),
@@ -1584,7 +1584,7 @@ def get_skill_run_events(
         conn,
         """
         SELECT run_id, runner_scope
-        FROM skill_runs_view
+        FROM production_skill_runs_view
         WHERE run_id = %s
         """,
         (run_id,),

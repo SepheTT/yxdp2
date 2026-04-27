@@ -1,0 +1,183 @@
+{
+  "$defs": {
+    "ExpectedFact": {
+      "additionalProperties": false,
+      "properties": {
+        "fact_key": {
+          "minLength": 1,
+          "title": "Fact Key",
+          "type": "string"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fact_key",
+        "description"
+      ],
+      "title": "ExpectedFact",
+      "type": "object"
+    },
+    "ExpectedSection": {
+      "additionalProperties": false,
+      "properties": {
+        "section_key": {
+          "minLength": 1,
+          "title": "Section Key",
+          "type": "string"
+        },
+        "description": {
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        }
+      },
+      "required": [
+        "section_key",
+        "description"
+      ],
+      "title": "ExpectedSection",
+      "type": "object"
+    },
+    "ExpertBaselineFinding": {
+      "additionalProperties": false,
+      "properties": {
+        "finding_key": {
+          "minLength": 1,
+          "title": "Finding Key",
+          "type": "string"
+        },
+        "rationale": {
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "severity_hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity Hint"
+        }
+      },
+      "required": [
+        "finding_key",
+        "rationale"
+      ],
+      "title": "ExpertBaselineFinding",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "fixture_id": {
+      "minLength": 1,
+      "title": "Fixture Id",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "scenario_kind": {
+      "enum": [
+        "canonical_case",
+        "adversarial_case"
+      ],
+      "title": "Scenario Kind",
+      "type": "string"
+    },
+    "category": {
+      "minLength": 1,
+      "title": "Category",
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "placeholder",
+        "ready"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "compliance_notice": {
+      "minLength": 1,
+      "title": "Compliance Notice",
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "patient_record_text": {
+      "title": "Patient Record Text",
+      "type": "string"
+    },
+    "expected_sections": {
+      "items": {
+        "$ref": "#/$defs/ExpectedSection"
+      },
+      "title": "Expected Sections",
+      "type": "array"
+    },
+    "expected_facts": {
+      "items": {
+        "$ref": "#/$defs/ExpectedFact"
+      },
+      "title": "Expected Facts",
+      "type": "array"
+    },
+    "expert_baseline_findings": {
+      "items": {
+        "$ref": "#/$defs/ExpertBaselineFinding"
+      },
+      "title": "Expert Baseline Findings",
+      "type": "array"
+    },
+    "nl_examples": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Nl Examples",
+      "type": "array"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notes"
+    }
+  },
+  "required": [
+    "fixture_id",
+    "title",
+    "scenario_kind",
+    "category",
+    "status",
+    "compliance_notice",
+    "patient_record_text",
+    "expected_sections",
+    "expected_facts",
+    "expert_baseline_findings"
+  ],
+  "title": "Fixture",
+  "type": "object"
+}

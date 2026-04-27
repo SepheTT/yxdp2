@@ -11,6 +11,7 @@ from app.qc_rules.loader import augment_skill_bundle, load_active_catalog
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
+from app.services.skill_version_resolver import resolve_version_for_run
 from app.skill_runtime.education_artifacts import (
     EDUCATION_UNIT_TYPE,
     unit_type_for_artifact_kind,
@@ -502,6 +503,45 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
     )
 
 
+def _resolve_explicit_version_id(state: GraphState) -> str:
+    runtime_options = state.get("runtime_options", {}) or {}
+    for key in ("draft_version_id", "version_id_for_run"):
+        value = str(runtime_options.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _find_explicit_version_for_run(conn, version_id: str) -> dict | None:
+    if not resolve_version_for_run(conn, version_id, include_draft=True):
+        return None
+    return fetch_one(
+        conn,
+        """
+        SELECT s.skill_id, s.skill_code, s.execution_profile,
+               s.skill_scope, s.capability_type, s.applicable_review_type,
+               sv.skill_version_id, sv.version_label,
+               sv.compiled_dsl_json, sv.validation_result, sv.skill_config_json,
+               sv.section_schema_json, sv.facts_contract_json,
+               sv.report_template_json, sv.authoring_meta_json,
+               sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
+               sv.clinical_intent, sv.logic_notes,
+               COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        LEFT JOIN (
+          SELECT skill_id, COUNT(1) AS bound_doc_count
+          FROM skill_kb_bindings
+          WHERE enabled IS TRUE AND (binding_role IS NULL OR binding_role = 'reference')
+          GROUP BY skill_id
+        ) kb ON kb.skill_id = s.skill_id
+        WHERE sv.skill_version_id = %s
+        LIMIT 1
+        """,
+        (version_id,),
+    )
+
+
 def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
     return fetch_one(
         conn,
@@ -550,6 +590,14 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]] = {}
     selected_skill_ids = _normalize_selected_skill_ids(state)
     selected_skill_version_by_id = _selected_skill_version_by_id(state)
+    explicit_version_id = _resolve_explicit_version_id(state)
+    explicit_row = _find_explicit_version_for_run(conn, explicit_version_id) if explicit_version_id else None
+    if explicit_version_id and not explicit_row:
+        state.setdefault("flags", {})["blocked"] = True
+        state.setdefault("errors", []).append(
+            {"node": "load_skill_version", "message": f"explicit skill version not found: {explicit_version_id}"}
+        )
+        return state
     case_basic = {
         "case_id": str(state.get("case_id") or ""),
         "case_version": int(state.get("case_version") or 1),
@@ -557,15 +605,29 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
     for review_type in state.get("review_types", []):
         row_source = "auto"
-        row = _find_selected_published_skill(
-            conn,
-            review_type,
-            selected_skill_ids,
-            selected_skill_version_by_id,
-        )
-        if row:
-            row_source = "selected"
-        if not row:
+        row = None
+        if explicit_row is not None:
+            if str(explicit_row.get("applicable_review_type") or "") != str(review_type or ""):
+                state.setdefault("flags", {})["blocked"] = True
+                state.setdefault("errors", []).append(
+                    {
+                        "node": "load_skill_version",
+                        "message": f"explicit skill version review_type mismatch: {review_type}",
+                    }
+                )
+                continue
+            row = explicit_row
+            row_source = "explicit"
+        else:
+            row = _find_selected_published_skill(
+                conn,
+                review_type,
+                selected_skill_ids,
+                selected_skill_version_by_id,
+            )
+            if row:
+                row_source = "selected"
+        if not row and explicit_row is None:
             row = _find_auto_published_skill(conn, review_type)
         if not row:
             state.setdefault("flags", {})["blocked"] = True
@@ -574,7 +636,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             )
             continue
 
-        if row_source != "selected" and int(row.get("bound_doc_count") or 0) <= 0:
+        if row_source not in {"selected", "explicit"} and int(row.get("bound_doc_count") or 0) <= 0:
             fallback = _find_bound_doc_fallback_skill(conn, review_type)
             if fallback and int(fallback.get("bound_doc_count") or 0) > 0:
                 row = fallback

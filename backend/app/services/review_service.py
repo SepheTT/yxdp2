@@ -110,7 +110,7 @@ def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
         WHERE run_id = %s
           AND status = %s
           AND cancel_requested_at IS NULL
-        RETURNING status, engine_profile, started_at
+        RETURNING status, engine_profile, started_at, run_purpose
         """,
         ("running", started_at, run_id, "queued"),
     )
@@ -121,11 +121,12 @@ def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
             "status": "running",
             "engine_profile": claimed.get("engine_profile"),
             "started_at": claimed.get("started_at"),
+            "run_purpose": claimed.get("run_purpose") or "production_review",
         }
 
     current = fetch_one(
         conn,
-        "SELECT status, engine_profile, started_at FROM review_runs WHERE run_id = %s",
+        "SELECT status, engine_profile, started_at, run_purpose FROM review_runs WHERE run_id = %s",
         (run_id,),
     )
     return {
@@ -133,6 +134,7 @@ def claim_review_run_for_execution(conn: Any, run_id: str) -> dict[str, Any]:
         "status": str((current or {}).get("status") or "missing"),
         "engine_profile": (current or {}).get("engine_profile"),
         "started_at": (current or {}).get("started_at"),
+        "run_purpose": (current or {}).get("run_purpose") or "production_review",
     }
 
 

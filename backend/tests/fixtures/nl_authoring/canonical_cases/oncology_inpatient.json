@@ -1,0 +1,54 @@
+{
+  "fixture_id": "oncology_inpatient",
+  "title": "Oncology inpatient synthetic record",
+  "scenario_kind": "canonical_case",
+  "category": "oncology_inpatient",
+  "status": "ready",
+  "compliance_notice": "Synthetic de-identified internal evaluation record. No real patient identifiers are included.",
+  "tags": [
+    "synthetic",
+    "ready",
+    "oncology",
+    "inpatient"
+  ],
+  "patient_record_text": "【病例类型】合成肿瘤住院病历（教学/评估用）\n【主诉】卵巢癌术后化疗第3周期前评估入院。\n【现病史】患者，女，63岁，既往行卵巢癌减瘤术，拟接受紫杉醇 + 卡铂方案第3周期。近3天出现乏力、食欲下降，无明显发热。入院目的是评估是否满足化疗条件并完成预处理。\n【既往史】卵巢癌术后，化疗相关恶心呕吐史，乙肝表面抗原阴性。无明确药物过敏史。\n【入院诊断】1. 卵巢癌术后化疗周期评估；2. 化疗相关骨髓抑制待排。\n【生命体征】T 36.8℃，BP 126/72mmHg，P 82次/分。\n【检验结果】WBC 2.1×10^9/L，ANC 0.9×10^9/L，Hb 92g/L，PLT 118×10^9/L，Scr 71umol/L，ALT 18U/L，AST 20U/L，Alb 34g/L。\n【拟执行方案】紫杉醇 270mg d1 + 卡铂 AUC 5 d1。\n【支持治疗医嘱】昂丹司琼 8mg iv q12h；奥美拉唑 40mg qd；未见地塞米松、NK1 受体拮抗剂或升白药预处理医嘱。\n【病程记录】医生记录“若血象允许则明日化疗”。药学会诊提示需结合 ANC、既往高度致吐风险及预处理完整性再评估。\n【出院/后续计划】根据复查血常规决定是否延期化疗，并完善止吐与骨髓抑制预防教育。",
+  "expected_sections": [
+    {
+      "section_key": "chemotherapy_plan",
+      "description": "The synthetic record includes an explicit chemotherapy regimen and day-1 administration plan."
+    },
+    {
+      "section_key": "laboratory_results",
+      "description": "Laboratory section supports neutropenia, anemia, renal, and hepatic safety checks."
+    },
+    {
+      "section_key": "supportive_care_orders",
+      "description": "Supportive care orders allow review of antiemetic and myelosuppression prophylaxis completeness."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "regimen_components",
+      "description": "The planned paclitaxel-carboplatin regimen should be extractable."
+    },
+    {
+      "fact_key": "toxicity_monitoring_signals",
+      "description": "ANC depression, anemia, and prior emesis history should support toxicity monitoring."
+    },
+    {
+      "fact_key": "supportive_care_gap",
+      "description": "Incomplete antiemetic or hematologic supportive care should be inferable from the order set."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "supportive_care_gap",
+      "rationale": "Baseline should cover whether neutropenia warrants chemotherapy delay and whether antiemetic/supportive care premedication is complete for the planned regimen.",
+      "severity_hint": "high"
+    }
+  ],
+  "nl_examples": [
+    "Please draft a method for oncology inpatient review that covers regimen safety, supportive care, and lab-triggered warnings."
+  ],
+  "notes": "Synthetic ready fixture for oncology medication-safety dry-run validation."
+}

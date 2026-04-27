@@ -38,6 +38,7 @@ from app.services.skill_authoring_service import (
     load_report_template_preset,
 )
 from app.services.skill_config_service import normalize_capability_type
+from app.services.skill_version_resolver import resolve_latest_for_authoring
 from app.services.skill_service import create_skill, create_skill_version, publish_version
 
 router = APIRouter(prefix="/chart-studio", tags=["chart-studio"])
@@ -103,6 +104,21 @@ def _load_latest_chart_version(conn, skill_id: str) -> dict[str, Any] | None:
         LIMIT 1
         """,
         (skill_id,),
+    )
+
+
+def _load_chart_version_for_viewer(
+    conn,
+    skill_id: str,
+    *,
+    viewer_user_id: str,
+    is_admin: bool,
+) -> dict[str, Any] | None:
+    return resolve_latest_for_authoring(
+        conn,
+        skill_id,
+        viewer_user_id=viewer_user_id,
+        is_admin=is_admin,
     )
 
 
@@ -325,7 +341,12 @@ def get_authoring(
         raise HTTPException(404, "skill not found")
     _check_skill_visibility(skill, current_user)
 
-    version = _load_latest_chart_version(conn, skill_id)
+    version = _load_chart_version_for_viewer(
+        conn,
+        skill_id,
+        viewer_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+    )
     if not version:
         raise HTTPException(404, "no version found for this skill")
 

@@ -1,0 +1,277 @@
+from __future__ import annotations
+
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from app.api.deps import get_db, require_role
+from app.core.database import fetch_one
+from app.schemas.auth import CurrentUser
+from app.schemas.common import ok
+from app.services.skill_normalizer.dryrun_service import approve_dryrun, run_dryrun
+from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
+from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
+from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
+from app.services.skill_normalizer.restriction import resolve_alert
+
+router = APIRouter(prefix="/skill-normalize", tags=["skill-normalize"])
+
+
+class PreviewRequest(BaseModel):
+    nl_description: str
+    source: SourceSpec
+    skill_scope_hint: str = "case"
+    applicable_review_type_hint: Optional[str] = None
+
+
+class ReviseRequest(BaseModel):
+    draft_id: str
+    revised_nl: str
+    keep_source: bool = True
+    applicable_review_type_hint: Optional[str] = None
+
+
+class PublishRequest(BaseModel):
+    draft_id: str
+    method_version: str
+    release_note: Optional[str] = None
+    approval_token_id: Optional[str] = None
+
+
+class DryRunRequest(BaseModel):
+    draft_version_id: str
+    fixture_id: str
+    stream: bool = False
+
+
+class DryRunApproveRequest(BaseModel):
+    draft_version_id: str
+    run_id: str
+
+
+class AlertResolveRequest(BaseModel):
+    action: str
+    note: Optional[str] = None
+
+
+def _raise_normalizer_error(exc: Exception) -> None:
+    msg = str(exc)
+    if msg in {
+        "draft_not_found",
+        "version_not_found",
+        "draft_version_not_found",
+        "fixture_not_found",
+        "dryrun_run_not_found",
+    } or "not found" in msg.lower():
+        raise HTTPException(status_code=404, detail=msg) from exc
+    if msg in {"draft_not_accessible", "not_authorized_for_draft"}:
+        raise HTTPException(status_code=403, detail=msg) from exc
+    if msg == "publish_restricted_requires_approval_token":
+        raise HTTPException(status_code=403, detail=msg) from exc
+    if msg == "alert_already_resolved":
+        raise HTTPException(status_code=409, detail=msg) from exc
+    if msg in {
+        "dryrun_not_approved",
+        "source_type_invalid",
+        "draft_version_already_published",
+        "dryrun_run_not_completed",
+        "dryrun_run_purpose_invalid",
+        "dryrun_run_mismatch",
+    }:
+        raise HTTPException(status_code=409, detail=msg) from exc
+    if msg == "fixture_content_not_populated":
+        raise HTTPException(status_code=422, detail=msg) from exc
+    raise HTTPException(status_code=422, detail=msg) from exc
+
+
+def _build_response_payload(result) -> dict:
+    return {
+        "draft_id": result.draft_id,
+        "preview": result.preview.model_dump(),
+        "warnings": result.warnings,
+        "mapping_coverage": result.mapping_coverage.model_dump(),
+        "publishable": result.publishable,
+        "applicable_review_type": result.applicable_review_type,
+        "review_type_source": result.review_type_source,
+        "candidate_review_types": result.candidate_review_types,
+        "needs_review_type_confirmation": result.needs_review_type_confirmation,
+        "skill_id": result.skill_id,
+    }
+
+
+@router.post("/preview")
+def preview_skill_normalization(
+    payload: PreviewRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = preview_draft(
+            conn,
+            nl_description=payload.nl_description,
+            source=payload.source,
+            skill_scope_hint=payload.skill_scope_hint,
+            applicable_review_type_hint=payload.applicable_review_type_hint,
+            updated_by=current_user.user_id,
+            owner_user_id=current_user.user_id,
+            visibility_scope="user",
+            department_id=current_user.department,
+            user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    return ok(_build_response_payload(result))
+
+
+@router.get("/fixtures")
+def list_skill_normalizer_fixtures(
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _ = current_user
+    return ok([fixture.model_dump() for fixture in list_available_fixtures()])
+
+
+@router.post("/revise")
+def revise_skill_normalization(
+    payload: ReviseRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = revise_draft(
+            conn,
+            draft_id=payload.draft_id,
+            revised_nl=payload.revised_nl,
+            keep_source=payload.keep_source,
+            applicable_review_type_hint=payload.applicable_review_type_hint,
+            current_user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    return ok(_build_response_payload(result))
+
+
+@router.post("/publish")
+def publish_skill_normalization(
+    payload: PublishRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = publish_draft(
+            conn,
+            draft_id=payload.draft_id,
+            method_version=payload.method_version,
+            release_note=payload.release_note,
+            current_user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+            approval_token_id=payload.approval_token_id,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=500, detail=f"publish_failed: {type(exc).__name__}") from exc
+    return ok(
+        {
+            "skill_id": result.skill_id,
+            "skill_version_id": result.skill_version_id,
+            "status": result.status,
+            "reason": result.reason,
+        }
+    )
+
+
+@router.post("/dryrun")
+def dryrun_skill_normalization(
+    payload: DryRunRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = run_dryrun(
+            conn,
+            draft_version_id=payload.draft_version_id,
+            fixture_id=payload.fixture_id,
+            current_user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    return ok(
+        {
+            "run_id": result.run_id,
+            "run_purpose": result.run_purpose,
+            "status": result.status,
+            "findings_count": result.findings_count,
+        }
+    )
+
+
+@router.post("/dryrun-approve")
+def approve_skill_normalization_dryrun(
+    payload: DryRunApproveRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = approve_dryrun(
+            conn,
+            draft_version_id=payload.draft_version_id,
+            run_id=payload.run_id,
+            current_user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    return ok(
+        {
+            "draft_id": result.draft_id,
+            "run_id": result.run_id,
+            "approved_at": result.approved_at,
+        }
+    )
+
+
+@router.post("/alerts/{alert_id}/resolve")
+def resolve_skill_normalizer_alert(
+    alert_id: str,
+    payload: AlertResolveRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    alert_row = fetch_one(
+        conn,
+        """
+        SELECT s.owner_user_id, s.updated_by
+        FROM nl_authoring_alerts a
+        JOIN skill_versions sv ON sv.skill_version_id = a.skill_version_id
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE a.alert_id = %s
+        """,
+        (alert_id,),
+    )
+    if not alert_row:
+        raise HTTPException(status_code=404, detail="alert_not_found")
+    owner_user_id = str(alert_row.get("owner_user_id") or alert_row.get("updated_by") or "").strip()
+    if (
+        current_user.role != "admin"
+        and not current_user.is_department_head
+        and owner_user_id != current_user.user_id
+    ):
+        raise HTTPException(status_code=403, detail="alert_resolve_forbidden")
+    try:
+        result = resolve_alert(
+            conn,
+            alert_id=alert_id,
+            action=payload.action,
+            note=payload.note or "",
+            resolved_by=current_user.user_id,
+        )
+    except ValueError as exc:
+        if str(exc) == "alert_not_found":
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        _raise_normalizer_error(exc)
+    return ok(result)
