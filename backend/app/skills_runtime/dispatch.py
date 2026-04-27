@@ -249,6 +249,22 @@ _ALLOWED_AFTER_GENERATE_REPORT = frozenset({
 })
 
 
+# V1's chart_qc graph runs the compiler tail unconditionally:
+#   generate_report -> build_report_inputs -> compile_chart_qc_report
+#                   -> project_compiler_shadow -> finalize
+# The nodes themselves early-return when CHART_QC_COMPILER != "new_shadow",
+# but a chart_qc V2 pipeline that omits any of the three would silently
+# skip qc_projection_manifest / shadow qc_finding writes when new_shadow IS
+# enabled — V2 still claims success while V1 produced shadow rows. Treat
+# the entire tail as required for capability_type=chart_qc to keep the
+# acceptance contract aligned regardless of compiler mode.
+_CHART_QC_REQUIRED_COMPILER_TAIL: tuple[str, ...] = (
+    "build_report_inputs",
+    "compile_chart_qc_report",
+    "project_compiler_shadow",
+)
+
+
 def _step_index(plan: CompiledPipelinePlan, name: str) -> int | None:
     """Return the (first) execution-order index of ``name`` or None."""
     for index, step in enumerate(plan.steps):
@@ -344,6 +360,24 @@ def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
                     "trailing business steps would mutate findings/report after "
                     "state.report has been frozen, causing DB findings and the "
                     "persisted report to diverge"
+                )
+
+    # chart_qc V2 must run the same compiler tail V1 always runs (build ->
+    # compile -> project). When CHART_QC_COMPILER=new_shadow is enabled the
+    # tail produces qc_projection_manifest + shadow qc_finding rows; a
+    # chart_qc pipeline that omits any of the three would silently skip
+    # those writes while still reporting success. Hydration prereqs already
+    # enforce build->compile->project ordering when they appear; this guard
+    # covers the "omitted entirely" case.
+    if (plan.capability_type or "").strip() == "chart_qc":
+        for required in _CHART_QC_REQUIRED_COMPILER_TAIL:
+            if _step_index(plan, required) is None:
+                issues.append(
+                    f"chart_qc V2 pipelines must include {required}; V1's chart_qc "
+                    "graph runs the entire build_report_inputs -> compile_chart_qc_report "
+                    "-> project_compiler_shadow tail unconditionally, and "
+                    "CHART_QC_COMPILER=new_shadow needs the qc_projection_manifest / "
+                    "shadow qc_finding rows it writes"
                 )
 
     # finalize_run must be the absolute last step. Any step after finalize_run

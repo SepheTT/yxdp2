@@ -576,6 +576,119 @@ class TerminalStepGuardTests(unittest.TestCase):
         )
         self.assertTrue(decision.use_v2)
 
+    def test_chart_qc_without_compiler_tail_falls_back_v1(self) -> None:
+        """chart_qc V2 must include the entire compiler tail (build_report_inputs
+        -> compile_chart_qc_report -> project_compiler_shadow). V1 always runs
+        them; CHART_QC_COMPILER=new_shadow needs the qc_projection_manifest /
+        shadow qc_finding rows they write. A chart_qc pipeline lacking any
+        of the three must fall back to V1."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="chart_qc",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "build_document_sections",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                    # build_report_inputs / compile_chart_qc_report /
+                    # project_compiler_shadow intentionally omitted.
+                ],
+                capability_type="chart_qc",
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_capability_allowlist=("chart_qc",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_chart_qc_without_project_compiler_shadow_falls_back_v1(self) -> None:
+        """Even with build_report_inputs + compile_chart_qc_report present,
+        chart_qc must include project_compiler_shadow — that's where the
+        shadow qc_projection_manifest / qc_finding rows get written."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="chart_qc",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "build_document_sections",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "build_report_inputs",
+                    "compile_chart_qc_report",
+                    # project_compiler_shadow intentionally omitted
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                ],
+                capability_type="chart_qc",
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_capability_allowlist=("chart_qc",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_pharma_analysis_without_compiler_tail_still_eligible(self) -> None:
+        """Control: non-chart_qc capability has no compiler-tail requirement.
+        pharma_analysis without build_report_inputs/compile/project should
+        still pass dispatch — V1 runs the chart_qc tail nodes for non-chart_qc
+        runs but they early-return without side effects."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertTrue(decision.use_v2)
+
     def test_chart_qc_compiler_tail_out_of_order_falls_back_v1(self) -> None:
         """project_compiler_shadow before compile_chart_qc_report would
         no-op on the pre-compile state.report and the shadow projection
