@@ -552,6 +552,15 @@ def _ensure_sample_skill(
             ),
         )
     else:
+        # Bump created_at on every bootstrap so the seed row stays the freshest
+        # *published* version for this sample skill. Reason: publish_version
+        # (skill_service.py) demotes every other version to is_published=0 when
+        # a user publishes a custom draft on top, which left dirty dev DBs in
+        # a state where a manually-published draft without skill_config.pipeline
+        # was selected by _resolve_selected_skill_snapshots' "latest published"
+        # ORDER BY. Re-asserting is_published=1 + created_at=now ensures the
+        # seed (which carries skill_config.pipeline + pipeline_plan) wins the
+        # selection for sample skills that the V2 dispatch needs to route.
         execute(
             conn,
             """
@@ -570,7 +579,8 @@ def _ensure_sample_skill(
                 validation_messages_json = %s,
                 is_published = %s,
                 release_note = %s,
-                entry_shell_policy = %s
+                entry_shell_policy = %s,
+                created_at = %s
             WHERE skill_version_id = %s
             """,
             (
@@ -589,6 +599,7 @@ def _ensure_sample_skill(
                 1,
                 "seed",
                 entry_shell_policy,
+                now,
                 str(version["skill_version_id"]),
             ),
         )
