@@ -252,25 +252,39 @@ def _warm_pdf_parser(file_id: str) -> tuple[int, str]:
     caller can record it for diagnostics.
     """
     from app.parsing.pdf_router import parse_pdf_routed
-    from pathlib import Path
     from app.core.database import get_conn, fetch_one
+    from app.core.storage import FileResolverError, require_local_path
 
+    # Mirror what the workflow's parse_pdf node does: it builds a file_item
+    # row and hands it to require_local_path, which is storage_key-first,
+    # strict-mode aware, and falls back to legacy ``stored_path`` only when
+    # the resolver allows it. Hand-rolling Path(stored_path) here would
+    # disagree with the workflow on storage_backend != local rows, on rows
+    # where storage_key is the source of truth, and under
+    # FILE_RESOLVER_MODE_STRICT — meaning the warm-up could parse a
+    # different file than the workflow ends up parsing.
     with get_conn() as conn:
         row = fetch_one(
             conn,
-            "SELECT stored_path, storage_key FROM files WHERE file_id = %s",
+            """
+            SELECT file_id, storage_backend, storage_key, stored_path, original_name
+              FROM files WHERE file_id = %s
+            """,
             (file_id,),
         )
     if not row:
         raise SystemExit(f"file_id={file_id} not found for parser warm-up")
-    stored_path = row.get("stored_path")
-    if not stored_path:
+    try:
+        path = require_local_path(dict(row))
+    except FileResolverError as exc:
         raise SystemExit(
-            f"file_id={file_id} has no stored_path; warm-up needs the local file"
+            f"parser warm-up: require_local_path failed for file_id={file_id}: {exc}"
         )
-    path = Path(stored_path)
     if not path.exists():
-        raise SystemExit(f"stored_path {path} for file_id={file_id} does not exist")
+        raise SystemExit(
+            f"parser warm-up: resolved path {path} for file_id={file_id} "
+            f"does not exist (storage_key={row.get('storage_key')!r})"
+        )
 
     # Three consecutive parses: the first transitions the process from
     # cold to warm (this is the call we deliberately throw away — its
