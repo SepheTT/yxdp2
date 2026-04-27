@@ -34,6 +34,11 @@ def _skill_version(pipeline=None, capability_type="pharma_analysis", **overrides
     return base
 
 
+# Generic "valid" pipeline used by FlagDefaultOff / Allowlist / HandlerCoverage
+# tests as a smoke shape. persist_artifact is intentionally omitted: it
+# requires run_reasoning_units (see _HYDRATION_PREREQS), which most
+# llm_reason-only pharma_analysis pipelines don't include. Dispatch tests
+# that specifically exercise persist_artifact provide their own pipeline.
 VALID_PIPELINE = [
     "parse_pdf",
     "chunk_documents",
@@ -47,7 +52,6 @@ VALID_PIPELINE = [
     "catalog_evaluate",
     "generate_report",
     "persist_finding",
-    "persist_artifact",
     "audit_persist",
     "finalize_run",
 ]
@@ -239,6 +243,9 @@ class HandlerCoverageGuardTests(unittest.TestCase):
         self.assertEqual(decision.reason, "missing_step_handler")
 
     def test_pipeline_with_only_handled_steps_promotes_to_v2(self) -> None:
+        """Smoke test that an end-to-end shape with run_reasoning_units +
+        persist_artifact passes all guards (handler coverage, hydration,
+        terminal ordering, no-trailing-business-step)."""
         from app.skills_runtime.dispatch import should_use_v2_runner
 
         decision = should_use_v2_runner(
@@ -253,6 +260,7 @@ class HandlerCoverageGuardTests(unittest.TestCase):
                     "load_skill_version",
                     "pre_retrieve_kb",
                     "llm_reason",
+                    "run_reasoning_units",  # producer for platform_document_outputs
                     "retrieve_evidence",
                     "bind_evidence",
                     "catalog_evaluate",
@@ -492,6 +500,80 @@ class TerminalStepGuardTests(unittest.TestCase):
         )
         self.assertFalse(decision.use_v2)
         self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_business_step_after_generate_report_falls_back_v1(self) -> None:
+        """generate_report freezes state.report. A business step like
+        postprocess_findings appearing AFTER generate_report would mutate
+        state.findings while review_runs.report still reflects pre-mutation
+        state — DB findings and persisted report diverge. Reject."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "postprocess_findings",  # business step AFTER generate_report
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_chart_qc_compiler_tail_after_generate_report_allowed(self) -> None:
+        """The chart_qc compiler tail (build_report_inputs ->
+        compile_chart_qc_report -> project_compiler_shadow) consumes the
+        already-frozen report and is allowed to follow generate_report."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="chart_qc",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "build_document_sections",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "build_report_inputs",
+                    "compile_chart_qc_report",
+                    "project_compiler_shadow",
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                ],
+                capability_type="chart_qc",
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_capability_allowlist=("chart_qc",),
+            ),
+        )
+        self.assertTrue(decision.use_v2)
 
     def test_trailing_step_after_finalize_run_falls_back_v1(self) -> None:
         """finalize_run must be the absolute last step — trailing steps would
@@ -735,6 +817,77 @@ class HydrationGuardTests(unittest.TestCase):
             ),
         )
         self.assertTrue(decision.use_v2)
+
+
+    def test_pre_retrieve_kb_before_load_skill_version_falls_back_v1(self) -> None:
+        """pre_retrieve_kb reads skill_ids_used / skill_kb_binding which
+        load_skill_version writes; running it first leaves
+        kb_evidence_context empty and reasoning loses V1's KB pretetch."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "pre_retrieve_kb",  # before load_skill_version — must reject
+                    "load_skill_version",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "persist_finding",
+                    "audit_persist",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
+
+    def test_persist_artifact_without_run_reasoning_units_falls_back_v1(self) -> None:
+        """persist_artifact reads platform_document_outputs which only
+        run_reasoning_units populates. Without it, persist_platform_document_outputs
+        no-ops on empty list and the worker still marks success — education-card
+        artifacts vanish silently."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_education",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",  # findings-only, no platform_document_outputs
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "generate_report",
+                    "persist_artifact",
+                    "audit_persist",
+                    "finalize_run",
+                ],
+                capability_type="pharma_education",
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "incomplete_pipeline")
 
 
 if __name__ == "__main__":

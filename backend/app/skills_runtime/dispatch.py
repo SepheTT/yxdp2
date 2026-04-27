@@ -190,14 +190,45 @@ _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
     # writes either fully blocked rows or silently drops anchors and diverges
     # from V1 output.
     "persist_finding": ("bind_evidence",),
+    # persist_artifact reads platform_document_outputs from state. Only
+    # run_reasoning_units populates that key (run_skill_reasoning / llm_reason
+    # produce findings only). Without run_reasoning_units, persist_artifact
+    # silently no-ops on an empty list and the worker still marks success —
+    # education-card / summary artifacts vanish.
+    "persist_artifact": ("run_reasoning_units",),
     # populate_chart_assets / extract_chart_sections need build_document_sections
     # output before they can locate chart_document/chart_section anchors.
     "populate_chart_assets": ("build_document_sections",),
     "extract_chart_sections": ("build_document_sections",),
+    # pre_retrieve_kb reads skill_ids_used / skill_kb_binding which
+    # load_skill_version writes into state. Running pre_retrieve_kb first
+    # would write empty kb_evidence_context / per_rule_evidence and the
+    # downstream reasoning step would lose V1's KB pretetch.
+    "pre_retrieve_kb": ("load_skill_version",),
 }
 
 
 _PERSIST_STEPS = {"persist_finding", "persist_artifact"}
+
+
+# Steps allowed to appear after generate_report. generate_report freezes
+# state.report, which finalize_run / audit_persist hash and review_runs
+# stores. Any business step that mutates state.findings / state.report after
+# generate_report would cause review_runs.report (frozen) and the persisted
+# findings (mutated) to diverge. Allow only:
+#   - chart_qc compiler tail that consumes the report (build_report_inputs,
+#     compile_chart_qc_report, project_compiler_shadow);
+#   - persistence (persist_finding, persist_artifact);
+#   - audit + finalize.
+_ALLOWED_AFTER_GENERATE_REPORT = frozenset({
+    "build_report_inputs",
+    "compile_chart_qc_report",
+    "project_compiler_shadow",
+    "persist_finding",
+    "persist_artifact",
+    "audit_persist",
+    "finalize_run",
+})
 
 
 def _step_index(plan: CompiledPipelinePlan, name: str) -> int | None:
@@ -280,6 +311,22 @@ def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
         issues.append("finalize_run must run after audit_persist")
     if finalize_idx is not None and generate_idx is not None and finalize_idx < generate_idx:
         issues.append("finalize_run must run after generate_report")
+
+    # generate_report freezes state.report. Any business step appearing after
+    # it (postprocess_findings, chart_qc_rule_gate_v2, aggregate_findings,
+    # llm_reason, retrieve_evidence, ...) would mutate state.findings while
+    # the already-frozen report is what review_runs.report and audit_runs hash
+    # — DB findings and the persisted report would diverge. Only the allow-
+    # listed compiler / persistence / audit / finalize tail may follow.
+    if generate_idx is not None:
+        for trailing in plan.steps[generate_idx + 1 :]:
+            if trailing.step not in _ALLOWED_AFTER_GENERATE_REPORT:
+                issues.append(
+                    f"step '{trailing.step}' must run before generate_report; "
+                    "trailing business steps would mutate findings/report after "
+                    "state.report has been frozen, causing DB findings and the "
+                    "persisted report to diverge"
+                )
 
     # finalize_run must be the absolute last step. Any step after finalize_run
     # would mutate state.report / state.findings / state.case_skill_run after
