@@ -15,6 +15,7 @@ still call ``mark_case_skill_run_terminal`` on the same connection.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from app.skills_runtime.dispatch import (
@@ -182,11 +183,16 @@ def execute_v2_declarative(
 
     registry = build_legacy_graph_step_registry(conn, persist_findings=_persist)
 
+    # Stamp the V2 wall-clock start so finalize_run computes a duration that
+    # covers parse / reason / retrieve, not just the finalize step itself.
+    initial_state = dict(state or {})
+    initial_state.setdefault("_v2_started_at", datetime.now(timezone.utc))
+
     savepoint_active = _open_savepoint(conn)
     try:
         final_state = run_compiled_pipeline(
             decision.plan,
-            state,
+            initial_state,
             context=context,
             registry=registry,
             halt_after_step=_should_halt,

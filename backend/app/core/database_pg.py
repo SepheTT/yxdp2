@@ -660,7 +660,7 @@ qc_run = Table(
     Column("attempt_no", Integer, server_default="1"),
     Column("is_active", Boolean, server_default="true"),
     Column("superseded_by", String, ForeignKey("qc_run.qc_run_id")),
-    Column("execution_path", String, nullable=False, server_default="v1"),
+    Column("execution_path", String, nullable=True, server_default="v1"),
     CheckConstraint(
         "run_type IN ('formal','content','cross','full','replay')",
         name="qc_run_type_ck",
@@ -670,7 +670,7 @@ qc_run = Table(
         name="ck_case_skill_run_status",
     ),
     CheckConstraint(
-        "execution_path IN ('v1','v2_declarative')",
+        "execution_path IS NULL OR execution_path IN ('v1','v2_declarative')",
         name="ck_qc_run_execution_path",
     ),
 )
@@ -1794,21 +1794,21 @@ def init_pg_tables() -> None:
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS attempt_no INTEGER DEFAULT 1",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS superseded_by VARCHAR REFERENCES qc_run(qc_run_id)",
-        # execution_path is split into the production-safe sequence
-        # (add nullable column -> backfill -> default -> NOT NULL -> validated
-        # CHECK). This avoids the ACCESS EXCLUSIVE table rewrite that the
-        # single-statement ADD COLUMN ... NOT NULL DEFAULT form can trigger on
-        # a large qc_run.
-        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS execution_path VARCHAR",
-        "UPDATE qc_run SET execution_path = 'v1' WHERE execution_path IS NULL",
-        "ALTER TABLE qc_run ALTER COLUMN execution_path SET DEFAULT 'v1'",
-        "ALTER TABLE qc_run ALTER COLUMN execution_path SET NOT NULL",
+        # execution_path: only the cheap parts run in init_pg_tables on a
+        # large existing qc_run. ADD COLUMN with a constant DEFAULT is O(1)
+        # on PostgreSQL 11+, and the CHECK constraint is added NOT VALID so
+        # it doesn't scan the table at startup.
+        # The expensive parts — UPDATE qc_run SET execution_path='v1', the
+        # ALTER COLUMN SET NOT NULL rewrite, and VALIDATE CONSTRAINT — are
+        # left for an explicit batched migration (see scripts/migrations/
+        # qc_run_execution_path_backfill.md or operator runbook). Fresh DBs
+        # won't have any rows so SET NOT NULL there is a no-op anyway.
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS execution_path VARCHAR DEFAULT 'v1'",
         """DO $$ BEGIN
             ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS ck_qc_run_execution_path;
             ALTER TABLE qc_run
               ADD CONSTRAINT ck_qc_run_execution_path
-              CHECK (execution_path IN ('v1','v2_declarative')) NOT VALID;
-            ALTER TABLE qc_run VALIDATE CONSTRAINT ck_qc_run_execution_path;
+              CHECK (execution_path IS NULL OR execution_path IN ('v1','v2_declarative')) NOT VALID;
         END $$""",
         """DO $$ BEGIN
             ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS qc_run_review_run_id_fkey;

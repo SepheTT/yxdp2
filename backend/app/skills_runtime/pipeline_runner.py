@@ -136,7 +136,9 @@ def build_legacy_graph_step_registry(
     from app.graph.nodes.bind_evidence import bind_evidence_node
     from app.graph.nodes.build_document_sections import build_document_sections
     from app.graph.nodes.build_extension_facts import build_extension_facts
+    from app.graph.nodes.build_report_inputs import build_report_inputs
     from app.graph.nodes.chunk_and_index import chunk_and_index
+    from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
     from app.graph.nodes.derive_skill_views import derive_skill_views
     from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
     from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
@@ -151,6 +153,7 @@ def build_legacy_graph_step_registry(
     from app.graph.nodes.parse_pdf import parse_pdf
     from app.graph.nodes.populate_chart_assets import populate_chart_assets
     from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
+    from app.graph.nodes.project_compiler_shadow import project_compiler_shadow
     from app.graph.nodes.retrieve_evidence import retrieve_evidence
     from app.graph.nodes.run_reasoning_units import run_reasoning_units
     from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
@@ -232,6 +235,9 @@ def build_legacy_graph_step_registry(
     registry.register("chart_qc_rule_gate_v2", _chart_qc_rule_gate_handler)
     registry.register("catalog_evaluate", _state_only(evaluate_catalog_shadow))
     registry.register("aggregate_findings", _state_only(aggregate_findings))
+    registry.register("build_report_inputs", _state_only(build_report_inputs))
+    registry.register("compile_chart_qc_report", _state_only(compile_chart_qc_report))
+    registry.register("project_compiler_shadow", _with_conn(project_compiler_shadow))
     registry.register("generate_report", _state_only(generate_report))
 
     def _finalize_run_handler(state, _step, ctx):

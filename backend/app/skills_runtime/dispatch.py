@@ -200,34 +200,68 @@ _HYDRATION_PREREQS: dict[str, tuple[str, ...]] = {
 _PERSIST_STEPS = {"persist_finding", "persist_artifact"}
 
 
-def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
-    """V2 pipelines that persist findings/artifacts must also finalize.
+def _step_index(plan: CompiledPipelinePlan, name: str) -> int | None:
+    """Return the (first) execution-order index of ``name`` or None."""
+    for index, step in enumerate(plan.steps):
+        if step.step == name:
+            return index
+    return None
 
-    Without ``finalize_run`` the V2 path leaves ``review_runs.analysis_result_json``,
-    ``overall_summary``, ``final_outcome`` and ``trace_json`` stale even
-    though the per-finding rows landed. The unified UI reads from those
-    columns, so omitting finalize_run silently shows users an old report.
+
+def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
+    """V2 pipelines that persist findings/artifacts must finalize correctly.
+
+    The ordering V1 guarantees and that V2 must mirror:
+        ``... -> generate_report -> persist_finding/persist_artifact -> audit_persist -> finalize_run``
+
+    Without ``finalize_run`` last, ``review_runs.analysis_result_json``,
+    ``overall_summary``, ``final_outcome`` and ``trace_json`` stay stale.
+    Without ``audit_persist`` between persistence and finalize the audit
+    invariant from AGENTS.md ("审计必须落库") fails on V2 runs.
     """
     has_persist = any(step.step in _PERSIST_STEPS for step in plan.steps)
     if not has_persist:
         return []
-    has_finalize = any(step.step == "finalize_run" for step in plan.steps)
-    if not has_finalize:
-        return [
-            "pipeline writes findings/artifacts but lacks finalize_run; review_runs and audit will be stale"
-        ]
-    # V1 also persists findings *after* generate_report (so the report can
-    # synthesize fallback findings). Mirror that ordering.
-    seen_generate_report = False
-    for step in plan.steps:
-        if step.step == "generate_report":
-            seen_generate_report = True
-        if step.step in _PERSIST_STEPS and not seen_generate_report:
-            return [
-                f"{step.step} appears before generate_report; V1 finalize_run synthesizes "
-                "fallback findings into the report, so persistence must run after generate_report",
-            ]
-    return []
+
+    finalize_idx = _step_index(plan, "finalize_run")
+    generate_idx = _step_index(plan, "generate_report")
+    audit_idx = _step_index(plan, "audit_persist")
+    persist_indices = [
+        index for index, step in enumerate(plan.steps) if step.step in _PERSIST_STEPS
+    ]
+
+    issues: list[str] = []
+    if finalize_idx is None:
+        issues.append(
+            "pipeline writes findings/artifacts but lacks finalize_run; review_runs would stay stale"
+        )
+    if generate_idx is None:
+        issues.append(
+            "pipeline writes findings/artifacts but lacks generate_report; analysis_result_json would be empty"
+        )
+    if audit_idx is None:
+        issues.append(
+            "pipeline writes findings/artifacts but lacks audit_persist; audit_runs would never get the V2 trace"
+        )
+
+    # Order checks only run when the steps actually exist.
+    if generate_idx is not None and persist_indices and min(persist_indices) < generate_idx:
+        issues.append(
+            "persist_finding/persist_artifact appears before generate_report; "
+            "V1 synthesizes fallback findings into the report, so persistence must run after generate_report"
+        )
+    if audit_idx is not None and persist_indices and audit_idx < max(persist_indices):
+        issues.append(
+            "audit_persist must run after persist_finding/persist_artifact"
+        )
+    if finalize_idx is not None and persist_indices and finalize_idx < max(persist_indices):
+        issues.append("finalize_run must run after persist_finding/persist_artifact")
+    if finalize_idx is not None and audit_idx is not None and finalize_idx < audit_idx:
+        issues.append("finalize_run must run after audit_persist")
+    if finalize_idx is not None and generate_idx is not None and finalize_idx < generate_idx:
+        issues.append("finalize_run must run after generate_report")
+
+    return issues
 
 
 def _hydration_issues(plan: CompiledPipelinePlan) -> list[str]:

@@ -164,6 +164,28 @@ _CONTRACTS: dict[str, PipelineBlockContract] = {
         raises_skill_failure=("rule_gate_failed",),
         idempotency="self",
     ),
+    "build_report_inputs": PipelineBlockContract(
+        step="build_report_inputs",
+        inputs=("findings",),
+        outputs=("report_inputs",),
+        capabilities=("*",),
+        raises_skill_failure=("report_inputs_failed",),
+    ),
+    "compile_chart_qc_report": PipelineBlockContract(
+        step="compile_chart_qc_report",
+        inputs=("findings", "report_inputs"),
+        outputs=("report",),
+        capabilities=("chart_qc",),
+        raises_skill_failure=("chart_qc_compile_failed",),
+    ),
+    "project_compiler_shadow": PipelineBlockContract(
+        step="project_compiler_shadow",
+        inputs=("findings", "report"),
+        side_effects=("qc_projection_manifest", "qc_finding"),
+        capabilities=("chart_qc",),
+        raises_skill_failure=("compiler_shadow_failed",),
+        idempotency="self",
+    ),
     "generate_report": PipelineBlockContract(
         step="generate_report",
         inputs=("findings",),

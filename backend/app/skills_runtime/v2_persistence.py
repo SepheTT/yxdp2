@@ -227,4 +227,21 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                 ),
             )
         persisted += 1
+
+    # Mirror ReviewWorkflow._persist_findings: also flush the aggregated /
+    # missing-facts buckets onto review_runs so the V2 detail view + audit
+    # show the same dual-track payload V1 emits.
+    aggregated = state.get("aggregated_findings") or []
+    missing_facts_raw = state.get("missing_facts_raw") or {}
+    if aggregated or missing_facts_raw:
+        execute(
+            conn,
+            "UPDATE review_runs SET aggregated_findings_json = %s, missing_facts_raw_json = %s WHERE run_id = %s",
+            (
+                json.dumps(aggregated, ensure_ascii=False, default=str),
+                json.dumps(missing_facts_raw, ensure_ascii=False),
+                run_id,
+            ),
+        )
+
     return persisted
