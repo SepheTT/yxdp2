@@ -381,6 +381,7 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                     )
                     conn.commit()
                     case_error_text: str | None = None
+                    v2_runner_error_seen = False
                     if decision.use_v2:
                         try:
                             final_state = execute_v2_declarative(
@@ -396,22 +397,58 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                             workflow_status = "failed"
                             case_error_text = f"v2_declarative: {exc}"
                             final_state = {"status": "failed", "execution_path": decision.execution_path}
+                            v2_runner_error_seen = True
                     else:
                         final_state = run_engine_workflow(
                             engine_profile, conn, skill_state, progress_callback=_callback
                         )
                         workflow_status = str(final_state.get("status") or "failed")
                     case_status = "succeeded" if workflow_status == "success" else "failed"
-                    mark_case_skill_run_terminal(
-                        conn,
-                        case_skill_run_id,
-                        status=case_status,
-                        error_text=(
-                            None
-                            if case_status == "succeeded"
-                            else (case_error_text or workflow_status)
-                        ),
-                    )
+                    # When V2 errored, the worker conn may have been left in
+                    # an aborted-tx state by a savepoint open/release failure
+                    # (V2 already attempted ROLLBACK TO SAVEPOINT internally,
+                    # but it is not always sufficient — e.g. when SAVEPOINT
+                    # itself failed because the conn was already poisoned by
+                    # an earlier statement). Calling mark_case_skill_run_terminal
+                    # on that conn would re-raise InFailedSqlTransaction and
+                    # bubble out to the outer fresh-conn handler that marks
+                    # ALL active siblings failed — silently breaking sibling
+                    # isolation. Use a fresh conn and only fall back to the
+                    # primary conn when the fresh-conn write succeeds.
+                    if v2_runner_error_seen:
+                        try:
+                            with get_conn() as terminal_conn:
+                                mark_case_skill_run_terminal(
+                                    terminal_conn,
+                                    case_skill_run_id,
+                                    status=case_status,
+                                    error_text=case_error_text or workflow_status,
+                                )
+                                terminal_conn.commit()
+                        except Exception:
+                            logger.exception(
+                                "V2 driver fallback: failed to mark case_skill_run_id=%s terminal on fresh conn",
+                                case_skill_run_id,
+                            )
+                        # Best-effort: clear any aborted-tx state on the
+                        # primary conn so subsequent siblings can use it.
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            logger.exception(
+                                "V2 driver fallback: failed to rollback primary conn after V2RunnerError"
+                            )
+                    else:
+                        mark_case_skill_run_terminal(
+                            conn,
+                            case_skill_run_id,
+                            status=case_status,
+                            error_text=(
+                                None
+                                if case_status == "succeeded"
+                                else (case_error_text or workflow_status)
+                            ),
+                        )
                     append_review_run_event(
                         conn,
                         rid,

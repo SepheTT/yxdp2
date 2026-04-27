@@ -429,6 +429,70 @@ class TerminalStepGuardTests(unittest.TestCase):
         self.assertFalse(decision.use_v2)
         self.assertEqual(decision.reason, "missing_terminal_steps")
 
+    def test_no_persist_audit_without_generate_report_falls_back_v1(self) -> None:
+        """A no-persist diagnostic pipeline that runs audit_persist without
+        generate_report would commit an audit hash over stale state.report.
+        Reject regardless of whether persist_finding is present."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "audit_persist",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
+    def test_no_persist_audit_before_generate_report_falls_back_v1(self) -> None:
+        """audit_persist running before generate_report would hash empty
+        state.report even when generate_report follows later — reject."""
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "extract_clinical_facts_v1",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "retrieve_evidence",
+                    "bind_evidence",
+                    "audit_persist",
+                    "generate_report",
+                    "finalize_run",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_terminal_steps")
+
     def test_persist_finding_before_generate_report_falls_back_v1(self) -> None:
         from app.skills_runtime.dispatch import should_use_v2_runner
 

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 from app.skills_runtime.dispatch import (
     EXECUTION_PATH_V2_DECLARATIVE,
@@ -109,19 +109,6 @@ def _v2_status_from_state(state: dict[str, Any]) -> str:
     return "success"
 
 
-def _should_halt(state: dict[str, Any]) -> bool:
-    """Halt only on hard errors. Do NOT halt on flags.blocked alone — V1
-    routes blocked_kb / blocked_strict edges to finalize_run so the run still
-    produces an analysis_result_json + audit. We let the pipeline continue so
-    finalize_run / audit_persist (when included by the skill author) can
-    write the same blocked artifacts."""
-    errors = state.get("errors") or []
-    flags = state.get("flags") or {}
-    if flags.get("blocked"):
-        return False
-    return bool(errors)
-
-
 # Steps that V1's blocked-edge routes still allow to run after a blocked flag
 # is set. V1 routes blocked_kb / blocked_skills / blocked_structured_facts past
 # the *expensive* reasoning nodes but still through the persist + finalize
@@ -129,23 +116,95 @@ def _should_halt(state: dict[str, Any]) -> bool:
 # itself land in DB). V2 mirrors that: skip llm_reason / retrieve_evidence
 # etc., but keep persist_finding / persist_artifact / generate_report /
 # audit_persist / finalize_run.
-_TERMINAL_STEPS_AFTER_BLOCKED = {
+_TERMINAL_STEPS_AFTER_BLOCKED = frozenset({
     "generate_report",
     "persist_finding",
     "persist_artifact",
     "audit_persist",
     "finalize_run",
-}
+})
 
 
-def _skip_after_blocked(step: Any, state: dict[str, Any]) -> bool:
-    """Once flags.blocked is set, skip business steps but keep persist /
-    finalize tail so V1-equivalent blocked findings still land in DB and
-    review_runs / audit_runs reflect the blocked outcome."""
-    flags = state.get("flags") or {}
-    if not flags.get("blocked"):
-        return False
-    return step.step not in _TERMINAL_STEPS_AFTER_BLOCKED
+# Steps after which V1 has a conditional blocked-edge that routes to finalize.
+# Only when *one of these* sets ``flags.blocked`` does V1 actually short-circuit
+# downstream business nodes; for nodes after the kb gate (bind_evidence,
+# assess_findings, postprocess_findings, ...) V1 has NO blocked edge — the
+# finding-level ``blocked=True`` they raise is a per-row tag that V1 still
+# routes through reasoning/aggregate/report. Mirror that here so a per-finding
+# blocked tag does not erroneously skip the rest of the V2 pipeline.
+#
+# The set covers every V1 node that runs *before* one of the four blocked
+# gates (check_ingest, check_structured_facts, check_skills, check_kb), so the
+# next gate would have caught the flag.
+_V1_BLOCKED_GATE_STEPS = frozenset({
+    "ingest_case",
+    "parse_pdf",
+    "chunk_documents",
+    "extract_patient_facts",
+    "extract_clinical_facts_v1",
+    "load_skill_version",
+    "build_document_sections",
+    "populate_chart_assets",
+    "extract_chart_sections",
+    "build_extension_facts",
+    "derive_skill_views",
+    "llm_reason",
+    "run_reasoning_units",
+    "pre_retrieve_kb",
+    "retrieve_evidence",
+})
+
+
+def _make_blocked_gate_callbacks() -> tuple[
+    Callable[[dict[str, Any]], bool],
+    Callable[[Any, dict[str, Any]], bool],
+]:
+    """Return (halt, skip) closures that track which step set ``flags.blocked``.
+
+    V1 only short-circuits downstream nodes when an *upstream* node (one that
+    has a downstream blocked-edge in the graph) raises the blocked flag.
+    bind_evidence / assess_findings / postprocess set the flag too (when
+    evidence is missing) but V1 has no conditional check after them, so the
+    pipeline continues into reasoning / aggregate / report. V2 must mirror
+    that: only skip downstream business steps when the originating step is in
+    ``_V1_BLOCKED_GATE_STEPS``.
+    """
+    state_box: dict[str, Any] = {"set_by": None, "last_blocked": False}
+
+    def _record_transition(state: dict[str, Any]) -> bool:
+        flags = state.get("flags") or {}
+        is_blocked = bool(flags.get("blocked"))
+        if is_blocked and not state_box["last_blocked"]:
+            step_meta = state.get("current_pipeline_step") or {}
+            state_box["set_by"] = step_meta.get("step")
+        state_box["last_blocked"] = is_blocked
+        return is_blocked
+
+    def _halt(state: dict[str, Any]) -> bool:
+        is_blocked = _record_transition(state)
+        # Halt only on hard errors. Do NOT halt on flags.blocked alone — V1
+        # routes blocked_* edges to finalize_run so the run still produces an
+        # analysis_result_json + audit. We let the pipeline continue so
+        # finalize_run / audit_persist (when included by the skill author)
+        # can write the same blocked artifacts.
+        if is_blocked:
+            return False
+        errors = state.get("errors") or []
+        return bool(errors)
+
+    def _skip(step: Any, state: dict[str, Any]) -> bool:
+        flags = state.get("flags") or {}
+        if not flags.get("blocked"):
+            return False
+        if step.step in _TERMINAL_STEPS_AFTER_BLOCKED:
+            return False
+        # Only short-circuit when V1 would have routed the blocked edge —
+        # i.e. when an upstream gate step raised the flag. Per-finding
+        # blocked tags from bind_evidence/postprocess flip flags.blocked but
+        # V1 keeps running, so V2 must too.
+        return state_box["set_by"] in _V1_BLOCKED_GATE_STEPS
+
+    return _halt, _skip
 
 
 def execute_v2_declarative(
@@ -193,6 +252,7 @@ def execute_v2_declarative(
     initial_state = dict(state or {})
     initial_state.setdefault("_v2_started_at", datetime.now(timezone.utc))
 
+    halt_cb, skip_cb = _make_blocked_gate_callbacks()
     savepoint_active = _open_savepoint(conn)
     try:
         final_state = run_compiled_pipeline(
@@ -200,8 +260,8 @@ def execute_v2_declarative(
             initial_state,
             context=context,
             registry=registry,
-            halt_after_step=_should_halt,
-            skip_step=_skip_after_blocked,
+            halt_after_step=halt_cb,
+            skip_step=skip_cb,
         )
     except Exception as exc:
         if savepoint_active:

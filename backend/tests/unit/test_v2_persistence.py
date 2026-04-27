@@ -318,6 +318,35 @@ class RuleGateDelegationTests(unittest.TestCase):
         self.assertEqual(len(passed_findings), 1)
         self.assertEqual(passed_findings[0][1], "csr-1::rg1")
 
+    def test_rule_gate_helper_invoked_with_empty_findings(self) -> None:
+        """V1's _persist_rule_gate_qc_rows performs DELETE on stale
+        suppressed_by_rule_gate rows even when there are zero new findings.
+        A V2 retry that produces zero findings must still trigger the
+        cleanup; otherwise stale qc_finding rows persist forever.
+        """
+        from app.skills_runtime import v2_persistence
+
+        with patch.object(v2_persistence, "execute"), \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"), \
+             patch.object(v2_persistence, "_maybe_persist_rule_gate_qc_rows") as mock_rule_gate:
+            v2_persistence.persist_v2_findings(
+                object(),
+                {
+                    "run_id": "rr-1",
+                    "current_case_skill_run": {
+                        "case_skill_run_id": "csr-1",
+                        "skill_id": "sk-chart",
+                        "capability_type": "chart_qc",
+                    },
+                    "current_case_skill_run_id": "csr-1",
+                    "current_capability_type": "chart_qc",
+                    "findings": [],
+                },
+            )
+        mock_rule_gate.assert_called_once()
+        passed_findings = mock_rule_gate.call_args.args[2]
+        self.assertEqual(passed_findings, [])
+
 
 if __name__ == "__main__":
     unittest.main()

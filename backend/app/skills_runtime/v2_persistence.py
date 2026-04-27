@@ -116,9 +116,14 @@ def _maybe_persist_rule_gate_qc_rows(
     The method itself early-returns when settings disable the path
     (CHART_QC_RULE_GATE_V2 off, or CHART_QC_COMPILER == 'new_shadow'), so
     callers don't need to gate further.
+
+    Note: do NOT short-circuit on empty ``persisted_findings`` here. V1's
+    helper performs DELETEs against ``qc_finding`` /``qc_evidence`` /
+    ``qc_finding_targets`` (rows where ``suppressed_by_rule_gate=TRUE``)
+    *before* checking how many new rows to insert, so a retried run that
+    yields zero findings still cleans up stale rule-gate rows from the
+    previous attempt. Bailing out early would leave that stale state behind.
     """
-    if not persisted_findings:
-        return
     try:
         from app.graph.workflow import ReviewWorkflow
 

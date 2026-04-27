@@ -240,6 +240,23 @@ def _missing_terminal_steps(plan: CompiledPipelinePlan) -> list[str]:
             "without it audit_runs would never get the V2 run's trace"
         )
 
+    # audit_persist hashes the produced report+findings into audit_runs. Even
+    # on a no-persist V2 pipeline (e.g. a parse->chunk->audit_persist->
+    # generate_report->finalize_run plan), audit_persist run *before* the
+    # report is generated would commit a hash over stale/empty state. Require
+    # generate_report to be present and to run before audit_persist regardless
+    # of whether persist_finding/persist_artifact appear.
+    if audit_idx is not None and generate_idx is None:
+        issues.append(
+            "audit_persist requires generate_report earlier in the pipeline; "
+            "without it the audit hash would cover stale/empty state.report"
+        )
+    if audit_idx is not None and generate_idx is not None and audit_idx < generate_idx:
+        issues.append(
+            "audit_persist must run after generate_report so the audit hash "
+            "covers the produced report, not stale state.report"
+        )
+
     # Conditional checks for persist ordering.
     if persist_indices:
         if generate_idx is None:

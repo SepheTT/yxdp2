@@ -348,6 +348,173 @@ class V2SavepointFailClosedTests(unittest.TestCase):
                 execute_v2_declarative(conn, _state(), decision=_decision())
 
 
+class V2BlockedSourceDistinguishingTests(unittest.TestCase):
+    """V1 only short-circuits downstream nodes when an *upstream* gate node
+    (ingest/parse/extract/load/retrieve) sets ``flags.blocked``. Nodes after
+    the kb gate (bind_evidence, assess_findings, postprocess_findings) also
+    set the flag when evidence is missing — but V1 has no conditional edge
+    after them, so the pipeline continues. V2 must mirror that: only
+    short-circuit when the originating step is a V1 gate step."""
+
+    def test_bind_evidence_blocked_does_not_skip_downstream(self) -> None:
+        """bind_evidence sets flags.blocked when no anchorable evidence remains.
+        V1 has NO conditional check after bind_evidence, so reasoning /
+        aggregate / report still run. V2 must keep them running too."""
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.dispatch import V2RouteDecision
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        called: list[str] = []
+
+        def _record(name):
+            def _h(state, *_a, **_kw):
+                called.append(name)
+                return state
+            return _h
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", _record("parse_pdf"))
+        registry.register("chunk_documents", _record("chunk_documents"))
+        registry.register("extract_patient_facts", _record("extract_patient_facts"))
+        registry.register("extract_clinical_facts_v1", _record("extract_clinical_facts_v1"))
+        registry.register("load_skill_version", _record("load_skill_version"))
+        registry.register("pre_retrieve_kb", _record("pre_retrieve_kb"))
+        registry.register("retrieve_evidence", _record("retrieve_evidence"))
+        registry.register("llm_reason", _record("llm_reason"))
+        # bind_evidence flips flags.blocked when no usable anchor — V1 keeps going.
+        registry.register(
+            "bind_evidence",
+            lambda s, *a, **k: {**s, "flags": {"blocked": True}},
+        )
+        registry.register("assess_findings_with_llm", _record("assess_findings_with_llm"))
+        registry.register("postprocess_findings", _record("postprocess_findings"))
+        registry.register("aggregate_findings", _record("aggregate_findings"))
+        registry.register("generate_report", _record("generate_report"))
+        registry.register("persist_finding", _record("persist_finding"))
+        registry.register("audit_persist", _record("audit_persist"))
+        registry.register("finalize_run", _record("finalize_run"))
+
+        plan = compile_pipeline_plan(
+            [
+                "parse_pdf",
+                "chunk_documents",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
+                "pre_retrieve_kb",
+                "retrieve_evidence",
+                "llm_reason",
+                "bind_evidence",
+                "assess_findings_with_llm",
+                "postprocess_findings",
+                "aggregate_findings",
+                "generate_report",
+                "persist_finding",
+                "audit_persist",
+                "finalize_run",
+            ],
+            capability_type="pharma_analysis",
+        )
+        decision = V2RouteDecision(
+            use_v2=True, execution_path="v2_declarative", plan=plan, reason="v2_eligible"
+        )
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(object(), _state(), decision=decision)
+
+        # All steps before bind_evidence ran.
+        for name in (
+            "parse_pdf",
+            "chunk_documents",
+            "extract_patient_facts",
+            "extract_clinical_facts_v1",
+            "load_skill_version",
+            "pre_retrieve_kb",
+            "retrieve_evidence",
+            "llm_reason",
+        ):
+            self.assertIn(name, called, f"upstream step {name} should have run")
+        # And — crucially — every step *after* bind_evidence still runs,
+        # because V1 has no blocked edge after bind_evidence.
+        for name in (
+            "assess_findings_with_llm",
+            "postprocess_findings",
+            "aggregate_findings",
+            "generate_report",
+            "persist_finding",
+            "audit_persist",
+            "finalize_run",
+        ):
+            self.assertIn(
+                name,
+                called,
+                f"step {name} must still run when bind_evidence raised flags.blocked",
+            )
+
+    def test_upstream_gate_blocked_still_short_circuits(self) -> None:
+        """Sanity check: when an upstream gate step (parse_pdf) raises the
+        blocked flag, downstream business steps ARE skipped — only the
+        terminal tail runs."""
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.dispatch import V2RouteDecision
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        called: list[str] = []
+
+        def _record(name):
+            def _h(state, *_a, **_kw):
+                called.append(name)
+                return state
+            return _h
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: {**s, "flags": {"blocked": True}})
+        registry.register("chunk_documents", _record("chunk_documents"))
+        registry.register("llm_reason", _record("llm_reason"))
+        registry.register("bind_evidence", _record("bind_evidence"))
+        registry.register("assess_findings_with_llm", _record("assess_findings_with_llm"))
+        registry.register("generate_report", _record("generate_report"))
+        registry.register("persist_finding", _record("persist_finding"))
+        registry.register("audit_persist", _record("audit_persist"))
+        registry.register("finalize_run", _record("finalize_run"))
+
+        plan = compile_pipeline_plan(
+            [
+                "parse_pdf",
+                "chunk_documents",
+                "llm_reason",
+                "bind_evidence",
+                "assess_findings_with_llm",
+                "generate_report",
+                "persist_finding",
+                "audit_persist",
+                "finalize_run",
+            ],
+            capability_type="pharma_analysis",
+        )
+        decision = V2RouteDecision(
+            use_v2=True, execution_path="v2_declarative", plan=plan, reason="v2_eligible"
+        )
+
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(object(), _state(), decision=decision)
+
+        # Business steps after parse_pdf must NOT run.
+        self.assertNotIn("chunk_documents", called)
+        self.assertNotIn("llm_reason", called)
+        self.assertNotIn("bind_evidence", called)
+        self.assertNotIn("assess_findings_with_llm", called)
+        # Terminal tail still runs.
+        for name in ("generate_report", "persist_finding", "audit_persist", "finalize_run"):
+            self.assertIn(name, called)
+
+
 class V2SuccessPathTests(unittest.TestCase):
     def test_success_state_marked_with_execution_path(self) -> None:
         from app.skills_runtime import v2_driver

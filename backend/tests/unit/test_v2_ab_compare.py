@@ -214,5 +214,171 @@ class V2DriverPersistsFindingsInComparatorShapeTests(unittest.TestCase):
         self.assertEqual(captured_findings[0]["rule_code"], "RX-100")
 
 
+class V1V2SamePayloadParityTests(unittest.TestCase):
+    """Stronger unit-level A/B test: feed the SAME post-bind_evidence findings
+    through V1's ReviewWorkflow._persist_findings and V2's persist_v2_findings,
+    capture INSERT params, and assert parity on the audit-relevant columns
+    (evidence_status, blocked, finding_type, source, severity).
+
+    This catches drift in the evidence_status decision logic and the blocked
+    invariant — the two highest-leverage divergence points between V1 and V2.
+    Real end-to-end fixture parity (parse_pdf -> finalize_run on the same case)
+    still lives in scripts/run-case-platform-v15-acceptance.sh.
+    """
+
+    @staticmethod
+    def _post_bind_findings():
+        """Findings as they look post-bind_evidence: evidence is either
+        already-anchored or fully absent. V1's looser
+        ``_evidence_status_for_finding`` (truthy list -> anchored) and V2's
+        stricter ``_has_anchorable_evidence`` agree on this shape."""
+        return [
+            {
+                "finding_id": "f-anchored",
+                "finding_type": "issue",
+                "title": "anchored finding",
+                "risk_level": "high",
+                "evidence": [
+                    {
+                        "doc_title": "doc",
+                        "page_no": 3,
+                        "source_kind": "kb",
+                        "source_id": "doc-1",
+                        "quote_text": "evidence text",
+                        "source_chunk_id": "chunk-1",
+                    }
+                ],
+            },
+            {
+                "finding_id": "f-blocked",
+                "finding_type": "issue",
+                "title": "missing evidence",
+                "blocked": True,
+            },
+            {
+                "finding_id": "f-insufficient",
+                "finding_type": "insufficient_info",
+                "title": "needs more evidence",
+            },
+            {
+                "finding_id": "f-observation",
+                "finding_type": "observation",
+                "source": "ai_observation",
+                "title": "background observation",
+            },
+        ]
+
+    def _capture_v1_finding_inserts(self, findings):
+        """Run ReviewWorkflow._persist_findings via __new__ shell and capture
+        params for INSERT INTO findings rows."""
+        from app.graph.workflow import ReviewWorkflow
+
+        captured: list[tuple] = []
+
+        def _exec(_conn, sql, params):
+            if "INSERT INTO findings" in sql:
+                captured.append(params)
+
+        case_skill_run_row = {
+            "case_skill_run_id": "csr-1",
+            "qc_run_id": "csr-1",
+            "skill_id": "sk-1",
+            "capability_type": "pharma_analysis",
+        }
+
+        with patch("app.graph.workflow.execute", side_effect=_exec), \
+             patch("app.graph.workflow.fetch_one", return_value=case_skill_run_row), \
+             patch("app.skill_runtime.artifacts.persist_platform_document_outputs"):
+            wf = ReviewWorkflow.__new__(ReviewWorkflow)
+            wf.conn = object()
+            state = {
+                "run_id": "rr-1",
+                "case_skill_run_id": "csr-1",
+                "current_case_skill_run_id": "csr-1",
+                "current_case_skill_run": case_skill_run_row,
+                "current_capability_type": "pharma_analysis",
+                "findings": findings,
+                "aggregated_findings": [],
+                "platform_document_outputs": [],
+            }
+            wf._persist_findings(state)
+        return captured
+
+    def _capture_v2_finding_inserts(self, findings):
+        from app.skills_runtime import v2_persistence
+
+        captured: list[tuple] = []
+
+        def _exec(_conn, sql, params):
+            if "INSERT INTO findings" in sql:
+                captured.append(params)
+
+        with patch.object(v2_persistence, "execute", side_effect=_exec), \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
+            v2_persistence.persist_v2_findings(
+                object(),
+                {
+                    "run_id": "rr-1",
+                    "current_case_skill_run": {
+                        "case_skill_run_id": "csr-1",
+                        "skill_id": "sk-1",
+                        "capability_type": "pharma_analysis",
+                    },
+                    "current_case_skill_run_id": "csr-1",
+                    "current_capability_type": "pharma_analysis",
+                    "findings": findings,
+                },
+            )
+        return captured
+
+    def test_evidence_status_breakdown_parity(self) -> None:
+        """V1 and V2, given the same post-bind_evidence findings, must produce
+        the same evidence_status breakdown."""
+        findings = self._post_bind_findings()
+        v1_rows = self._capture_v1_finding_inserts(findings)
+        v2_rows = self._capture_v2_finding_inserts(findings)
+
+        # Both paths should write one row per input finding.
+        self.assertEqual(len(v1_rows), len(findings))
+        self.assertEqual(len(v2_rows), len(findings))
+
+        # evidence_status is at column index 12 in the INSERT tuple.
+        v1_status = sorted(row[12] for row in v1_rows)
+        v2_status = sorted(row[12] for row in v2_rows)
+        self.assertEqual(
+            v1_status,
+            v2_status,
+            msg=f"evidence_status drift: v1={v1_status} v2={v2_status}",
+        )
+
+    def test_blocked_column_parity(self) -> None:
+        """blocked column (index 8) parity for clean post-bind_evidence input."""
+        findings = self._post_bind_findings()
+        v1_rows = self._capture_v1_finding_inserts(findings)
+        v2_rows = self._capture_v2_finding_inserts(findings)
+        # Sort by finding_id so we're comparing the same finding across paths.
+        v1_by_fid = {row[0]: row for row in v1_rows}
+        v2_by_fid = {row[0]: row for row in v2_rows}
+        self.assertEqual(set(v1_by_fid.keys()), set(v2_by_fid.keys()))
+        for fid, v1_row in v1_by_fid.items():
+            v2_row = v2_by_fid[fid]
+            self.assertEqual(
+                v1_row[8],
+                v2_row[8],
+                msg=f"blocked drift on {fid}: v1={v1_row[8]} v2={v2_row[8]}",
+            )
+
+    def test_finding_type_and_source_parity(self) -> None:
+        findings = self._post_bind_findings()
+        v1_rows = self._capture_v1_finding_inserts(findings)
+        v2_rows = self._capture_v2_finding_inserts(findings)
+        v1_by_fid = {row[0]: row for row in v1_rows}
+        v2_by_fid = {row[0]: row for row in v2_rows}
+        for fid in v1_by_fid:
+            # finding_type at index 2, source at index 11.
+            self.assertEqual(v1_by_fid[fid][2], v2_by_fid[fid][2])
+            self.assertEqual(v1_by_fid[fid][11], v2_by_fid[fid][11])
+
+
 if __name__ == "__main__":
     unittest.main()
