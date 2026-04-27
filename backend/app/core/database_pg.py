@@ -1794,6 +1794,20 @@ def init_pg_tables() -> None:
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS attempt_no INTEGER DEFAULT 1",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS superseded_by VARCHAR REFERENCES qc_run(qc_run_id)",
+        # PRODUCTION NOTE: ADD COLUMN ... NOT NULL DEFAULT in a single statement
+        # is fast on PostgreSQL 11+ for empty/short tables (constant-time default
+        # rewrite), but on a multi-million-row qc_run it can still take an
+        # ACCESS EXCLUSIVE lock long enough to stall the worker. Before applying
+        # to a large prod DB, split as:
+        #   1. ALTER TABLE qc_run ADD COLUMN execution_path VARCHAR;
+        #   2. UPDATE qc_run SET execution_path = 'v1' WHERE execution_path IS NULL;
+        #      (in batches if needed)
+        #   3. ALTER TABLE qc_run ALTER COLUMN execution_path SET DEFAULT 'v1';
+        #   4. ALTER TABLE qc_run ALTER COLUMN execution_path SET NOT NULL;
+        #   5. ADD CONSTRAINT ck_qc_run_execution_path CHECK ... NOT VALID;
+        #      then ALTER TABLE ... VALIDATE CONSTRAINT (avoids full rewrite).
+        # The single-statement form below is fine for fresh DBs and the local
+        # smoke fixture used by this repo today.
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS execution_path VARCHAR NOT NULL DEFAULT 'v1'",
         """DO $$ BEGIN
             ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS ck_qc_run_execution_path;

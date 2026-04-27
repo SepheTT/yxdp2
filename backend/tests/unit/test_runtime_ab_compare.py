@@ -70,7 +70,6 @@ class TestRuntimeAbCompare(unittest.TestCase):
                     "source": "rule",
                     "evidence_status": "anchored",
                     "capability_type": "pharma_analysis",
-                    "finding_type": "issue",
                 }
             ],
             "evidence_status_breakdown": {"anchored": 1},
@@ -82,7 +81,6 @@ class TestRuntimeAbCompare(unittest.TestCase):
                     "source": "llm",
                     "evidence_status": "observation_unanchored",
                     "capability_type": "pharma_analysis",
-                    "finding_type": "observation",
                 }
             ],
             "evidence_status_breakdown": {"observation_unanchored": 1},
@@ -93,6 +91,98 @@ class TestRuntimeAbCompare(unittest.TestCase):
         self.assertFalse(comparison.is_equivalent)
         self.assertEqual(comparison.missing_findings[0][0], "RX-1")
         self.assertEqual(comparison.extra_findings[0][0], "RX-2")
+
+    def test_reports_artifact_kind_and_block_count_drift(self) -> None:
+        """Plan §2.1.4 requires artifact comparison; missing kinds and block-count
+        drift must surface."""
+        baseline = {
+            "findings": [],
+            "evidence_status_breakdown": {},
+            "artifacts": [
+                {
+                    "artifact_kind": "pharma_education_card",
+                    "content": {"sections": [{"id": "a"}, {"id": "b"}]},
+                }
+            ],
+        }
+        candidate_block_drift = {
+            "findings": [],
+            "evidence_status_breakdown": {},
+            "artifacts": [
+                {
+                    "artifact_kind": "pharma_education_card",
+                    "content": {"sections": [{"id": "a"}]},
+                }
+            ],
+        }
+        cmp = compare_runtime_payloads(baseline, candidate_block_drift)
+        self.assertFalse(cmp.is_equivalent)
+        # baseline artifact (pharma_education_card, 2 blocks) is missing on candidate
+        self.assertIn(("pharma_education_card", 2), cmp.missing_artifacts)
+        self.assertIn(("pharma_education_card", 1), cmp.extra_artifacts)
+
+        candidate_kind_drift = {
+            "findings": [],
+            "evidence_status_breakdown": {},
+            "artifacts": [
+                {
+                    "artifact_kind": "case_summary",
+                    "content": {"sections": [{"id": "a"}, {"id": "b"}]},
+                }
+            ],
+        }
+        cmp2 = compare_runtime_payloads(baseline, candidate_kind_drift)
+        self.assertFalse(cmp2.is_equivalent)
+        self.assertIn(("pharma_education_card", 2), cmp2.missing_artifacts)
+        self.assertIn(("case_summary", 2), cmp2.extra_artifacts)
+
+    def test_evidence_key_does_not_diff_on_chunk_id_or_quote(self) -> None:
+        """Plan §2.1.4 evidence key is anchor_owner_kind+source_kind+source_id+page_no.
+        chunk_id / quote text differences must NOT produce diffs."""
+        baseline = {
+            "findings": [
+                {
+                    "rule_code": "RX-1",
+                    "source": "rule",
+                    "evidence_status": "anchored",
+                    "capability_type": "pharma_analysis",
+                    "evidence": [
+                        {
+                            "anchor_owner_kind": "finding",
+                            "source_kind": "kb",
+                            "source_id": "doc-1",
+                            "page_no": 3,
+                            "source_chunk_id": "chunk-A",
+                            "quote_text": "  same   quote ",
+                        }
+                    ],
+                }
+            ],
+            "evidence_status_breakdown": {"anchored": 1},
+        }
+        candidate = {
+            "findings": [
+                {
+                    "rule_code": "RX-1",
+                    "source": "rule",
+                    "evidence_status": "anchored",
+                    "capability_type": "pharma_analysis",
+                    "evidence": [
+                        {
+                            "anchor_owner_kind": "finding",
+                            "source_kind": "kb",
+                            "source_id": "doc-1",
+                            "page_no": 3,
+                            "source_chunk_id": "chunk-DIFFERENT",
+                            "quote_text": "totally different wording",
+                        }
+                    ],
+                }
+            ],
+            "evidence_status_breakdown": {"anchored": 1},
+        }
+        cmp = compare_runtime_payloads(baseline, candidate)
+        self.assertTrue(cmp.is_equivalent)
 
 
 if __name__ == "__main__":

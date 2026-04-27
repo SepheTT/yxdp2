@@ -105,12 +105,42 @@ def should_use_v2_runner(
             plan=plan,
         )
 
+    missing_handlers = _missing_step_handlers(plan)
+    if missing_handlers:
+        logger.warning(
+            "v2_runner: plan references unhandled steps for skill_id=%s capability=%s missing=%s",
+            sid,
+            cap,
+            missing_handlers,
+        )
+        return V2RouteDecision(
+            use_v2=False,
+            execution_path=EXECUTION_PATH_V1,
+            reason="missing_step_handler",
+            plan=plan,
+        )
+
     return V2RouteDecision(
         use_v2=True,
         execution_path=EXECUTION_PATH_V2_DECLARATIVE,
         plan=plan,
         reason="v2_eligible",
     )
+
+
+def _missing_step_handlers(plan: CompiledPipelinePlan) -> list[str]:
+    """Return step names referenced by ``plan`` that the legacy registry can't handle.
+
+    Building the registry needs a real ``conn`` only because some handlers
+    close over it; here we just inspect which step names the registry exposes,
+    so a stub object is safe.
+    """
+    from app.skills_runtime.pipeline_runner import build_legacy_graph_step_registry
+
+    registry = build_legacy_graph_step_registry(conn=None, persist_findings=lambda _state: None)
+    available = set(registry.steps())
+    referenced = {step.step for step in plan.steps if step.step}
+    return sorted(referenced - available)
 
 
 def _extract_pipeline_plan(skill_version: dict[str, Any]) -> Any:

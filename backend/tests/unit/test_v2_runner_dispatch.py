@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -155,6 +156,106 @@ class PipelinePlanGuardTests(unittest.TestCase):
         )
         self.assertFalse(decision.use_v2)
         self.assertEqual(decision.reason, "no_pipeline_plan")
+
+
+class FrozenSkillVersionTests(unittest.TestCase):
+    """V1 load_skill_version honors selected_skills' frozen skill_version_id;
+    V2 dispatch must read from the same frozen row, not the latest published."""
+
+    def test_frozen_version_is_preferred_over_latest(self) -> None:
+        from app.worker import _frozen_skill_version_id
+
+        selected = [
+            {"skill_id": "sk-1", "skill_version_id": "sv-FROZEN", "capability_type": "x"},
+            {"skill_id": "sk-other", "skill_version_id": "sv-other", "capability_type": "y"},
+        ]
+        self.assertEqual(_frozen_skill_version_id(selected, "sk-1"), "sv-FROZEN")
+
+    def test_no_frozen_version_returns_none(self) -> None:
+        from app.worker import _frozen_skill_version_id
+
+        self.assertIsNone(_frozen_skill_version_id([], "sk-1"))
+        self.assertIsNone(_frozen_skill_version_id(None, "sk-1"))
+        self.assertIsNone(_frozen_skill_version_id([{"skill_id": "sk-1"}], "sk-1"))
+
+    def test_load_dispatch_skill_version_prefers_frozen(self) -> None:
+        from app import worker
+
+        with patch("app.worker.fetch_one") as mock_fetch:
+            mock_fetch.return_value = {
+                "skill_version_id": "sv-FROZEN",
+                "skill_id": "sk-1",
+                "skill_config_json": "{}",
+                "runtime_mode": "default",
+                "runtime_adapter": "clinical_case",
+            }
+            worker._load_skill_version_for_dispatch(
+                object(),
+                "sk-1",
+                selected_skills=[{"skill_id": "sk-1", "skill_version_id": "sv-FROZEN"}],
+            )
+        # First call's params must include the frozen sv-FROZEN id
+        first_call = mock_fetch.call_args_list[0]
+        self.assertIn("sv-FROZEN", first_call.args[2])
+
+
+class HandlerCoverageGuardTests(unittest.TestCase):
+    """Plan steps that compile clean but have no runtime handler must fall back to V1.
+
+    classify_subtype is the canonical example: it has a contract entry but
+    build_legacy_graph_step_registry never registers a handler, so a sample
+    skill that includes it would otherwise route to V2 and crash at runtime.
+    """
+
+    def test_classify_subtype_without_handler_falls_back_v1(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "classify_subtype",
+                    "llm_reason",
+                    "persist_finding",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertFalse(decision.use_v2)
+        self.assertEqual(decision.reason, "missing_step_handler")
+
+    def test_pipeline_with_only_handled_steps_promotes_to_v2(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        decision = should_use_v2_runner(
+            skill_id="sk-1",
+            capability_type="pharma_analysis",
+            skill_version=_skill_version(
+                pipeline=[
+                    "parse_pdf",
+                    "chunk_documents",
+                    "extract_patient_facts",
+                    "load_skill_version",
+                    "pre_retrieve_kb",
+                    "llm_reason",
+                    "bind_evidence",
+                    "catalog_evaluate",
+                    "persist_finding",
+                    "persist_artifact",
+                ]
+            ),
+            settings=_settings(
+                v2_runner_enabled=True,
+                v2_runner_skill_allowlist=("sk-1",),
+            ),
+        )
+        self.assertTrue(decision.use_v2)
 
 
 if __name__ == "__main__":

@@ -24,6 +24,20 @@ def _decision(use_v2=True, plan=None):
     )
 
 
+def _state():
+    return {
+        "run_id": "rr-1",
+        "current_case_skill_run": {
+            "case_skill_run_id": "csr-1",
+            "skill_id": "sk-1",
+            "capability_type": "pharma_analysis",
+        },
+        "current_case_skill_run_id": "csr-1",
+        "current_skill_id": "sk-1",
+        "current_capability_type": "pharma_analysis",
+    }
+
+
 class V2RunnerErrorIsolationTests(unittest.TestCase):
     """V2 runner failures must be isolated to the current case_skill_run."""
 
@@ -75,6 +89,70 @@ class V2RunnerErrorIsolationTests(unittest.TestCase):
             }
             with self.assertRaises(V2RunnerError):
                 execute_v2_declarative(object(), state, decision=decision)
+
+
+class V2SavepointTests(unittest.TestCase):
+    """V2 must wrap its work in a SAVEPOINT so a failure mid-pipeline does not
+    poison the worker's outer transaction (InFailedSqlTransaction would block
+    the subsequent mark_case_skill_run_terminal call)."""
+
+    class _RecordingConn:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def execute(self, sql, *args, **kwargs):
+            self.calls.append(sql)
+            return self
+
+    def test_success_path_releases_savepoint(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: s)
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        conn = self._RecordingConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            execute_v2_declarative(conn, _state(), decision=_decision())
+
+        sp_open = [c for c in conn.calls if c.startswith("SAVEPOINT ")]
+        sp_release = [c for c in conn.calls if c.startswith("RELEASE SAVEPOINT ")]
+        sp_rollback = [c for c in conn.calls if c.startswith("ROLLBACK TO SAVEPOINT ")]
+        self.assertEqual(len(sp_open), 1)
+        self.assertEqual(len(sp_release), 1)
+        self.assertEqual(len(sp_rollback), 0)
+
+    def test_failure_path_rolls_back_savepoint_then_releases(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import V2RunnerError, execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+
+        def _boom(s, *_a, **_kw):
+            raise RuntimeError("step boom")
+
+        registry.register("parse_pdf", _boom)
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        conn = self._RecordingConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(V2RunnerError):
+                execute_v2_declarative(conn, _state(), decision=_decision())
+
+        sp_open = [c for c in conn.calls if c.startswith("SAVEPOINT ")]
+        sp_rollback = [c for c in conn.calls if c.startswith("ROLLBACK TO SAVEPOINT ")]
+        sp_release = [c for c in conn.calls if c.startswith("RELEASE SAVEPOINT ")]
+        self.assertEqual(len(sp_open), 1)
+        self.assertEqual(len(sp_rollback), 1)
+        # release happens after rollback to clean up the savepoint name
+        self.assertEqual(len(sp_release), 1)
 
 
 class V2SuccessPathTests(unittest.TestCase):

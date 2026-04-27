@@ -61,12 +61,14 @@ class PersistV2FindingsTests(unittest.TestCase):
         # evidence_status is at column index 12 in the INSERT tuple
         self.assertEqual(finding_inserts[0].args[2][12], "anchored")
 
-    def test_non_insufficient_finding_without_evidence_marked_needs_evidence(self) -> None:
-        """Evidence invariant: a non-insufficient_info finding with no evidence
-        must NOT be persisted as 'anchored'. The unified UI filter excludes
-        evidence_status='blocked'; here we use 'needs_evidence' for the
-        non-blocked-but-unanchored case so the UI flag-out path can still see
-        these audit rows.
+    def test_non_insufficient_finding_without_evidence_is_blocked(self) -> None:
+        """Evidence invariant (AGENTS.md): non-insufficient_info finding without
+        evidence MUST be persisted with blocked=1 and evidence_status='blocked'.
+
+        V1 enforces this upstream in the bind_evidence graph node; V2 pipelines
+        may omit bind_evidence, so persist_v2_findings applies the same rule
+        as defense-in-depth so the read filter (evidence_status<>'blocked')
+        actually hides black-box conclusions.
         """
         from app.skills_runtime import v2_persistence
 
@@ -83,7 +85,36 @@ class PersistV2FindingsTests(unittest.TestCase):
             if "INSERT INTO findings" in call.args[1]
         ]
         self.assertEqual(len(finding_inserts), 1)
-        self.assertEqual(finding_inserts[0].args[2][12], "needs_evidence")
+        params = finding_inserts[0].args[2]
+        # blocked column is at index 8
+        self.assertEqual(params[8], 1, "non-insufficient finding w/o evidence must be blocked=1")
+        # evidence_status column is at index 12
+        self.assertEqual(params[12], "blocked")
+
+    def test_observation_unanchored_is_not_blocked(self) -> None:
+        """ai_observation findings without evidence are intentionally surfaced as
+        observation_unanchored (not blocked) so reviewers can still see them."""
+        from app.skills_runtime import v2_persistence
+
+        with patch.object(v2_persistence, "execute") as mock_execute, \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"):
+            v2_persistence.persist_v2_findings(
+                object(),
+                self._state([
+                    {
+                        "finding_id": "f-obs",
+                        "finding_type": "observation",
+                        "source": "ai_observation",
+                    }
+                ]),
+            )
+        finding_inserts = [
+            call for call in mock_execute.call_args_list
+            if "INSERT INTO findings" in call.args[1]
+        ]
+        params = finding_inserts[0].args[2]
+        self.assertEqual(params[8], 0)
+        self.assertEqual(params[12], "observation_unanchored")
 
     def test_explicit_blocked_flag_persists_blocked_status(self) -> None:
         from app.skills_runtime import v2_persistence

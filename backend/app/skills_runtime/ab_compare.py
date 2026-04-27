@@ -1,11 +1,17 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
 
-FindingKey = tuple[str, str, str, str, str]
-EvidenceKey = tuple[str, str, str, str, str, str, str]
+# Plan §2.1.4 acceptance keys.
+# finding key:    rule_code + source + evidence_status + capability_type
+# evidence key:   anchor_owner_kind + source_kind + source_id + page_no
+# artifact key:   artifact_kind + block_count
+FindingKey = tuple[str, str, str, str]
+EvidenceKey = tuple[str, str, str, str]
+ArtifactKey = tuple[str, int]
 
 
 @dataclass(frozen=True)
@@ -14,6 +20,8 @@ class RuntimeComparison:
     extra_findings: tuple[FindingKey, ...] = ()
     missing_evidence: tuple[EvidenceKey, ...] = ()
     extra_evidence: tuple[EvidenceKey, ...] = ()
+    missing_artifacts: tuple[ArtifactKey, ...] = ()
+    extra_artifacts: tuple[ArtifactKey, ...] = ()
     baseline_breakdown: dict[str, int] | None = None
     candidate_breakdown: dict[str, int] | None = None
 
@@ -24,6 +32,8 @@ class RuntimeComparison:
             and not self.extra_findings
             and not self.missing_evidence
             and not self.extra_evidence
+            and not self.missing_artifacts
+            and not self.extra_artifacts
             and self.baseline_breakdown == self.candidate_breakdown
         )
 
@@ -35,14 +45,20 @@ def compare_runtime_payloads(
     """Compare hardcoded-vs-declarative runtime outputs.
 
     Volatile identifiers and timestamps are intentionally ignored. The key set
-    mirrors the V2 migration acceptance: finding semantics, evidence anchoring,
-    and audit evidence-status buckets must stay stable unless a PR explicitly
-    documents the difference.
+    follows tasks/v1-v2-next-branches-2026-04-26.md §2.1.4 acceptance:
+        - finding key:  rule_code + source + evidence_status + capability_type
+        - evidence key: anchor_owner_kind + source_kind + source_id + page_no
+        - artifact key: artifact_kind + block_count
+    plus the audit ``evidence_status_breakdown``. Anything else (chunk ids,
+    quote text wording, generated finding ids, timestamps) is intentionally
+    out of scope so a wording-only diff doesn't trip the comparator.
     """
     baseline_findings = _finding_key_set(_extract_findings(baseline))
     candidate_findings = _finding_key_set(_extract_findings(candidate))
     baseline_evidence = _evidence_key_set(_extract_evidence(baseline))
     candidate_evidence = _evidence_key_set(_extract_evidence(candidate))
+    baseline_artifacts = _artifact_key_set(_extract_artifacts(baseline))
+    candidate_artifacts = _artifact_key_set(_extract_artifacts(candidate))
     baseline_breakdown = _extract_breakdown(baseline)
     candidate_breakdown = _extract_breakdown(candidate)
 
@@ -51,6 +67,8 @@ def compare_runtime_payloads(
         extra_findings=tuple(sorted(candidate_findings - baseline_findings)),
         missing_evidence=tuple(sorted(baseline_evidence - candidate_evidence)),
         extra_evidence=tuple(sorted(candidate_evidence - baseline_evidence)),
+        missing_artifacts=tuple(sorted(baseline_artifacts - candidate_artifacts)),
+        extra_artifacts=tuple(sorted(candidate_artifacts - baseline_artifacts)),
         baseline_breakdown=baseline_breakdown,
         candidate_breakdown=candidate_breakdown,
     )
@@ -84,7 +102,6 @@ def _finding_key(row: dict[str, Any]) -> FindingKey:
         _str(row.get("source")),
         _str(row.get("evidence_status")),
         _str(row.get("capability_type")),
-        _str(row.get("finding_type")),
     )
 
 
@@ -96,12 +113,36 @@ def _evidence_key(row: dict[str, Any]) -> EvidenceKey:
     return (
         _str(row.get("anchor_owner_kind")),
         _str(row.get("source_kind")),
-        _str(row.get("source_id")),
-        _str(row.get("source_chunk_id") or row.get("kb_chunk_id")),
-        _str(row.get("chart_section_id")),
+        _str(row.get("source_id") or row.get("source_chunk_id") or row.get("kb_chunk_id")),
         _str(row.get("page_no")),
-        _clean_quote(row.get("quote_text")),
     )
+
+
+def _extract_artifacts(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    raw = payload.get("artifacts") if isinstance(payload, dict) else []
+    if not isinstance(raw, list):
+        return []
+    return [dict(item) for item in raw if isinstance(item, dict)]
+
+
+def _artifact_key_set(artifacts: list[dict[str, Any]]) -> set[ArtifactKey]:
+    counts: Counter[str] = Counter()
+    for item in artifacts:
+        kind = _str(item.get("artifact_kind"))
+        counts[kind] += _block_count(item)
+    return {(kind, count) for kind, count in counts.items()}
+
+
+def _block_count(artifact: dict[str, Any]) -> int:
+    content = artifact.get("content") or artifact.get("content_json") or artifact
+    if isinstance(content, dict):
+        sections = content.get("sections")
+        if isinstance(sections, list):
+            return len(sections)
+    blocks = artifact.get("blocks")
+    if isinstance(blocks, list):
+        return len(blocks)
+    return 1
 
 
 def _extract_breakdown(payload: dict[str, Any]) -> dict[str, int]:
@@ -121,7 +162,3 @@ def _extract_breakdown(payload: dict[str, Any]) -> dict[str, int]:
 
 def _str(value: Any) -> str:
     return str(value or "").strip()
-
-
-def _clean_quote(value: Any) -> str:
-    return " ".join(_str(value).split())

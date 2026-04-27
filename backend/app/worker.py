@@ -141,12 +141,46 @@ def _skill_event_payload(event_type: str, status: str, row: dict[str, Any]) -> d
     }
 
 
-def _load_skill_version_for_dispatch(conn: Any, skill_id: str) -> dict[str, Any] | None:
-    """Load the latest published skill_version for V1/V2 dispatch decisions.
+def _frozen_skill_version_id(
+    selected_skills: list[dict[str, Any]] | None,
+    skill_id: str,
+) -> str | None:
+    """Return the frozen skill_version_id for ``skill_id`` from selected_skills.
+
+    Reviews freeze the published skill_version at creation time; the V1
+    ``load_skill_version`` graph node honors that pin. V2 dispatch must use
+    the same frozen version so a publish or retry between attempts does not
+    quietly switch which pipeline_plan we route on.
+    """
+    if not skill_id or not isinstance(selected_skills, list):
+        return None
+    for item in selected_skills:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("skill_id") or "").strip() != skill_id:
+            continue
+        version_id = str(item.get("skill_version_id") or "").strip()
+        if version_id:
+            return version_id
+    return None
+
+
+def _load_skill_version_for_dispatch(
+    conn: Any,
+    skill_id: str,
+    *,
+    selected_skills: list[dict[str, Any]] | None = None,
+) -> dict[str, Any] | None:
+    """Load the frozen skill_version for V1/V2 dispatch decisions.
 
     We only need ``skill_config_json`` (for the declarative pipeline_plan); the
     worker still relies on the V1 ``load_skill_version`` graph node for full
     runtime context. Returning ``None`` lets dispatch fall through to V1.
+
+    Prefers the frozen ``skill_version_id`` recorded on selected_skills (mirrors
+    V1 load_skill_version behavior). Falls back to the latest published version
+    only when no freeze is on file — which is unusual for v1 reviews but safe
+    against legacy rows.
 
     Note: ``capability_type`` lives on the ``skills`` table, not on
     ``skill_versions`` — dispatch already receives capability_type from the
@@ -154,6 +188,20 @@ def _load_skill_version_for_dispatch(conn: Any, skill_id: str) -> dict[str, Any]
     """
     if not skill_id:
         return None
+    frozen_version_id = _frozen_skill_version_id(selected_skills, skill_id)
+    if frozen_version_id:
+        row = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id, skill_id, skill_config_json,
+                   runtime_mode, runtime_adapter
+              FROM skill_versions
+             WHERE skill_version_id = %s
+            """,
+            (frozen_version_id,),
+        )
+        if row:
+            return dict(row)
     row = fetch_one(
         conn,
         """
@@ -319,7 +367,9 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
 
                     skill_state = _state_for_case_skill_run(state, row)
                     skill_version_row = _load_skill_version_for_dispatch(
-                        conn, str(row.get("skill_id") or "")
+                        conn,
+                        str(row.get("skill_id") or ""),
+                        selected_skills=selected_skills,
                     )
                     decision = should_use_v2_runner(
                         skill_id=str(row.get("skill_id") or ""),

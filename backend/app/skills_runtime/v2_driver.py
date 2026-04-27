@@ -5,6 +5,11 @@ Wraps ``run_compiled_pipeline`` with the registry built by
 Failures in V2 must NOT pollute sibling case_skill_runs and must NOT
 auto-fall-back to V1 success — the caller (worker) is expected to catch
 ``V2RunnerError`` and mark the current case_skill_run as failed.
+
+DB-side isolation: V2 work runs inside a SAVEPOINT so a mid-pipeline failure
+(e.g. ``psycopg.errors.InFailedSqlTransaction``) can be rolled back without
+poisoning the worker's outer transaction. After V2RunnerError the caller can
+still call ``mark_case_skill_run_terminal`` on the same connection.
 """
 
 from __future__ import annotations
@@ -26,9 +31,49 @@ from app.skills_runtime.v2_persistence import persist_v2_findings
 
 logger = logging.getLogger(__name__)
 
+_V2_SAVEPOINT_NAME = "v2_run_savepoint"
+
 
 class V2RunnerError(RuntimeError):
     """Raised when the V2 declarative runner fails for one case_skill_run."""
+
+
+def _supports_savepoint(conn: Any) -> bool:
+    """Distinguish a real DB connection from test stubs (``object()``)."""
+    return conn is not None and hasattr(conn, "execute")
+
+
+def _open_savepoint(conn: Any) -> bool:
+    if not _supports_savepoint(conn):
+        return False
+    try:
+        conn.execute(f"SAVEPOINT {_V2_SAVEPOINT_NAME}")
+        return True
+    except Exception:
+        logger.exception("V2 driver failed to open SAVEPOINT %s", _V2_SAVEPOINT_NAME)
+        return False
+
+
+def _rollback_savepoint(conn: Any) -> None:
+    if not _supports_savepoint(conn):
+        return
+    try:
+        conn.execute(f"ROLLBACK TO SAVEPOINT {_V2_SAVEPOINT_NAME}")
+    except Exception:
+        logger.exception("V2 driver failed to ROLLBACK TO SAVEPOINT %s", _V2_SAVEPOINT_NAME)
+    try:
+        conn.execute(f"RELEASE SAVEPOINT {_V2_SAVEPOINT_NAME}")
+    except Exception:
+        logger.exception("V2 driver failed to RELEASE SAVEPOINT %s after rollback", _V2_SAVEPOINT_NAME)
+
+
+def _release_savepoint(conn: Any) -> None:
+    if not _supports_savepoint(conn):
+        return
+    try:
+        conn.execute(f"RELEASE SAVEPOINT {_V2_SAVEPOINT_NAME}")
+    except Exception:
+        logger.exception("V2 driver failed to RELEASE SAVEPOINT %s after success", _V2_SAVEPOINT_NAME)
 
 
 def execute_v2_declarative(
@@ -71,6 +116,7 @@ def execute_v2_declarative(
 
     registry = build_legacy_graph_step_registry(conn, persist_findings=_persist)
 
+    savepoint_active = _open_savepoint(conn)
     try:
         final_state = run_compiled_pipeline(
             decision.plan,
@@ -79,6 +125,8 @@ def execute_v2_declarative(
             registry=registry,
         )
     except Exception as exc:
+        if savepoint_active:
+            _rollback_savepoint(conn)
         logger.exception(
             "V2 declarative pipeline failed for case_skill_run_id=%s skill_id=%s",
             case_skill_run_id,
@@ -87,6 +135,9 @@ def execute_v2_declarative(
         raise V2RunnerError(
             f"V2 declarative pipeline failed for case_skill_run {case_skill_run_id}: {exc}"
         ) from exc
+
+    if savepoint_active:
+        _release_savepoint(conn)
 
     final_state.setdefault("status", "success")
     final_state["execution_path"] = EXECUTION_PATH_V2_DECLARATIVE

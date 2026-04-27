@@ -1,15 +1,20 @@
-"""V1 hardcoded vs V2 declarative A/B comparison harness.
+"""V1/V2 A-B comparator wiring tests (NOT a real fixture parity test).
 
-Plan §2.1.4: same fixture, two paths. Compare:
-  - finding key:    rule_code + source + evidence_status + capability_type + finding_type
-  - evidence key:   anchor_owner_kind + source_kind + source_id + page_no + chart_section_id
-  - artifact kind / block count
+KNOWN GAP — Plan §2.1.4 acceptance is to run the SAME fixture through the V1
+hardcoded path and the V2 declarative path and compare. That requires a live
+PG/Qdrant/Redis stack plus a frozen review fixture; it is not done here.
 
-This test uses an in-memory fixture rather than driving the real LangGraph
-(which would need PG/Qdrant/Redis). It executes both paths over the same
-fixture state via stubbed step handlers, then runs the comparison harness
-that already lives in app.skills_runtime.ab_compare. Drift surfaces as
-explicit missing/extra finding sets, not a silent pass.
+What this file *does* cover:
+  1. The comparator at app.skills_runtime.ab_compare returns ``is_equivalent``
+     when synthesized V1 and V2 payloads carry the same finding key, evidence
+     key, artifact kind/block count, and evidence-status breakdown.
+  2. Drift in V2 (extra finding) surfaces explicitly, not silently.
+  3. The V2 driver, when given a stub registry, hands the persist callback a
+     state in the shape the comparator expects.
+
+True parity (steps 1-3 of plan §2.1.4 with real workers and a real review
+fixture) lives in scripts/run-case-platform-v15-acceptance.sh and remains a
+follow-up — see TODO at top of test_v2_ab_compare.test_v2_driver_drives_pipeline_end_to_end_tests.
 """
 
 from __future__ import annotations
@@ -133,9 +138,14 @@ class V1V2DriftReportingTests(unittest.TestCase):
         self.assertNotEqual(cmp.baseline_breakdown, cmp.candidate_breakdown)
 
 
-class V2DriverDrivesPipelineEndToEndTests(unittest.TestCase):
-    """Drive the V2 driver against a stub registry; verify findings flow into
-    persist_findings callback in the same shape ab_compare expects."""
+class V2DriverPersistsFindingsInComparatorShapeTests(unittest.TestCase):
+    """V2 driver hands ``persist_findings`` a state whose findings carry the
+    fields ab_compare uses (rule_code, source, evidence_status, capability_type).
+
+    NOT a parity test. A real V1-vs-V2 fixture run lives in
+    scripts/run-case-platform-v15-acceptance.sh and is the follow-up to this
+    branch. See module docstring for the gap.
+    """
 
     def test_v2_driver_persists_findings_in_stable_shape(self) -> None:
         from app.skills_runtime import v2_driver

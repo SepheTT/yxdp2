@@ -17,12 +17,42 @@ from typing import Any
 from app.core.database import execute, utc_now_iso
 
 
+_INSUFFICIENT_TYPES = {"insufficient_info", "insufficient"}
+
+
+def _enforce_evidence_invariant(item: dict[str, Any]) -> dict[str, Any]:
+    """Force the project invariant: a non-insufficient finding without evidence is blocked.
+
+    V1 enforces this upstream in the bind_evidence graph node before findings
+    reach _persist_findings. V2 pipelines may omit bind_evidence, so we apply
+    the same rule here as a defense-in-depth before INSERT. The unified UI
+    filter excludes ``evidence_status='blocked'`` (see load_review_findings),
+    so this prevents black-box conclusions from leaking into the run detail.
+
+    Returns a new dict; never mutates the caller's payload.
+    """
+    enforced = dict(item)
+    finding_type = str(enforced.get("finding_type") or "")
+    has_evidence = bool(enforced.get("evidence"))
+    is_observation = (
+        enforced.get("source") == "ai_observation"
+        or enforced.get("observation_unanchored")
+    )
+    if (
+        not has_evidence
+        and finding_type not in _INSUFFICIENT_TYPES
+        and not is_observation
+    ):
+        enforced["blocked"] = True
+    return enforced
+
+
 def _evidence_status_for_finding(item: dict[str, Any]) -> str:
     if item.get("blocked", False):
         return "blocked"
     if item.get("evidence"):
         return "anchored"
-    if item.get("finding_type") in {"insufficient_info", "insufficient"}:
+    if item.get("finding_type") in _INSUFFICIENT_TYPES:
         return "needs_evidence"
     if item.get("source") == "ai_observation" or item.get("observation_unanchored"):
         return "observation_unanchored"
@@ -72,9 +102,10 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
     )
 
     persisted = 0
-    for item in findings:
-        if not isinstance(item, dict):
+    for raw_item in findings:
+        if not isinstance(raw_item, dict):
             continue
+        item = _enforce_evidence_invariant(raw_item)
         raw_finding_id = item.get("finding_id") or str(uuid.uuid4())
         finding_id = f"{case_skill_run_id}::{raw_finding_id}"
         execute(
