@@ -218,6 +218,12 @@ def map_general_task_error(exc: ValueError) -> SkillRunRouteError:
         )
     if "not found" in msg.lower():
         return SkillRunRouteError(404, msg)
+    if msg == "skill_archived_must_restore_first":
+        return SkillRunRouteError(409, _error_detail("archived", "该技能已归档，请联系管理员"))
+    if msg == "skill_drift_repair_required":
+        return SkillRunRouteError(409, _error_detail("drift_repair_required", "该技能状态异常，请联系管理员修复后再使用"))
+    if msg == "skill_not_active_published":
+        return SkillRunRouteError(409, _error_detail("skill_not_active_published", "该技能当前不可运行"))
     if code == "DEEP_AGENT_DISABLED":
         return SkillRunRouteError(
             400,
@@ -527,7 +533,11 @@ def _raise_public_run_block(target: dict[str, Any]) -> None:
         raise SkillRunRouteError(400, _error_detail(reason, message))
     if reason == "medical_strict":
         raise SkillRunRouteError(422, _error_detail(reason, message))
-    if reason in ("install_required", "not_published", "no_published_version", "archived"):
+    if reason in ("archived", "drift_repair_required", "skill_not_active_published"):
+        raise SkillRunRouteError(409, _error_detail(reason, message))
+    if reason in ("install_required", "no_published_version"):
+        raise SkillRunRouteError(422, _error_detail(reason, message))
+    if reason == "not_published":
         raise SkillRunRouteError(422, _error_detail(reason, message))
     raise SkillRunRouteError(422, _error_detail(reason, message))
 

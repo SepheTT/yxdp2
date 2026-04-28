@@ -258,6 +258,8 @@ class TestMaintenanceGate(unittest.TestCase):
                 skill_id="skill-1",
                 version={"skill_version_id": "ver-1", "runtime_mode": "default"},
                 input_text="hello",
+                lifecycle_enforcement="allow_non_active",
+                run_purpose="eval",
                 user_id="user-1",
             )
 

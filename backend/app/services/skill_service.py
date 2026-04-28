@@ -26,10 +26,20 @@ from app.services.skill_config_service import (
 )
 from app.services.data_table_service import delete_skill_data_tables
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
+from app.services.skill_predicates import is_skill_drift
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
 logger = logging.getLogger(__name__)
+
+
+def _assert_can_transition_to_published(skill: dict | None) -> None:
+    if not skill:
+        raise ValueError("skill not found")
+    if (skill.get("status") or "") == "archived":
+        raise ValueError("skill_archived_must_restore_first")
+    if is_skill_drift(skill):
+        raise ValueError("skill_drift_repair_required")
 
 
 REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
@@ -804,6 +814,8 @@ def list_skills(
     is_department_head: bool = False,
     department: str | None = None,
     include_run_summary: bool = False,
+    active_published: bool = False,
+    lifecycle_state: Optional[str] = None,
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
     vis_sql, vis_params = visibility_where(
@@ -813,15 +825,24 @@ def list_skills(
     query = f"SELECT * FROM skills WHERE ({vis_sql})"
     params: list = list(vis_params)
 
+    lifecycle_state = str(lifecycle_state or "").strip() or None
+    if lifecycle_state and lifecycle_state != "drift":
+        raise ValueError("unsupported_lifecycle_state")
+
     if category:
         query += " AND skill_category = %s"
         params.append(category)
-    if status:
-        query += " AND status = %s"
-        params.append(status)
-    elif role != "admin":
-        # Non-admin users don't see archived skills by default
-        query += " AND status != 'archived'"
+    if lifecycle_state == "drift":
+        query += " AND status != 'archived' AND NULLIF(BTRIM(archived_at), '') IS NOT NULL"
+    else:
+        if status:
+            query += " AND status = %s"
+            params.append(status)
+        elif role != "admin":
+            # Non-admin users don't see archived or drift skills by default.
+            query += " AND status != 'archived'"
+        if role != "admin":
+            query += " AND NULLIF(BTRIM(archived_at), '') IS NULL"
     if keyword:
         # ILIKE: case-insensitive substring. Chinese is case-neutral so LIKE/ILIKE
         # are equivalent for 中文, but English names/codes/tags benefit.
@@ -839,7 +860,9 @@ def list_skills(
         kw_pat = f"%{keyword}%"
         params.extend([kw_pat, kw_pat, kw_pat, kw_pat, kw_pat, kw_pat])
     if analysis_only:
-        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published'"
+        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published' AND NULLIF(BTRIM(archived_at), '') IS NULL"
+    if active_published:
+        query += " AND status = 'published' AND NULLIF(BTRIM(archived_at), '') IS NULL"
 
     query += " ORDER BY updated_at DESC"
     rows = fetch_all(conn, query, tuple(params))
@@ -2237,9 +2260,10 @@ def publish_version(
     # General flexible skills skip sandbox requirement
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, execution_profile, visibility_scope, owner_user_id, updated_by, publish_restricted, applicable_review_type FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at, execution_profile, visibility_scope, owner_user_id, updated_by, publish_restricted, applicable_review_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
+    _assert_can_transition_to_published(skill_row)
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
 
     validate_nl_authored_publish(
@@ -2398,6 +2422,12 @@ def publish_version(
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:
+    skill_row = fetch_one(
+        conn,
+        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    _assert_can_transition_to_published(skill_row)
     row = fetch_one(
         conn,
         "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND version_label = %s",
@@ -2590,6 +2620,13 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
                 f"bundle version must have bundle_status='ready', "
                 f"got '{version.get('bundle_status')}'"
             )
+
+    skill_row = fetch_one(
+        conn,
+        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    _assert_can_transition_to_published(skill_row)
 
     now = utc_now_iso()
 

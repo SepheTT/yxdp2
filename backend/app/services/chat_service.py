@@ -22,6 +22,7 @@ def _default_skill_status_sql(session_alias: str = "cs") -> str:
             WHEN {session_alias}.default_skill_id IS NULL THEN NULL
             WHEN s.skill_id IS NULL
                  OR s.status != 'published'
+                 OR NULLIF(BTRIM(s.archived_at), '') IS NOT NULL
                  OR s.execution_profile != 'general_flexible' THEN 'unavailable'
             WHEN (
                 COALESCE(s.owner_user_id, s.updated_by, '') = {session_alias}.user_id

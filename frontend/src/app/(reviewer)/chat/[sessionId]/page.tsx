@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { RunProgressState } from "@/lib/run-progress";
+import { filterActivePublishedSkills } from "@/lib/skills";
 import { ChatView, type ChatViewHandle } from "@/components/chat/ChatView";
 import { RunHistoryDrawer } from "@/components/chat/RunHistoryDrawer";
 import { CHAT_SESSION_UPDATED_EVENT } from "@/components/chat/chat-session-events";
@@ -44,7 +45,7 @@ export default function ChatSessionPage() {
     Promise.all([
       getChatSession(sessionId),
       listChatModels(),
-      listSkills({ status: "published" }).catch(() => [] as SkillItem[]),
+      listSkills({ active_published: true }).catch(() => [] as SkillItem[]),
     ])
       .then(([data, modelList, skillList]) => {
         if (cancelled) return;
@@ -53,7 +54,7 @@ export default function ChatSessionPage() {
         setInitialRunProgressByToolCall(data.runProgressByToolCall ?? {});
         setModels(modelList);
         const seen = new Set<string>();
-        const uniqueSkills = skillList.filter((s) => {
+        const uniqueSkills = filterActivePublishedSkills(skillList).filter((s) => {
           if (seen.has(s.skill_name)) return false;
           seen.add(s.skill_name);
           return true;

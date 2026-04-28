@@ -271,7 +271,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
         with get_conn() as conn:
             caller_role = (context or {}).get("role", "viewer")
             rows = list_skills(
-                conn, status="published", keyword=keyword or None,
+                conn, active_published=True, keyword=keyword or None,
                 user_id=user_id, role=caller_role,
             )
 
@@ -299,6 +299,7 @@ def execute_list_skills(args: Dict[str, Any], *, context: Optional[Dict[str, Any
                     )
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
+                  AND NULLIF(BTRIM(s.archived_at), '') IS NULL
                   AND (
                         %s
                         OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -404,6 +405,7 @@ def _resolve_skill_by_id(
         WHERE s.skill_id = %s
           AND s.execution_profile = 'general_flexible'
           AND s.status = 'published'
+          AND NULLIF(BTRIM(s.archived_at), '') IS NULL
           AND (
                 %s
                 OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -446,6 +448,7 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 SELECT s.skill_id, s.skill_name FROM skills s
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
+                  AND NULLIF(BTRIM(s.archived_at), '') IS NULL
                   AND (
                     %s
                     OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -591,6 +594,8 @@ def execute_run_skill(args: Dict[str, Any], *, context: Optional[Dict[str, Any]]
                 safe_mode=safe_mode,
                 runtime_file_ids=attachment_file_ids,
                 run_id_override=run_id_override,
+                lifecycle_enforcement="active_published",
+                run_purpose="chat_tool",
                 options_override=options_override,
             )
         except ValueError as exc:
@@ -680,6 +685,7 @@ def execute_create_scheduled_task(args: Dict[str, Any], *, context: Optional[Dic
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
+                  AND NULLIF(BTRIM(s.archived_at), '') IS NULL
                   AND si.user_id IN ('system', %s) AND si.status = 'active'
                   AND s.skill_name ILIKE %s ESCAPE '\\\\'
                 ORDER BY

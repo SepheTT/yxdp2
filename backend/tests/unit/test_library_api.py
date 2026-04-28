@@ -111,6 +111,35 @@ class TestRouterImport(unittest.TestCase):
         self.assertTrue(hasattr(lib_mod, "router"))
 
 
+class TestSavedArtifactsRouteOrder(unittest.TestCase):
+    def test_saved_artifacts_route_beats_file_id_catchall(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.list_saved_artifacts", return_value={"items": []}) as mock_list, \
+                patch("app.api.v1.library.get_file_or_raise") as mock_get_file:
+            resp = client.get("/api/v1/library/files/saved-artifacts?run_id=run-1")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"success": True, "data": {"items": []}, "error": None})
+        mock_list.assert_called_once()
+        mock_get_file.assert_not_called()
+
+    def test_file_id_route_still_handles_normal_file_ids(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_file_or_raise", return_value={"file_id": "file-1"}) as mock_get_file, \
+                patch("app.api.v1.library._serialize_library_file_row", side_effect=lambda row: row), \
+                patch("app.api.v1.library.list_saved_artifacts") as mock_list:
+            resp = client.get("/api/v1/library/files/file-1")
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), {"success": True, "data": {"file_id": "file-1"}, "error": None})
+        mock_get_file.assert_called_once()
+        mock_list.assert_not_called()
+
+
 class TestFilePreviewEndpoints(unittest.TestCase):
     def test_download_file_inline_returns_file_response(self):
         import app.api.v1.library as lib_mod

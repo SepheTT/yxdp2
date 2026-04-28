@@ -467,6 +467,8 @@ def _run_with_skill(
                 runtime_file_ids=input_files or None,
                 model_override=eval_config.get("eval_model") or None,
                 temperature_override=eval_config.get("eval_temperature"),
+                lifecycle_enforcement="allow_non_active",
+                run_purpose="eval",
             )
             duration_ms = int((time.monotonic() - start_ts) * 1000)
             return {
@@ -514,6 +516,8 @@ def _run_baseline(
                     runtime_file_ids=input_files or None,
                     model_override=eval_config.get("eval_model") or None,
                     temperature_override=eval_config.get("eval_temperature"),
+                    lifecycle_enforcement="allow_non_active",
+                    run_purpose="eval",
                 )
                 duration_ms = int((time.monotonic() - start_ts) * 1000)
                 return {

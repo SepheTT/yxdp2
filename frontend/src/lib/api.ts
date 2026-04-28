@@ -406,6 +406,9 @@ export type SkillItem = {
   owner_user_id?: string | null;
   visibility_scope?: string | null;
   updated_by?: string | null;
+  archived_at?: string | null;
+  archived_by?: string | null;
+  archived_reason?: string | null;
   created_at: string;
   updated_at: string;
   current_version?: string | null;
@@ -1487,13 +1490,15 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
   return response.blob();
 }
 
-export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean }): Promise<SkillItem[]> {
+export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean; active_published?: boolean; lifecycle_state?: "drift" }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
       category: filters?.category,
       status: filters?.status,
       keyword: filters?.keyword,
       include_run_summary: filters?.include_run_summary ? "true" : undefined,
+      active_published: filters?.active_published ? "true" : undefined,
+      lifecycle_state: filters?.lifecycle_state,
     })
   );
 }

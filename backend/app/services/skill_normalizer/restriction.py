@@ -5,6 +5,7 @@ from typing import Optional
 
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.services.notify_service import notify_via_chat
+from app.services.skill_predicates import is_skill_drift
 
 from .alerting import AlertNotifier, is_non_accept_action
 
@@ -251,6 +252,13 @@ def lift_restriction(
 
 
 def _set_skill_status_from_versions(conn, *, skill_id: str) -> str:
+    skill = fetch_one(
+        conn,
+        "SELECT status, archived_at FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    if skill and (skill.get("status") == "archived" or is_skill_drift(skill)):
+        return str(skill.get("status") or "archived")
     published = fetch_one(
         conn,
         "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND is_published = 1 LIMIT 1",
