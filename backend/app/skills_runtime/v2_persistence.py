@@ -42,7 +42,7 @@ def _has_anchorable_evidence(item: dict[str, Any]) -> bool:
             or ev.get("chart_section_id")
             or ev.get("chart_document_id")
         )
-        page_or_quote = ev.get("page_no") or ev.get("quote_text") or ev.get("paragraph_id")
+        page_or_quote = ev.get("page_no") or ev.get("page_number") or ev.get("quote_text") or ev.get("paragraph_id")
         if anchor or page_or_quote:
             return True
     return False
@@ -96,6 +96,370 @@ def _finding_payload(item: dict[str, Any]) -> dict[str, Any]:
     payload = dict(item)
     payload.pop("evidence", None)
     return payload
+
+
+def _text(*values: Any) -> str | None:
+    for value in values:
+        text = str(value or "").strip()
+        if text:
+            return text
+    return None
+
+
+def _iter_trigger_dicts(item: dict[str, Any]):
+    trigger_conditions = item.get("trigger_conditions")
+    if isinstance(trigger_conditions, dict):
+        yield trigger_conditions
+    elif isinstance(trigger_conditions, list):
+        for trigger in trigger_conditions:
+            if isinstance(trigger, dict):
+                yield trigger
+
+
+def _rule_code_for_finding(item: dict[str, Any]) -> str:
+    for key in ("_checkpoint_id", "rule_code", "checkpoint_id", "rule_id"):
+        value = _text(item.get(key))
+        if value:
+            return value
+    payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+    for key in ("rule_code", "checkpoint_id", "rule_id", "_checkpoint_id"):
+        value = _text(payload.get(key))
+        if value:
+            return value
+    for trigger in _iter_trigger_dicts(item):
+        for key in ("checkpoint_id", "rule_code", "rule_id"):
+            value = _text(trigger.get(key))
+            if value:
+                return value
+    return _text(item.get("finding_id")) or "unknown"
+
+
+def _rule_name_for_finding(item: dict[str, Any]) -> str | None:
+    value = _text(item.get("rule_name"), item.get("checkpoint_title"))
+    if value:
+        return value
+    for trigger in _iter_trigger_dicts(item):
+        value = _text(trigger.get("title"), trigger.get("rule_name"))
+        if value:
+            return value
+    return _text(item.get("title"), item.get("finding_title"))
+
+
+def _valid_evidence_rows(item: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        ev
+        for ev in item.get("evidence") or []
+        if isinstance(ev, dict)
+        and is_valid_evidence_item(ev)
+        and (
+            ev.get("source_id")
+            or ev.get("source_chunk_id")
+            or ev.get("kb_chunk_id")
+            or ev.get("chart_section_id")
+            or ev.get("chart_document_id")
+            or ev.get("page_no")
+            or ev.get("page_number")
+            or ev.get("quote_text")
+            or ev.get("paragraph_id")
+        )
+    ]
+
+
+def _first_anchor(item: dict[str, Any], evidence_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    for evidence in evidence_rows:
+        if any(
+            evidence.get(key)
+            for key in ("source_file_id", "chart_document_id", "chart_section_id")
+        ):
+            return evidence
+    return {}
+
+
+def _qc_status_for_finding(item: dict[str, Any]) -> str:
+    status = str(item.get("status") or "").strip().lower()
+    if status in {"pass", "fail", "na", "blocked"}:
+        return status
+    finding_type = str(item.get("finding_type") or "").strip().lower()
+    if item.get("blocked", False) or _evidence_status_for_finding(item) == "blocked":
+        return "blocked"
+    if finding_type in _INSUFFICIENT_TYPES:
+        return "blocked"
+    if finding_type in {"ok", "pass", "normal", "no_issue", "reasonable"}:
+        return "pass"
+    if finding_type in {"na", "not_applicable", "not_applicable_info"}:
+        return "na"
+    return "fail"
+
+
+def _qc_type_for_finding(item: dict[str, Any]) -> str:
+    value = _text(item.get("qc_type"), item.get("rule_family"))
+    if value:
+        return value
+    rule_code = _rule_code_for_finding(item).lower()
+    if rule_code.startswith("er-") or "cross" in rule_code:
+        return "cross_document_qc"
+    if rule_code.startswith("wr-") or rule_code.startswith("fr-"):
+        return "form_qc"
+    return "content_qc"
+
+
+def _is_rule_gate_suppressed(item: dict[str, Any]) -> bool:
+    return item.get("_suppressed_by_rule_gate") is True or item.get("suppressed_by_rule_gate") is True
+
+
+def _cleanup_chart_qc_primary_projection(conn: Any, case_skill_run_id: str, run_id: str) -> None:
+    execute(
+        conn,
+        """
+        DELETE FROM qc_evidence
+        WHERE qc_finding_id IN (
+          SELECT qc_finding_id FROM qc_finding
+          WHERE qc_run_id = %s
+            AND COALESCE(finding_payload->>'_v2_projection_source', '') = 'generic_findings'
+        )
+        """,
+        (case_skill_run_id,),
+    )
+    execute(
+        conn,
+        """
+        DELETE FROM qc_finding_targets
+        WHERE qc_finding_id IN (
+          SELECT qc_finding_id FROM qc_finding
+          WHERE qc_run_id = %s
+            AND COALESCE(finding_payload->>'_v2_projection_source', '') = 'generic_findings'
+        )
+        """,
+        (case_skill_run_id,),
+    )
+    execute(
+        conn,
+        """
+        DELETE FROM qc_finding
+        WHERE qc_run_id = %s
+          AND COALESCE(finding_payload->>'_v2_projection_source', '') = 'generic_findings'
+        """,
+        (case_skill_run_id,),
+    )
+    execute(
+        conn,
+        "DELETE FROM qc_projection_manifest WHERE review_run_id = %s AND kind = 'primary'",
+        (run_id,),
+    )
+
+
+def _persist_chart_qc_primary_projection(
+    conn: Any,
+    state: dict[str, Any],
+    persisted_findings: list[tuple[dict[str, Any], str]],
+) -> None:
+    case_skill_run = state.get("current_case_skill_run") or {}
+    capability_type = str(
+        case_skill_run.get("capability_type")
+        or state.get("current_capability_type")
+        or ""
+    ).strip()
+    if capability_type != "chart_qc":
+        return
+    case_skill_run_id = str(
+        case_skill_run.get("case_skill_run_id")
+        or state.get("current_case_skill_run_id")
+        or ""
+    ).strip()
+    run_id = str(state.get("run_id") or "").strip()
+    if not case_skill_run_id or not run_id:
+        return
+
+    _cleanup_chart_qc_primary_projection(conn, case_skill_run_id, run_id)
+
+    now = utc_now_iso()
+    finding_ids: list[str] = []
+    evidence_ids: list[str] = []
+    for item, qc_finding_id in persisted_findings:
+        if _is_rule_gate_suppressed(item):
+            continue
+        evidence_rows = _valid_evidence_rows(item)
+        anchor = _first_anchor(item, evidence_rows)
+        chart_document_id = _text(
+            item.get("chart_document_id"),
+            item.get("_chart_document_id"),
+            anchor.get("chart_document_id"),
+        )
+        chart_section_id = _text(
+            item.get("chart_section_id"),
+            item.get("_chart_section_id"),
+            item.get("section_id"),
+            item.get("_section_id"),
+            anchor.get("chart_section_id"),
+        )
+        source_file_id = _text(
+            item.get("source_file_id"),
+            item.get("_source_file_id"),
+            anchor.get("source_file_id"),
+        )
+        subject_ref = _text(
+            item.get("subject_ref"),
+            chart_section_id,
+            chart_document_id,
+            source_file_id,
+            item.get("finding_id"),
+        )
+        payload = _finding_payload(item)
+        payload["_v2_projection_source"] = "generic_findings"
+        payload["_generic_finding_id"] = qc_finding_id
+        execute(
+            conn,
+            """
+            INSERT INTO qc_finding(
+              qc_finding_id, qc_run_id, review_run_id, qc_type,
+              rule_id, rule_code, rule_name, rule_summary,
+              subject_type, subject_ref, chart_document_id, chart_section_id,
+              source_file_id, bundle_fingerprint, severity, status,
+              verifier_status, suppressed_reason, finding_title, finding_detail,
+              recommended_action, confidence, pre_suppress_finding_type,
+              suppressed_original_reasoning_path, suppressed_original_conclusion,
+              suppressed_original_recommendation, suppressed_by_rule_gate,
+              finding_payload, created_at, updated_at
+            ) VALUES (
+              %s, %s, %s, %s,
+              %s, %s, %s, %s,
+              %s, %s, %s, %s,
+              %s, %s, %s, %s,
+              %s, %s, %s, %s,
+              %s, %s, %s,
+              %s, %s,
+              %s, %s,
+              %s::jsonb, %s, %s
+            )
+            """,
+            (
+                qc_finding_id,
+                case_skill_run_id,
+                run_id,
+                _qc_type_for_finding(item),
+                None,
+                _rule_code_for_finding(item),
+                _rule_name_for_finding(item),
+                item.get("rule_summary"),
+                _text(item.get("subject_type"), "document"),
+                subject_ref,
+                chart_document_id,
+                chart_section_id,
+                source_file_id,
+                item.get("bundle_fingerprint"),
+                _text(item.get("severity"), item.get("risk_level")),
+                _qc_status_for_finding(item),
+                _text(item.get("verifier_status"), "confirmed"),
+                item.get("suppressed_reason"),
+                _text(item.get("title"), item.get("finding_title"), item.get("summary"), item.get("conclusion")),
+                item.get("reasoning_path"),
+                item.get("recommendation"),
+                item.get("confidence_score"),
+                None,
+                None,
+                None,
+                None,
+                False,
+                json.dumps(payload, ensure_ascii=False, default=str),
+                now,
+                now,
+            ),
+        )
+        finding_ids.append(qc_finding_id)
+        for evidence_idx, evidence in enumerate(evidence_rows, start=1):
+            qc_evidence_id = f"{qc_finding_id}::qcev::{evidence_idx}"
+            evidence_ids.append(qc_evidence_id)
+            execute(
+                conn,
+                """
+                INSERT INTO qc_evidence(
+                  qc_evidence_id, qc_finding_id, source_file_id,
+                  chart_document_id, chart_section_id, source_kind,
+                  source_id, source_chunk_id, page_number, quote_text,
+                  evidence_payload, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                """,
+                (
+                    qc_evidence_id,
+                    qc_finding_id,
+                    _text(evidence.get("source_file_id"), source_file_id),
+                    _text(evidence.get("chart_document_id"), chart_document_id),
+                    _text(evidence.get("chart_section_id"), evidence.get("_chart_section_id"), chart_section_id),
+                    evidence.get("source_kind"),
+                    evidence.get("source_id"),
+                    evidence.get("source_chunk_id") or evidence.get("kb_chunk_id"),
+                    evidence.get("page_number") or evidence.get("page_no"),
+                    evidence.get("quote_text") or evidence.get("quote"),
+                    json.dumps(evidence, ensure_ascii=False, default=str),
+                    now,
+                ),
+            )
+        targets = item.get("qc_finding_targets") or item.get("targets") or []
+        if not isinstance(targets, list) or not targets:
+            targets = [
+                {
+                    "chart_document_id": chart_document_id,
+                    "chart_section_id": chart_section_id,
+                    "source_file_id": source_file_id,
+                    "target_role": "primary",
+                }
+            ]
+        for target_idx, target in enumerate(targets, start=1):
+            if not isinstance(target, dict):
+                continue
+            target_chart_document_id = _text(target.get("chart_document_id"), target.get("_chart_document_id"), chart_document_id)
+            target_chart_section_id = _text(
+                target.get("chart_section_id"),
+                target.get("_chart_section_id"),
+                target.get("section_id"),
+                target.get("_section_id"),
+                chart_section_id,
+            )
+            target_source_file_id = _text(target.get("source_file_id"), target.get("_source_file_id"), source_file_id)
+            if not any((target_chart_document_id, target_chart_section_id, target_source_file_id)):
+                continue
+            execute(
+                conn,
+                """
+                INSERT INTO qc_finding_targets(
+                  qc_finding_target_id, qc_finding_id, chart_document_id,
+                  chart_section_id, source_file_id, target_role,
+                  target_payload, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s)
+                """,
+                (
+                    f"{qc_finding_id}::target::{target_idx}",
+                    qc_finding_id,
+                    target_chart_document_id,
+                    target_chart_section_id,
+                    target_source_file_id,
+                    _text(target.get("target_role"), target.get("role"), "primary"),
+                    json.dumps(target, ensure_ascii=False, default=str),
+                    now,
+                ),
+            )
+
+    execute(
+        conn,
+        """
+        INSERT INTO qc_projection_manifest(
+          review_run_id, kind, last_qc_run_id,
+          projected_finding_ids, projected_evidence_ids
+        ) VALUES (%s, %s, %s, %s::jsonb, %s::jsonb)
+        ON CONFLICT (review_run_id, kind) DO UPDATE SET
+          last_qc_run_id = EXCLUDED.last_qc_run_id,
+          projected_finding_ids = EXCLUDED.projected_finding_ids,
+          projected_evidence_ids = EXCLUDED.projected_evidence_ids,
+          projected_at = now()
+        """,
+        (
+            run_id,
+            "primary",
+            case_skill_run_id,
+            json.dumps(finding_ids, ensure_ascii=False),
+            json.dumps(evidence_ids, ensure_ascii=False),
+        ),
+    )
 
 
 def _maybe_persist_rule_gate_qc_rows(
@@ -219,22 +583,7 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
         # Skip placeholder / invalid evidence dicts so we don't pollute
         # evidence_links with rows that have no usable anchor (which would
         # also throw off A/B evidence-key counts).
-        evidence_rows = [
-            ev
-            for ev in item.get("evidence") or []
-            if isinstance(ev, dict)
-            and is_valid_evidence_item(ev)
-            and (
-                ev.get("source_id")
-                or ev.get("source_chunk_id")
-                or ev.get("kb_chunk_id")
-                or ev.get("chart_section_id")
-                or ev.get("chart_document_id")
-                or ev.get("page_no")
-                or ev.get("quote_text")
-                or ev.get("paragraph_id")
-            )
-        ]
+        evidence_rows = _valid_evidence_rows(item)
         for evidence_idx, evidence in enumerate(evidence_rows, start=1):
             evidence_id = f"{finding_id}::{evidence_idx}"
             execute(
@@ -278,6 +627,7 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
     # paths so suppressed_by_rule_gate=TRUE rows still land in qc_finding /
     # qc_evidence / qc_finding_targets when CHART_QC_RULE_GATE_V2 is enabled.
     _maybe_persist_rule_gate_qc_rows(conn, state, persisted_rows)
+    _persist_chart_qc_primary_projection(conn, state, persisted_rows)
 
     # Mirror ReviewWorkflow._persist_findings: also flush the aggregated /
     # missing-facts buckets onto review_runs so the V2 detail view + audit

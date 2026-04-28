@@ -273,6 +273,94 @@ class PersistV2FindingsTests(unittest.TestCase):
         ]
         self.assertEqual(finding_inserts[0].args[2][0], "csr-1::raw-id")
 
+    def test_chart_qc_findings_project_to_qc_tables_and_primary_manifest(self) -> None:
+        from app.skills_runtime import v2_persistence
+
+        state = {
+            "run_id": "rr-chart",
+            "current_case_skill_run": {
+                "case_skill_run_id": "csr-chart",
+                "skill_id": "sk-chart",
+                "capability_type": "chart_qc",
+            },
+            "current_case_skill_run_id": "csr-chart",
+            "current_capability_type": "chart_qc",
+            "findings": [
+                {
+                    "finding_id": "f-chart",
+                    "finding_type": "issue",
+                    "rule_id": "CQ-1",
+                    "title": "病历记录不完整",
+                    "risk_level": "medium",
+                    "reasoning_path": "缺少关键记录",
+                    "recommendation": "补充记录",
+                    "confidence_score": 0.82,
+                    "evidence": [
+                        {
+                            "source_scope": "case",
+                            "source_kind": "chart_section",
+                            "source_id": "case-doc-1",
+                            "source_chunk_id": "chunk-1",
+                            "source_file_id": "sf-1",
+                            "chart_document_id": "cdoc-1",
+                            "chart_section_id": "csec-1",
+                            "page_no": 4,
+                            "quote_text": "病历原文",
+                        }
+                    ],
+                }
+            ],
+        }
+
+        with patch.object(v2_persistence, "execute") as mock_execute, \
+             patch.object(v2_persistence, "utc_now_iso", return_value="2026-04-27T00:00:00Z"), \
+             patch.object(v2_persistence, "_maybe_persist_rule_gate_qc_rows"):
+            v2_persistence.persist_v2_findings(object(), state)
+
+        sqls = [str(call.args[1]) for call in mock_execute.call_args_list]
+        self.assertTrue(any("DELETE FROM qc_projection_manifest" in sql for sql in sqls))
+        self.assertTrue(any("INSERT INTO qc_finding(" in sql for sql in sqls))
+        self.assertTrue(any("INSERT INTO qc_evidence(" in sql for sql in sqls))
+        self.assertTrue(any("INSERT INTO qc_finding_targets(" in sql for sql in sqls))
+        self.assertTrue(any("INSERT INTO qc_projection_manifest(" in sql for sql in sqls))
+
+        qc_finding_params = next(
+            call.args[2] for call in mock_execute.call_args_list
+            if "INSERT INTO qc_finding(" in str(call.args[1])
+        )
+        self.assertEqual(qc_finding_params[0], "csr-chart::f-chart")
+        self.assertEqual(qc_finding_params[1], "csr-chart")
+        self.assertEqual(qc_finding_params[2], "rr-chart")
+        self.assertEqual(qc_finding_params[5], "CQ-1")
+        self.assertEqual(qc_finding_params[10], "cdoc-1")
+        self.assertEqual(qc_finding_params[11], "csec-1")
+        self.assertEqual(qc_finding_params[12], "sf-1")
+        self.assertEqual(qc_finding_params[15], "fail")
+        self.assertFalse(qc_finding_params[26])
+        payload = json.loads(qc_finding_params[27])
+        self.assertEqual(payload["_v2_projection_source"], "generic_findings")
+        self.assertEqual(payload["_generic_finding_id"], "csr-chart::f-chart")
+
+        qc_evidence_params = next(
+            call.args[2] for call in mock_execute.call_args_list
+            if "INSERT INTO qc_evidence(" in str(call.args[1])
+        )
+        self.assertEqual(qc_evidence_params[0], "csr-chart::f-chart::qcev::1")
+        self.assertEqual(qc_evidence_params[2], "sf-1")
+        self.assertEqual(qc_evidence_params[3], "cdoc-1")
+        self.assertEqual(qc_evidence_params[4], "csec-1")
+        self.assertEqual(qc_evidence_params[8], 4)
+
+        manifest_params = next(
+            call.args[2] for call in mock_execute.call_args_list
+            if "INSERT INTO qc_projection_manifest(" in str(call.args[1])
+        )
+        self.assertEqual(manifest_params[0], "rr-chart")
+        self.assertEqual(manifest_params[1], "primary")
+        self.assertEqual(manifest_params[2], "csr-chart")
+        self.assertEqual(json.loads(manifest_params[3]), ["csr-chart::f-chart"])
+        self.assertEqual(json.loads(manifest_params[4]), ["csr-chart::f-chart::qcev::1"])
+
 
 class RuleGateDelegationTests(unittest.TestCase):
     """V1's rule_gate qc_finding side effects must still fire under V2 when

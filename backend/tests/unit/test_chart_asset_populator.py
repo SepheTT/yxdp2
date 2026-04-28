@@ -48,6 +48,10 @@ def _fake_fetch_one_factory(stores: dict[str, dict]):
                 {"source_file_id": params[0], "params": params},
             )
             return {"source_file_id": stores["source_file"][storage_file_id]["source_file_id"]}
+        if "INSERT INTO pdf_page" in normalized_sql:
+            key = (params[1], params[2])
+            stores.setdefault("pdf_page", {})[key] = {"pdf_page_id": params[0], "params": params}
+            return {"pdf_page_id": params[0]}
         if "INSERT INTO chart_document" in normalized_sql:
             key = (params[1], params[4], params[5], params[2])
             stores["chart_document"].setdefault(
@@ -80,7 +84,7 @@ class TestChartAssetPopulator(unittest.TestCase):
     def test_populator_is_idempotent_and_builds_context_maps(self) -> None:
         from app.services.chart_asset_populator import populate_chart_assets
 
-        stores = {"source_file": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
+        stores = {"source_file": {}, "pdf_page": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
         state = _state()
         with patch(
             "app.services.chart_asset_populator.fetch_one",
@@ -90,9 +94,15 @@ class TestChartAssetPopulator(unittest.TestCase):
             populate_chart_assets(object(), state)
 
         self.assertEqual(len(stores["source_file"]), 1)
+        self.assertEqual(len(stores["pdf_page"]), 1)
         self.assertEqual(len(stores["chart_document"]), 1)
         self.assertEqual(len(stores["chart_section"]), 1)
         self.assertEqual(len(stores["document_subtype_audit"]), 1)
+        pdf_page_params = next(iter(stores["pdf_page"].values()))["params"]
+        self.assertEqual(pdf_page_params[2], 1)
+        self.assertEqual(pdf_page_params[3], "血常规：WBC 18.5×10^9/L。")
+        self.assertIsNone(pdf_page_params[4])
+        self.assertEqual(pdf_page_params[5], "unknown")
 
         chart_document_id = next(iter(stores["chart_document"].values()))["chart_document_id"]
         chart_section_id = next(iter(stores["chart_section"].values()))["chart_section_id"]
@@ -114,7 +124,7 @@ class TestChartAssetPopulator(unittest.TestCase):
     def test_populator_does_not_pass_subtype_hint_to_classifier(self) -> None:
         from app.services.chart_asset_populator import populate_chart_assets
 
-        stores = {"source_file": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
+        stores = {"source_file": {}, "pdf_page": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
         state = _state()
         with patch(
             "app.services.chart_asset_populator.fetch_one",
@@ -132,6 +142,23 @@ class TestChartAssetPopulator(unittest.TestCase):
         classifier_input = mock_classifier.call_args.args[0]
         self.assertNotIn("subtype_hint", classifier_input)
         self.assertEqual(classifier_input["normalized_title"], "血常规报告")
+
+    def test_populator_stores_ocr_text_in_pdf_page_ocr_column(self) -> None:
+        from app.services.chart_asset_populator import populate_chart_assets
+
+        stores = {"source_file": {}, "pdf_page": {}, "chart_document": {}, "chart_section": {}, "document_subtype_audit": {}}
+        state = _state()
+        state["parsed_pages"][0]["source"] = "success_ocrmypdf"
+        with patch(
+            "app.services.chart_asset_populator.fetch_one",
+            side_effect=_fake_fetch_one_factory(stores),
+        ):
+            populate_chart_assets(object(), state)
+
+        pdf_page_params = next(iter(stores["pdf_page"].values()))["params"]
+        self.assertIsNone(pdf_page_params[3])
+        self.assertEqual(pdf_page_params[4], "血常规：WBC 18.5×10^9/L。")
+        self.assertEqual(pdf_page_params[5], "success_ocrmypdf")
 
     def test_node_noops_without_document_sections_bundle(self) -> None:
         from app.graph.nodes.populate_chart_assets import populate_chart_assets
