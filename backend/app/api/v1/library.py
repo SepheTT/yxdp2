@@ -70,6 +70,7 @@ from app.services.library_file_service import (
     list_library_files,
     patch_library_file,
     reprocess_file,
+    refresh_storage_status_for_rows,
     _serialize_library_file_row,
     soft_delete_file,
 )
@@ -513,10 +514,15 @@ def _resolve_library_file_response(
     try:
         file_path = require_local_path(row)
     except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        refresh_storage_status_for_rows(conn, [row])
+        conn.commit()
         logger.warning("Failed to resolve library file for download/preview", exc_info=exc)
         raise HTTPException(status_code=404, detail="FILE_MISSING")
     if not file_path.exists():
+        refresh_storage_status_for_rows(conn, [row])
+        conn.commit()
         raise HTTPException(status_code=404, detail="FILE_MISSING")
+    refresh_storage_status_for_rows(conn, [row])
 
     original_name = _display_name_for_file(row)
     content_type = _guess_library_content_type(original_name)
@@ -717,7 +723,8 @@ def get_file(
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
-    return ok(_serialize_library_file_row(row))
+    row = refresh_storage_status_for_rows(conn, [row])[0]
+    return ok(_serialize_library_file_row(row, include_probe=False))
 
 
 @router.get("/files/{file_id}/download")

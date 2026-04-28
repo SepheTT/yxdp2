@@ -326,8 +326,20 @@ class TestReconcileDbAgainstDisk(unittest.TestCase):
             mock_settings = MagicMock(storage_root=str(storage_root))
             conn, get_conn = self._mock_conn()
             rows_first_batch = [
-                {"file_id": "f-present", "storage_key": f"uploads/{present.name}", "stored_path": None},
-                {"file_id": "f-missing", "storage_key": "uploads/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.pdf", "stored_path": None},
+                {
+                    "file_id": "f-present",
+                    "storage_key": f"uploads/{present.name}",
+                    "stored_path": None,
+                    "storage_status": "available",
+                    "storage_missing_detected_at": None,
+                },
+                {
+                    "file_id": "f-missing",
+                    "storage_key": "uploads/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.pdf",
+                    "stored_path": None,
+                    "storage_status": "available",
+                    "storage_missing_detected_at": None,
+                },
             ]
             update_calls: list[tuple] = []
 
@@ -361,8 +373,20 @@ class TestReconcileDbAgainstDisk(unittest.TestCase):
             mock_settings = MagicMock(storage_root=str(storage_root))
             conn, get_conn = self._mock_conn()
             rows = [
-                {"file_id": "f1", "storage_key": "uploads/cccccccc-cccc-cccc-cccc-cccccccccccc.pdf", "stored_path": None},
-                {"file_id": "f2", "storage_key": "uploads/dddddddd-dddd-dddd-dddd-dddddddddddd.pdf", "stored_path": None},
+                {
+                    "file_id": "f1",
+                    "storage_key": "uploads/cccccccc-cccc-cccc-cccc-cccccccccccc.pdf",
+                    "stored_path": None,
+                    "storage_status": "available",
+                    "storage_missing_detected_at": None,
+                },
+                {
+                    "file_id": "f2",
+                    "storage_key": "uploads/dddddddd-dddd-dddd-dddd-dddddddddddd.pdf",
+                    "stored_path": None,
+                    "storage_status": "available",
+                    "storage_missing_detected_at": None,
+                },
             ]
             update_calls: list[tuple] = []
 
@@ -399,6 +423,8 @@ class TestReconcileDbAgainstDisk(unittest.TestCase):
                     "storage_key": None,
                     # Path from a different environment — anchor is /storage/
                     "stored_path": f"/some/other/env/storage/uploads/{present.name}",
+                    "storage_status": "available",
+                    "storage_missing_detected_at": None,
                 },
             ]
             update_calls: list[tuple] = []
@@ -416,6 +442,46 @@ class TestReconcileDbAgainstDisk(unittest.TestCase):
         self.assertEqual(stats["scanned"], 1)
         self.assertEqual(stats["flagged_missing"], 0)
         self.assertEqual(update_calls, [])
+
+    def test_restores_missing_status_when_file_reappears(self):
+        from app.services.upload_service import reconcile_db_against_disk
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            storage_root = Path(tmp_dir)
+            uploads_dir = storage_root / "uploads"
+            uploads_dir.mkdir()
+            present = uploads_dir / "ffffffff-ffff-ffff-ffff-ffffffffffff.pdf"
+            present.write_bytes(b"pdf")
+
+            mock_settings = MagicMock(storage_root=str(storage_root))
+            conn, get_conn = self._mock_conn()
+            rows = [
+                {
+                    "file_id": "f-restored",
+                    "storage_key": f"uploads/{present.name}",
+                    "stored_path": None,
+                    "storage_status": "missing",
+                    "storage_missing_detected_at": "2026-04-18T00:00:00+00:00",
+                },
+            ]
+            update_calls: list[tuple] = []
+
+            def fake_execute(c, sql, params):
+                update_calls.append((sql, params))
+
+            with patch("app.services.upload_service.get_settings", return_value=mock_settings), \
+                 patch("app.core.database.get_conn", get_conn), \
+                 patch("app.core.database.fetch_all", side_effect=[rows, []]), \
+                 patch("app.services.upload_service.execute", side_effect=fake_execute):
+                stats = reconcile_db_against_disk(batch_size=500)
+
+        self.assertEqual(stats["scanned"], 1)
+        self.assertEqual(stats["flagged_missing"], 0)
+        self.assertEqual(stats["restored_available"], 1)
+        self.assertEqual(len(update_calls), 1)
+        sql, params = update_calls[0]
+        self.assertIn("storage_status = 'available'", sql)
+        self.assertEqual(list(params[1]), ["f-restored"])
 
 
 class TestRegisterCopiedFile(unittest.TestCase):

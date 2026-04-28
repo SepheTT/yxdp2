@@ -25,6 +25,8 @@ from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import (
     STORAGE_BACKEND_LOCAL,
     STORAGE_STATUS_AVAILABLE,
+    STORAGE_STATUS_MISSING,
+    STORAGE_STATUS_UNKNOWN,
     StorageKeyError,
     build_file_storage_key,
     get_storage,
@@ -542,27 +544,32 @@ def build_upload_response(
 
 
 def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
-    """Scan DB-side file records and flag ones whose local file is missing.
+    """Scan DB-side file records and reconcile cached local storage status.
 
     Storage 1: the inverse of cleanup_stale_uploads. That cleanup walks the
     disk and deletes orphans that lost their DB row; this walks the DB and
-    marks records whose local file has been deleted off disk (by git clean,
-    manual rm, volume migration, etc.). The target record stays in DB with
-    its audit fields — we only flip ``storage_status`` from ``available`` to
-    ``missing`` so UI and run-time can detect the loss instead of showing a
-    phantom attachment.
+    refreshes records whose local file has appeared or disappeared (by git
+    clean, manual restore, volume migration, etc.). The target record stays
+    in DB with its audit fields; only ``storage_status`` and check timestamps
+    are updated.
 
     Scope (keep narrow to avoid surprises):
       - storage_backend='local' only (remote backends have their own liveness)
       - lifecycle_status='active' (ignore soft-deleted rows)
-      - storage_status='available' (don't re-check records already flagged)
 
     Non-fatal: any error during reconcile is logged and the function returns
     counters. Startup must not crash because of reconcile.
 
-    Returns {"scanned": N, "flagged_missing": M, "errors": K}.
+    Returns counters including scanned, flagged_missing, restored_available,
+    flagged_unknown, and errors.
     """
-    stats = {"scanned": 0, "flagged_missing": 0, "errors": 0}
+    stats = {
+        "scanned": 0,
+        "flagged_missing": 0,
+        "restored_available": 0,
+        "flagged_unknown": 0,
+        "errors": 0,
+    }
     from app.core.database import fetch_all, get_conn
     from app.core.config import normalize_stored_path
 
@@ -576,11 +583,10 @@ def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
                 rows = fetch_all(
                     conn,
                     """
-                    SELECT file_id, storage_key, stored_path
+                    SELECT file_id, storage_key, stored_path, storage_status, storage_missing_detected_at
                     FROM files
                     WHERE storage_backend = 'local'
                       AND lifecycle_status = 'active'
-                      AND storage_status = 'available'
                     ORDER BY created_at ASC
                     OFFSET %s LIMIT %s
                     """,
@@ -589,12 +595,16 @@ def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
                 if not rows:
                     break
                 now = utc_now_iso()
+                available_ids: list[str] = []
                 missing_ids: list[str] = []
+                unknown_ids: list[str] = []
                 for row in rows:
                     stats["scanned"] += 1
                     file_id = str(row.get("file_id") or "")
                     if not file_id:
                         continue
+                    current_status = str(row.get("storage_status") or "").strip().lower()
+                    current_missing_at = str(row.get("storage_missing_detected_at") or "").strip()
                     # Prefer storage_key (environment-independent relative path);
                     # fall back to stored_path rebased to current STORAGE_ROOT.
                     storage_key = str(row.get("storage_key") or "").strip()
@@ -606,13 +616,36 @@ def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
                         if raw_stored:
                             resolved_path = normalize_stored_path(raw_stored)
                     if not resolved_path:
+                        if current_status != STORAGE_STATUS_UNKNOWN:
+                            unknown_ids.append(file_id)
                         continue
                     try:
-                        if not Path(resolved_path).is_file():
-                            missing_ids.append(file_id)
+                        if Path(resolved_path).is_file():
+                            if current_status != STORAGE_STATUS_AVAILABLE or current_missing_at:
+                                available_ids.append(file_id)
+                        else:
+                            if current_status != STORAGE_STATUS_MISSING or not current_missing_at:
+                                missing_ids.append(file_id)
                     except OSError:
                         stats["errors"] += 1
                         continue
+                if available_ids:
+                    execute(
+                        conn,
+                        """
+                        UPDATE files
+                        SET storage_status = 'available',
+                            storage_missing_detected_at = NULL,
+                            storage_last_checked_at = %s
+                        WHERE file_id = ANY(%s)
+                          AND (
+                            storage_status <> 'available'
+                            OR storage_missing_detected_at IS NOT NULL
+                          )
+                        """,
+                        (now, available_ids),
+                    )
+                    stats["restored_available"] += len(available_ids)
                 if missing_ids:
                     execute(
                         conn,
@@ -622,7 +655,7 @@ def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
                             storage_missing_detected_at = %s,
                             storage_last_checked_at = %s
                         WHERE file_id = ANY(%s)
-                          AND storage_status = 'available'
+                          AND storage_status <> 'missing'
                         """,
                         (now, now, missing_ids),
                     )
@@ -632,6 +665,20 @@ def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
                         len(missing_ids),
                         ", ".join(missing_ids[:5]) + (f" (+{len(missing_ids) - 5} more)" if len(missing_ids) > 5 else ""),
                     )
+                if unknown_ids:
+                    execute(
+                        conn,
+                        """
+                        UPDATE files
+                        SET storage_status = 'unknown',
+                            storage_missing_detected_at = NULL,
+                            storage_last_checked_at = %s
+                        WHERE file_id = ANY(%s)
+                          AND storage_status <> 'unknown'
+                        """,
+                        (now, unknown_ids),
+                    )
+                    stats["flagged_unknown"] += len(unknown_ids)
                 offset += batch_size
                 if len(rows) < batch_size:
                     break
@@ -640,9 +687,11 @@ def reconcile_db_against_disk(batch_size: int = 500) -> dict[str, int]:
         logger.exception("reconcile_db_against_disk: unhandled error")
 
     logger.info(
-        "reconcile_db_against_disk done: scanned=%d flagged_missing=%d errors=%d",
+        "reconcile_db_against_disk done: scanned=%d flagged_missing=%d restored_available=%d flagged_unknown=%d errors=%d",
         stats["scanned"],
         stats["flagged_missing"],
+        stats["restored_available"],
+        stats["flagged_unknown"],
         stats["errors"],
     )
     return stats

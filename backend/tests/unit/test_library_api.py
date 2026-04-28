@@ -130,7 +130,8 @@ class TestSavedArtifactsRouteOrder(unittest.TestCase):
         client = TestClient(app, raise_server_exceptions=False)
 
         with patch("app.api.v1.library.get_file_or_raise", return_value={"file_id": "file-1"}) as mock_get_file, \
-                patch("app.api.v1.library._serialize_library_file_row", side_effect=lambda row: row), \
+                patch("app.api.v1.library.refresh_storage_status_for_rows", return_value=[{"file_id": "file-1"}]), \
+                patch("app.api.v1.library._serialize_library_file_row", side_effect=lambda row, **_kwargs: row), \
                 patch("app.api.v1.library.list_saved_artifacts") as mock_list:
             resp = client.get("/api/v1/library/files/file-1")
 
@@ -413,9 +414,10 @@ class TestListLibraryFiles(unittest.TestCase):
         sql = mock_one.call_args[0][1]
         self.assertIn("kd.index_status = %s", sql)
 
+    @patch(f"{_FILE_SVC}._probe_stored_file", return_value=(True, None))
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_result_shape(self, mock_one, mock_all):
+    def test_result_shape(self, mock_one, mock_all, _mock_probe):
         conn = _mock_conn()
         mock_one.return_value = {"total": 1}
         mock_all.return_value = [{
@@ -423,6 +425,8 @@ class TestListLibraryFiles(unittest.TestCase):
             "file_size_bytes": 1024, "visibility_scope": "user",
             "owner_user_id": "u1", "folder_id": None,
             "source_channel": "library_upload",
+            "storage_backend": "local", "storage_key": "uploads/f1.pdf",
+            "storage_status": "available",
             "lifecycle_status": "active", "created_at": "2026-01-01",
             "doc_id": "d1", "parse_status": "success",
             "index_status": "success", "is_searchable": True,
@@ -438,19 +442,22 @@ class TestListLibraryFiles(unittest.TestCase):
         self.assertIn("storage_backend", item)
         self.assertIn("storage_key", item)
         self.assertIn("storage_status", item)
-        self.assertIsNone(item["stored_file_exists"])
+        self.assertTrue(item["stored_file_exists"])
 
     @patch(f"{_FILE_SVC}._probe_stored_file")
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")
-    def test_result_shape_does_not_probe_disk_in_list_view(self, mock_one, mock_all, mock_probe):
+    def test_result_shape_probes_disk_in_list_view(self, mock_one, mock_all, mock_probe):
         conn = _mock_conn()
         mock_one.return_value = {"total": 1}
+        mock_probe.return_value = (True, None)
         mock_all.return_value = [{
             "file_id": "f1", "original_name": "test.pdf",
             "file_size_bytes": 1024, "visibility_scope": "user",
             "owner_user_id": "u1", "folder_id": None,
             "source_channel": "library_upload",
+            "storage_backend": "local", "storage_key": "uploads/f1.pdf",
+            "storage_status": "available",
             "lifecycle_status": "active", "created_at": "2026-01-01",
             "doc_id": "d1", "parse_status": "success",
             "index_status": "success", "is_searchable": True,
@@ -459,9 +466,64 @@ class TestListLibraryFiles(unittest.TestCase):
 
         result = list_library_files(conn, user_id="u1")
 
-        self.assertIsNone(result["items"][0]["stored_file_exists"])
+        self.assertTrue(result["items"][0]["stored_file_exists"])
         self.assertIsNone(result["items"][0]["stored_file_error"])
-        mock_probe.assert_not_called()
+        mock_probe.assert_called_once()
+
+    @patch(f"{_FILE_SVC}._probe_stored_file", return_value=(True, None))
+    @patch(f"{_FILE_SVC}.executemany")
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_list_view_heals_stale_missing_status(self, mock_one, mock_all, mock_executemany, _mock_probe):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 1}
+        mock_all.return_value = [{
+            "file_id": "f1", "original_name": "test.pdf",
+            "file_size_bytes": 1024, "visibility_scope": "user",
+            "owner_user_id": "u1", "folder_id": None,
+            "source_channel": "library_upload",
+            "storage_backend": "local", "storage_key": "uploads/f1.pdf",
+            "storage_status": "missing",
+            "storage_missing_detected_at": "2026-04-18T00:00:00+00:00",
+            "lifecycle_status": "active", "created_at": "2026-01-01",
+            "doc_id": "d1", "parse_status": "success",
+            "index_status": "success", "is_searchable": True,
+            "graph_status": None,
+        }]
+
+        result = list_library_files(conn, user_id="u1")
+
+        item = result["items"][0]
+        self.assertEqual(item["storage_status"], "available")
+        self.assertIsNone(item["storage_missing_detected_at"])
+        mock_executemany.assert_called_once()
+        self.assertIn("SET storage_status = %s", mock_executemany.call_args[0][1])
+
+    @patch(f"{_FILE_SVC}._probe_stored_file", return_value=(True, None))
+    @patch(f"{_FILE_SVC}.executemany", side_effect=RuntimeError("db busy"))
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_list_view_status_refresh_failure_does_not_break_listing(self, mock_one, mock_all, _mock_executemany, _mock_probe):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 1}
+        mock_all.return_value = [{
+            "file_id": "f1", "original_name": "test.pdf",
+            "file_size_bytes": 1024, "visibility_scope": "user",
+            "owner_user_id": "u1", "folder_id": None,
+            "source_channel": "library_upload",
+            "storage_backend": "local", "storage_key": "uploads/f1.pdf",
+            "storage_status": "missing",
+            "storage_missing_detected_at": "2026-04-18T00:00:00+00:00",
+            "lifecycle_status": "active", "created_at": "2026-01-01",
+            "doc_id": None, "parse_status": None,
+            "index_status": None, "is_searchable": False,
+            "graph_status": None,
+        }]
+
+        result = list_library_files(conn, user_id="u1")
+
+        self.assertEqual(result["items"][0]["storage_status"], "available")
+        self.assertTrue(result["items"][0]["stored_file_exists"])
 
     @patch(f"{_FILE_SVC}.fetch_all")
     @patch(f"{_FILE_SVC}.fetch_one")

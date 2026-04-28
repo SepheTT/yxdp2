@@ -83,11 +83,25 @@ export function getStorageStatusMeta(file: StorageLike): {
       detail: "这条记录的文件状态探测返回了未识别错误，建议先检查存储环境或重新扫描。",
     };
   }
-  if (file.stored_file_exists === false || file.storage_status === "missing") {
+  if (file.stored_file_exists === true) {
+    return {
+      tone: "available",
+      label: "源文件正常",
+      detail: "实时探测确认原始文件仍可读取。",
+    };
+  }
+  if (file.stored_file_exists === false) {
     return {
       tone: "missing",
       label: "源文件缺失",
       detail: "数据库记录仍在，但当前环境下找不到对应原始文件。",
+    };
+  }
+  if (file.storage_status === "missing") {
+    return {
+      tone: "missing",
+      label: "源文件缺失",
+      detail: "数据库记录仍在，但最近一次扫描找不到对应原始文件。",
     };
   }
   if (file.storage_status === "available") {
