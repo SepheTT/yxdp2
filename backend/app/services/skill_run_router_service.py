@@ -114,8 +114,6 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
     )
     if not row:
         return None
-    if row.get("runtime_adapter") is None and row.get("runtime_mode") is None:
-        return None
 
     runtime_mode = str(row.get("runtime_mode") or "default")
     try:
