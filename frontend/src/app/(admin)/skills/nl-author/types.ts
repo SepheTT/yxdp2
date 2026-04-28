@@ -7,7 +7,18 @@ export const NL_ALLOWED_REVIEW_TYPES = [
   "antibiotic_medication_review",
 ] as const;
 
+// NL authoring v1 only ships section_schema / facts_contract presets for
+// chart_qc_case_review. Other review_types are visible in the dropdown so the
+// UX shows what's coming, but selecting them produces a non-publishable
+// preview (backend pipeline.NL_AUTHORING_SUPPORTED_REVIEW_TYPES enforces this
+// — it skips persistence so dryrun isn't even available).
+export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
+  "chart_qc_case_review",
+] as const;
+
 export type NlAllowedReviewType = (typeof NL_ALLOWED_REVIEW_TYPES)[number];
+export type NlAuthoringSupportedReviewType =
+  (typeof NL_AUTHORING_SUPPORTED_REVIEW_TYPES)[number];
 
 export type SkillNormalizerSourceType =
   | "guideline_doc"

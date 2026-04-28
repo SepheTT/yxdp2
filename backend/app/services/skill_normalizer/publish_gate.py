@@ -74,9 +74,16 @@ def _validate_nl_publish_context(
     if authoring_source != _NL_AUTHORING_SOURCE:
         return
 
+    # Lazy import: pipeline.py imports publish_gate at module load, importing
+    # NL_AUTHORING_SUPPORTED_REVIEW_TYPES at the top of this file would create
+    # a circular import.
+    from .pipeline import NL_AUTHORING_SUPPORTED_REVIEW_TYPES
+
     review_type = str(skill.get("applicable_review_type") or "").strip()
     if review_type not in ALLOWED_REVIEW_TYPES:
         raise ValueError("applicable_review_type_not_allowed")
+    if review_type not in NL_AUTHORING_SUPPORTED_REVIEW_TYPES:
+        raise ValueError("applicable_review_type_not_supported_by_nl_authoring")
 
     if str(version.get("runtime_adapter") or "") != "clinical_case":
         raise ValueError("canonical_contract_violation: runtime_adapter must be clinical_case")

@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, BookOpenCheck, FlaskConical, Sparkles, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   ApiRequestError,
   getReviewDetail,
   type KbDocument,
+  type RunStatus,
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -43,6 +44,18 @@ const DEFAULT_SOURCE: SkillNormalizerSourceSpec = {
   type: "guideline_doc",
   doc_ids: [],
 };
+
+const TERMINAL_DRYRUN_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>([
+  "success",
+  "failed",
+  "blocked",
+  "partial_failed",
+  "cancelled",
+]);
+
+const DRYRUN_POLL_INTERVAL_MS = 2000;
+const DRYRUN_POLL_TIMEOUT_MS = 10 * 60 * 1000; // hard cap so a stuck queued row eventually surfaces in the UI
+const DRYRUN_POLL_TRANSIENT_MAX_ATTEMPTS = 5; // after this many consecutive transient errors we give up
 
 function readApiErrorCode(error: unknown): string | null {
   if (!(error instanceof ApiRequestError)) {
@@ -111,6 +124,15 @@ export default function NLAuthoringPage() {
   const [showApprovalTokenInput, setShowApprovalTokenInput] = useState(false);
   const [approvalTokenId, setApprovalTokenId] = useState("");
 
+  const pollAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     async function loadFixtures() {
@@ -142,6 +164,8 @@ export default function NLAuthoringPage() {
   }, []);
 
   function resetDownstreamState() {
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
     setDryrunError(null);
     setDryrunResult(null);
     setDryrunDetail(null);
@@ -213,6 +237,10 @@ export default function NLAuthoringPage() {
     if (!previewResponse?.draft_id || !selectedFixtureId) {
       return;
     }
+    pollAbortRef.current?.abort();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+
     setDryrunLoading(true);
     setDryrunError(null);
     setDryrunResult(null);
@@ -225,20 +253,92 @@ export default function NLAuthoringPage() {
         fixture_id: selectedFixtureId,
         stream: false,
       });
-      setDryrunResult(result);
-      try {
-        const detail = await getReviewDetail(result.run_id);
-        setDryrunDetail(detail);
-      } catch {
-        setDryrunDetail(null);
+      if (controller.signal.aborted) {
+        return;
       }
-      toast.success("Dry-run 已完成");
+      setDryrunResult(result);
+      toast.info("Dry-run 已入队，正在等待执行...");
+
+      let terminalDetail: Awaited<ReturnType<typeof getReviewDetail>> | null = null;
+      let pollFailureMessage: string | null = null;
+      let consecutiveTransientErrors = 0;
+      const pollDeadline = Date.now() + DRYRUN_POLL_TIMEOUT_MS;
+      while (!controller.signal.aborted) {
+        if (Date.now() > pollDeadline) {
+          pollFailureMessage = "试跑等待超时（>10 分钟），请到运行详情页排查 worker。";
+          break;
+        }
+        try {
+          const detail = await getReviewDetail(result.run_id);
+          if (controller.signal.aborted) {
+            return;
+          }
+          setDryrunDetail(detail);
+          consecutiveTransientErrors = 0;
+          if (TERMINAL_DRYRUN_STATUSES.has(detail.status)) {
+            terminalDetail = detail;
+            break;
+          }
+        } catch (error) {
+          // 4xx (other than 408/429) is permanent — auth/route mismatch won't
+          // recover by retrying. Surface immediately so the user isn't watching
+          // a forever-spinning UI.
+          if (error instanceof ApiRequestError) {
+            const status = error.status;
+            const transient = status === 408 || status === 429 || status >= 500;
+            if (!transient) {
+              pollFailureMessage = error.detail || error.message || `试跑状态查询失败 (HTTP ${status})`;
+              break;
+            }
+          }
+          consecutiveTransientErrors += 1;
+          if (consecutiveTransientErrors >= DRYRUN_POLL_TRANSIENT_MAX_ATTEMPTS) {
+            pollFailureMessage = error instanceof Error
+              ? `试跑状态查询连续失败：${error.message}`
+              : "试跑状态查询连续失败";
+            break;
+          }
+        }
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, DRYRUN_POLL_INTERVAL_MS);
+          controller.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+      }
+
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (pollFailureMessage) {
+        setDryrunError(pollFailureMessage);
+        toast.error(pollFailureMessage);
+      } else if (terminalDetail) {
+        if (terminalDetail.status === "success") {
+          toast.success("Dry-run 已完成");
+        } else {
+          toast.error(`Dry-run 终止：${terminalDetail.status}`);
+        }
+      }
     } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
       const message = error instanceof Error ? error.message : "Dry-run 失败";
       setDryrunError(message);
       toast.error(message);
     } finally {
-      setDryrunLoading(false);
+      if (!controller.signal.aborted) {
+        setDryrunLoading(false);
+      }
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
     }
   }
 
@@ -316,6 +416,19 @@ export default function NLAuthoringPage() {
     source.type === "clinical_experience" || source.doc_ids.length > 0
   );
 
+  // Backend skips draft persistence when applicable_review_type isn't on
+  // NL_AUTHORING_SUPPORTED_REVIEW_TYPES (currently only chart_qc_case_review),
+  // so previewResponse.draft_id stays null even though preview itself rendered.
+  // Without this gate, clicking "开始试跑" would early-return inside
+  // handleRunDryrun with no toast — looks like the page hung.
+  const dryrunDisabledReason: string | null = !previewResponse
+    ? "请先生成 preview"
+    : !previewResponse.draft_id
+      ? "当前 review 类型暂不支持 NL dryrun，请改回 chart_qc_case_review 后重新生成 preview"
+      : reviewTypeDirty
+        ? "review 类型已改动，需先重新生成 preview"
+        : null;
+
   const publishDisabledReason = describePublishBlock(
     previewResponse,
     reviewTypeDirty,
@@ -373,7 +486,7 @@ export default function NLAuthoringPage() {
                   <FlaskConical className="h-3.5 w-3.5 text-primary" />
                   Dry-run
                 </div>
-                <div className="text-sm font-medium text-foreground">{approvedAt ? "已 approve" : dryrunResult ? dryrunResult.status : "未执行"}</div>
+                <div className="text-sm font-medium text-foreground">{approvedAt ? "已 approve" : (dryrunDetail?.status ?? dryrunResult?.status ?? "未执行")}</div>
               </div>
               <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
@@ -526,6 +639,7 @@ export default function NLAuthoringPage() {
                     showApprovalTokenInput={showApprovalTokenInput}
                     isClinicalExperience={source.type === "clinical_experience"}
                     skillId={previewResponse.skill_id}
+                    dryrunDisabledReason={dryrunDisabledReason}
                   />
                 </PageSectionCard>
               </>

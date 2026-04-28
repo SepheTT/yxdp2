@@ -70,7 +70,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             INSERT INTO review_runs(run_id, case_id, review_types_json, status, created_at, run_purpose)
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (run_id, case_id, f'["{review_type}"]', "completed", now, "authoring_dryrun"),
+            (run_id, case_id, f'["{review_type}"]', "success", now, "authoring_dryrun"),
         )
         execute(
             conn,
@@ -198,6 +198,91 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 (result.draft_id,),
             )
             self.assertEqual(version["is_published"], 0)
+            conn.rollback()
+
+    def test_preview_skips_persistence_for_unsupported_review_type(self) -> None:
+        # NL authoring v1 only ships section_schema / facts_contract presets
+        # for chart_qc_case_review. preview_draft must therefore refuse to
+        # create a skill / draft row for medication_* hints — otherwise
+        # dryrun_service would dispatch a V2 plan against an empty section
+        # schema and come back as 'success'/'insufficient_info' on a fallback
+        # finding.
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn, title="围手术期抗菌药指南")
+            result = preview_draft(
+                conn,
+                nl_description="病历质控：检查围手术期抗菌药使用是否规范",
+                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                applicable_review_type_hint="medication_analysis_case_review",
+                updated_by="author-1",
+                owner_user_id="author-1",
+                user_id="author-1",
+                is_admin=True,
+                llm_intent_invoke=self._fake_intent("病历质控：检查围手术期抗菌药使用是否规范"),
+                llm_ir_invoke=self._fake_ir("病历质控：检查围手术期抗菌药使用是否规范"),
+            )
+
+            self.assertIsNone(result.draft_id)
+            self.assertIsNone(result.skill_id)
+            self.assertFalse(result.publishable)
+            warning_codes = {item.get("code") for item in result.warnings}
+            self.assertIn("applicable_review_type_not_supported_by_nl_authoring", warning_codes)
+            conn.rollback()
+
+    def test_publish_draft_refuses_non_nl_authored_draft(self) -> None:
+        """Regression: /skill-normalize/publish previously stamped
+        authoring_source='nl_clinical_method_authoring_v1' onto whatever draft
+        you handed it, then ran NL publish validation. That let any caller
+        provenance-convert a manual / imported draft after the fact. The
+        endpoint must now reject drafts whose authoring_source isn't already
+        the NL authoring source."""
+        with get_conn() as conn:
+            skill_id = str(uuid.uuid4())
+            draft_id = str(uuid.uuid4())
+            now = utc_now_iso()
+            execute(
+                conn,
+                """
+                INSERT INTO skills(
+                  skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+                  status, owner_user_id, updated_by, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    skill_id, "manual import", f"manual_{uuid.uuid4().hex[:8]}",
+                    "record", "chart_qc_case_review", "draft", "author-1", "author-1", now, now,
+                ),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO skill_versions(
+                  skill_version_id, skill_id, version_label, source_type, authoring_source,
+                  is_published, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                # authoring_source='manual' → must NOT be reclassified by publish
+                (draft_id, skill_id, "v0.1", "guideline_doc", "manual", 0, now),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                publish_draft(
+                    conn,
+                    draft_id=draft_id,
+                    method_version="1.0.0",
+                    release_note="release",
+                    current_user_id="author-1",
+                    is_admin=True,
+                )
+            self.assertIn("draft_not_nl_authored", str(ctx.exception))
+
+            # Verify authoring_source was NOT touched
+            row = fetch_one(
+                conn,
+                "SELECT authoring_source FROM skill_versions WHERE skill_version_id = %s",
+                (draft_id,),
+            )
+            self.assertEqual(row["authoring_source"], "manual")
             conn.rollback()
 
     def test_direct_publish_version_still_blocks_clinical_experience(self) -> None:

@@ -95,6 +95,7 @@ class TestNLAuthoringEvidenceLinkMonitor(unittest.TestCase):
                 (case_dryrun_id, "dryrun-case", "P002", future_day),
             )
 
+            qc_run_ids: dict[str, str] = {}
             for run_id, case_id, purpose in (
                 (run_prod_1, case_prod_id, "production_review"),
                 (run_prod_2, case_prod_id, "production_review"),
@@ -121,42 +122,70 @@ class TestNLAuthoringEvidenceLinkMonitor(unittest.TestCase):
                         purpose,
                     ),
                 )
+                qc_run_id = str(uuid.uuid4())
+                qc_run_ids[run_id] = qc_run_id
+                execute(
+                    conn,
+                    """
+                    INSERT INTO qc_run(
+                      qc_run_id, review_run_id, run_type, skill_id, capability_type,
+                      status, sequence_no, attempt_no, is_active, execution_path
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (qc_run_id, run_id, "full", skill_id, "chart_qc",
+                     "succeeded", 0, 1, True, "v1"),
+                )
 
             execute(
                 conn,
                 """
                 INSERT INTO findings(
-                  finding_id, run_id, finding_type, risk_level, trigger_conditions_json, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s)
+                  finding_id, run_id, case_skill_run_id, capability_type,
+                  finding_type, risk_level, trigger_conditions_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (finding_prod_with_evidence, run_prod_1, "issue", "high", "[]", future_day),
+                (finding_prod_with_evidence, run_prod_1, qc_run_ids[run_prod_1], "chart_qc",
+                 "issue", "high", "[]", future_day),
             )
             execute(
                 conn,
                 """
                 INSERT INTO findings(
-                  finding_id, run_id, finding_type, risk_level, trigger_conditions_json, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s)
+                  finding_id, run_id, case_skill_run_id, capability_type,
+                  finding_type, risk_level, trigger_conditions_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (finding_prod_without_evidence, run_prod_2, "issue", "medium", "[]", future_day_late),
+                (finding_prod_without_evidence, run_prod_2, qc_run_ids[run_prod_2], "chart_qc",
+                 "issue", "medium", "[]", future_day_late),
             )
             execute(
                 conn,
                 """
                 INSERT INTO findings(
-                  finding_id, run_id, finding_type, risk_level, trigger_conditions_json, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s)
+                  finding_id, run_id, case_skill_run_id, capability_type,
+                  finding_type, risk_level, trigger_conditions_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (finding_dryrun, run_dryrun, "issue", "low", "[]", future_day_late),
+                (finding_dryrun, run_dryrun, qc_run_ids[run_dryrun], "chart_qc",
+                 "issue", "low", "[]", future_day_late),
             )
             execute(
                 conn,
                 """
                 INSERT INTO evidence_links(
-                  evidence_id, finding_id, doc_title, quote_text, created_at
-                ) VALUES (%s, %s, %s, %s, %s)
+                  evidence_id, finding_id, doc_title, quote_text,
+                  anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (evidence_id, finding_prod_with_evidence, "指南", "证据文本", future_day),
+                (
+                    evidence_id,
+                    finding_prod_with_evidence,
+                    "指南",
+                    "证据文本",
+                    "finding",
+                    finding_prod_with_evidence,
+                    future_day,
+                ),
             )
 
             row = fetch_one(

@@ -78,6 +78,14 @@ def _raise_normalizer_error(exc: Exception) -> None:
         "dryrun_run_not_completed",
         "dryrun_run_purpose_invalid",
         "dryrun_run_mismatch",
+        "dryrun_run_version_mismatch",
+        "dryrun_run_outcome_not_approvable",
+        "dryrun_run_qc_row_missing",
+        "dryrun_run_not_v2_declarative",
+        "dryrun_run_qc_not_succeeded",
+        "dryrun_run_fallback_only",
+        "applicable_review_type_not_supported_by_nl_authoring",
+        "draft_not_nl_authored",
     }:
         raise HTTPException(status_code=409, detail=msg) from exc
     if msg == "fixture_content_not_populated":

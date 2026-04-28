@@ -42,6 +42,10 @@ type DryRunPanelProps = {
   showApprovalTokenInput: boolean;
   isClinicalExperience: boolean;
   skillId: string | null;
+  // Page-level reason why the Dry-run button must stay disabled (e.g. no
+  // persisted draft because the review_type isn't supported by NL authoring
+  // v1). null when dry-run is allowed.
+  dryrunDisabledReason: string | null;
 };
 
 function formatTime(value: string | null): string {
@@ -130,6 +134,7 @@ export default function DryRunPanel({
   showApprovalTokenInput,
   isClinicalExperience,
   skillId,
+  dryrunDisabledReason,
 }: DryRunPanelProps) {
   const readyFixtures = fixtures.filter((item) => item.status === "ready");
 
@@ -214,12 +219,15 @@ export default function DryRunPanel({
         <Button
           type="button"
           onClick={onRunDryrun}
-          disabled={dryrunRunning || !selectedFixtureId}
+          disabled={dryrunRunning || !selectedFixtureId || Boolean(dryrunDisabledReason)}
         >
           {dryrunRunning ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
           开始试跑
         </Button>
         {selectedFixtureId ? <Badge variant="info">fixture: {selectedFixtureId}</Badge> : null}
+        {dryrunDisabledReason ? (
+          <span className="text-sm text-muted-foreground">{dryrunDisabledReason}</span>
+        ) : null}
       </div>
 
       {dryrunError ? (
@@ -231,25 +239,60 @@ export default function DryRunPanel({
       ) : null}
 
       {dryrunResult ? (
-        <div className="space-y-3 rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="info">状态：{dryrunResult.status}</Badge>
-            <Badge variant="outline">{dryrunResult.findings_count} 条结果</Badge>
-            <Badge variant="outline">{dryrunResult.run_purpose}</Badge>
-          </div>
+        (() => {
+          const effectiveStatus = dryrunDetail?.status ?? dryrunResult.status;
+          const dryrunReady = dryrunDetail?.status === "success";
+          const dryrunTerminal = Boolean(
+            dryrunDetail
+            && (dryrunDetail.status === "success"
+              || dryrunDetail.status === "failed"
+              || dryrunDetail.status === "blocked"
+              || dryrunDetail.status === "partial_failed"
+              || dryrunDetail.status === "cancelled"),
+          );
+          const statusBadgeVariant = dryrunReady
+            ? "success"
+            : dryrunTerminal
+              ? "warning"
+              : "info";
+          return (
+            <div className="space-y-3 rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant={statusBadgeVariant}>状态：{effectiveStatus}</Badge>
+                <Badge variant="outline">{dryrunResult.findings_count} 条结果</Badge>
+                <Badge variant="outline">{dryrunResult.run_purpose}</Badge>
+              </div>
 
-          <FindingsPreview detail={dryrunDetail} />
+              {!dryrunTerminal ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>试跑执行中，请稍候...</span>
+                </div>
+              ) : null}
 
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={onApprove} disabled={approving || !dryrunResult.run_id || Boolean(approvedAt)}>
-              {approving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="mr-1 h-3.5 w-3.5" />}
-              Approve 试跑
-            </Button>
-            <Button type="button" variant="outline" onClick={onReject}>
-              返回修订
-            </Button>
-          </div>
-        </div>
+              <FindingsPreview detail={dryrunDetail} />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  onClick={onApprove}
+                  disabled={approving || !dryrunResult.run_id || Boolean(approvedAt) || !dryrunReady}
+                >
+                  {approving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="mr-1 h-3.5 w-3.5" />}
+                  Approve 试跑
+                </Button>
+                <Button type="button" variant="outline" onClick={onReject}>
+                  返回修订
+                </Button>
+                {!dryrunReady && !approvedAt ? (
+                  <span className="text-sm text-muted-foreground">
+                    {dryrunTerminal ? "试跑未成功，无法 approve" : "试跑成功后才能 approve"}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          );
+        })()
       ) : null}
 
       <div className="rounded-2xl border border-border bg-white p-5">

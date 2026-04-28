@@ -117,7 +117,7 @@ class TestAlertResolveToRollback(unittest.TestCase):
             INSERT INTO review_runs(run_id, case_id, review_types_json, status, created_at, run_purpose)
             VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (run_id, case_id, f'["{review_type}"]', "completed", now, "authoring_dryrun"),
+            (run_id, case_id, f'["{review_type}"]', "success", now, "authoring_dryrun"),
         )
         execute(
             conn,
@@ -194,6 +194,62 @@ class TestAlertResolveToRollback(unittest.TestCase):
             self.assertEqual(current_row["is_published"], 0)
             self.assertEqual(previous_row["is_published"], 1)
             self.assertEqual(result["switched_to_version_id"], previous_version_id)
+            conn.rollback()
+
+    def test_rollback_never_publishes_newer_unapproved_draft(self) -> None:
+        """Regression: rollback_to_prev previously selected the newest sibling
+        version by created_at, regardless of whether it was older or had ever
+        been published. With current=v2 (published) plus a newer draft v3,
+        resolving the v2 alert would publish v3 — promoting an unapproved
+        draft. Pick must be bounded by created_at < current.created_at and
+        prefer previously-published versions."""
+        with get_conn() as conn:
+            skill_id, previous_version_id, current_version_id = self._insert_version_pair(conn)
+            # Mark v1 as previously published — most realistic prod state
+            execute(
+                conn,
+                "UPDATE skill_versions SET method_version = %s WHERE skill_version_id = %s",
+                ("1.0.0", previous_version_id),
+            )
+            newer_draft_version_id = str(uuid.uuid4())
+            execute(
+                conn,
+                """
+                INSERT INTO skill_versions(
+                  skill_version_id, skill_id, version_label, is_published, created_at
+                ) VALUES (%s, %s, %s, %s, %s)
+                """,
+                # v3 is newer than v2 and never approved/published
+                (newer_draft_version_id, skill_id, "v3", 0, "2026-04-19T00:00:00+00:00"),
+            )
+
+            alert = check_and_alert(
+                conn,
+                metric_name="empty_evidence_ratio",
+                value=0.6,
+                threshold=0.3,
+                version_id=current_version_id,
+                notifier=lambda user_id, task_name, payload: None,
+            )
+            result = resolve_alert(
+                conn,
+                alert_id=alert["alert_id"],
+                action="rollback_to_prev",
+                note="manual rollback",
+                resolved_by="reviewer-1",
+                notifier=lambda user_id, task_name, payload: None,
+            )
+
+            self.assertEqual(result["switched_to_version_id"], previous_version_id)
+            newer_row = fetch_one(
+                conn,
+                "SELECT is_published FROM skill_versions WHERE skill_version_id = %s",
+                (newer_draft_version_id,),
+            )
+            self.assertEqual(
+                newer_row["is_published"], 0,
+                "rollback must never publish a newer / unapproved draft",
+            )
             conn.rollback()
 
     def test_restricted_publish_requires_and_consumes_token(self) -> None:

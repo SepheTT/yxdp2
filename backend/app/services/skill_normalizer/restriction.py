@@ -309,11 +309,36 @@ def resolve_alert(
     switched_to_version_id: Optional[str] = None
     next_status: Optional[str] = None
     if action == "rollback_to_prev":
+        # Lock the current version row and read its created_at so we can pick
+        # a strictly older candidate. Without this, the next query picks the
+        # newest sibling by created_at — which may be a *future* unpublished
+        # draft v3, causing the rollback to publish an unapproved newer
+        # version. Bound rollback to versions with created_at < current.
+        current_version_row = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id, created_at
+            FROM skill_versions
+            WHERE skill_version_id = %s
+            FOR UPDATE
+            """,
+            (current_version_id,),
+        )
+        if not current_version_row:
+            raise ValueError("alert_target_version_not_found")
+        current_created_at = current_version_row.get("created_at")
+
         execute(
             conn,
             "UPDATE skill_versions SET is_published = 0 WHERE skill_version_id = %s",
             (current_version_id,),
         )
+        # Prefer a version that was actually published before (method_version
+        # is set on publish_version, so a non-null method_version is the
+        # strongest signal that this lineage was production-vetted at some
+        # point). Fall back to the newest strictly-older sibling only if no
+        # previously-published version exists. Either way the candidate must
+        # have created_at < current — never roll forward to a newer draft.
         previous = fetch_one(
             conn,
             """
@@ -321,11 +346,27 @@ def resolve_alert(
             FROM skill_versions
             WHERE skill_id = %s
               AND skill_version_id <> %s
+              AND created_at < %s
+              AND method_version IS NOT NULL
             ORDER BY created_at DESC, skill_version_id DESC
             LIMIT 1
             """,
-            (skill_id, current_version_id),
+            (skill_id, current_version_id, current_created_at),
         )
+        if not previous:
+            previous = fetch_one(
+                conn,
+                """
+                SELECT skill_version_id
+                FROM skill_versions
+                WHERE skill_id = %s
+                  AND skill_version_id <> %s
+                  AND created_at < %s
+                ORDER BY created_at DESC, skill_version_id DESC
+                LIMIT 1
+                """,
+                (skill_id, current_version_id, current_created_at),
+            )
         if previous:
             switched_to_version_id = str(previous["skill_version_id"])
             execute(

@@ -46,6 +46,11 @@ const WARNING_COPY: Record<string, { title: string; body: string; variant: "warn
     body: "当前绑定了多份来源文档，系统只能先取首份作为主来源，建议适当收窄或确认主依据。",
     variant: "warning",
   },
+  applicable_review_type_not_supported_by_nl_authoring: {
+    title: "当前 review 类型尚未接入 NL 编辑器",
+    body: "NL 编辑器目前只支持 chart_qc_case_review；其他 review 类型缺少病历章节 / facts 预设，dryrun 跑出来也只会得到兜底 finding。请改回 chart_qc_case_review，或等待后续版本。",
+    variant: "danger",
+  },
 };
 
 export default function WarningsPanel({ warnings, publishable }: WarningsPanelProps) {

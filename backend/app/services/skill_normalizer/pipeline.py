@@ -31,6 +31,93 @@ from .validator import validate as validate_blueprint_draft
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 
+# NL authoring V1 only ships section_schema / facts_contract / report_template
+# presets for chart_qc_case_review (resolve_default_authoring_preset_refs in
+# skill_authoring_service). For medication_review / medication_analysis,
+# resolve_skill_authoring_bundle returns no section_schema, build_document_sections
+# silently degrades, and run_reasoning_units sees an empty role_map / section_files
+# — dryruns either fall into insufficiency or reason without chart text.
+# Until those contracts exist we restrict NL authoring to chart_qc.
+NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = ("chart_qc_case_review",)
+
+
+def _nl_authoring_supports_review_type(review_type: Optional[str]) -> bool:
+    return bool(review_type) and review_type in NL_AUTHORING_SUPPORTED_REVIEW_TYPES
+
+
+# Canonical V2 pipeline shape for an NL-authored case-review skill.
+#
+# NL drafts persist a reasoning_schema with reasoning_units, so
+# load_skill_version sets reasoning_mode='platform_prompt' on the loaded skill.
+# In that mode run_skill_reasoning / llm_reason silently skip the review_type,
+# while run_reasoning_units is the only node that actually executes the
+# authored units. We therefore route NL pipelines through run_reasoning_units
+# rather than llm_reason — using llm_reason would let dryruns reach
+# generate_report with no authored findings, fall back to a system finding,
+# and still come back as success/approvable.
+#
+# Order satisfies dispatch.py's _HYDRATION_PREREQS:
+#   - chunk_documents follows parse_pdf so chunks / retrieval_chunks exist
+#     before extract_patient_facts and build_document_sections consume them
+#     (both nodes silently degrade on empty chunks);
+#   - run_reasoning_units requires extract_patient_facts,
+#     extract_clinical_facts_v1, load_skill_version, build_document_sections
+#     and pre_retrieve_kb earlier in the pipeline;
+#   - bind_evidence follows retrieve_evidence; persist_finding follows
+#     bind_evidence; catalog_evaluate is satisfied by run_reasoning_units
+#     under dispatch's reasoning-alternative rule.
+#
+# chart_qc additionally needs extract_chart_sections + populate_chart_assets
+# after build_document_sections — both write the chart_document/chart_section
+# rows that build_report_inputs and project_compiler_shadow consume, and
+# populate_chart_assets writes qc_verifier_context which run_reasoning_units
+# uses to attach chart_document_id / chart_section_id onto findings. Skipping
+# them lets chart_qc dispatch as v2_eligible while writing no projection /
+# shadow qc rows and producing weak chart anchors. Mirror the seed shape in
+# bootstrap.py so V2 chart_qc behaves like V1.
+#
+# _TERMINAL_PIPELINE additionally requires audit_persist + finalize_run as
+# the last two steps. chart_qc requires the compiler tail
+# (build_report_inputs -> compile_chart_qc_report -> project_compiler_shadow)
+# between generate_report and persist_finding so qc_projection_manifest /
+# shadow qc_finding writes still happen.
+def _nl_case_review_pipeline(capability_type: str) -> list[str]:
+    base = [
+        "parse_pdf",
+        "chunk_documents",
+        "extract_patient_facts",
+        "extract_clinical_facts_v1",
+        "load_skill_version",
+        "build_document_sections",
+    ]
+    if capability_type == "chart_qc":
+        base.extend([
+            "extract_chart_sections",
+            "populate_chart_assets",
+        ])
+    base.extend([
+        "build_extension_facts",
+        "derive_skill_views",
+        "pre_retrieve_kb",
+        "run_reasoning_units",
+        "retrieve_evidence",
+        "bind_evidence",
+        "catalog_evaluate",
+        "generate_report",
+    ])
+    if capability_type == "chart_qc":
+        base.extend([
+            "build_report_inputs",
+            "compile_chart_qc_report",
+            "project_compiler_shadow",
+        ])
+    base.extend([
+        "persist_finding",
+        "audit_persist",
+        "finalize_run",
+    ])
+    return base
+
 
 @dataclass
 class NormalizePreviewResult:
@@ -204,6 +291,19 @@ def _build_warnings(
                 "missing_items": list(draft.candidate_review_types),
             }
         )
+
+    if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
+        warnings.append(
+            {
+                "code": "applicable_review_type_not_supported_by_nl_authoring",
+                "detail": (
+                    "NL 编辑器目前只支持 chart_qc_case_review；"
+                    "其他 review_type 缺少 section_schema / facts_contract 预设，"
+                    "无法稳定执行 dryrun。"
+                ),
+                "missing_items": [str(draft.applicable_review_type)],
+            }
+        )
     return warnings
 
 
@@ -223,8 +323,11 @@ def _is_publishable(draft, warnings: List[dict[str, Any]]) -> bool:
         "method_source_doc_id_undetermined",
         "applicable_review_type_undetermined",
         "applicable_review_type_confirmation_required",
+        "applicable_review_type_not_supported_by_nl_authoring",
     }
     if draft.review_type_source in {"undetermined", "candidate_pending_confirmation"}:
+        return False
+    if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
         return False
     return not any((item.get("code") in blocking_codes) for item in warnings)
 
@@ -300,6 +403,7 @@ def _persist_draft_version(
     validation_messages = [item.get("code") for item in warnings if item.get("code")]
     validation_messages.extend(compile_result.warnings)
     validation_result = "warn" if validation_messages else "pass"
+    nl_pipeline = _nl_case_review_pipeline(_infer_capability_type(draft.applicable_review_type))
 
     execute(
         conn,
@@ -323,7 +427,7 @@ def _persist_draft_version(
             compile_result.logic_notes,
             dumps_json({"skill_scope": "case", "source_type": bound_source.type}),
             dumps_json({"result_type": "clinical_review_findings"}),
-            dumps_json(normalize_skill_config("case", {})),
+            dumps_json(normalize_skill_config("case", {"pipeline": nl_pipeline})),
             dumps_json(bundle.get("section_schema")) if bundle.get("section_schema") is not None else None,
             dumps_json(bundle.get("facts_contract")) if bundle.get("facts_contract") is not None else None,
             dumps_json(bundle.get("report_template")) if bundle.get("report_template") is not None else None,
@@ -416,7 +520,12 @@ def preview_draft(
         "mapping_coverage": mapping_coverage.model_dump(),
         "method_source_selection_rationale": selection_rationale,
     }
-    if draft.applicable_review_type:
+    # Skip persistence (and hence dryrun) for review_types we don't yet ship a
+    # section_schema / facts_contract preset for — see
+    # NL_AUTHORING_SUPPORTED_REVIEW_TYPES. The preview still renders so the
+    # author can switch the review_type and retry, but no draft row is created
+    # so dryrun_service has nothing to dispatch against an empty schema.
+    if draft.applicable_review_type and _nl_authoring_supports_review_type(draft.applicable_review_type):
         if persisted_skill_id is None:
             persisted_skill_id = _create_draft_skill(
                 conn,
@@ -580,6 +689,16 @@ def publish_draft(
     if not is_admin and owner and owner != current_user_id:
         raise ValueError("draft_not_accessible")
 
+    # Fail closed before reclassification: this endpoint stamps
+    # authoring_source=nl_clinical_method_authoring_v1 + runtime_adapter=
+    # clinical_case onto the draft. Without this check, /skill-normalize/publish
+    # would let any caller convert a manual / imported draft into an NL-
+    # provenance row after the fact (combined with leftover dryrun fields or
+    # the dryrun gate gap, that turns into a publish bypass).
+    existing_source = str(draft.get("authoring_source") or "").strip()
+    if existing_source != _NL_AUTHORING_SOURCE:
+        raise ValueError("draft_not_nl_authored")
+
     skill_id = str(draft["skill_id"])
     source_type = str(draft.get("source_type") or "").strip()
     source_doc_ids = loads_json(draft.get("source_doc_ids_json"), [])
@@ -604,15 +723,13 @@ def publish_draft(
         conn,
         """
         UPDATE skill_versions
-           SET authoring_source = %s,
-               runtime_adapter = %s,
+           SET runtime_adapter = %s,
                runtime_mode = %s,
                method_version = %s,
                method_compile_hash = %s
          WHERE skill_version_id = %s
         """,
         (
-            _NL_AUTHORING_SOURCE,
             "clinical_case",
             "default",
             str(method_version or "").strip(),
