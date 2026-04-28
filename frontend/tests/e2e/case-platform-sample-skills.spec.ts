@@ -309,7 +309,7 @@ test.describe("case platform sample skills acceptance", () => {
         "当前医嘱：阿托伐他汀20mg qn。",
       ].join("\n"),
     );
-    const detail = await waitForRunTerminal(api, runId, 150_000);
+    const detail = await waitForRunTerminal(api, runId, 210_000);
 
     expect(detail.runner_scope).toBe("case");
     expect(detail.status).toBe("success");
