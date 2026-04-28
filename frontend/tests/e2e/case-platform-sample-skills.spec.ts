@@ -259,10 +259,10 @@ test.describe("case platform sample skills acceptance", () => {
     await openUnifiedRunPage(page, sampleSkills.medication.skill_id);
 
     await expect(page.getByTestId("skill-scope-badge")).toHaveText("Case Runner");
-    await expect(page.getByText("patient_facts")).toBeVisible();
-    await expect(page.getByText("clinical_typing")).toBeVisible();
-    await expect(page.getByText("missing_critical_info")).toBeVisible();
-    await expect(page.getByText("reference_kb")).toBeVisible();
+    await expect(page.getByText("patient_facts", { exact: true })).toBeVisible();
+    await expect(page.getByText("clinical_typing", { exact: true })).toBeVisible();
+    await expect(page.getByText("missing_critical_info", { exact: true })).toBeVisible();
+    await expect(page.getByText("reference_kb", { exact: true })).toBeVisible();
 
     const runId = await submitCaseRun(
       page,
