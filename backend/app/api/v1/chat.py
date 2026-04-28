@@ -37,6 +37,26 @@ _RUN_SKILL_TIMEOUT_DEFAULT = 600
 _RUN_SKILL_TIMEOUT_FLOOR = 60
 _RUN_SKILL_TIMEOUT_CEIL = 3600
 
+_PINNED_SESSION_BLOCK_STATUS = {
+    "runtime_not_ready": 400,
+    "no_bound_files": 400,
+    "deep_agent_disabled": 400,
+    "medical_strict": 422,
+    "install_required": 422,
+    "no_published_version": 422,
+    "not_published": 422,
+    "archived": 409,
+    "drift_repair_required": 409,
+    "skill_not_active_published": 409,
+}
+
+
+def _raise_pinned_session_run_block(target: dict) -> None:
+    reason = str(target.get("block_reason") or "unknown")
+    status_code = _PINNED_SESSION_BLOCK_STATUS.get(reason, 422)
+    detail = "SKILL_NOT_PUBLISHED_NO_SESSION" if reason == "not_published" else reason
+    raise HTTPException(status_code=status_code, detail=detail)
+
 
 def _resolve_run_skill_timeout(tc_args: dict) -> int:
     """Look up agent_policy.timeout_seconds for the requested skill; fall back to
@@ -53,6 +73,7 @@ def _resolve_run_skill_timeout(tc_args: dict) -> int:
                 JOIN skills s ON s.skill_id = sv.skill_id
                 WHERE LOWER(s.skill_name) = LOWER(%s)
                   AND s.status = 'published'
+                  AND NULLIF(BTRIM(s.archived_at), '') IS NULL
                   AND sv.is_published = 1
                 ORDER BY sv.created_at DESC
                 LIMIT 1
@@ -1152,12 +1173,20 @@ def _require_session_access(
 def _validate_default_skill(conn, skill_id: str, user_id: str) -> None:
     """Validate default_skill_id is resolvable + accessible. Raises 422 otherwise."""
     from app.llm.chat_tools import _resolve_skill_by_id
+    from app.services.skill_predicates import is_skill_drift
 
     # Resolve permissions using the same predicate as execute_run_skill().
     # Admin role not enforced here — viewer/member both allowed to set defaults,
     # but the underlying skill must be visible to them.
     row = _resolve_skill_by_id(conn, skill_id, user_id=user_id, is_admin=False)
     if not row:
+        skill = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
+        if skill and skill.get("status") == "archived":
+            raise HTTPException(status_code=409, detail="skill_archived_must_restore_first")
+        if skill and is_skill_drift(skill):
+            raise HTTPException(status_code=409, detail="skill_drift_repair_required")
+        if skill and skill.get("status") != "published":
+            raise HTTPException(status_code=422, detail="not_published")
         raise HTTPException(
             status_code=422,
             detail="指定的技能不存在或无权使用",
@@ -1438,8 +1467,8 @@ def api_resolve_pinned_session(
         if target["skill"] is None:
             raise HTTPException(status_code=404, detail="skill not found")
 
-        # Archived gate: don't create new session for archived skill
-        if target.get("block_reason") == "archived":
+        # Lifecycle gate: don't create new sessions for archived or drift skills.
+        if target.get("block_reason") in {"archived", "drift_repair_required"}:
             existing = fetch_one(
                 conn,
                 """SELECT session_id FROM chat_sessions
@@ -1452,7 +1481,14 @@ def api_resolve_pinned_session(
             if existing:
                 from app.services.chat_service import get_session
                 return get_session(conn, existing["session_id"])
-            raise HTTPException(status_code=409, detail="SKILL_ARCHIVED_NO_SESSION")
+            detail = (
+                "SKILL_DRIFT_REPAIR_REQUIRED_NO_SESSION"
+                if target.get("block_reason") == "drift_repair_required"
+                else "SKILL_ARCHIVED_NO_SESSION"
+            )
+            raise HTTPException(status_code=409, detail=detail)
+        if target.get("block_reason") and not target.get("can_run"):
+            _raise_pinned_session_run_block(target)
 
         session = resolve_pinned_session(conn, user_id, req.skill_id)
     return session
@@ -1683,6 +1719,8 @@ async def _handle_pinned_skill_turn(
                         runtime_file_ids=runtime_file_ids or None,
                         options_override=_opts,
                         run_id_override=run_id_override,
+                        lifecycle_enforcement="active_published",
+                        run_purpose="pinned_skill_chat",
                     )
             except ValueError as e:
                 if str(e).upper() == "SERVICE_UNAVAILABLE":

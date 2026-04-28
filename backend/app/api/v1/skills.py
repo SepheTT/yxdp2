@@ -67,6 +67,13 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "lift_restriction_forbidden",
     }:
         raise HTTPException(status_code=403, detail=raw) from exc
+    if raw in {
+        "skill_archived_must_restore_first",
+        "skill_drift_repair_required",
+        "skill_not_active_published",
+        "skill_not_in_drift",
+    }:
+        raise HTTPException(status_code=409, detail=raw) from exc
     raise HTTPException(status_code=422, detail=raw) from exc
 
 
@@ -85,9 +92,15 @@ def get_skills(
     keyword: Optional[str] = Query(default=None),
     analysis_only: bool = Query(default=False),
     include_run_summary: bool = Query(default=False),
+    active_published: bool = Query(default=False),
+    lifecycle_state: Optional[str] = Query(default=None),
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    if lifecycle_state and lifecycle_state != "drift":
+        raise HTTPException(status_code=422, detail="unsupported_lifecycle_state")
+    if lifecycle_state and current_user.role != "admin":
+        raise HTTPException(status_code=403, detail="lifecycle_state_admin_only")
     return ok(list_skills(
         conn, category=category, status=status, keyword=keyword,
         analysis_only=analysis_only,
@@ -95,6 +108,8 @@ def get_skills(
         is_department_head=current_user.is_department_head,
         department=current_user.department,
         include_run_summary=include_run_summary,
+        active_published=active_published,
+        lifecycle_state=lifecycle_state,
     ))
 
 

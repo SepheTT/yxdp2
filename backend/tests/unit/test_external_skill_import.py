@@ -865,7 +865,9 @@ class TestPublishListing(unittest.TestCase):
             "compatibility_report_json": "{}",
         }
 
-        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version])):
+        skill = {"skill_id": "s1", "status": "draft", "archived_at": None}
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version, skill])):
             result = publish_listing(MagicMock(), "l1")
 
         self.assertEqual(result["listing_id"], "l1")

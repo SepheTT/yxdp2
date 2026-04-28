@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Separator } from "@/components/ui/separator";
 import type { ChatModel, SkillItem } from "@/lib/api";
+import { filterActivePublishedSkills } from "@/lib/skills";
 import {
   ReferencedFileChips,
   type ReferencedFile,
@@ -135,17 +136,18 @@ const ChatInputArea = React.memo(function ChatInputArea({
   const [modelOpen, setModelOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [skillSearch, setSkillSearch] = useState("");
+  const activeSkills = useMemo(() => filterActivePublishedSkills(skills), [skills]);
 
   const filteredSkills = useMemo(() => {
-    if (!skillSearch.trim()) return skills;
+    if (!skillSearch.trim()) return activeSkills;
     const q = skillSearch.toLowerCase();
-    return skills.filter(
+    return activeSkills.filter(
       (s) =>
         s.skill_name.toLowerCase().includes(q) ||
         s.skill_code.toLowerCase().includes(q) ||
         s.skill_category.toLowerCase().includes(q)
     );
-  }, [skills, skillSearch]);
+  }, [activeSkills, skillSearch]);
 
   const handleModelSelect = useCallback(
     async (modelId: string) => {
@@ -260,7 +262,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
           )}
 
           {/* Skills browser */}
-          {skills.length > 0 && (
+          {activeSkills.length > 0 && (
             <>
               <Separator orientation="vertical" className="mx-0.5 hidden h-5 md:block" />
               <Popover open={skillsOpen} onOpenChange={setSkillsOpen}>

@@ -104,6 +104,29 @@ class TestResolvePublicRunTarget(unittest.TestCase):
         self.assertTrue(result["can_run"])
         self.assertEqual(result["version"]["skill_version_id"], "v-event")
 
+    def test_drift_skill_blocks_public_run_target(self):
+        conn = MagicMock()
+        skill = {
+            "skill_id": "sk-drift",
+            "skill_name": "Drift Skill",
+            "skill_code": "drift_skill",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "archived_at": "2026-04-27T10:00:00Z",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "updated_by": "system",
+        }
+
+        with patch(
+            "app.services.skill_run_service.fetch_one",
+            side_effect=[skill, {"runtime_adapter": None}],
+        ):
+            result = resolve_public_run_target(conn, "sk-drift", user_id=_TEST_USER_ID, is_admin=False)
+
+        self.assertFalse(result["can_run"])
+        self.assertEqual(result["block_reason"], "drift_repair_required")
+
 
 class TestRunConfigV2(unittest.TestCase):
     def test_run_config_v2_returns_normalized_case_config(self):
@@ -248,6 +271,57 @@ class TestStreamSkillRun(unittest.TestCase):
         self.assertTrue(any(chunk.startswith("d:") for chunk in chunks))
         mock_update_success.assert_called_once_with("run-stream-1")
         mock_update_failed.assert_not_called()
+
+    @patch("app.services.skill_run_service._update_run_failed")
+    @patch("app.services.skill_run_service._update_run_success")
+    @patch("app.services.skill_run_service.get_conn")
+    @patch("app.services.skill_run_service.execute")
+    @patch("app.services.skill_run_service.utc_now_iso", return_value="2026-04-01T00:00:00Z")
+    @patch("app.services.skill_run_service.uuid.uuid4", return_value="run-stream-1")
+    @patch("app.services.general_task_service.run_skill_sync")
+    @patch("app.services.general_task_service._build_file_role_context", return_value={})
+    def test_stream_skill_run_workflow_preserves_lifecycle_error(
+        self,
+        _mock_file_role_context,
+        mock_run_skill_sync,
+        _mock_uuid,
+        _mock_now,
+        _mock_execute,
+        mock_get_conn,
+        mock_update_success,
+        mock_update_failed,
+    ):
+        mock_run_skill_sync.side_effect = ValueError("skill_drift_repair_required")
+        mock_get_conn.return_value = nullcontext(MagicMock())
+        conn = MagicMock()
+        skill = {"skill_id": "sk-workflow", "skill_name": "Workflow Skill"}
+        version = {"skill_version_id": "v-1", "runtime_mode": "workflow"}
+
+        async def _collect_stream():
+            run_id, stream = await stream_skill_run(
+                conn,
+                skill,
+                version,
+                user_id=_TEST_USER_ID,
+                is_admin=False,
+                inputs={"query": "hello"},
+                source="skill_runs",
+            )
+            chunks = []
+            async for item in stream:
+                chunks.append(item)
+            return run_id, chunks
+
+        run_id, chunks = asyncio.run(_collect_stream())
+
+        self.assertEqual(run_id, "run-stream-1")
+        self.assertTrue(any('"finishReason": "error"' in chunk for chunk in chunks))
+        mock_update_success.assert_not_called()
+        mock_update_failed.assert_called_once_with(
+            "run-stream-1",
+            error_text="skill_drift_repair_required",
+            error_stage="lifecycle",
+        )
 
 
 class TestSkillRunApiVisibility(unittest.TestCase):
@@ -504,6 +578,27 @@ class TestBatchRunSummary(unittest.TestCase):
         self.assertTrue(result["sk-event"]["can_run"])
         self.assertIsNone(result["sk-event"]["run_block_reason"])
         self.assertIsNone(result["sk-event"]["effective_install_source"])
+
+    def test_batch_run_summary_marks_drift_skill_not_runnable(self):
+        conn = MagicMock()
+        skill_rows = [{
+            "skill_id": "sk-drift",
+            "status": "published",
+            "archived_at": "2026-04-27T10:00:00Z",
+            "execution_profile": "general_flexible",
+            "owner_user_id": "system",
+            "updated_by": "system",
+            "visibility_scope": "system",
+        }]
+
+        with patch(
+            "app.services.skill_run_service.fetch_all",
+            side_effect=[skill_rows, [], []],
+        ):
+            result = batch_run_summary(conn, ["sk-drift"], user_id=_TEST_USER_ID)
+
+        self.assertFalse(result["sk-drift"]["can_run"])
+        self.assertEqual(result["sk-drift"]["run_block_reason"], "drift_repair_required")
 
 
 if __name__ == "__main__":

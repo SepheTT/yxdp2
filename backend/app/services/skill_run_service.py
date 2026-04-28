@@ -19,9 +19,16 @@ from app.core.database import execute, fetch_all, fetch_one, get_conn, loads_jso
 from app.llm.data_stream_format import format_finish, format_text_delta
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.skill_config_service import infer_skill_scope, normalize_capability_type, normalize_skill_config
+from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.skill_service import _apply_skill_canonical_fields
 
 logger = logging.getLogger(__name__)
+
+_STREAM_LIFECYCLE_ERROR_CODES = {
+    "skill_archived_must_restore_first",
+    "skill_drift_repair_required",
+    "skill_not_active_published",
+}
 
 
 # ─── Version resolution & permission check ────────────────────────────
@@ -102,6 +109,10 @@ def resolve_public_run_target(
     if skill.get("status") == "archived":
         result["block_reason"] = "archived"
         result["block_message"] = "该技能已下线，请联系管理员"
+        return result
+    if is_skill_drift(skill):
+        result["block_reason"] = "drift_repair_required"
+        result["block_message"] = "该技能状态异常，请联系管理员修复后再使用"
         return result
     if skill.get("status") != "published":
         result["block_reason"] = "not_published"
@@ -568,9 +579,9 @@ async def stream_skill_run(
             skill_snapshot_json, skill_version_snapshot_json, inputs_json,
             status, runtime_mode,
             bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, department_id, visibility_scope, created_at)
+            file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, %s, %s, 'running', %s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -588,6 +599,7 @@ async def stream_skill_run(
             file_role_context_snapshot,
             _run_dept,
             "user",
+            "production_review",
             now,
         ),
     )
@@ -610,6 +622,8 @@ async def stream_skill_run(
                             safe_mode=safe_mode,
                             runtime_file_ids=runtime_file_ids,
                             run_id_override=run_id,
+                            lifecycle_enforcement="active_published",
+                            run_purpose="production_review",
                             # Pass the full payload so run_skill_sync's UPSERT does
                             # not overwrite inputs_json's kb_scope / data_source_scope
                             # / runtime options that were captured at INSERT time.
@@ -679,6 +693,16 @@ async def stream_skill_run(
 
             # Update audit record: success
             _update_run_success(run_id)
+        except ValueError as exc:
+            code = str(exc)
+            if code in _STREAM_LIFECYCLE_ERROR_CODES:
+                logger.info("public run-stream lifecycle block for run_id=%s: %s", run_id, code)
+                yield format_finish(finish_reason="error")
+                _update_run_failed(run_id, error_text=code[:500], error_stage="lifecycle")
+                return
+            logger.exception("public run-stream error for run_id=%s", run_id)
+            yield format_finish(finish_reason="error")
+            _update_run_failed(run_id)
         except Exception:
             logger.exception("public run-stream error for run_id=%s", run_id)
             yield format_finish(finish_reason="error")
@@ -856,17 +880,31 @@ def _update_run_success(run_id: str) -> None:
         logger.exception("Failed to update run %s to success", run_id)
 
 
-def _update_run_failed(run_id: str) -> None:
+def _update_run_failed(
+    run_id: str,
+    *,
+    error_text: str = "stream_error",
+    error_stage: str | None = None,
+) -> None:
     try:
         with get_conn() as conn:
             now = utc_now_iso()
-            execute(
-                conn,
-                """UPDATE general_runs
-                   SET status = 'failed', ended_at = %s, error_text = 'stream_error'
-                   WHERE run_id = %s""",
-                (now, run_id),
-            )
+            if error_stage:
+                execute(
+                    conn,
+                    """UPDATE general_runs
+                       SET status = 'failed', ended_at = %s, error_text = %s, error_stage = %s
+                       WHERE run_id = %s""",
+                    (now, error_text, error_stage, run_id),
+                )
+            else:
+                execute(
+                    conn,
+                    """UPDATE general_runs
+                       SET status = 'failed', ended_at = %s, error_text = %s
+                       WHERE run_id = %s""",
+                    (now, error_text, run_id),
+                )
             conn.commit()
     except Exception:
         logger.exception("Failed to update run %s to failed", run_id)
@@ -893,7 +931,7 @@ def batch_run_summary(
     # Batch: all skills
     skill_rows = fetch_all(
         conn,
-        "SELECT skill_id, status, execution_profile, owner_user_id, updated_by, visibility_scope FROM skills WHERE skill_id = ANY(%s)",
+        "SELECT skill_id, status, archived_at, execution_profile, owner_user_id, updated_by, visibility_scope FROM skills WHERE skill_id = ANY(%s)",
         (skill_ids,),
     )
     skill_map = {r["skill_id"]: r for r in skill_rows}
@@ -956,7 +994,13 @@ def batch_run_summary(
         owner_uid = skill.get("owner_user_id") or skill.get("updated_by")
         is_owner = (owner_uid == user_id) or is_admin
 
-        if skill.get("status") != "published":
+        if skill.get("status") == "archived":
+            results[sid] = {"can_run": False, "run_block_reason": "archived", "effective_install_source": None}
+            continue
+        if is_skill_drift(skill):
+            results[sid] = {"can_run": False, "run_block_reason": "drift_repair_required", "effective_install_source": None}
+            continue
+        if not is_skill_active_published(skill):
             results[sid] = {"can_run": False, "run_block_reason": "not_published", "effective_install_source": None}
             continue
 

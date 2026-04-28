@@ -86,6 +86,8 @@ class TestExecuteWorkflow(unittest.TestCase):
             user_id="user-1",
             is_admin=False,
             parent_run_id="parent-run-1",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
         )
 
         self.assertEqual(result["status"], "failed")
@@ -136,6 +138,8 @@ class TestExecuteWorkflow(unittest.TestCase):
             user_id="user-1",
             is_admin=False,
             parent_run_id="parent-run-2",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
         )
 
         self.assertEqual(result["status"], "success")
@@ -175,6 +179,8 @@ class TestExecuteWorkflow(unittest.TestCase):
                 user_id="user-1",
                 is_admin=False,
                 parent_run_id="parent-run-3",
+                lifecycle_enforcement="allow_non_active",
+                run_purpose="eval",
             )
 
     @patch("app.services.workflow_service.assert_child_skill_access")
@@ -253,9 +259,13 @@ class TestExecuteWorkflow(unittest.TestCase):
             user_id="user-1",
             is_admin=False,
             parent_run_id="parent-run-vars",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
         )
 
         formatter_input = mock_run_skill_sync.call_args_list[1].kwargs["input_text"]
+        self.assertEqual(mock_run_skill_sync.call_args_list[1].kwargs["lifecycle_enforcement"], "allow_non_active")
+        self.assertEqual(mock_run_skill_sync.call_args_list[1].kwargs["run_purpose"], "eval")
         self.assertIn("患者=张三", formatter_input)
         self.assertIn("状态=success", formatter_input)
         self.assertIn('"patient": {"name": "\\u5f20\\u4e09"}', formatter_input)

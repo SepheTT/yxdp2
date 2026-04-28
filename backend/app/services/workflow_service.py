@@ -373,6 +373,7 @@ def list_available_skills_for_workflow(
     filters = [
         "s.execution_profile = 'general_flexible'",
         "s.status = 'published'",
+        "NULLIF(BTRIM(s.archived_at), '') IS NULL",
         "latest.runtime_mode != 'workflow'",
     ]
     params: list[Any] = []
