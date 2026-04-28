@@ -1,0 +1,795 @@
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional
+
+from app.blueprint.compiler import compile_blueprint
+from app.blueprint.mappings import FACT_NAME_MAP, SECTION_NAME_MAP
+from app.blueprint.validator import validate_compiled_schema
+from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.services.skill_authoring_service import resolve_skill_authoring_bundle
+from app.services.skill_config_service import normalize_skill_config
+from app.services.skill_service import create_skill
+
+from .hash import compute_method_compile_hash
+from .intent_parse import parse as parse_intent
+from .ir_generator import generate as generate_blueprint_draft
+from .ir_generator import to_blueprint_ir, to_blueprint_yaml
+from .metrics import (
+    record_compile_failure,
+    record_mapping_gap,
+    record_preview,
+)
+from .models import BoundSource, IntentTuple, MappingCoverage, PreviewDict, SourceSpec, WarningItem
+from .publish_gate import _validate_nl_publish_context
+from .publish_readiness import resolve_publish_readiness
+from .preview_renderer import render as render_preview
+from .source_binder import bind as bind_source
+from .validator import validate as validate_blueprint_draft
+
+_NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
+
+# NL authoring V1 only ships section_schema / facts_contract / report_template
+# presets for chart_qc_case_review (resolve_default_authoring_preset_refs in
+# skill_authoring_service). For medication_review / medication_analysis,
+# resolve_skill_authoring_bundle returns no section_schema, build_document_sections
+# silently degrades, and run_reasoning_units sees an empty role_map / section_files
+# — dryruns either fall into insufficiency or reason without chart text.
+# Until those contracts exist we restrict NL authoring to chart_qc.
+NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = ("chart_qc_case_review",)
+
+
+def _nl_authoring_supports_review_type(review_type: Optional[str]) -> bool:
+    return bool(review_type) and review_type in NL_AUTHORING_SUPPORTED_REVIEW_TYPES
+
+
+# Canonical V2 pipeline shape for an NL-authored case-review skill.
+#
+# NL drafts persist a reasoning_schema with reasoning_units, so
+# load_skill_version sets reasoning_mode='platform_prompt' on the loaded skill.
+# In that mode run_skill_reasoning / llm_reason silently skip the review_type,
+# while run_reasoning_units is the only node that actually executes the
+# authored units. We therefore route NL pipelines through run_reasoning_units
+# rather than llm_reason — using llm_reason would let dryruns reach
+# generate_report with no authored findings, fall back to a system finding,
+# and still come back as success/approvable.
+#
+# Order satisfies dispatch.py's _HYDRATION_PREREQS:
+#   - chunk_documents follows parse_pdf so chunks / retrieval_chunks exist
+#     before extract_patient_facts and build_document_sections consume them
+#     (both nodes silently degrade on empty chunks);
+#   - run_reasoning_units requires extract_patient_facts,
+#     extract_clinical_facts_v1, load_skill_version, build_document_sections
+#     and pre_retrieve_kb earlier in the pipeline;
+#   - bind_evidence follows retrieve_evidence; persist_finding follows
+#     bind_evidence; catalog_evaluate is satisfied by run_reasoning_units
+#     under dispatch's reasoning-alternative rule.
+#
+# chart_qc additionally needs extract_chart_sections + populate_chart_assets
+# after build_document_sections — both write the chart_document/chart_section
+# rows that build_report_inputs and project_compiler_shadow consume, and
+# populate_chart_assets writes qc_verifier_context which run_reasoning_units
+# uses to attach chart_document_id / chart_section_id onto findings. Skipping
+# them lets chart_qc dispatch as v2_eligible while writing no projection /
+# shadow qc rows and producing weak chart anchors. Mirror the seed shape in
+# bootstrap.py so V2 chart_qc behaves like V1.
+#
+# _TERMINAL_PIPELINE additionally requires audit_persist + finalize_run as
+# the last two steps. chart_qc requires the compiler tail
+# (build_report_inputs -> compile_chart_qc_report -> project_compiler_shadow)
+# between generate_report and persist_finding so qc_projection_manifest /
+# shadow qc_finding writes still happen.
+def _nl_case_review_pipeline(capability_type: str) -> list[str]:
+    base = [
+        "parse_pdf",
+        "chunk_documents",
+        "extract_patient_facts",
+        "extract_clinical_facts_v1",
+        "load_skill_version",
+        "build_document_sections",
+    ]
+    if capability_type == "chart_qc":
+        base.extend([
+            "extract_chart_sections",
+            "populate_chart_assets",
+        ])
+    base.extend([
+        "build_extension_facts",
+        "derive_skill_views",
+        "pre_retrieve_kb",
+        "run_reasoning_units",
+        "retrieve_evidence",
+        "bind_evidence",
+        "catalog_evaluate",
+        "generate_report",
+    ])
+    if capability_type == "chart_qc":
+        base.extend([
+            "build_report_inputs",
+            "compile_chart_qc_report",
+            "project_compiler_shadow",
+        ])
+    base.extend([
+        "persist_finding",
+        "audit_persist",
+        "finalize_run",
+    ])
+    return base
+
+
+@dataclass
+class NormalizePreviewResult:
+    skill_id: Optional[str]
+    draft_id: Optional[str]
+    preview: PreviewDict
+    warnings: List[dict[str, Any]]
+    mapping_coverage: MappingCoverage
+    publishable: bool
+    reasoning_schema: dict[str, Any]
+    authoring_meta: dict[str, Any]
+    clinical_intent: str
+    logic_notes: str
+    applicable_review_type: Optional[str]
+    review_type_source: str
+    candidate_review_types: List[str]
+    needs_review_type_confirmation: bool
+
+
+@dataclass
+class NormalizePublishResult:
+    skill_id: str
+    skill_version_id: str
+    status: str
+    reason: Optional[str]
+
+
+def _slug(value: str) -> str:
+    base = re.sub(r"[^a-z0-9]+", "_", str(value or "").lower())
+    return re.sub(r"_+", "_", base).strip("_") or "nl_method"
+
+
+def _infer_capability_type(review_type: Optional[str]) -> str:
+    if review_type == "chart_qc_case_review":
+        return "chart_qc"
+    if review_type == "medication_analysis_case_review":
+        return "medication_analysis"
+    if review_type:
+        return "medication_review"
+    return "chart_qc"
+
+
+def _collect_intent_text(intent: IntentTuple) -> str:
+    parts: List[str] = []
+    for item in (
+        intent.task_goal,
+        intent.applicable_population,
+        intent.output_requirements,
+        intent.evidence_basis,
+    ):
+        if item:
+            parts.append(item)
+    parts.extend(intent.judgment_criteria or [])
+    parts.extend(intent.information_sources or [])
+    return " ".join(parts)
+
+
+def _detect_numeric_threshold(intent: IntentTuple) -> bool:
+    text = _collect_intent_text(intent)
+    return bool(re.search(r"(?:<=|>=|<|>|≤|≥)\s*\d+|\b(?:eGFR|肌酐|INR|CrCl|血糖|血压)\b", text, re.IGNORECASE))
+
+
+def _detect_iterate_requirement(intent: IntentTuple) -> bool:
+    parts: List[str] = []
+    for item in (intent.task_goal, intent.applicable_population, intent.evidence_basis):
+        if item:
+            parts.append(item)
+    parts.extend(intent.judgment_criteria or [])
+    parts.extend(intent.information_sources or [])
+    text = " ".join(parts)
+    return any(token in text for token in ("每种", "逐项", "逐一", "每个", "分别检查", "分别评估"))
+
+
+def _build_mapping_coverage(intent: IntentTuple, draft) -> MappingCoverage:
+    mapped_sections: List[str] = []
+    mapped_facts: List[str] = []
+    for line in draft.clinical_lines:
+        for name in list(line.sections_required) + list(line.sections_optional):
+            role = SECTION_NAME_MAP.get(name)
+            if role and role not in mapped_sections:
+                mapped_sections.append(role)
+        for name in list(line.facts_required) + list(line.facts_optional):
+            path = FACT_NAME_MAP.get(name)
+            if path and path not in mapped_facts:
+                mapped_facts.append(path)
+
+    missing_sections: List[str] = []
+    for item in intent.information_sources or []:
+        if item in SECTION_NAME_MAP:
+            continue
+        if any(known in item for known in SECTION_NAME_MAP):
+            continue
+        if item not in missing_sections:
+            missing_sections.append(item)
+
+    return MappingCoverage(
+        section_roles_mapped=mapped_sections,
+        fact_paths_mapped=mapped_facts,
+        section_roles_missing=missing_sections,
+        fact_paths_missing=[],
+    )
+
+
+def _select_method_source(bound_source: BoundSource) -> tuple[Optional[str], List[str], str]:
+    if bound_source.type == "clinical_experience":
+        return None, [], "clinical_experience_has_no_source_doc"
+    if len(bound_source.doc_ids) == 1:
+        return bound_source.doc_ids[0], list(bound_source.doc_ids), "single_source_doc"
+    if not bound_source.doc_ids:
+        return None, [], "no_source_doc"
+    return bound_source.doc_ids[0], list(bound_source.doc_ids), "multiple_source_docs_fallback_first_doc"
+
+
+def _build_warnings(
+    *,
+    intent: IntentTuple,
+    draft,
+    mapping_coverage: MappingCoverage,
+    validation_issues: List[str],
+    primary_doc_id: Optional[str],
+    source_doc_ids: List[str],
+) -> List[dict[str, Any]]:
+    warnings: List[dict[str, Any]] = []
+    if validation_issues:
+        warnings.append({"code": "draft_validation_failed", "detail": "; ".join(validation_issues)})
+
+    missing_items = list(mapping_coverage.section_roles_missing) + list(mapping_coverage.fact_paths_missing)
+    if missing_items:
+        warnings.append(
+            WarningItem(
+                code="insufficient_mapping_coverage",
+                detail="NL 中有内容无法映射到当前 v1 白名单",
+                missing_items=missing_items,
+            ).model_dump()
+        )
+
+    if _detect_numeric_threshold(intent):
+        warnings.append(
+            {
+                "code": "numeric_threshold_downgraded",
+                "detail": "检测到数值阈值表达，v1 当前仅保留文本级提示。",
+                "affected_line_name": draft.clinical_lines[0].name if draft.clinical_lines else None,
+            }
+        )
+
+    if _detect_iterate_requirement(intent):
+        warnings.append(
+            {
+                "code": "iterate_required",
+                "detail": "检测到逐项遍历需求，当前 v1 无法稳定表达。",
+                "affected_line_name": draft.clinical_lines[0].name if draft.clinical_lines else None,
+            }
+        )
+
+    if bound_source_type_requires_doc_warning(draft.review_type_source, primary_doc_id, source_doc_ids):
+        warnings.append(
+            {
+                "code": "method_source_doc_id_undetermined",
+                "detail": "存在多份 source doc，当前仅按首份回填主来源，需后续人工确认。",
+                "missing_items": source_doc_ids,
+            }
+        )
+
+    if draft.review_type_source == "undetermined":
+        warnings.append({"code": "applicable_review_type_undetermined", "detail": "当前无法自动确定 review_type"})
+    elif draft.review_type_source == "candidate_pending_confirmation":
+        warnings.append(
+            {
+                "code": "applicable_review_type_confirmation_required",
+                "detail": "当前仅识别出候选 review_type，需作者确认后才能发布。",
+                "missing_items": list(draft.candidate_review_types),
+            }
+        )
+
+    if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
+        warnings.append(
+            {
+                "code": "applicable_review_type_not_supported_by_nl_authoring",
+                "detail": (
+                    "NL 编辑器目前只支持 chart_qc_case_review；"
+                    "其他 review_type 缺少 section_schema / facts_contract 预设，"
+                    "无法稳定执行 dryrun。"
+                ),
+                "missing_items": [str(draft.applicable_review_type)],
+            }
+        )
+    return warnings
+
+
+def bound_source_type_requires_doc_warning(
+    review_type_source: str,
+    primary_doc_id: Optional[str],
+    source_doc_ids: List[str],
+) -> bool:
+    return bool(review_type_source) and bool(primary_doc_id) and len(source_doc_ids) > 1
+
+
+def _is_publishable(draft, warnings: List[dict[str, Any]]) -> bool:
+    blocking_codes = {
+        "draft_validation_failed",
+        "insufficient_mapping_coverage",
+        "iterate_required",
+        "method_source_doc_id_undetermined",
+        "applicable_review_type_undetermined",
+        "applicable_review_type_confirmation_required",
+        "applicable_review_type_not_supported_by_nl_authoring",
+    }
+    if draft.review_type_source in {"undetermined", "candidate_pending_confirmation"}:
+        return False
+    if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
+        return False
+    return not any((item.get("code") in blocking_codes) for item in warnings)
+
+
+def _create_draft_skill(
+    conn,
+    *,
+    draft,
+    updated_by: str,
+    owner_user_id: Optional[str],
+    visibility_scope: str,
+    department_id: Optional[str],
+) -> str:
+    review_type = draft.applicable_review_type
+    if not review_type:
+        raise ValueError("applicable_review_type_not_determined_for_persist")
+
+    skill_name = draft.review_goal[:120]
+    capability_type = _infer_capability_type(review_type)
+    skill_payload = {
+        "skill_name": skill_name,
+        "skill_code": f"{_slug(skill_name)[:36]}_{uuid.uuid4().hex[:8]}",
+        "skill_category": "record",
+        "applicable_review_type": review_type,
+        "skill_scope": "case",
+        "capability_type": capability_type,
+        "execution_profile": "medical_strict",
+        "updated_by": updated_by,
+        "owner_user_id": owner_user_id or updated_by,
+        "visibility_scope": visibility_scope,
+        "department_id": department_id,
+    }
+    return create_skill(conn, skill_payload)
+
+
+def _persist_draft_version(
+    conn,
+    *,
+    skill_id: str,
+    draft,
+    compile_result,
+    preview: PreviewDict,
+    warnings: List[dict[str, Any]],
+    mapping_coverage: MappingCoverage,
+    nl_description: str,
+    intent: IntentTuple,
+    bound_source: BoundSource,
+    primary_doc_id: Optional[str],
+    source_doc_ids: List[str],
+    method_source_selection_rationale: str,
+) -> tuple[str, dict[str, Any]]:
+    now = utc_now_iso()
+    version_id = str(uuid.uuid4())
+    bundle = resolve_skill_authoring_bundle(
+        review_type=draft.applicable_review_type or "",
+        capability_type=_infer_capability_type(draft.applicable_review_type),
+        fill_missing=True,
+    )
+    blueprint_yaml = to_blueprint_yaml(draft)
+    authoring_meta = dict(bundle.get("authoring_meta") or {})
+    authoring_meta.update(
+        {
+            "nl_input": nl_description,
+            "intent": intent.model_dump(),
+            "blueprint_yaml": blueprint_yaml,
+            "warnings": warnings,
+            "mapping_coverage": mapping_coverage.model_dump(),
+            "preview": preview.model_dump(),
+            "method_source_selection_rationale": method_source_selection_rationale,
+        }
+    )
+
+    validation_messages = [item.get("code") for item in warnings if item.get("code")]
+    validation_messages.extend(compile_result.warnings)
+    validation_result = "warn" if validation_messages else "pass"
+    nl_pipeline = _nl_case_review_pipeline(_infer_capability_type(draft.applicable_review_type))
+
+    execute(
+        conn,
+        """
+        INSERT INTO skill_versions(
+          skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
+          input_schema_json, output_schema_json, skill_config_json,
+          section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
+          authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
+          reasoning_schema_json, rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
+          validation_result, validation_messages_json, is_published,
+          runtime_mode, execution_protocol, runtime_adapter, output_object_types_json,
+          created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            version_id,
+            skill_id,
+            f"draft-{now}",
+            compile_result.clinical_intent,
+            compile_result.logic_notes,
+            dumps_json({"skill_scope": "case", "source_type": bound_source.type}),
+            dumps_json({"result_type": "clinical_review_findings"}),
+            dumps_json(normalize_skill_config("case", {"pipeline": nl_pipeline})),
+            dumps_json(bundle.get("section_schema")) if bundle.get("section_schema") is not None else None,
+            dumps_json(bundle.get("facts_contract")) if bundle.get("facts_contract") is not None else None,
+            dumps_json(bundle.get("report_template")) if bundle.get("report_template") is not None else None,
+            dumps_json(authoring_meta),
+            _NL_AUTHORING_SOURCE,
+            bound_source.type,
+            primary_doc_id,
+            dumps_json(source_doc_ids),
+            dumps_json(compile_result.reasoning_schema),
+            dumps_json([]),
+            dumps_json([]),
+            dumps_json({"source": "blueprint_compiler_v1"}),
+            validation_result,
+            dumps_json(validation_messages),
+            0,
+            "default",
+            "code_block_v1",
+            "clinical_case",
+            dumps_json(["finding"]),
+            now,
+        ),
+    )
+    return version_id, authoring_meta
+
+
+def preview_draft(
+    conn,
+    *,
+    nl_description: str,
+    source: SourceSpec,
+    skill_id: Optional[str] = None,
+    skill_scope_hint: str = "case",
+    applicable_review_type_hint: Optional[str] = None,
+    updated_by: str = "system",
+    owner_user_id: Optional[str] = None,
+    visibility_scope: str = "user",
+    department_id: Optional[str] = None,
+    user_id: str = "system",
+    is_admin: bool = True,
+    llm_intent_invoke: Optional[Callable[..., Any]] = None,
+    llm_ir_invoke: Optional[Callable[..., Any]] = None,
+) -> NormalizePreviewResult:
+    if skill_scope_hint != "case":
+        raise ValueError("skill_scope_hint_not_supported")
+
+    intent = parse_intent(nl_description, llm_invoke=llm_intent_invoke)
+    bound_source = bind_source(conn, source, user_id=user_id, is_admin=is_admin)
+    try:
+        draft = generate_blueprint_draft(
+            intent,
+            bound_source,
+            llm_invoke=llm_ir_invoke,
+            applicable_review_type_hint=applicable_review_type_hint,
+        )
+        validation_issues = validate_blueprint_draft(draft)
+        ir = to_blueprint_ir(draft)
+        compile_result = compile_blueprint(ir)
+        compile_errors = validate_compiled_schema(compile_result.reasoning_schema)
+        if compile_errors:
+            raise ValueError("compiled_schema_invalid: " + "; ".join(compile_errors))
+    except Exception as exc:
+        record_compile_failure(
+            conn,
+            skill_version_id=None,
+            source_type=source.type,
+            failure_kind=str(exc).split(":", 1)[0],
+            detail=str(exc),
+        )
+        raise
+
+    mapping_coverage = _build_mapping_coverage(intent, draft)
+    primary_doc_id, source_doc_ids, selection_rationale = _select_method_source(bound_source)
+    warnings = _build_warnings(
+        intent=intent,
+        draft=draft,
+        mapping_coverage=mapping_coverage,
+        validation_issues=validation_issues,
+        primary_doc_id=primary_doc_id,
+        source_doc_ids=source_doc_ids,
+    )
+    preview = render_preview(compile_result.reasoning_schema, warnings=warnings)
+    publishable = _is_publishable(draft, warnings)
+
+    persisted_skill_id = skill_id
+    draft_id: Optional[str] = None
+    authoring_meta: dict[str, Any] = {
+        "nl_input": nl_description,
+        "intent": intent.model_dump(),
+        "warnings": warnings,
+        "mapping_coverage": mapping_coverage.model_dump(),
+        "method_source_selection_rationale": selection_rationale,
+    }
+    # Skip persistence (and hence dryrun) for review_types we don't yet ship a
+    # section_schema / facts_contract preset for — see
+    # NL_AUTHORING_SUPPORTED_REVIEW_TYPES. The preview still renders so the
+    # author can switch the review_type and retry, but no draft row is created
+    # so dryrun_service has nothing to dispatch against an empty schema.
+    if draft.applicable_review_type and _nl_authoring_supports_review_type(draft.applicable_review_type):
+        if persisted_skill_id is None:
+            persisted_skill_id = _create_draft_skill(
+                conn,
+                draft=draft,
+                updated_by=updated_by,
+                owner_user_id=owner_user_id,
+                visibility_scope=visibility_scope,
+                department_id=department_id,
+            )
+        draft_id, authoring_meta = _persist_draft_version(
+            conn,
+            skill_id=persisted_skill_id,
+            draft=draft,
+            compile_result=compile_result,
+            preview=preview,
+            warnings=warnings,
+            mapping_coverage=mapping_coverage,
+            nl_description=nl_description,
+            intent=intent,
+            bound_source=bound_source,
+            primary_doc_id=primary_doc_id,
+            source_doc_ids=source_doc_ids,
+            method_source_selection_rationale=selection_rationale,
+        )
+        record_preview(
+            conn,
+            skill_version_id=draft_id,
+            skill_id=persisted_skill_id,
+            source_type=bound_source.type,
+            publishable=publishable,
+            warning_codes=[str(item.get("code") or "") for item in warnings if item.get("code")],
+            review_type_source=draft.review_type_source,
+        )
+        for missing_item in mapping_coverage.section_roles_missing:
+            record_mapping_gap(
+                conn,
+                draft_id=draft_id,
+                gap_kind="section_role",
+                missing_item=missing_item,
+            )
+        for missing_item in mapping_coverage.fact_paths_missing:
+            record_mapping_gap(
+                conn,
+                draft_id=draft_id,
+                gap_kind="fact_path",
+                missing_item=missing_item,
+            )
+
+    return NormalizePreviewResult(
+        skill_id=persisted_skill_id,
+        draft_id=draft_id,
+        preview=preview,
+        warnings=warnings,
+        mapping_coverage=mapping_coverage,
+        publishable=publishable,
+        reasoning_schema=compile_result.reasoning_schema,
+        authoring_meta=authoring_meta,
+        clinical_intent=compile_result.clinical_intent,
+        logic_notes=compile_result.logic_notes,
+        applicable_review_type=draft.applicable_review_type,
+        review_type_source=draft.review_type_source,
+        candidate_review_types=list(draft.candidate_review_types),
+        needs_review_type_confirmation=draft.needs_review_type_confirmation,
+    )
+
+
+def _load_draft_record(conn, draft_id: str) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.skill_version_id, sv.skill_id, sv.source_type, sv.source_doc_ids_json,
+               sv.authoring_source, sv.method_source_doc_id, sv.reasoning_schema_json,
+               sv.section_schema_json, sv.facts_contract_json, sv.is_published,
+               sv.runtime_adapter, sv.method_version, sv.method_compile_hash,
+               sv.last_dryrun_run_id, sv.dryrun_approved_at,
+               s.owner_user_id, s.updated_by, s.visibility_scope, s.department_id,
+               s.publish_restricted
+          FROM skill_versions sv
+          JOIN skills s ON s.skill_id = sv.skill_id
+         WHERE sv.skill_version_id = %s
+        """,
+        (draft_id,),
+    )
+    if not row:
+        raise ValueError("draft_not_found")
+    return dict(row)
+
+
+def revise_draft(
+    conn,
+    *,
+    draft_id: str,
+    revised_nl: str,
+    keep_source: bool = True,
+    applicable_review_type_hint: Optional[str] = None,
+    current_user_id: str,
+    is_admin: bool,
+) -> NormalizePreviewResult:
+    draft = _load_draft_record(conn, draft_id)
+    owner = draft.get("owner_user_id") or draft.get("updated_by")
+    if not is_admin and owner and owner != current_user_id:
+        raise ValueError("draft_not_accessible")
+
+    source_type = str(draft.get("source_type") or "").strip()
+    source_doc_ids = loads_json(draft.get("source_doc_ids_json"), [])
+    if source_type == "clinical_experience":
+        source = SourceSpec(type="clinical_experience", doc_ids=[])
+    else:
+        source = SourceSpec(type=source_type, doc_ids=source_doc_ids)
+
+    return preview_draft(
+        conn,
+        nl_description=revised_nl,
+        source=source,
+        skill_id=draft["skill_id"],
+        skill_scope_hint="case",
+        applicable_review_type_hint=applicable_review_type_hint,
+        updated_by=current_user_id,
+        owner_user_id=owner,
+        visibility_scope=str(draft.get("visibility_scope") or "user"),
+        department_id=draft.get("department_id"),
+        user_id=current_user_id,
+        is_admin=is_admin,
+    )
+
+
+def _materialize_reference_bindings(conn, *, skill_id: str, doc_ids: List[str]) -> None:
+    now = utc_now_iso()
+    for doc_id in doc_ids:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_kb_bindings(
+              binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, created_at
+            ) VALUES (%s, %s, %s, %s, TRUE, %s, %s, %s)
+            ON CONFLICT (skill_id, doc_id)
+            DO UPDATE SET
+              binding_scope = EXCLUDED.binding_scope,
+              enabled = TRUE,
+              priority = EXCLUDED.priority,
+              binding_role = EXCLUDED.binding_role
+            """,
+            (str(uuid.uuid4()), skill_id, doc_id, "specific_skill", 0, "reference", now),
+        )
+
+
+def publish_draft(
+    conn,
+    *,
+    draft_id: str,
+    method_version: str,
+    release_note: Optional[str],
+    current_user_id: str,
+    is_admin: bool,
+    approval_token_id: Optional[str] = None,
+) -> NormalizePublishResult:
+    from app.services.skill_service import publish_version
+
+    draft = _load_draft_record(conn, draft_id)
+    owner = draft.get("owner_user_id") or draft.get("updated_by")
+    if not is_admin and owner and owner != current_user_id:
+        raise ValueError("draft_not_accessible")
+
+    # Fail closed before reclassification: this endpoint stamps
+    # authoring_source=nl_clinical_method_authoring_v1 + runtime_adapter=
+    # clinical_case onto the draft. Without this check, /skill-normalize/publish
+    # would let any caller convert a manual / imported draft into an NL-
+    # provenance row after the fact (combined with leftover dryrun fields or
+    # the dryrun gate gap, that turns into a publish bypass).
+    existing_source = str(draft.get("authoring_source") or "").strip()
+    if existing_source != _NL_AUTHORING_SOURCE:
+        raise ValueError("draft_not_nl_authored")
+
+    skill_id = str(draft["skill_id"])
+    source_type = str(draft.get("source_type") or "").strip()
+    source_doc_ids = loads_json(draft.get("source_doc_ids_json"), [])
+    method_hash = compute_method_compile_hash(
+        loads_json(draft.get("reasoning_schema_json"), {}),
+        section_schema_json=loads_json(draft.get("section_schema_json"), None),
+        facts_contract_json=loads_json(draft.get("facts_contract_json"), None),
+    )
+
+    execute(
+        conn,
+        """
+        UPDATE skills
+           SET skill_scope = %s,
+               execution_profile = %s,
+               domain_engine = %s
+         WHERE skill_id = %s
+        """,
+        ("case", "medical_strict", "clinical", skill_id),
+    )
+    execute(
+        conn,
+        """
+        UPDATE skill_versions
+           SET runtime_adapter = %s,
+               runtime_mode = %s,
+               method_version = %s,
+               method_compile_hash = %s
+         WHERE skill_version_id = %s
+        """,
+        (
+            "clinical_case",
+            "default",
+            str(method_version or "").strip(),
+            method_hash,
+            draft_id,
+        ),
+    )
+
+    refreshed = _load_draft_record(conn, draft_id)
+    source_doc_ids = loads_json(refreshed.get("source_doc_ids_json"), [])
+    skill_stub = {
+        "skill_id": skill_id,
+        "applicable_review_type": fetch_one(
+            conn,
+            "SELECT applicable_review_type FROM skills WHERE skill_id = %s",
+            (skill_id,),
+        ).get("applicable_review_type"),
+    }
+
+    if source_type == "clinical_experience":
+        _validate_nl_publish_context(
+            conn,
+            refreshed,
+            skill_stub,
+            user_id=current_user_id,
+            is_admin=is_admin,
+            allow_clinical_experience_draft_only=True,
+        )
+        readiness = resolve_publish_readiness(
+            conn,
+            skill_id,
+            draft_id,
+            prefetched_skill={"execution_profile": "medical_strict"},
+            prefetched_version=refreshed,
+        )
+        if not readiness.approved:
+            raise ValueError("dryrun_not_approved")
+        return NormalizePublishResult(
+            skill_id=skill_id,
+            skill_version_id=draft_id,
+            status="draft_only",
+            reason="clinical_experience_draft_only",
+        )
+
+    warnings = publish_version(
+        conn,
+        skill_id,
+        draft_id,
+        release_note,
+        user_id=current_user_id,
+        is_admin=is_admin,
+        approval_token_id=approval_token_id,
+    )
+    _materialize_reference_bindings(conn, skill_id=skill_id, doc_ids=source_doc_ids)
+    return NormalizePublishResult(
+        skill_id=skill_id,
+        skill_version_id=draft_id,
+        status="published",
+        reason=None if not warnings else None,
+    )
+
+
+__all__ = ["NormalizePreviewResult", "NormalizePublishResult", "preview_draft", "publish_draft", "revise_draft"]

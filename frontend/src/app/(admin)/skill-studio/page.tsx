@@ -31,6 +31,7 @@ const STUDIO_SHORTCUTS = [
   { title: "AI 对话创建", href: "/skill-studio/ai-create" },
   { title: "流程编辑器", href: "/skill-studio/flow?scope=user" },
   { title: "病历工作台", href: "/skill-studio/chart" },
+  { title: "NL 临床方法", href: "/skills/nl-author" },
 ] as const;
 
 const IMPORT_ACTIONS = [

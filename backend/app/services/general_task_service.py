@@ -1347,7 +1347,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
                gr.output_file_storage_key,
                gr.output_file_content_type,
                gr.output_file_storage_backend
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.run_id = %s
           AND srv.runner_scope = 'general'

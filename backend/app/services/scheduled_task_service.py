@@ -228,7 +228,7 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
         conn,
         """SELECT srv.run_id, srv.status, srv.runtime_mode, srv.started_at, srv.duration_ms,
                   gr.output, gr.error_text, gr.error_stage, gr.options_json
-           FROM skill_runs_view srv
+           FROM production_skill_runs_view srv
            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
            WHERE srv.runner_scope = 'general'
              AND srv.scheduled_task_id = %s

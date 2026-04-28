@@ -1,0 +1,557 @@
+from __future__ import annotations
+
+import os
+import sys
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.core.config import get_settings
+from app.core.database import dumps_json, execute, fetch_one, get_conn, init_db, utc_now_iso
+from app.services.skill_normalizer.fixtures_registry import Fixture
+
+
+class TestSkillNormalizerDryrun(unittest.TestCase):
+    @patch("app.services.skill_normalizer.dryrun_service._enqueue_review_workflow_job")
+    @patch("app.services.skill_normalizer.dryrun_service.register_copied_file")
+    @patch("app.services.skill_normalizer.dryrun_service.load_fixture")
+    @patch("app.services.skill_normalizer.dryrun_service._ensure_review_case")
+    @patch("app.services.skill_normalizer.dryrun_service._resolve_review_approval_and_dept")
+    @patch("app.services.skill_normalizer.dryrun_service.resolve_readable_doc_ids")
+    @patch("app.services.skill_normalizer.dryrun_service.get_kb_default_pdf_parse_strategy")
+    @patch("app.services.skill_normalizer.dryrun_service._materialize_reference_bindings")
+    @patch("app.services.skill_normalizer.dryrun_service._assert_draft_access")
+    @patch("app.services.skill_normalizer.dryrun_service._load_draft_for_dryrun")
+    @patch("app.services.skill_normalizer.dryrun_service.fetch_one")
+    @patch("app.services.skill_normalizer.dryrun_service.execute")
+    def test_run_dryrun_inserts_authoring_run_purpose_and_enqueues(
+        self,
+        mock_execute,
+        mock_fetch_one,
+        mock_load_draft,
+        mock_assert_access,
+        mock_materialize_bindings,
+        mock_parse_strategy,
+        mock_resolve_docs,
+        mock_resolve_approval,
+        mock_ensure_case,
+        mock_load_fixture,
+        mock_register_file,
+        mock_enqueue,
+    ) -> None:
+        """run_dryrun must persist a queued review_run with run_purpose=authoring_dryrun
+        and enqueue a worker job. It must NOT execute the engine inline — that's the
+        worker's job, gated by the V2 takeover settings override (PR-C runtime)."""
+        from app.services.skill_normalizer.dryrun_service import run_dryrun
+
+        mock_load_draft.return_value = {
+            "skill_version_id": "draft-1",
+            "skill_id": "skill-1",
+            "is_published": 0,
+            "source_doc_ids_json": '["doc-1"]',
+            "owner_user_id": "member-1",
+            "updated_by": "member-1",
+        }
+        mock_fetch_one.return_value = {
+            "skill_id": "skill-1",
+            "applicable_review_type": "chart_qc_case_review",
+            "execution_profile": "medical_strict",
+            "department_id": None,
+        }
+        mock_load_fixture.return_value = Fixture.model_validate(
+            {
+                "fixture_id": "fixture-1",
+                "title": "Canonical",
+                "scenario_kind": "canonical_case",
+                "category": "chart_qc",
+                "status": "ready",
+                "compliance_notice": "synthetic",
+                "patient_record_text": "主诉：咳嗽发热。",
+                "expected_sections": [],
+                "expected_facts": [],
+                "expert_baseline_findings": [],
+            }
+        )
+        mock_parse_strategy.return_value = "text_layer_only"
+        mock_resolve_docs.return_value = ["doc-1"]
+        mock_resolve_approval.return_value = ("none", None)
+        mock_ensure_case.return_value = ("case-1", 1)
+        mock_register_file.return_value = {"file_id": "file-1"}
+        # _enqueue_review_workflow_job is async; the production code wraps it in
+        # asyncio.run() so we simply provide an awaitable-compatible coroutine here.
+        async def _noop_enqueue(*_a, **_kw):
+            return None
+
+        mock_enqueue.side_effect = _noop_enqueue
+        conn = MagicMock()
+
+        result = run_dryrun(
+            conn,
+            draft_version_id="draft-1",
+            fixture_id="fixture-1",
+            current_user_id="member-1",
+            is_admin=False,
+        )
+
+        self.assertEqual(result.run_purpose, "authoring_dryrun")
+        # Status returned to the API caller is 'queued' — the worker will move it
+        # through running → success/failed/blocked asynchronously.
+        self.assertEqual(result.status, "queued")
+        self.assertEqual(result.findings_count, 0)
+        # The INSERT must include run_purpose=authoring_dryrun.
+        insert_sql = mock_execute.call_args.args[1]
+        insert_params = mock_execute.call_args.args[2]
+        self.assertIn("run_purpose", insert_sql)
+        self.assertIn("authoring_dryrun", insert_params)
+        mock_materialize_bindings.assert_called_once_with(conn, skill_id="skill-1", doc_ids=["doc-1"])
+        mock_assert_access.assert_called_once()
+        # enqueue must have been called exactly once (no V1 sync execution).
+        self.assertEqual(mock_enqueue.call_count, 1)
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls._orig_llm_mock_mode = os.environ.get("LLM_MOCK_MODE")
+        os.environ["LLM_MOCK_MODE"] = "true"
+        get_settings.cache_clear()
+        init_db()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        if cls._orig_llm_mock_mode is None:
+            os.environ.pop("LLM_MOCK_MODE", None)
+        else:
+            os.environ["LLM_MOCK_MODE"] = cls._orig_llm_mock_mode
+        get_settings.cache_clear()
+
+    def test_approve_dryrun_marks_version(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            skill_id = str(uuid.uuid4())
+            draft_id = str(uuid.uuid4())
+            run_id = str(uuid.uuid4())
+            case_id = str(uuid.uuid4())
+            now = utc_now_iso()
+
+            execute(
+                conn,
+                """
+                INSERT INTO skills(
+                  skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+                  status, owner_user_id, updated_by, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    skill_id,
+                    "dryrun skill",
+                    f"dryrun_{uuid.uuid4().hex[:8]}",
+                    "record",
+                    "chart_qc_case_review",
+                    "draft",
+                    "member-1",
+                    "member-1",
+                    now,
+                    now,
+                ),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO skill_versions(
+                  skill_version_id, skill_id, version_label, source_type, authoring_source, is_published, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    draft_id,
+                    skill_id,
+                    "v0.1",
+                    "guideline_doc",
+                    "nl_clinical_method_authoring_v1",
+                    0,
+                    now,
+                ),
+            )
+            execute(
+                conn,
+                "INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at) VALUES (%s, %s, %s, %s)",
+                (case_id, "fixture", "P001", now),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO review_runs(
+                  run_id, case_id, review_types_json, skill_ids_json, selected_skills_json,
+                  runner_scope, primary_skill_id, status, final_outcome, created_at, run_purpose
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    run_id,
+                    case_id,
+                    '["chart_qc_case_review"]',
+                    dumps_json([skill_id]),
+                    dumps_json([
+                        {
+                            "skill_id": skill_id,
+                            "skill_version_id": draft_id,
+                            "version_label": "v0.1",
+                            "capability_type": "chart_qc",
+                            "review_type": "chart_qc_case_review",
+                            "sequence_no": 0,
+                            "attempt_no": 1,
+                        }
+                    ]),
+                    "case",
+                    skill_id,
+                    "success",
+                    "normal",
+                    now,
+                    "authoring_dryrun",
+                ),
+            )
+            qc_run_id = str(uuid.uuid4())
+            execute(
+                conn,
+                """
+                INSERT INTO qc_run(
+                  qc_run_id, review_run_id, run_type, skill_id, capability_type,
+                  status, sequence_no, attempt_no, is_active, execution_path
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    qc_run_id, run_id, "full", skill_id, "chart_qc",
+                    "succeeded", 0, 1, True, "v2_declarative",
+                ),
+            )
+
+            result = approve_dryrun(
+                conn,
+                draft_version_id=draft_id,
+                run_id=run_id,
+                current_user_id="member-1",
+                is_admin=False,
+            )
+
+            self.assertEqual(result.run_id, run_id)
+            row = fetch_one(
+                conn,
+                """
+                SELECT last_dryrun_run_id, dryrun_approved_at
+                FROM skill_versions
+                WHERE skill_version_id = %s
+                """,
+                (draft_id,),
+            )
+            self.assertEqual(row["last_dryrun_run_id"], run_id)
+            self.assertTrue(row["dryrun_approved_at"])
+            conn.rollback()
+
+    def _seed_approvable_run(self, conn) -> tuple[str, str, str, str]:
+        """Insert a skill + draft + review_run + qc_run shaped exactly like a
+        real successful V2 authoring dryrun. Tests then mutate one field to
+        exercise a single rejection branch in approve_dryrun."""
+        skill_id = str(uuid.uuid4())
+        draft_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        now = utc_now_iso()
+
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              status, owner_user_id, updated_by, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                "dryrun skill",
+                f"dryrun_{uuid.uuid4().hex[:8]}",
+                "record",
+                "chart_qc_case_review",
+                "draft",
+                "member-1",
+                "member-1",
+                now,
+                now,
+            ),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO skill_versions(
+              skill_version_id, skill_id, version_label, source_type, authoring_source,
+              is_published, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                draft_id, skill_id, "v0.1", "guideline_doc",
+                "nl_clinical_method_authoring_v1", 0, now,
+            ),
+        )
+        execute(
+            conn,
+            "INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at) VALUES (%s, %s, %s, %s)",
+            (case_id, "fixture", "P001", now),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO review_runs(
+              run_id, case_id, review_types_json, skill_ids_json, selected_skills_json,
+              runner_scope, primary_skill_id, status, final_outcome, created_at, run_purpose
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                run_id, case_id, '["chart_qc_case_review"]', dumps_json([skill_id]),
+                dumps_json([
+                    {
+                        "skill_id": skill_id,
+                        "skill_version_id": draft_id,
+                        "version_label": "v0.1",
+                        "capability_type": "chart_qc",
+                        "review_type": "chart_qc_case_review",
+                        "sequence_no": 0,
+                        "attempt_no": 1,
+                    }
+                ]),
+                "case", skill_id, "success", "normal", now, "authoring_dryrun",
+            ),
+        )
+        qc_run_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, run_type, skill_id, capability_type,
+              status, sequence_no, attempt_no, is_active, execution_path
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                qc_run_id, run_id, "full", skill_id, "chart_qc",
+                "succeeded", 0, 1, True, "v2_declarative",
+            ),
+        )
+        return skill_id, draft_id, run_id, qc_run_id
+
+    def test_approve_rejects_when_selected_skills_pins_other_version(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            skill_id, draft_id, run_id, _ = self._seed_approvable_run(conn)
+            execute(
+                conn,
+                "UPDATE review_runs SET selected_skills_json = %s WHERE run_id = %s",
+                (
+                    dumps_json([{"skill_id": skill_id, "skill_version_id": "other-version"}]),
+                    run_id,
+                ),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn, draft_version_id=draft_id, run_id=run_id,
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("dryrun_run_version_mismatch", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_rejects_blocked_or_insufficient_outcome(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(conn)
+            execute(
+                conn,
+                "UPDATE review_runs SET final_outcome = %s WHERE run_id = %s",
+                ("insufficient_info", run_id),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn, draft_version_id=draft_id, run_id=run_id,
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("dryrun_run_outcome_not_approvable", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_rejects_when_no_v2_declarative_qc_run(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, qc_run_id = self._seed_approvable_run(conn)
+            execute(
+                conn,
+                "UPDATE qc_run SET execution_path = %s WHERE qc_run_id = %s",
+                ("v1", qc_run_id),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn, draft_version_id=draft_id, run_id=run_id,
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("dryrun_run_not_v2_declarative", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_rejects_when_qc_run_not_succeeded(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, qc_run_id = self._seed_approvable_run(conn)
+            execute(
+                conn,
+                "UPDATE qc_run SET status = %s WHERE qc_run_id = %s",
+                ("failed", qc_run_id),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn, draft_version_id=draft_id, run_id=run_id,
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("dryrun_run_qc_not_succeeded", str(ctx.exception))
+            conn.rollback()
+
+    def test_run_dryrun_rejects_blank_review_type(self) -> None:
+        """Regression: the prior guard only rejected non-empty review_types
+        not in the supported set. A skill row with blank applicable_review_type
+        slipped through and the worker force-enabled V2 anyway via run_purpose=
+        authoring_dryrun, dispatching a run with review_types_json=[""].
+        Blank must fail closed too — same semantics as
+        _nl_authoring_supports_review_type."""
+        from app.services.skill_normalizer.dryrun_service import run_dryrun
+
+        with get_conn() as conn:
+            skill_id = str(uuid.uuid4())
+            draft_id = str(uuid.uuid4())
+            now = utc_now_iso()
+            execute(
+                conn,
+                """
+                INSERT INTO skills(
+                  skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+                  status, owner_user_id, updated_by, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                # applicable_review_type='' simulates a legacy row that lost
+                # its review_type at some point.
+                (
+                    skill_id, "blank review_type", f"blank_{uuid.uuid4().hex[:8]}",
+                    "record", "", "draft", "member-1", "member-1", now, now,
+                ),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO skill_versions(
+                  skill_version_id, skill_id, version_label, source_type, authoring_source,
+                  is_published, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    draft_id, skill_id, "v0.1", "guideline_doc",
+                    "nl_clinical_method_authoring_v1", 0, now,
+                ),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                run_dryrun(
+                    conn, draft_version_id=draft_id, fixture_id="fixture-1",
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("applicable_review_type_not_supported_by_nl_authoring", str(ctx.exception))
+            conn.rollback()
+
+    def test_run_dryrun_rejects_manual_draft(self) -> None:
+        """Regression: /skill-normalize/dryrun forces V2 via run_purpose=
+        authoring_dryrun in the worker. _load_draft_for_dryrun must therefore
+        refuse drafts whose authoring_source isn't nl_clinical_method_authoring_v1
+        — otherwise a manual / imported chart_qc draft could ride the NL
+        authoring V2 override and later get approved when its qc_run succeeds."""
+        from app.services.skill_normalizer.dryrun_service import run_dryrun
+
+        with get_conn() as conn:
+            skill_id = str(uuid.uuid4())
+            draft_id = str(uuid.uuid4())
+            now = utc_now_iso()
+            execute(
+                conn,
+                """
+                INSERT INTO skills(
+                  skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+                  status, owner_user_id, updated_by, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    skill_id, "manual import", f"manual_{uuid.uuid4().hex[:8]}",
+                    "record", "chart_qc_case_review", "draft", "member-1", "member-1", now, now,
+                ),
+            )
+            execute(
+                conn,
+                """
+                INSERT INTO skill_versions(
+                  skill_version_id, skill_id, version_label, source_type, authoring_source,
+                  is_published, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                # authoring_source='manual' simulates a markdown-imported draft
+                (draft_id, skill_id, "v0.1", "guideline_doc", "manual", 0, now),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                run_dryrun(
+                    conn, draft_version_id=draft_id, fixture_id="fixture-1",
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("draft_not_nl_authored", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_rejects_manual_draft(self) -> None:
+        """Regression: even if a non-NL draft somehow has a successful run row
+        attached (manual fixture insert, leftover dryrun fields from a prior
+        flow), approve_dryrun must reject it because _load_draft_for_dryrun
+        gates on authoring_source. Otherwise approve would bless a foreign
+        draft and let it travel to publish."""
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            skill_id, draft_id, run_id, _ = self._seed_approvable_run(conn)
+            execute(
+                conn,
+                "UPDATE skill_versions SET authoring_source = %s WHERE skill_version_id = %s",
+                ("manual", draft_id),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn, draft_version_id=draft_id, run_id=run_id,
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("draft_not_nl_authored", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_rejects_when_only_system_fallback_finding(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            skill_id, draft_id, run_id, qc_run_id = self._seed_approvable_run(conn)
+            execute(
+                conn,
+                """
+                INSERT INTO findings(
+                  finding_id, run_id, case_skill_run_id, capability_type,
+                  finding_type, risk_level, trigger_conditions_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()), run_id, qc_run_id, "chart_qc",
+                    "insufficient", "low",
+                    dumps_json({"rule_id": "system_fallback", "rule_type": "system"}),
+                    utc_now_iso(),
+                ),
+            )
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn, draft_version_id=draft_id, run_id=run_id,
+                    current_user_id="member-1", is_admin=False,
+                )
+            self.assertIn("dryrun_run_fallback_only", str(ctx.exception))
+            conn.rollback()

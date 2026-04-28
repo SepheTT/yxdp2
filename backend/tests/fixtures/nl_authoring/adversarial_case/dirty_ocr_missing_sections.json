@@ -1,0 +1,45 @@
+{
+  "fixture_id": "dirty_ocr_missing_sections",
+  "title": "Dirty OCR placeholder",
+  "scenario_kind": "adversarial_case",
+  "category": "ocr_degradation",
+  "status": "placeholder",
+  "compliance_notice": "Populate only after compliance approval and de-identification signoff.",
+  "tags": [
+    "placeholder",
+    "adversarial",
+    "ocr"
+  ],
+  "patient_record_text": "",
+  "expected_sections": [
+    {
+      "section_key": "fragmented_history",
+      "description": "Fixture should eventually contain fragmented or partially missing sections."
+    },
+    {
+      "section_key": "noisy_medication_lines",
+      "description": "OCR noise should stress section recovery and downstream grounding."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "missing_section_recovery",
+      "description": "Normalizer should document what can still be recovered despite missing sections."
+    },
+    {
+      "fact_key": "ocr_noise_tolerance",
+      "description": "Fixture should probe robustness against OCR corruption and partial sentences."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "insufficient_info_guardrail",
+      "rationale": "Baseline should verify the method degrades safely when record quality is poor.",
+      "severity_hint": "medium"
+    }
+  ],
+  "nl_examples": [
+    "Please generate a method for a noisy OCR inpatient record and preserve insufficient-info behavior when sections are missing."
+  ],
+  "notes": "Placeholder only. This adversarial fixture should remain empty until a compliant degraded record is curated."
+}

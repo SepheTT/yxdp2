@@ -112,6 +112,8 @@ class Settings:
     skill_runs_create_accept: bool
     worker_metrics_port: int
     review_run_reaper_interval_seconds: int
+    nl_authoring_alert_scan_interval_seconds: int
+    nl_authoring_alert_renotify_after_hours: int
     review_run_stale_running_minutes: int
     review_run_stale_enqueue_minutes: int
     feature_linearrag: bool
@@ -435,6 +437,8 @@ def _get_settings_cached() -> Settings:
         skill_runs_create_accept=os.getenv("SKILL_RUNS_CREATE_ACCEPT", "true").lower() in {"1", "true", "yes", "on"},
         worker_metrics_port=int(os.getenv("WORKER_METRICS_PORT", "8001")),
         review_run_reaper_interval_seconds=int(os.getenv("REVIEW_RUN_REAPER_INTERVAL_SECONDS", "60")),
+        nl_authoring_alert_scan_interval_seconds=int(os.getenv("NL_AUTHORING_ALERT_SCAN_INTERVAL_SECONDS", "86400")),
+        nl_authoring_alert_renotify_after_hours=int(os.getenv("NL_AUTHORING_ALERT_RENOTIFY_AFTER_HOURS", "48")),
         review_run_stale_running_minutes=int(os.getenv("REVIEW_RUN_STALE_RUNNING_MINUTES", "40")),
         review_run_stale_enqueue_minutes=int(os.getenv("REVIEW_RUN_STALE_ENQUEUE_MINUTES", "5")),
         feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},

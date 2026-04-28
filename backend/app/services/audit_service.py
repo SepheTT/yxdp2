@@ -154,7 +154,7 @@ def list_general_task_audits(
            gr.error_text, gr.error_stage, srv.duration_ms,
            srv.started_at, srv.ended_at, srv.created_at,
            s.skill_name, s.skill_code
-    FROM skill_runs_view srv
+    FROM production_skill_runs_view srv
     LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
     LEFT JOIN skills s ON s.skill_id = srv.skill_id
     """
@@ -182,7 +182,7 @@ def list_general_task_audits(
 
     where_clause = (" WHERE " + " AND ".join(where_parts)) if where_parts else ""
 
-    count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt FROM skill_runs_view srv LEFT JOIN general_runs gr ON gr.run_id = srv.run_id{where_clause}", tuple(params))
+    count_row = fetch_one(conn, f"SELECT COUNT(1) AS cnt FROM production_skill_runs_view srv LEFT JOIN general_runs gr ON gr.run_id = srv.run_id{where_clause}", tuple(params))
     total = count_row["cnt"] if count_row else 0
 
     query += where_clause + " ORDER BY srv.created_at DESC LIMIT %s OFFSET %s"

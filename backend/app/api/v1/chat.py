@@ -309,7 +309,7 @@ def _list_session_general_runs(
         SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
                srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
                gr.options_json, gr.last_heartbeat_at
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.runner_scope = 'general'
           AND srv.user_id = %s
@@ -459,7 +459,7 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         SELECT srv.run_id, srv.status, srv.runtime_mode, srv.created_at, srv.started_at, srv.ended_at,
                srv.duration_ms, gr.error_text, gr.output, gr.output_artifacts_json, gr.warnings_json,
                gr.options_json
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.runner_scope = 'general'
           AND srv.user_id = %s
@@ -1633,7 +1633,7 @@ async def _handle_pinned_skill_turn(
                     prev_run = fetch_one(
                         conn,
                         """SELECT srv.run_id, gr.output_artifacts_json
-                           FROM skill_runs_view srv
+                           FROM production_skill_runs_view srv
                            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
                            WHERE srv.runner_scope = 'general'
                              AND srv.skill_id = %s
@@ -2545,7 +2545,7 @@ def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
         """SELECT srv.run_id, srv.skill_id, srv.status, srv.duration_ms,
                   gr.output_artifacts_json, gr.error_text, srv.created_at,
                   gr.skill_snapshot_json, srv.runtime_mode, gr.workflow_trace_json
-           FROM skill_runs_view srv
+           FROM production_skill_runs_view srv
            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
            WHERE srv.runner_scope = 'general'
              AND gr.options_json LIKE %s

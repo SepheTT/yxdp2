@@ -1191,7 +1191,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   }
 
   const analysisResult = asRecord(runDetail?.analysis_result);
-  const generalOutput = asRecord(analysisResult.output);
+  const generalOutput = analysisResult.output;
+  const hasGeneralOutput = generalOutput !== undefined && generalOutput !== null
+    && (typeof generalOutput !== "string" || generalOutput.trim().length > 0);
   const generalArtifacts = Array.isArray(analysisResult.artifacts)
     ? (analysisResult.artifacts as Array<Record<string, unknown>>)
     : [];
@@ -1831,7 +1833,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                 ) : null}
 
-                {runDetail?.runner_scope === "general" && generalOutput ? (
+                {runDetail?.runner_scope === "general" && hasGeneralOutput ? (
                   <div className="space-y-2">
                     <Label>输出结果</Label>
                     <pre className="max-h-[360px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-sm leading-6">
