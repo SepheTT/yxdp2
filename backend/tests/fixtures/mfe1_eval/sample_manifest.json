@@ -10,7 +10,7 @@
   },
   "models": [
     {
-      "model": "MiniMax-M2.5",
+      "model": "MiniMax-M2.7",
       "cases": [
         {
           "case_id": "case_a",
