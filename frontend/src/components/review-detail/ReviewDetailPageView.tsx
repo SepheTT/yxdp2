@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   type CaseReviewArtifact,
   type CaseSkillRun,
@@ -31,6 +31,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -53,6 +54,7 @@ import {
   getReviewDetailStatusMeta,
   isCancellableSkillRunStatus,
 } from "@/components/skill-run/skillRunStatus";
+import { CaseProcessingInspector } from "@/components/case-processing/CaseProcessingInspector";
 
 const DocumentSourcePreviewDialog = dynamic(
   () =>
@@ -1240,6 +1242,8 @@ export function ReviewDetailPageView({
   buildRetryHref = (nextRunId: string) => `/skill-runs/${nextRunId}`,
 }: ReviewDetailPageViewProps): JSX.Element {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const [detail, setDetail] = useState<ReviewDetail | null>(null);
   const [caseSkillRuns, setCaseSkillRuns] = useState<CaseSkillRun[]>([]);
@@ -1250,6 +1254,29 @@ export function ReviewDetailPageView({
   const [retryingCaseSkillRunId, setRetryingCaseSkillRunId] = useState<string | null>(null);
 
   const isOwnerOrAdmin = user?.role === "admin" || detail?.owner_user_id === user?.user_id;
+  const rootTab = searchParams.get("tab") === "case-processing" ? "case-processing" : "results";
+  const onRootTabChange = useCallback((value: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === "case-processing") {
+      params.set("tab", "case-processing");
+      if (!params.get("processingTab")) {
+        params.set("processingTab", "pages");
+      }
+    } else {
+      params.delete("tab");
+      params.delete("processingTab");
+      params.delete("page");
+      params.delete("q");
+      params.delete("sectionType");
+      params.delete("finding");
+      params.delete("evidence");
+      params.delete("sourceScope");
+      params.delete("compare");
+      params.delete("includeText");
+    }
+    const query = params.toString();
+    router.replace(`${pathname}${query ? `?${query}` : ""}`, { scroll: false });
+  }, [pathname, router, searchParams]);
 
   const load = useCallback(async (options?: { silent?: boolean }): Promise<void> => {
     const silent = options?.silent === true;
@@ -1567,49 +1594,56 @@ export function ReviewDetailPageView({
                 </div>
               </section>
 
-              {detail.status === "failed" ? (
-                <Alert variant="destructive">
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertTitle>本次分析执行异常</AlertTitle>
-                  <AlertDescription>
-                    {Array.isArray(detail.errors) && detail.errors.length > 0
-                      ? JSON.stringify(detail.errors[0], null, 2)
-                      : "流程执行失败，请重试。"}
-                  </AlertDescription>
-                </Alert>
-              ) : detail.status === "blocked" ? (
-                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertTitle>本次分析被阻断</AlertTitle>
-                  <AlertDescription>
-                    {(() => {
-                      const first = Array.isArray(detail.errors) && detail.errors.length > 0 ? detail.errors[0] : null;
-                      if (first && typeof first === "object") {
-                        const msg = (first as Record<string, unknown>).message;
-                        if (typeof msg === "string" && msg.trim()) return msg;
-                        return JSON.stringify(first, null, 2);
-                      }
-                      return detail.overall_summary || "知识库文献未绑定或未就绪，请先完成绑定后重试。";
-                    })()}
-                  </AlertDescription>
-                </Alert>
-              ) : detail.status === "partial_failed" ? (
-                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertTitle>部分 skill 失败</AlertTitle>
-                  <AlertDescription>
-                    报告只展示已成功 skill 的 findings 和交付物。请查看右侧技能运行卡，必要时重跑失败项。
-                  </AlertDescription>
-                </Alert>
-              ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
-                <Alert className="border-warning-border bg-warning-bg text-warning-fg">
-                  <AlertTriangle className="h-4 w-4" />
-                  <AlertTitle>本次分析包含告警</AlertTitle>
-                  <AlertDescription>{JSON.stringify(detail.errors[0], null, 2)}</AlertDescription>
-                </Alert>
-              ) : null}
+              <Tabs value={rootTab} onValueChange={onRootTabChange} className="space-y-6">
+                <TabsList className="w-full justify-start">
+                  <TabsTrigger value="results">运行结果</TabsTrigger>
+                  <TabsTrigger value="case-processing">病历拆解</TabsTrigger>
+                </TabsList>
 
-              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+                <TabsContent value="results" className="space-y-6">
+                  {detail.status === "failed" ? (
+                    <Alert variant="destructive">
+                      <AlertCircle className="h-4 w-4" />
+                      <AlertTitle>本次分析执行异常</AlertTitle>
+                      <AlertDescription>
+                        {Array.isArray(detail.errors) && detail.errors.length > 0
+                          ? JSON.stringify(detail.errors[0], null, 2)
+                          : "流程执行失败，请重试。"}
+                      </AlertDescription>
+                    </Alert>
+                  ) : detail.status === "blocked" ? (
+                    <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>本次分析被阻断</AlertTitle>
+                      <AlertDescription>
+                        {(() => {
+                          const first = Array.isArray(detail.errors) && detail.errors.length > 0 ? detail.errors[0] : null;
+                          if (first && typeof first === "object") {
+                            const msg = (first as Record<string, unknown>).message;
+                            if (typeof msg === "string" && msg.trim()) return msg;
+                            return JSON.stringify(first, null, 2);
+                          }
+                          return detail.overall_summary || "知识库文献未绑定或未就绪，请先完成绑定后重试。";
+                        })()}
+                      </AlertDescription>
+                    </Alert>
+                  ) : detail.status === "partial_failed" ? (
+                    <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>部分 skill 失败</AlertTitle>
+                      <AlertDescription>
+                        报告只展示已成功 skill 的 findings 和交付物。请查看右侧技能运行卡，必要时重跑失败项。
+                      </AlertDescription>
+                    </Alert>
+                  ) : Array.isArray(detail.errors) && detail.errors.length > 0 ? (
+                    <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>本次分析包含告警</AlertTitle>
+                      <AlertDescription>{JSON.stringify(detail.errors[0], null, 2)}</AlertDescription>
+                    </Alert>
+                  ) : null}
+
+                  <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
                 <div className="space-y-6">
                   <Card className="gap-0">
                     <CardHeader className="border-b border-border-faint">
@@ -1915,6 +1949,17 @@ export function ReviewDetailPageView({
                   </Alert>
                 </div>
               </div>
+                </TabsContent>
+
+                <TabsContent value="case-processing" className="space-y-6">
+                  <CaseProcessingInspector
+                    runId={runId}
+                    onRefresh={() => {
+                      void load({ silent: true });
+                    }}
+                  />
+                </TabsContent>
+              </Tabs>
             </>
           )}
         </div>

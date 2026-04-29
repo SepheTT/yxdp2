@@ -39,6 +39,14 @@ from app.services.skill_run_router_service import (
 )
 from app.services.review_access_policy import check_review_read_access
 from app.skill_runtime.load_findings import load_review_findings
+from app.services.case_processing_inspector_service import (
+    CaseProcessingInspectorError,
+    get_case_processing_document_sections,
+    get_case_processing_evidence,
+    get_case_processing_pages,
+    get_case_processing_structured_facts,
+    get_case_processing_summary,
+)
 
 router = APIRouter(prefix="/skill-runs", tags=["skill-runs"])
 
@@ -80,6 +88,10 @@ def _raise_skill_runs_maintenance_http_error() -> None:
 
 
 def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+def _raise_case_processing_http_error(exc: CaseProcessingInspectorError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
@@ -229,6 +241,148 @@ async def cancel_skill_run_endpoint(
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    return ok(result)
+
+
+@router.get("/{run_id}/case-processing/summary")
+def get_case_processing_summary_endpoint(
+    run_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_case_processing_summary(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+            client_ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("User-Agent"),
+        )
+    except CaseProcessingInspectorError as exc:
+        _raise_case_processing_http_error(exc)
+    return ok(result)
+
+
+@router.get("/{run_id}/case-processing/pages")
+def get_case_processing_pages_endpoint(
+    run_id: str,
+    request: Request,
+    file_id: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=50),
+    q: Optional[str] = Query(default=None),
+    compare_raw_ocr: bool = Query(default=False),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_case_processing_pages(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+            file_id=file_id,
+            page=page,
+            page_size=page_size,
+            q=q,
+            compare_raw_ocr=compare_raw_ocr,
+            client_ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("User-Agent"),
+        )
+    except CaseProcessingInspectorError as exc:
+        _raise_case_processing_http_error(exc)
+    return ok(result)
+
+
+@router.get("/{run_id}/case-processing/document-sections")
+def get_case_processing_document_sections_endpoint(
+    run_id: str,
+    request: Request,
+    section_type: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=50),
+    q: Optional[str] = Query(default=None),
+    include_text: bool = Query(default=False),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_case_processing_document_sections(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+            section_type=section_type,
+            page=page,
+            page_size=page_size,
+            q=q,
+            include_text=include_text,
+            client_ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("User-Agent"),
+        )
+    except CaseProcessingInspectorError as exc:
+        _raise_case_processing_http_error(exc)
+    return ok(result)
+
+
+@router.get("/{run_id}/case-processing/structured-facts")
+def get_case_processing_structured_facts_endpoint(
+    run_id: str,
+    request: Request,
+    mode: Literal["summary", "full"] = Query(default="summary"),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_case_processing_structured_facts(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+            mode=mode,
+            client_ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("User-Agent"),
+        )
+    except CaseProcessingInspectorError as exc:
+        _raise_case_processing_http_error(exc)
+    return ok(result)
+
+
+@router.get("/{run_id}/case-processing/evidence")
+def get_case_processing_evidence_endpoint(
+    run_id: str,
+    finding_id: Optional[str] = Query(default=None),
+    source_scope: Optional[str] = Query(default=None),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=50),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_case_processing_evidence(
+            conn,
+            run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+            department=current_user.department,
+            is_department_head=current_user.is_department_head,
+            finding_id=finding_id,
+            source_scope=source_scope,
+            page=page,
+            page_size=page_size,
+        )
+    except CaseProcessingInspectorError as exc:
+        _raise_case_processing_http_error(exc)
     return ok(result)
 
 
