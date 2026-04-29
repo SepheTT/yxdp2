@@ -24,14 +24,19 @@ from typing import Any
 
 from app.graph.state import GraphState
 from app.llm.model_router import resolve_task_model
+from app.services.clinical_method_bundle_service import (
+    HYBRID_DETERMINISTIC_HINT_POLICY,
+    resolve_deterministic_hint_policy,
+)
 
 logger = logging.getLogger(__name__)
+audit_logger = logging.getLogger("audit.deterministic_hint_policy")
 
 _MAX_SECTION_CHARS_PER_UNIT = 6000
 _MAX_FACTS_CHARS = 2000
 _HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
-_HYBRID_FAIL_MIN_CONFIDENCE = "high"
-_HYBRID_PASS_MIN_CONFIDENCE = "medium"
+_HYBRID_FAIL_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["fail_confidence_min"])
+_HYBRID_PASS_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["pass_confidence_min"])
 
 # ---------------------------------------------------------------------------
 # Phase A0: Unified checkpoint outcome schema + builder
@@ -269,6 +274,8 @@ def _pick_deterministic_hint_for_checkpoint(
     checkpoint: dict[str, Any],
     section_files: list[dict[str, Any]],
     selected_section_ids: list[str],
+    fail_confidence_min: str = _HYBRID_FAIL_MIN_CONFIDENCE,
+    pass_confidence_min: str = _HYBRID_PASS_MIN_CONFIDENCE,
 ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
     checkpoint_id = str(checkpoint.get("id") or "").strip()
     if not checkpoint_id:
@@ -297,7 +304,7 @@ def _pick_deterministic_hint_for_checkpoint(
         hint
         for hint in candidates
         if str(hint.get("suggested_result") or "").strip() == "fail"
-        and _hint_confidence_at_least(str(hint.get("confidence") or ""), _HYBRID_FAIL_MIN_CONFIDENCE)
+        and _hint_confidence_at_least(str(hint.get("confidence") or ""), fail_confidence_min)
     ]
     if high_fails:
         return high_fails[0], candidates
@@ -306,7 +313,7 @@ def _pick_deterministic_hint_for_checkpoint(
         hint
         for hint in candidates
         if str(hint.get("suggested_result") or "").strip() == "pass"
-        and _hint_confidence_at_least(str(hint.get("confidence") or ""), _HYBRID_PASS_MIN_CONFIDENCE)
+        and _hint_confidence_at_least(str(hint.get("confidence") or ""), pass_confidence_min)
     ]
     if strong_passes and len(strong_passes) == len(candidates):
         return strong_passes[0], candidates
@@ -479,10 +486,14 @@ def _resolve_deterministic_checkpoint_results(
     unit_name: str,
     unit_idx: int,
     qc_verifier_context: dict[str, Any] | None = None,
+    deterministic_hint_policy: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
     normalized_results: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
     hint_result_by_id: dict[str, str] = {}
+    policy = deterministic_hint_policy if isinstance(deterministic_hint_policy, dict) else {}
+    fail_confidence_min = str(policy.get("fail_confidence_min") or _HYBRID_FAIL_MIN_CONFIDENCE)
+    pass_confidence_min = str(policy.get("pass_confidence_min") or _HYBRID_PASS_MIN_CONFIDENCE)
     for checkpoint in checkpoints:
         if not _supports_deterministic_hybrid(checkpoint):
             continue
@@ -490,6 +501,8 @@ def _resolve_deterministic_checkpoint_results(
             checkpoint=checkpoint,
             section_files=section_files,
             selected_section_ids=selected_section_ids,
+            fail_confidence_min=fail_confidence_min,
+            pass_confidence_min=pass_confidence_min,
         )
         if chosen_hint is None:
             continue
@@ -535,6 +548,76 @@ def _resolve_deterministic_checkpoint_results(
     return normalized_results, findings, hint_result_by_id
 
 
+def _runtime_deterministic_policy_from_legacy_bool(enabled: bool) -> dict[str, Any]:
+    defaults = HYBRID_DETERMINISTIC_HINT_POLICY
+    return {
+        "enabled": bool(enabled),
+        "hint_source": defaults["hint_source"],
+        "fail_confidence_min": defaults["fail_confidence_min"],
+        "pass_confidence_min": defaults["pass_confidence_min"],
+        "unresolved_action": defaults["unresolved_action"],
+        "policy_source": "legacy_bool_fallback",
+        "warnings": [],
+        "audit_events": [],
+    }
+
+
+def log_deterministic_hint_policy_diagnostics(
+    policy: dict[str, Any],
+    *,
+    context: dict[str, Any],
+) -> None:
+    base_context = {
+        **context,
+        "policy_source": policy.get("policy_source"),
+        "enabled": policy.get("enabled"),
+    }
+    for warning in policy.get("warnings") or []:
+        payload = dict(base_context)
+        if isinstance(warning, dict):
+            payload.update(warning)
+        else:
+            payload["warning"] = warning
+        logger.warning("deterministic_hint_policy warning %s", payload)
+    for audit_event in policy.get("audit_events") or []:
+        payload = dict(base_context)
+        if isinstance(audit_event, dict):
+            payload.update(audit_event)
+        else:
+            payload["event"] = audit_event
+        payload.setdefault("policy_source", policy.get("policy_source"))
+        audit_logger.warning("deterministic_hint_policy audit_event %s", payload)
+
+
+def _resolve_standalone_deterministic_policy(
+    *,
+    deterministic_hint_policy: dict[str, Any] | None,
+    hybrid_deterministic_first: bool,
+    unit_name: str,
+) -> dict[str, Any]:
+    if isinstance(deterministic_hint_policy, dict):
+        policy = dict(deterministic_hint_policy)
+        policy["warnings"] = list(policy.get("warnings") or [])
+        policy["audit_events"] = list(policy.get("audit_events") or [])
+        policy_enabled = bool(policy.get("enabled"))
+        if policy_enabled != bool(hybrid_deterministic_first):
+            policy["warnings"].append(
+                {
+                    "code": "deterministic_hint_policy.legacy_bool_conflict",
+                    "policy_enabled": policy_enabled,
+                    "legacy_hybrid_deterministic_first": bool(hybrid_deterministic_first),
+                }
+            )
+            logger.warning(
+                "deterministic_hint_policy overrides legacy hybrid bool for unit=%s policy_enabled=%s legacy=%s",
+                unit_name,
+                policy_enabled,
+                bool(hybrid_deterministic_first),
+            )
+        return policy
+    return _runtime_deterministic_policy_from_legacy_bool(hybrid_deterministic_first)
+
+
 def execute_review_unit_standalone(
     *,
     unit: dict,
@@ -550,6 +633,7 @@ def execute_review_unit_standalone(
     settings: Any,
     total_units: int = 1,
     hybrid_deterministic_first: bool = False,
+    deterministic_hint_policy: dict[str, Any] | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
 
@@ -559,6 +643,11 @@ def execute_review_unit_standalone(
     unit_name = unit.get("unit_name", f"unit_{unit_idx}")
     checkpoints = unit.get("checkpoints") or []
     unit_llm_events: list[dict] = []
+    deterministic_policy = _resolve_standalone_deterministic_policy(
+        deterministic_hint_policy=deterministic_hint_policy,
+        hybrid_deterministic_first=hybrid_deterministic_first,
+        unit_name=str(unit_name),
+    )
 
     logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
                 unit_idx + 1, total_units, unit_name, len(checkpoints))
@@ -616,7 +705,7 @@ def execute_review_unit_standalone(
     batch_id_map: dict[str, str] = {}
 
     llm_checkpoints = list(all_cp)
-    if hybrid_deterministic_first:
+    if bool(deterministic_policy.get("enabled")):
         deterministic_results, deterministic_findings, deterministic_by_id = (
             _resolve_deterministic_checkpoint_results(
                 checkpoints=all_cp,
@@ -626,6 +715,7 @@ def execute_review_unit_standalone(
                 unit_name=unit_name,
                 unit_idx=unit_idx,
                 qc_verifier_context=qc_verifier_context,
+                deterministic_hint_policy=deterministic_policy,
             )
         )
         if deterministic_results:
@@ -767,10 +857,21 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
         reasoning_schema = meta.get("reasoning_schema") or {}
         units = reasoning_schema.get("reasoning_units") or []
-        hybrid_deterministic_first = (
-            str(reasoning_schema.get("execution_mode") or "").strip() == "hybrid_deterministic_first"
-            or str(reasoning_schema.get("source") or "").strip() == "shandong_chart_qc_generated"
+        deterministic_hint_policy = resolve_deterministic_hint_policy(reasoning_schema)
+        log_deterministic_hint_policy_diagnostics(
+            deterministic_hint_policy,
+            context={
+                "caller": "run_reasoning_units",
+                "review_type": review_type,
+                "unit_count": len(units),
+                "unit_ids": [
+                    str(unit.get("unit_id") or "")
+                    for unit in units
+                    if isinstance(unit, dict)
+                ],
+            },
         )
+        hybrid_deterministic_first = bool(deterministic_hint_policy.get("enabled"))
         clinical_intent = meta.get("clinical_intent", "")
         logic_notes = meta.get("logic_notes", "")
 
@@ -801,6 +902,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     review_type=review_type, state=state, settings=settings,
                     total_units=len(units),
                     hybrid_deterministic_first=hybrid_deterministic_first,
+                    deterministic_hint_policy=deterministic_hint_policy,
                 )
 
                 # Note: High-severity pass gate for non-platform units is not applicable

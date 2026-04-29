@@ -1298,6 +1298,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     reasoning_schema = normalize_reasoning_schema_execution_mode(
         reasoning_schema,
         authoring_bundle=resolved_authoring_bundle,
+        validate_deterministic_policy=True,
     )
     authoring_bundle = payload.get("authoring_bundle")
     if authoring_bundle is None:

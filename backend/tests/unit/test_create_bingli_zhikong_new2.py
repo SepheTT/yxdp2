@@ -67,6 +67,7 @@ class BingliZhikongNew2SeederTests(unittest.TestCase):
         self.assertEqual(schema.get("source"), "shandong_chart_qc_generated")
         self.assertEqual(schema.get("subsource"), NEW2_SOURCE)
         self.assertEqual(schema.get("execution_mode"), "hybrid_deterministic_first")
+        self.assertIs((schema.get("deterministic_hint_policy") or {}).get("enabled"), True)
         self.assertEqual(
             schema.get("execution_mode_intent"),
             "hybrid_rule_engine_first_targeted_llm",
