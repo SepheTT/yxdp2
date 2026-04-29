@@ -292,7 +292,8 @@ dedup 必改：
 - 优先收口到共享 eligibility 层，例如 `library_access_service.resolve_readable_doc_ids*()` 或等价的 readable/searchable doc resolver，而不是 6 个入口各自手写一份过滤。
 - 各 retrieval 入口应复用同一个“readable + active/searchable docs”集合；无法复用时必须说明原因并加对应测试。
 - 对 KB 检索默认强制 `lifecycle_status='active'`，不依赖调用方记得传 `require_searchable=True`。
-- 如果 Qdrant payload 存 lifecycle 状态，查询必须过滤 active；如果没有 payload，必须通过 SQL readable doc/chunk 集合限制结果。
+- 本期 Qdrant/vector search 不加 `lifecycle_status/is_searchable` payload must 过滤，避免旧 points 缺 payload 时整批 semantic 结果失踪；只使用 `doc_id` query-time filter。active/searchable 资格由上游 readable doc resolver 与 PG FTS 分支兜底。
+- 未来若要在 Qdrant 层启用 lifecycle/searchable payload filter，必须先完成旧 points payload backfill 或重建索引，并补上线前验证脚本。
 - Slice 1 回归必须覆盖：active 的非系统知识库文件 retrieval 行为不变；非 active 的非系统知识库文件如果被过滤，必须与 Slice 0 评估结论一致。
 
 ### 4.7 使用方入口联动

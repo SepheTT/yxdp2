@@ -256,7 +256,7 @@ class TestQdrantDocIdQueryFilter(unittest.TestCase):
     @patch("app.retrieval.vector_qdrant._embed", return_value=[0.1] * 1024)
     @patch("app.retrieval.vector_qdrant._qdrant_request")
     @patch("app.retrieval.vector_qdrant.get_settings")
-    def test_require_searchable_pushes_payload_filters(self, mock_settings, mock_request, mock_embed, mock_ensure):
+    def test_require_searchable_does_not_require_new_payload_fields(self, mock_settings, mock_request, mock_embed, mock_ensure):
         from app.retrieval.vector_qdrant import search_semantic_remote
 
         mock_settings.return_value = MagicMock(
@@ -276,8 +276,9 @@ class TestQdrantDocIdQueryFilter(unittest.TestCase):
 
         payload = mock_request.call_args[0][2]
         must_filters = payload["filter"]["must"]
-        self.assertIn({"key": "lifecycle_status", "match": {"value": "active"}}, must_filters)
-        self.assertIn({"key": "is_searchable", "match": {"value": True}}, must_filters)
+        self.assertIn({"key": "doc_id", "match": {"any": ["doc-1"]}}, must_filters)
+        self.assertNotIn({"key": "lifecycle_status", "match": {"value": "active"}}, must_filters)
+        self.assertNotIn({"key": "is_searchable", "match": {"value": True}}, must_filters)
 
     @patch("app.retrieval.vector_qdrant._ensure_qdrant_collection", return_value=True)
     @patch("app.retrieval.vector_qdrant._embed", return_value=[0.1] * 1024)

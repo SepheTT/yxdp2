@@ -24,6 +24,8 @@ from app.core.database import fetch_all, fetch_one
 from app.services.visibility_policy import visibility_where_for_files
 
 logger = logging.getLogger(__name__)
+# Best-effort log throttling is per worker process. In a multi-worker
+# deployment, expect up to roughly N duplicate lifecycle-skip logs.
 _LIFECYCLE_SKIP_LOGGED_SKILLS: set[str] = set()
 _LIFECYCLE_SKIP_LOGGED_SKILLS_MAX = 2048
 

@@ -3,15 +3,15 @@
 > 日期：2026-04-29  
 > 分支：`codex/system-kb-route-a`  
 > 对应计划：[system-knowledge-base-tab-plan-2026-04-29.md](./system-knowledge-base-tab-plan-2026-04-29.md)  
-> 状态：前置分流已完成；管理员直传免审批已由需求方确认，Slice 1 审计强度降级为 structured log。生产数据统计仍需在灰度/上线前复跑。
+> 状态：前置分流已完成；管理员直传免审批已由需求方在本轮路线评审中确认，Slice 1 审计强度降级为 structured log。生产数据统计仍需在灰度/上线前复跑。
 
 ## 1. 评估结论摘要
 
 | 项目 | 结论 | 是否阻塞 Slice 1 | 说明 |
 |---|---|---:|---|
-| 产品/合规：管理员直传是否可跳过 `kb_upload_requests` | 已确认直传 | 否 | 需求方已明确“管理员直传不需要审批”。如果组织要求正式合规签字，需在合并/上线前补齐，不在代码里假设审批流。 |
+| 产品/合规：管理员直传是否可跳过 `kb_upload_requests` | 产品路线已确认直传 | 否 | Ryan 在本 Codex 对话 2026-04-29 明确“管理员直传不需要审批”。这不是独立合规签字；如果组织要求正式合规签字，需在合并/上线前补齐，不在代码里假设审批流。 |
 | 文件操作审计基础设施 | 当前不存在强审计载体 | 否 | 本仓没有资料库文件操作审计基建；`mcp_audit_log` 是 MCP 工具调用审计，不适合承载系统知识库业务变更审计。本期按最新决策降级为 structured log，不新增表/字段。 |
-| Retrieval active 过滤影响 | 默认收口，行为有真实影响 | 否 | 本地库存在非 active 文件及 chunks；本期接受 deleted 文件不再进入 retrieval，`search_kb_hybrid()` 默认强制 active/searchable，Qdrant payload 也带 lifecycle/searchable 过滤。 |
+| Retrieval active 过滤影响 | 默认收口，行为有真实影响 | 否 | 本地库存在非 active 文件及 chunks；本期接受 deleted 文件不再进入 retrieval。`search_kb_hybrid()` 默认强制 PG active/searchable；Qdrant 只按 doc_id 过滤，不加 lifecycle/searchable payload must，避免旧 points 缺字段导致 semantic 分支失踪。 |
 | SQLAlchemy metadata 与迁移一致性 | 已补齐 | 否 | `files.department_id` / `library_folders.department_id` 已补 metadata Column，与现有 ALTER TABLE 迁移对齐。 |
 
 ## 2. 产品/合规确认
@@ -19,8 +19,8 @@
 确认项：
 
 - 系统管理员从“系统知识库”Tab 上传全局共享资料，本期允许跳过 `kb_upload_requests`。
-- 确认来源：需求方在 2026-04-29 明确“管理员直传不需要审批”。
-- Owner：产品负责人/需求方负责确认产品边界；如公司流程要求合规签字，则合规负责人在合并/上线前补签。
+- 确认来源：Ryan 在本 Codex 对话 2026-04-29 明确“管理员直传不需要审批”。
+- Owner：Ryan/产品负责人负责确认产品边界；如公司流程要求合规签字，则合规负责人在合并/上线前补签。
 - Deadline：代码合并或灰度开启前。
 
 分流：
@@ -76,7 +76,8 @@
 - `resolve_readable_doc_ids_for_skill()` 会与 enabled `skill_kb_bindings` 求交集，是 Skill retrieval 的主要收口点。
 - `pg_fts.search_retrieval_chunks_fts()` 只有 `require_searchable=True` 时才过滤 `retrieval_chunks.lifecycle_status='active'` 与 `is_searchable=TRUE`。
 - `pg_qdrant_stack.search_kb_hybrid()` 已把 `require_searchable` 默认值改为 `True`，避免依赖各调用点手动传参。
-- `vector_qdrant.search_semantic_remote()` 增加 `require_searchable` 查询过滤；新写入 Qdrant payload 包含 `lifecycle_status` 与 `is_searchable`。旧 points 若缺 payload，需要通过 active doc_ids 或重建索引保障。
+- `vector_qdrant.search_semantic_remote()` 保留 `require_searchable` 参数用于接口对齐，但本期不添加 `lifecycle_status/is_searchable` payload must 过滤。原因：既有 Qdrant points 可能缺少这两个 payload 字段，Qdrant must 过滤会把缺字段 points 排除，导致旧 semantic 结果整体失踪。
+- 新写入 Qdrant payload 仍携带 `lifecycle_status` 与 `is_searchable`，仅作为未来 backfill/重建索引后启用 payload 过滤的预留。
 
 本地数据库抽样统计（非生产）：
 

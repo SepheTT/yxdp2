@@ -310,11 +310,10 @@ def search_semantic_remote(
             "key": "doc_id",
             "match": {"any": filter_doc_ids},
         })
-    if source_scope == "kb" and require_searchable:
-        must_filters.extend([
-            {"key": "lifecycle_status", "match": {"value": "active"}},
-            {"key": "is_searchable", "match": {"value": True}},
-        ])
+    # Do not add lifecycle_status/is_searchable payload filters here yet:
+    # existing Qdrant points may not have those payload keys, and Qdrant `must`
+    # filters exclude points with missing fields. KB eligibility is enforced by
+    # the upstream active/readable doc_id resolver and the PG FTS branch.
 
     payload: dict[str, Any] = {
         "vector": _embed(query),
