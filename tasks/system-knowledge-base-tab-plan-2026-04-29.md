@@ -351,6 +351,7 @@ dedup 必改：
 
 - `user_id`
 - `file_id`
+- `event`
 - `operation`
 - `before_state`
 - `after_state`
@@ -665,6 +666,7 @@ Feature flag：
 - 后端和前端都接 `FEATURE_SYSTEM_KB_TAB`。
 - flag 关闭时，前端不渲染系统知识库 Tab。
 - flag 关闭时，后端 list / upload / folder / delete 以及系统知识库文件/文件夹写接口返回 `503 FEATURE_DISABLED` 或保持旧行为，不暴露新功能。
+- 本期 `library_folders` 没有 `source_channel`，folder 写接口只能按 `visibility_scope='system'` 做 flag 保护；release note 必须注明：`FEATURE_SYSTEM_KB_TAB=false` 时，所有 system-scope folder 创建 / 重命名 / 删除都会返回 `503 FEATURE_DISABLED`，可能影响旧 system folder 用法。若后续需要精确 kill switch，需要另加 folder source 标记或调整 folder 权限模型。
 
 灰度：
 

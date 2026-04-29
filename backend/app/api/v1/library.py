@@ -15,6 +15,7 @@ import logging
 import re
 import mimetypes
 import urllib.parse
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Optional
 
@@ -122,7 +123,50 @@ def _is_system_kb_scope(scope: Optional[str]) -> bool:
 
 
 def _audit_system_kb_event(event: str, **payload: Any) -> None:
-    logger.info("system_kb_event %s", {"event": event, **payload})
+    operation = payload.get("operation") or event.removeprefix("system_kb_")
+    logger.info(
+        "system_kb_event %s",
+        {
+            "event": event,
+            "operation": operation,
+            "ts": datetime.now(timezone.utc).isoformat(),
+            **payload,
+        },
+    )
+
+
+def _is_system_kb_file_row(row: Optional[dict[str, Any]]) -> bool:
+    return bool(row and row.get("source_channel") == SYSTEM_KB_SOURCE_CHANNEL)
+
+
+def _audit_system_kb_file_failure(
+    event: str,
+    *,
+    user_id: str,
+    file_id: str,
+    before_row: Optional[dict[str, Any]],
+    error_code: str,
+    operation: Optional[str] = None,
+) -> None:
+    if not _is_system_kb_file_row(before_row):
+        return
+    extra: dict[str, Any] = {}
+    if operation:
+        extra["operation"] = operation
+    _audit_system_kb_event(
+        event,
+        user_id=user_id,
+        file_id=file_id,
+        before_state={
+            "original_name": (before_row or {}).get("original_name"),
+            "folder_id": (before_row or {}).get("folder_id"),
+            "lifecycle_status": (before_row or {}).get("lifecycle_status"),
+        },
+        after_state=None,
+        result_status="failed",
+        error_code=error_code,
+        **extra,
+    )
 
 
 def _lookup_file_for_flag(conn, file_id: str) -> Optional[dict[str, Any]]:
@@ -942,6 +986,14 @@ def patch_file(
         )
     except ValueError as e:
         msg = str(e)
+        _audit_system_kb_file_failure(
+            "system_kb_patch",
+            user_id=user_id,
+            file_id=file_id,
+            before_row=before_row,
+            operation="patch",
+            error_code=msg,
+        )
         if "NOT_FOUND" in msg:
             raise HTTPException(status_code=404, detail=msg)
         if "PERMISSION_DENIED" in msg:
@@ -993,6 +1045,14 @@ def delete_file(
         result = soft_delete_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
         msg = str(e)
+        _audit_system_kb_file_failure(
+            "system_kb_delete",
+            user_id=user_id,
+            file_id=file_id,
+            before_row=before_row,
+            operation="delete",
+            error_code=msg,
+        )
         if "NOT_FOUND" in msg:
             raise HTTPException(status_code=404, detail=msg)
         if "PERMISSION_DENIED" in msg:
@@ -1049,6 +1109,14 @@ def file_reprocess(
         result = reprocess_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
         msg = str(e)
+        _audit_system_kb_file_failure(
+            "system_kb_reprocess",
+            user_id=user_id,
+            file_id=file_id,
+            before_row=before_row,
+            operation="reprocess",
+            error_code=msg,
+        )
         if "NOT_FOUND" in msg:
             raise HTTPException(status_code=404, detail=msg)
         if "PERMISSION_DENIED" in msg:
@@ -1057,6 +1125,14 @@ def file_reprocess(
             raise HTTPException(status_code=409, detail=msg.replace("CONFLICT:", ""))
         raise HTTPException(status_code=400, detail=msg)
     except IngestEnqueueError as e:
+        _audit_system_kb_file_failure(
+            "system_kb_reprocess",
+            user_id=user_id,
+            file_id=file_id,
+            before_row=before_row,
+            operation="reprocess",
+            error_code="queue_unavailable",
+        )
         return JSONResponse(status_code=503, content=fail_response(
             "任务队列不可用", code="queue_unavailable", data={"doc_id": e.doc_id}))
     if result.get("source_channel") == SYSTEM_KB_SOURCE_CHANNEL:
