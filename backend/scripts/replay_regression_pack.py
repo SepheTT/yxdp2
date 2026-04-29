@@ -211,8 +211,12 @@ def replay_reasoning_variant(
     Loads document_sections from variant dir (fallback to base).
     Executes each review-type unit and compares against expected.json.
     """
-    from app.graph.nodes.run_reasoning_units import execute_review_unit_standalone
+    from app.graph.nodes.run_reasoning_units import (
+        execute_review_unit_standalone,
+        log_deterministic_hint_policy_diagnostics,
+    )
     from app.core.config import get_settings
+    from app.services.clinical_method_bundle_service import resolve_deterministic_hint_policy
 
     variant_name = variant_dir.name
     settings = get_settings()
@@ -276,6 +280,15 @@ def replay_reasoning_variant(
     all_outcomes: list[dict] = []
     review_units = [u for u in reasoning_schema.get("reasoning_units", []) if u.get("unit_type") == "review"]
     total_units = len(review_units)
+    deterministic_hint_policy = resolve_deterministic_hint_policy(reasoning_schema)
+    log_deterministic_hint_policy_diagnostics(
+        deterministic_hint_policy,
+        context={
+            "caller": "replay_regression_pack",
+            "variant_name": variant_name,
+            "unit_count": total_units,
+        },
+    )
 
     t0 = time.monotonic()
     for idx, unit in enumerate(review_units):
@@ -293,6 +306,8 @@ def replay_reasoning_variant(
                 state=fake_state,
                 settings=settings,
                 total_units=total_units,
+                hybrid_deterministic_first=bool(deterministic_hint_policy.get("enabled")),
+                deterministic_hint_policy=deterministic_hint_policy,
             )
             all_outcomes.extend(checkpoint_outcomes)
         except Exception as exc:

@@ -32,6 +32,7 @@ from app.services.clinical_method_bundle_service import (
     CLINICAL_EVENT_RUNTIME_ADAPTER,
     build_clinical_method_bundle,
     resolve_clinical_runtime_context,
+    resolve_deterministic_hint_policy,
 )
 from app.services.skill_authoring_service import (
     load_facts_contract_preset,
@@ -1410,26 +1411,44 @@ def dry_run_unit(
     from app.graph.nodes.run_reasoning_units import (
         execute_review_unit_standalone,
         _build_section_type_to_roles,
+        log_deterministic_hint_policy_diagnostics,
     )
     from app.core.config import get_settings
 
     settings = get_settings()
     role_map = _build_section_type_to_roles(section_schema)
     review_type = str(fetch_one(conn, "SELECT applicable_review_type FROM skills WHERE skill_id = %s", (skill_id,)).get("applicable_review_type", ""))
+    deterministic_hint_policy = resolve_deterministic_hint_policy(reasoning_schema)
+    log_deterministic_hint_policy_diagnostics(
+        deterministic_hint_policy,
+        context={
+            "caller": "chart_studio.dry_run_unit",
+            "skill_id": skill_id,
+            "skill_version_id": payload.version_id,
+            "review_type": review_type,
+            "unit_id": payload.unit_id,
+        },
+    )
+    deterministic_policy_payload = {
+        "enabled": bool(deterministic_hint_policy.get("enabled")),
+        "policy_source": deterministic_hint_policy.get("policy_source"),
+        "hint_source": deterministic_hint_policy.get("hint_source"),
+        "fail_confidence_min": deterministic_hint_policy.get("fail_confidence_min"),
+        "pass_confidence_min": deterministic_hint_policy.get("pass_confidence_min"),
+        "unresolved_action": deterministic_hint_policy.get("unresolved_action"),
+        "warnings": deterministic_hint_policy.get("warnings") or [],
+        "audit_events": deterministic_hint_policy.get("audit_events") or [],
+    }
 
     # For non-review units, return early
     if target_unit.get("unit_type", "review") != "review":
-        return ok({"unit_id": payload.unit_id, "unit_name": target_unit.get("unit_name", ""), "checkpoint_outcomes": [], "llm_events": [], "duration_ms": 0, "message": "Non-review units not supported for dry-run"})
+        return ok({"unit_id": payload.unit_id, "unit_name": target_unit.get("unit_name", ""), "checkpoint_outcomes": [], "llm_events": [], "duration_ms": 0, "message": "Non-review units not supported for dry-run", "deterministic_hint_policy": deterministic_policy_payload})
 
     # Build minimal state dict for fact_pack helper
     fake_state: dict = {"patient_facts": patient_facts, "clinical_decision_facts": clinical_facts}
 
     t0 = _time.monotonic()
-    hybrid_deterministic_first = any(
-        str(cp.get("source") or "").strip() == "shandong_checklist"
-        for cp in (target_unit.get("checkpoints") or [])
-        if isinstance(cp, dict)
-    )
+    hybrid_deterministic_first = bool(deterministic_hint_policy.get("enabled"))
     unit_findings, checkpoint_outcomes, unit_llm_events = execute_review_unit_standalone(
         unit=target_unit, unit_idx=0,
         section_files=section_files, role_map=role_map,
@@ -1438,6 +1457,7 @@ def dry_run_unit(
         logic_notes=ctx.get("logic_notes", ""),
         review_type=review_type, state=fake_state, settings=settings,
         hybrid_deterministic_first=hybrid_deterministic_first,
+        deterministic_hint_policy=deterministic_hint_policy,
     )
     duration_ms = int((_time.monotonic() - t0) * 1000)
 
@@ -1447,6 +1467,7 @@ def dry_run_unit(
         "checkpoint_outcomes": checkpoint_outcomes,
         "llm_events": unit_llm_events,
         "duration_ms": duration_ms,
+        "deterministic_hint_policy": deterministic_policy_payload,
     })
 
 
