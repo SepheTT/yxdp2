@@ -79,7 +79,7 @@ class TestMFE1EvalThresholds(unittest.TestCase):
         cls.models = {item["model"]: item for item in cls.report["models"]}
 
     def test_good_model_passes(self):
-        self.assertTrue(self.models["MiniMax-M2.5"]["passed"])
+        self.assertTrue(self.models["MiniMax-M2.7"]["passed"])
 
     def test_bad_model_fails(self):
         self.assertFalse(self.models["qwen3.5-27b"]["passed"])
@@ -91,10 +91,10 @@ class TestMFE1EvalThresholds(unittest.TestCase):
         self.assertEqual(self.models["qwen3.5-27b"]["metrics"]["high_risk_false_pass_count"], 2)
 
     def test_good_model_has_perfect_verdict_accuracy(self):
-        self.assertEqual(self.models["MiniMax-M2.5"]["metrics"]["e2e_verdict_accuracy"], 1.0)
+        self.assertEqual(self.models["MiniMax-M2.7"]["metrics"]["e2e_verdict_accuracy"], 1.0)
 
     def test_leaderboard_orders_good_model_first(self):
-        self.assertEqual(self.report["leaderboard"][0]["model"], "MiniMax-M2.5")
+        self.assertEqual(self.report["leaderboard"][0]["model"], "MiniMax-M2.7")
 
 
 class TestMFE1EvalCaseDetails(unittest.TestCase):

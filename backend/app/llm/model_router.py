@@ -3,15 +3,15 @@ from __future__ import annotations
 from app.core.config import Settings, get_settings
 
 _DEFAULT_TASK_MODELS: dict[str, str] = {
-    "extract_patient_facts": "MiniMax-M2.5",
-    "extract_segment_facts": "MiniMax-M2.5",
-    "rerank_evidence": "MiniMax-M2.5",
-    "generate_report": "MiniMax-M2.5",
-    "assess_medication_finding": "MiniMax-M2.5",
-    "skill_reasoning": "MiniMax-M2.5",
-    "compile_skill": "MiniMax-M2.5",
-    "generate_chart_skill_draft": "MiniMax-M2.5",
-    "run_reasoning_units": "MiniMax-M2.5",
+    "extract_patient_facts": "MiniMax-M2.7",
+    "extract_segment_facts": "MiniMax-M2.7",
+    "rerank_evidence": "MiniMax-M2.7",
+    "generate_report": "MiniMax-M2.7",
+    "assess_medication_finding": "MiniMax-M2.7",
+    "skill_reasoning": "MiniMax-M2.7",
+    "compile_skill": "MiniMax-M2.7",
+    "generate_chart_skill_draft": "MiniMax-M2.7",
+    "run_reasoning_units": "MiniMax-M2.7",
 }
 
 
