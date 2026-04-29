@@ -17,10 +17,15 @@ Department is resolved internally from user_id — callers don't need to pass it
 """
 from __future__ import annotations
 
+import logging
 from typing import Optional
 
 from app.core.database import fetch_all, fetch_one
 from app.services.visibility_policy import visibility_where_for_files
+
+logger = logging.getLogger(__name__)
+_LIFECYCLE_SKIP_LOGGED_SKILLS: set[str] = set()
+_LIFECYCLE_SKIP_LOGGED_SKILLS_MAX = 2048
 
 
 def _lookup_user_department(conn, user_id: str) -> Optional[str]:
@@ -137,6 +142,36 @@ def resolve_readable_doc_ids_for_skill(
         (skill_id,),
     )
     bound = {r["doc_id"] for r in bound_rows}
+    if (
+        bound
+        and logger.isEnabledFor(logging.INFO)
+        and skill_id not in _LIFECYCLE_SKIP_LOGGED_SKILLS
+    ):
+        skipped_rows = fetch_all(
+            conn,
+            """
+            SELECT d.doc_id, d.source_file_id, f.lifecycle_status
+            FROM kb_documents d
+            LEFT JOIN files f ON f.file_id = d.source_file_id
+            WHERE d.doc_id = ANY(%s)
+              AND d.source_file_id IS NOT NULL
+              AND COALESCE(f.lifecycle_status, '') <> 'active'
+            """,
+            (list(bound),),
+        )
+        for row in skipped_rows:
+            logger.info(
+                "kb_doc_skipped_due_to_lifecycle %s",
+                {
+                    "event": "kb_doc_skipped_due_to_lifecycle",
+                    "skill_id": skill_id,
+                    "kb_document_id": row.get("doc_id"),
+                    "file_id": row.get("source_file_id"),
+                    "lifecycle_status": row.get("lifecycle_status"),
+                },
+            )
+        if len(_LIFECYCLE_SKIP_LOGGED_SKILLS) < _LIFECYCLE_SKIP_LOGGED_SKILLS_MAX:
+            _LIFECYCLE_SKIP_LOGGED_SKILLS.add(skill_id)
 
     return list(readable & bound)
 

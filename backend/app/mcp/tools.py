@@ -459,7 +459,11 @@ def register_tools(mcp: FastMCP) -> None:
         if not safe_ids:
             return []
 
-        results = search_kb_hybrid(query=query, doc_ids=safe_ids, top_k=top_k)
+        results = search_kb_hybrid(
+            query=query,
+            doc_ids=safe_ids,
+            top_k=top_k,
+        )
         # Return simplified results
         return [
             {

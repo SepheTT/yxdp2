@@ -256,6 +256,33 @@ class TestQdrantDocIdQueryFilter(unittest.TestCase):
     @patch("app.retrieval.vector_qdrant._embed", return_value=[0.1] * 1024)
     @patch("app.retrieval.vector_qdrant._qdrant_request")
     @patch("app.retrieval.vector_qdrant.get_settings")
+    def test_require_searchable_pushes_payload_filters(self, mock_settings, mock_request, mock_embed, mock_ensure):
+        from app.retrieval.vector_qdrant import search_semantic_remote
+
+        mock_settings.return_value = MagicMock(
+            vector_backend="qdrant",
+            qdrant_url="http://localhost:6333",
+            qdrant_collection="test",
+        )
+        mock_request.return_value = (200, {"result": []})
+
+        search_semantic_remote(
+            query="test",
+            source_scope="kb",
+            doc_ids=["doc-1"],
+            limit=10,
+            require_searchable=True,
+        )
+
+        payload = mock_request.call_args[0][2]
+        must_filters = payload["filter"]["must"]
+        self.assertIn({"key": "lifecycle_status", "match": {"value": "active"}}, must_filters)
+        self.assertIn({"key": "is_searchable", "match": {"value": True}}, must_filters)
+
+    @patch("app.retrieval.vector_qdrant._ensure_qdrant_collection", return_value=True)
+    @patch("app.retrieval.vector_qdrant._embed", return_value=[0.1] * 1024)
+    @patch("app.retrieval.vector_qdrant._qdrant_request")
+    @patch("app.retrieval.vector_qdrant.get_settings")
     def test_limit_reduced_from_6x_to_3x(self, mock_settings, mock_request, mock_embed, mock_ensure):
         """With query-time filter, we can reduce over-fetch from 6x to 3x."""
         from app.retrieval.vector_qdrant import search_semantic_remote
@@ -441,11 +468,11 @@ class TestBoundDocIdsLifecycleFilter(unittest.TestCase):
         self.assertNotIn("is_searchable = TRUE", sql)
 
 
-# ─── 8. pg_qdrant_stack passes require_searchable through ──────────
+# ─── 8. pg_qdrant_stack applies searchable gating by default ───────
 
 
 class TestPgQdrantStackPassthrough(unittest.TestCase):
-    """search_kb_hybrid must forward require_searchable to PG FTS layer."""
+    """search_kb_hybrid must default to active/searchable retrieval."""
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
@@ -459,15 +486,27 @@ class TestPgQdrantStackPassthrough(unittest.TestCase):
         )
 
         self.assertTrue(mock_fts.call_args.kwargs.get("require_searchable", False))
+        self.assertTrue(mock_semantic.call_args.kwargs.get("require_searchable", False))
 
     @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
     @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
-    def test_default_no_require_searchable(self, mock_fts, mock_semantic):
+    def test_default_requires_searchable(self, mock_fts, mock_semantic):
         from app.retrieval.pg_qdrant_stack import search_kb_hybrid
 
         search_kb_hybrid(query="test", doc_ids=["doc-1"])
 
-        self.assertFalse(mock_fts.call_args.kwargs.get("require_searchable", False))
+        self.assertTrue(mock_fts.call_args.kwargs.get("require_searchable", False))
+        self.assertTrue(mock_semantic.call_args.kwargs.get("require_searchable", False))
+
+    @patch("app.retrieval.pg_qdrant_stack.search_semantic_remote", return_value=[])
+    @patch("app.retrieval.pg_qdrant_stack.search_retrieval_chunks_fts", return_value=[])
+    def test_require_searchable_can_be_disabled_explicitly(self, mock_fts, mock_semantic):
+        from app.retrieval.pg_qdrant_stack import search_kb_hybrid
+
+        search_kb_hybrid(query="test", doc_ids=["doc-1"], require_searchable=False)
+
+        self.assertFalse(mock_fts.call_args.kwargs.get("require_searchable", True))
+        self.assertFalse(mock_semantic.call_args.kwargs.get("require_searchable", True))
 
 
 # ─── 9. _get_readable_kb_doc_ids integration ───────────────────────
