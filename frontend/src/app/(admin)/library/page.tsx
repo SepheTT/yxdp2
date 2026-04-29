@@ -25,7 +25,7 @@ import type {
   LibraryFileCategory,
   LibraryStorageIntegrityOverview,
 } from "@/lib/api";
-import { getLibraryFile, getLibraryStorageIntegrityOverview, getUserId } from "@/lib/api";
+import { getFeatureFlags, getLibraryFile, getLibraryStorageIntegrityOverview, getUserId } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import "./library.css";
 
@@ -47,11 +47,13 @@ export default function LibraryPage() {
   const { user } = useAuth();
   const canManage = user?.role === "admin" || user?.role === "member";
   const isAdmin = user?.role === "admin";
+  const [systemKbEnabled, setSystemKbEnabled] = useState(false);
+  const [featureFlagsLoaded, setFeatureFlagsLoaded] = useState(false);
   const initialCategory = searchParams.get("category");
   const initialScope = searchParams.get("scope");
   const initialQuery = searchParams.get("q") ?? "";
   const [activeCategory, setActiveCategory] = useState<LibraryFileCategory>(
-    initialCategory === "chat_attachments" || initialCategory === "ai_generated"
+    initialCategory === "chat_attachments" || initialCategory === "ai_generated" || initialCategory === "system_knowledge_base"
       ? initialCategory
       : "my_files",
   );
@@ -72,7 +74,7 @@ export default function LibraryPage() {
     const nextCategory = params.get("category");
     const nextScope = params.get("scope");
     setActiveCategory(
-      nextCategory === "chat_attachments" || nextCategory === "ai_generated"
+      nextCategory === "chat_attachments" || nextCategory === "ai_generated" || nextCategory === "system_knowledge_base"
         ? nextCategory
         : "my_files",
     );
@@ -81,6 +83,37 @@ export default function LibraryPage() {
     setSelectedFolderOwner(undefined);
     setSelectedFile(null);
   }, [searchParamString]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getFeatureFlags()
+      .then((flags) => {
+        if (!cancelled) {
+          setSystemKbEnabled(Boolean(flags.system_kb_tab));
+          setFeatureFlagsLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSystemKbEnabled(false);
+          setFeatureFlagsLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!featureFlagsLoaded || systemKbEnabled || activeCategory !== "system_knowledge_base") {
+      return;
+    }
+    setActiveCategory("my_files");
+    setSelectedScope("user");
+    setSelectedFolderId(null);
+    setSelectedFolderOwner(undefined);
+    setSelectedFile(null);
+  }, [activeCategory, featureFlagsLoaded, systemKbEnabled]);
 
   // Mobile breakpoint detection via proper effect + listener
   const [isMobile, setIsMobile] = useState(false);
@@ -150,18 +183,27 @@ export default function LibraryPage() {
   // but not for foreign personal folders (user scope where owner != current user)
   const currentUserId = getUserId();
   const isMyFilesTab = activeCategory === "my_files";
+  const isSystemKbTab = activeCategory === "system_knowledge_base";
   const isForeignUserFolder = !!selectedFolderId
     && selectedScope === "user"
     && selectedFolderOwner !== undefined
     && selectedFolderOwner !== currentUserId;
-  const canUpload = canManage && isMyFilesTab && (selectedScope === "user" || !!selectedFolderId) && !isForeignUserFolder;
-  const uploadScope: "system" | "user" = "user";
+  const canUpload = isSystemKbTab
+    ? isAdmin
+    : canManage && isMyFilesTab && (selectedScope === "user" || !!selectedFolderId) && !isForeignUserFolder;
+  const uploadScope: "system" | "user" = isSystemKbTab ? "system" : "user";
   const scopeLabel = activeCategory === "my_files"
     ? "我的文件"
     : activeCategory === "chat_attachments"
       ? "对话附件"
-      : "AI 生成";
-  const scopeHint = !isMyFilesTab
+      : activeCategory === "system_knowledge_base"
+        ? "系统知识库"
+        : "AI 生成";
+  const scopeHint = isSystemKbTab
+    ? isAdmin
+      ? "系统知识库对所有用户可见，你可以维护全局共享资料。"
+      : "系统知识库对所有用户只读开放。"
+    : !isMyFilesTab
     ? "当前为扁平列表视图，不使用文件夹目录。"
     : isForeignUserFolder
       ? "当前选中的是他人个人目录，只读浏览，不允许上传。"
@@ -199,6 +241,10 @@ export default function LibraryPage() {
                 setSelectedFile(null);
                 if (value === "my_files") {
                   setSelectedScope("user");
+                } else if (value === "system_knowledge_base") {
+                  setSelectedScope("system");
+                } else {
+                  setSelectedScope(null);
                 }
               }}
               className="w-full"
@@ -207,6 +253,9 @@ export default function LibraryPage() {
                 <TabsTrigger value="my_files">我的文件</TabsTrigger>
                 <TabsTrigger value="chat_attachments">对话附件</TabsTrigger>
                 <TabsTrigger value="ai_generated">AI 生成</TabsTrigger>
+                {systemKbEnabled ? (
+                  <TabsTrigger value="system_knowledge_base">系统知识库</TabsTrigger>
+                ) : null}
               </TabsList>
             </Tabs>
             <div className="library-chip-grid">
@@ -275,7 +324,7 @@ export default function LibraryPage() {
                 className="h-10 px-4"
                 disabled={!canUpload}
                 onClick={() => setUploadOpen(true)}
-                title={canUpload ? "上传文件" : "请先选择个人文件夹"}
+                title={canUpload ? "上传文件" : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择个人文件夹"}
               >
                 <UploadIcon className="mr-2 h-4 w-4" />
                 上传文件
@@ -284,13 +333,15 @@ export default function LibraryPage() {
           </div>
         </section>
 
-        <div className={`library-page ${isMyFilesTab ? "" : "library-page--flat"}`.trim()}>
-          {isMyFilesTab ? (
+        <div className={`library-page ${isMyFilesTab || isSystemKbTab ? "" : "library-page--flat"}`.trim()}>
+          {isMyFilesTab || isSystemKbTab ? (
             <aside className="library-sidebar">
               <div className="library-pane-header">
                 <div>
                   <div className="library-pane-title">目录导航</div>
-                  <p className="library-pane-description">管理你自己的资料库目录结构。</p>
+                  <p className="library-pane-description">
+                    {isSystemKbTab ? "浏览系统知识库目录结构。" : "管理你自己的资料库目录结构。"}
+                  </p>
                 </div>
               </div>
               <FolderTree
@@ -298,7 +349,7 @@ export default function LibraryPage() {
                 selectedScope={selectedScope}
                 onSelect={handleFolderSelect}
                 refreshKey={refreshKey}
-                mode="user_only"
+                mode={isSystemKbTab ? "system_kb" : "user_only"}
               />
             </aside>
           ) : null}
@@ -309,11 +360,11 @@ export default function LibraryPage() {
                 <div className="library-pane-title">文件列表</div>
                 <p className="library-pane-description">{scopeHint}</p>
               </div>
-              {canManage && isMyFilesTab ? (
+              {(canManage && isMyFilesTab) || (isAdmin && isSystemKbTab) ? (
                 <Button
                   disabled={!canUpload}
                   onClick={() => setUploadOpen(true)}
-                  title={canUpload ? "上传文件" : "请先选择个人文件夹"}
+                  title={canUpload ? "上传文件" : isSystemKbTab ? "只有系统管理员可以上传系统知识库文件" : "请先选择个人文件夹"}
                 >
                   <UploadIcon className="mr-2 h-4 w-4" />
                   上传
@@ -323,7 +374,7 @@ export default function LibraryPage() {
             <FileTable
               category={activeCategory}
               folderId={selectedFolderId}
-              scope={isMyFilesTab ? selectedScope : null}
+              scope={isMyFilesTab || isSystemKbTab ? selectedScope : null}
               selectedFileId={selectedFile?.file_id ?? null}
               onSelectFile={handleFileSelect}
               initialSearchText={initialQuery}
@@ -371,6 +422,7 @@ export default function LibraryPage() {
               }}
               targetScope={uploadScope}
               targetFolderId={selectedFolderId}
+              libraryCategory={isSystemKbTab ? "system_knowledge_base" : undefined}
             />
             <DuplicateFileManagerDialog
               open={duplicateManagerOpen}

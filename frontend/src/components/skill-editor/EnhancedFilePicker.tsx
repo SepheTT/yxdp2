@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Search, Upload, X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { listLibraryFiles } from "@/lib/api";
-import type { LibraryFile } from "@/lib/api";
+import { getFeatureFlags, listLibraryFiles } from "@/lib/api";
+import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
 import FolderNav from "./FolderNav";
 
 export type FileRole = "reference" | "data_source" | "sample";
@@ -47,6 +47,7 @@ type EnhancedFilePickerProps = {
 const DEFAULT_MAX_FILES = 8;
 const PAGE_SIZE = 20;
 const POLL_INTERVAL_MS = 5000; // refresh file list every 5s when pending files exist
+type PickerCategory = "all" | Extract<LibraryFileCategory, "my_files" | "system_knowledge_base">;
 
 export default function EnhancedFilePicker({
   open,
@@ -61,6 +62,8 @@ export default function EnhancedFilePicker({
   // ── Navigation state ──
   const [scope, setScope] = useState<string | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [category, setCategory] = useState<PickerCategory>("all");
+  const [systemKbEnabled, setSystemKbEnabled] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
@@ -88,6 +91,7 @@ export default function EnhancedFilePicker({
   useEffect(() => {
     if (open) {
       setSelectedFiles(new Map());
+      setCategory("all");
       setScope(null);
       setFolderId(null);
       setSearchText("");
@@ -96,13 +100,43 @@ export default function EnhancedFilePicker({
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getFeatureFlags()
+      .then((flags) => {
+        if (!cancelled) setSystemKbEnabled(Boolean(flags.system_kb_tab));
+      })
+      .catch(() => {
+        if (!cancelled) setSystemKbEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!systemKbEnabled && category === "system_knowledge_base") {
+      setCategory("all");
+      setScope(null);
+      setFolderId(null);
+      setPage(1);
+    }
+  }, [category, systemKbEnabled]);
+
   // ── Load files ──
   const loadFiles = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
+      const effectiveScope = category === "system_knowledge_base"
+        ? "system"
+        : category === "my_files"
+          ? "user"
+          : scope;
       const res = await listLibraryFiles({
-        scope: scope as "system" | "user" | undefined,
+        category: category === "all" ? undefined : category,
+        scope: effectiveScope as "system" | "user" | undefined,
         folder_id: folderId ?? undefined,
         q: searchText || undefined,
         lifecycle_status: "active",
@@ -118,7 +152,7 @@ export default function EnhancedFilePicker({
     } finally {
       setLoading(false);
     }
-  }, [scope, folderId, searchText, page, listRefreshKey]);
+  }, [category, scope, folderId, searchText, page, listRefreshKey]);
 
   useEffect(() => {
     if (open) void loadFiles();
@@ -144,6 +178,21 @@ export default function EnhancedFilePicker({
   function handleFolderSelect(newFolderId: string | null, newScope: string | null) {
     setFolderId(newFolderId);
     setScope(newScope);
+    setSearchText("");
+    setSearchInput("");
+    setPage(1);
+  }
+
+  function handleCategoryChange(nextCategory: PickerCategory) {
+    setCategory(nextCategory);
+    setFolderId(null);
+    setScope(
+      nextCategory === "system_knowledge_base"
+        ? "system"
+        : nextCategory === "my_files"
+          ? "user"
+          : null,
+    );
     setSearchText("");
     setSearchInput("");
     setPage(1);
@@ -245,6 +294,12 @@ export default function EnhancedFilePicker({
     if (scope === "system" || scope === "user") return scope as "system" | "user";
     return "user";
   }, [scope]);
+  const folderMode = category === "system_knowledge_base"
+    ? "system_kb"
+    : category === "my_files"
+      ? "user_only"
+      : "all";
+  const canUploadHere = category !== "system_knowledge_base";
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -268,12 +323,30 @@ export default function EnhancedFilePicker({
               selectedFolderId={folderId}
               selectedScope={scope}
               refreshKey={folderRefreshKey}
+              mode={folderMode}
             />
           </div>
 
           {/* Right: file list */}
           <div className="flex-1 flex flex-col min-w-0">
             {/* Toolbar */}
+            <div className="flex flex-wrap gap-2 px-3 py-2 border-b border-border-faint">
+              {([
+                ["all", "全部"],
+                ["my_files", "我的文件"],
+                ...(systemKbEnabled ? [["system_knowledge_base", "系统知识库"]] as const : []),
+              ] as const).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={category === value ? "default" : "outline"}
+                  onClick={() => handleCategoryChange(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
             <div className="flex items-center gap-2 px-3 py-2 border-b border-border-faint">
               <div className="relative flex-1">
                 <Search className="absolute left-2.5 top-2 h-4 w-4 text-muted-foreground" />
@@ -291,8 +364,9 @@ export default function EnhancedFilePicker({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={atLimit}
+                disabled={atLimit || !canUploadHere}
                 onClick={() => setUploadOpen(true)}
+                title={canUploadHere ? "上传文件" : "请在资料库的系统知识库 Tab 中上传"}
               >
                 <Upload className="h-3.5 w-3.5 mr-1" />
                 上传
@@ -468,6 +542,7 @@ export default function EnhancedFilePicker({
             onComplete={handleUploadComplete}
             targetScope={uploadScope}
             targetFolderId={folderId}
+            libraryCategory={category === "system_knowledge_base" ? "system_knowledge_base" : undefined}
           />
         )}
       </DialogContent>
@@ -482,12 +557,14 @@ function UploadDialogWrapper({
   onComplete,
   targetScope,
   targetFolderId,
+  libraryCategory,
 }: {
   open: boolean;
   onClose: () => void;
   onComplete: () => void;
   targetScope: "system" | "user";
   targetFolderId: string | null;
+  libraryCategory?: LibraryFileCategory;
 }) {
   const [UploadDialog, setUploadDialog] = useState<React.ComponentType<{
     open: boolean;
@@ -495,6 +572,7 @@ function UploadDialogWrapper({
     onUploadComplete: () => void;
     targetScope: "system" | "user";
     targetFolderId: string | null;
+    libraryCategory?: LibraryFileCategory;
   }> | null>(null);
 
   useEffect(() => {
@@ -512,6 +590,7 @@ function UploadDialogWrapper({
       onUploadComplete={onComplete}
       targetScope={targetScope}
       targetFolderId={targetFolderId}
+      libraryCategory={libraryCategory}
     />
   );
 }

@@ -1304,6 +1304,8 @@ export type LibraryFileUploadResult = {
   parse_status: string | null;
   index_status: string | null;
   is_searchable: boolean;
+  dedup_hit?: boolean;
+  existing_file_id?: string;
 };
 
 export type UploadSkippedItem = {
@@ -1321,7 +1323,9 @@ export type UploadFailedItem = {
 
 export type UploadSummary = {
   received: number;
+  accepted?: number;
   uploaded: number;
+  deduped?: number;
   skipped_duplicate: number;
   skipped_unsupported: number;
   skipped_empty: number;
@@ -1344,6 +1348,7 @@ export async function uploadLibraryFiles(payload: {
   files: File[];
   folder_id?: string;
   visibility_scope?: string;
+  library_category?: LibraryFileCategory;
   doc_type?: string;
   skip_dedup?: boolean;
   upload_origin?: string;
@@ -1358,6 +1363,9 @@ export async function uploadLibraryFiles(payload: {
   }
   if (payload.visibility_scope) {
     formData.append("visibility_scope", payload.visibility_scope);
+  }
+  if (payload.library_category) {
+    formData.append("library_category", payload.library_category);
   }
   if (payload.doc_type) {
     formData.append("doc_type", payload.doc_type);
@@ -3067,9 +3075,18 @@ export type FeatureFlags = {
   skill_studio: boolean;
   studio_max_files: number;
   scheduler: boolean;
+  system_kb_tab: boolean;
 };
 
-const DEFAULT_FLAGS: FeatureFlags = { chat: false, chat_artifacts: false, mcp: false, skill_studio: false, studio_max_files: 8, scheduler: false };
+const DEFAULT_FLAGS: FeatureFlags = {
+  chat: false,
+  chat_artifacts: false,
+  mcp: false,
+  skill_studio: false,
+  studio_max_files: 8,
+  scheduler: false,
+  system_kb_tab: false,
+};
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;
 let featureFlagsInflight: Promise<FeatureFlagsFetchResult> | null = null;
@@ -3661,7 +3678,7 @@ export type LibraryFileListResponse = {
   page_size: number;
 };
 
-export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated";
+export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base";
 
 export type LibraryFileQuery = {
   category?: LibraryFileCategory;
@@ -3837,10 +3854,11 @@ export async function listLibraryFiles(
 
 /** List library files for chat reference picker (uses user auth, not admin). */
 export async function listLibraryFilesForChat(
-  query?: Pick<LibraryFileQuery, "q" | "page" | "page_size">
+  query?: Pick<LibraryFileQuery, "q" | "page" | "page_size" | "category">
 ): Promise<LibraryFileListResponse> {
   return requestJson<LibraryFileListResponse>(
     withQuery("/library/files", {
+      category: query?.category,
       q: query?.q,
       lifecycle_status: "active",
       page: query?.page,
@@ -4015,7 +4033,7 @@ export async function saveArtifactToLibrary(payload: {
 }
 
 export async function listLibraryFolders(
-  scope?: "system" | "user"
+  scope?: "system" | "user" | "system_kb"
 ): Promise<{ folders: LibraryFolder[] }> {
   return requestJson<{ folders: LibraryFolder[] }>(
     withQuery("/library/folders", { scope }),
