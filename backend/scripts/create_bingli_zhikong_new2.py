@@ -449,8 +449,14 @@ def _build_new2_authoring() -> tuple[dict[str, Any], dict[str, Any], dict[str, A
     reasoning_schema = {
         **reasoning_schema,
         "reasoning_units": reasoning_units,
-        "source": NEW2_SOURCE,
-        "execution_mode": "hybrid_rule_engine_first_targeted_llm",
+        # NOTE: ``source`` 与 ``execution_mode`` 必须沿用 sd 母板默认值，
+        # 否则 run_reasoning_units.py:770-773 的精确字符串匹配不命中，
+        # 规则前置（hybrid_deterministic_first）会被关掉。new2 的 fork
+        # 来源和产品意图仅作为人工审计 metadata 保存在下面两个字段。
+        "source": "shandong_chart_qc_generated",
+        "subsource": NEW2_SOURCE,
+        "execution_mode": "hybrid_deterministic_first",
+        "execution_mode_intent": "hybrid_rule_engine_first_targeted_llm",
         "method_version": METHOD_VERSION,
         "runtime_budget": {
             "reference_kb_top_k": REFERENCE_KB_TOP_K,

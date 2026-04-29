@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from backend.scripts.generate_shandong_chart_qc_skill import (
+from scripts.generate_shandong_chart_qc_skill import (
     DEFAULT_GLOBAL_LLM_RULE_IDS,
     SOURCE_RULE_DOC,
     _build_compiled_dsl,
