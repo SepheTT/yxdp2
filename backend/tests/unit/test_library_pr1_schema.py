@@ -73,6 +73,20 @@ class TestParseStatusParsing(unittest.TestCase):
         self.assertEqual(self.parse("SUCCESS_DOCLING"), ("success", ["docling"]))
 
 
+class TestLibraryMetadataColumns(unittest.TestCase):
+    """Pure metadata regression tests; no database connection required."""
+
+    def test_files_metadata_includes_department_id(self):
+        from app.core.database_pg import files
+
+        self.assertIn("department_id", files.c)
+
+    def test_library_folders_metadata_includes_department_id(self):
+        from app.core.database_pg import library_folders
+
+        self.assertIn("department_id", library_folders.c)
+
+
 PG_DSN = os.environ.get(
     "PG_DSN",
     "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review",

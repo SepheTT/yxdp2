@@ -118,6 +118,7 @@ class Settings:
     review_run_stale_enqueue_minutes: int
     feature_linearrag: bool
     feature_kb_flex_binding: bool
+    feature_system_kb_tab: bool
     feature_skill_market: bool
     admin_token: str
     skill_market_github_sources: str
@@ -444,6 +445,7 @@ def _get_settings_cached() -> Settings:
         feature_linearrag=os.getenv("FEATURE_LINEARRAG", "false").lower() in {"1", "true", "yes", "on"},
         # Default true (exception to OFF convention): legacy binding endpoint is flag-gated, OFF would regress existing flows
         feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "true").lower() in {"1", "true", "yes", "on"},
+        feature_system_kb_tab=os.getenv("FEATURE_SYSTEM_KB_TAB", "false").lower() in {"1", "true", "yes", "on"},
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),

@@ -239,6 +239,7 @@ files = Table(
     Column("folder_id", String),
     Column("source_channel", String, server_default="legacy"),
     Column("lifecycle_status", String, server_default="active"),
+    Column("department_id", String),
     Column("inline_context", Text),
 )
 
@@ -1550,6 +1551,7 @@ library_folders = Table(
     Column("visibility_scope", String, nullable=False, server_default="user"),
     Column("owner_user_id", String),
     Column("parent_folder_id", String),
+    Column("department_id", String),
     Column("folder_name", String, nullable=False),
     Column("sort_order", Integer, server_default="0"),
     Column("created_at", String, nullable=False),
