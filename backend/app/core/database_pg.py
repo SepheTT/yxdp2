@@ -239,6 +239,7 @@ files = Table(
     Column("folder_id", String),
     Column("source_channel", String, server_default="legacy"),
     Column("lifecycle_status", String, server_default="active"),
+    Column("department_id", String),
     Column("inline_context", Text),
 )
 
@@ -549,6 +550,7 @@ chart_document = Table(
         "normalized_title",
         name="uq_chart_document_instance",
     ),
+    Index("idx_chart_document_source_file", "source_file_id"),
     Index("idx_chart_document_text_hash", "text_hash"),
 )
 
@@ -818,6 +820,7 @@ case_structured_facts = Table(
     Column("error_text", Text),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
+    Index("idx_case_structured_facts_source_run", "source_run_id"),
 )
 
 case_document_sections = Table(
@@ -834,6 +837,7 @@ case_document_sections = Table(
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("idx_case_doc_sections_status", "section_status"),
+    Index("idx_case_doc_sections_source_run", "source_run_id"),
 )
 
 rule_collections = Table(
@@ -1547,6 +1551,7 @@ library_folders = Table(
     Column("visibility_scope", String, nullable=False, server_default="user"),
     Column("owner_user_id", String),
     Column("parent_folder_id", String),
+    Column("department_id", String),
     Column("folder_name", String, nullable=False),
     Column("sort_order", Integer, server_default="0"),
     Column("created_at", String, nullable=False),
@@ -1684,6 +1689,8 @@ def init_pg_tables() -> None:
              AND rcf.file_order IS NULL""",
         """CREATE INDEX IF NOT EXISTS idx_review_case_files_case_file
            ON review_case_files (case_id, file_id)""",
+        """CREATE INDEX IF NOT EXISTS idx_chart_document_source_file
+           ON chart_document (source_file_id)""",
         """CREATE TABLE IF NOT EXISTS review_document_access_log (
            access_id TEXT PRIMARY KEY,
            run_id TEXT NOT NULL,
@@ -2205,6 +2212,10 @@ def init_pg_tables() -> None:
         )""",
         """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_status
            ON case_document_sections (section_status)""",
+        """CREATE INDEX IF NOT EXISTS idx_case_doc_sections_source_run
+           ON case_document_sections (source_run_id)""",
+        """CREATE INDEX IF NOT EXISTS idx_case_structured_facts_source_run
+           ON case_structured_facts (source_run_id)""",
         # Migrate existing single-key case_document_sections to composite key
         # (safe if table was just created with composite key — the DO block checks first)
         """DO $$ BEGIN

@@ -32,7 +32,7 @@ type FolderTreeProps = {
   selectedScope: string | null;
   onSelect: (folderId: string | null, scope: string | null, ownerUserId?: string) => void;
   refreshKey?: number;
-  mode?: "all" | "user_only";
+  mode?: "all" | "user_only" | "system_kb";
 };
 
 type TreeNodeData = {
@@ -126,7 +126,9 @@ export default function FolderTree({
   async function loadFolders() {
     setLoading(true);
     try {
-      const res = await listLibraryFolders(mode === "user_only" ? "user" : undefined);
+      const res = await listLibraryFolders(
+        mode === "user_only" ? "user" : mode === "system_kb" ? "system_kb" : undefined,
+      );
       setFolders(res.folders);
     } catch (err: any) {
       toast.error(err?.status === 403 ? "没有权限查看文件夹" : "加载文件夹失败");
@@ -137,7 +139,7 @@ export default function FolderTree({
 
   // Folder creation requires a writable scope context
   const currentUserId = getUserId();
-  const canManage = user?.role === "admin" || user?.role === "member";
+  const canManage = mode === "system_kb" ? user?.role === "admin" : user?.role === "admin" || user?.role === "member";
   const selectedFolder = selectedFolderId ? folders.find((f) => f.folder_id === selectedFolderId) : null;
   const isForeignUserFolder = selectedFolder?.visibility_scope === "user"
     && selectedFolder.owner_user_id !== currentUserId;
@@ -295,7 +297,11 @@ export default function FolderTree({
   const systemChildren = buildFolderNodes(null, "system");
   const userChildren = buildFolderNodes(null, "user");
 
-  const treeData: TreeNodeData[] = mode === "user_only"
+  const treeData: TreeNodeData[] = mode === "system_kb"
+    ? [
+        { key: "scope:system", title: "系统知识库", children: systemChildren, isLeaf: systemChildren.length === 0 },
+      ]
+    : mode === "user_only"
     ? [
         { key: "scope:user", title: "我的文件夹", children: userChildren, isLeaf: userChildren.length === 0 },
       ]

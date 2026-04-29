@@ -218,8 +218,11 @@ export default function FileDetailPanel({
       }),
   ];
   const canManage = user?.role === "admin" || user?.role === "member";
-  const canWriteFile = canManage && (file.visibility_scope === "system" || file.owner_user_id === getUserId());
-  const supportsArchive = file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
+  const canWriteFile = file.visibility_scope === "system"
+    ? user?.role === "admin"
+    : canManage && file.owner_user_id === getUserId();
+  const isSystemKbFile = file.source_channel === "system_kb_upload";
+  const supportsArchive = !isSystemKbFile && file.source_channel !== "chat_upload" && file.source_channel !== "chat_artifact";
   const supportsReprocess = file.source_channel !== "chat_artifact";
   const sourceFileKnownUnavailable = file.stored_file_exists === false || !!file.stored_file_error;
   const sourceFileAvailable = !sourceFileKnownUnavailable;
@@ -563,7 +566,9 @@ export default function FileDetailPanel({
                 <AlertDialogContent>
                   <AlertDialogHeader>
                     <AlertDialogTitle>确定删除此文件？</AlertDialogTitle>
-                    <AlertDialogDescription>删除后文件将被标记为已删除</AlertDialogDescription>
+	                <AlertDialogDescription>
+	                  删除后文件将被标记为已删除。当前引用：技能 {refs?.skill_count ?? 0}、对话 {refs?.chat_count ?? 0}、分析 {refs?.review_count ?? 0}。
+	                </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>

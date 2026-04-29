@@ -12,8 +12,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { listLibraryFiles } from "@/lib/api";
-import type { LibraryFile } from "@/lib/api";
+import { getFeatureFlags, listLibraryFiles } from "@/lib/api";
+import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
 import FolderNav from "@/components/skill-editor/FolderNav";
 
 type ReferencedFilePickerProps = {
@@ -24,6 +24,7 @@ type ReferencedFilePickerProps = {
 };
 
 const PAGE_SIZE = 24;
+type PickerCategory = "all" | Extract<LibraryFileCategory, "my_files" | "system_knowledge_base">;
 
 export function ReferencedFilePicker({
   open,
@@ -34,6 +35,8 @@ export function ReferencedFilePicker({
   const [selectedFiles, setSelectedFiles] = useState<Map<string, LibraryFile>>(new Map());
   const [scope, setScope] = useState<string | null>(null);
   const [folderId, setFolderId] = useState<string | null>(null);
+  const [category, setCategory] = useState<PickerCategory>("all");
+  const [systemKbEnabled, setSystemKbEnabled] = useState(false);
   const [searchText, setSearchText] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [page, setPage] = useState(1);
@@ -49,12 +52,37 @@ export function ReferencedFilePicker({
   useEffect(() => {
     if (!open) return;
     setSelectedFiles(new Map());
+    setCategory("all");
     setScope(null);
     setFolderId(null);
     setSearchText("");
     setSearchInput("");
     setPage(1);
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getFeatureFlags()
+      .then((flags) => {
+        if (!cancelled) setSystemKbEnabled(Boolean(flags.system_kb_tab));
+      })
+      .catch(() => {
+        if (!cancelled) setSystemKbEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!systemKbEnabled && category === "system_knowledge_base") {
+      setCategory("all");
+      setScope(null);
+      setFolderId(null);
+      setPage(1);
+    }
+  }, [category, systemKbEnabled]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,8 +93,14 @@ export function ReferencedFilePicker({
       setLoading(true);
       setLoadError(null);
       try {
+        const effectiveScope = category === "system_knowledge_base"
+          ? "system"
+          : category === "my_files"
+            ? "user"
+            : scope;
         const res = await listLibraryFiles({
-          scope: scope as "system" | "user" | undefined,
+          category: category === "all" ? undefined : category,
+          scope: effectiveScope as "system" | "user" | undefined,
           folder_id: folderId ?? undefined,
           q: searchText || undefined,
           lifecycle_status: "active",
@@ -92,7 +126,20 @@ export function ReferencedFilePicker({
     return () => {
       cancelled = true;
     };
-  }, [open, scope, folderId, searchText, page, reloadKey]);
+  }, [open, category, scope, folderId, searchText, page, reloadKey]);
+
+  function handleCategoryChange(nextCategory: PickerCategory) {
+    setCategory(nextCategory);
+    setFolderId(null);
+    setScope(
+      nextCategory === "system_knowledge_base"
+        ? "system"
+        : nextCategory === "my_files"
+          ? "user"
+          : null,
+    );
+    setPage(1);
+  }
 
   function handleFolderSelect(nextFolderId: string | null, nextScope: string | null) {
     setFolderId(nextFolderId);
@@ -178,11 +225,20 @@ export function ReferencedFilePicker({
   const selectedValues = Array.from(selectedFiles.values());
   const locationLabel = folderId
     ? "当前目录"
+    : category === "system_knowledge_base"
+      ? "系统知识库"
+      : category === "my_files"
+        ? "我的文件"
     : scope === "system"
       ? "系统文件"
       : scope === "user"
         ? "个人文件"
         : "全部资料库";
+  const folderMode = category === "system_knowledge_base"
+    ? "system_kb"
+    : category === "my_files"
+      ? "user_only"
+      : "all";
 
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
@@ -206,7 +262,7 @@ export function ReferencedFilePicker({
             <div className="border-b border-border px-4 py-3">
               <div className="text-sm font-semibold text-foreground">资料库目录</div>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                按系统文件、个人文件和文件夹层级浏览。
+                按分类和文件夹层级浏览。
               </p>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
@@ -214,11 +270,29 @@ export function ReferencedFilePicker({
                 onSelect={handleFolderSelect}
                 selectedFolderId={folderId}
                 selectedScope={scope}
+                mode={folderMode}
               />
             </div>
           </aside>
 
           <section className="flex min-w-0 flex-1 flex-col">
+            <div className="flex shrink-0 flex-wrap gap-2 border-b border-border px-4 py-2">
+              {([
+                ["all", "全部"],
+                ["my_files", "我的文件"],
+                ...(systemKbEnabled ? [["system_knowledge_base", "系统知识库"]] as const : []),
+              ] as const).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={category === value ? "default" : "outline"}
+                  onClick={() => handleCategoryChange(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-3">
               <div className="relative min-w-[240px] flex-1">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />

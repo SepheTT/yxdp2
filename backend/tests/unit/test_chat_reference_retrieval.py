@@ -9,8 +9,21 @@ Covers:
 from __future__ import annotations
 
 import json
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+from fastapi import Request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+def _dummy_request() -> Request:
+    async def receive():
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    return Request({"type": "http", "method": "POST", "path": "/", "headers": []}, receive)
 
 
 class TestSearchKbPrioritization(unittest.TestCase):
@@ -194,11 +207,11 @@ class TestReferencedFileSplit(unittest.TestCase):
             req = SendMessageRequest(content="test", referenced_file_ids=["ref1"])
 
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
                 async for _ in resp.body_iterator:
                     pass
 
-            asyncio.get_event_loop().run_until_complete(run())
+            asyncio.run(run())
 
             # The LLM messages should have the reference marker but NOT the full content
             self.assertTrue(len(captured_messages) > 0)
@@ -246,11 +259,11 @@ class TestReferencedFileSplit(unittest.TestCase):
             mocks["build_llm"].side_effect = capture_build
 
             async def run():
-                resp = await api_send_message("s1", req, user_id="u1")
+                resp = await api_send_message("s1", req, _dummy_request(), user_id="u1")
                 async for _ in resp.body_iterator:
                     pass
 
-            asyncio.get_event_loop().run_until_complete(run())
+            asyncio.run(run())
 
             # The non-searchable ref should have been injected
             # We can verify by checking that stream was called with messages

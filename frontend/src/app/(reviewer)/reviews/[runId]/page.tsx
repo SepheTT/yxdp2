@@ -56,7 +56,7 @@ export default function LegacyReviewDetailPage({
           <Alert>
             <AlertTriangle className="h-4 w-4" />
             <AlertDescription>
-              如果这是历史 review 记录，请从 Skill 入口重新发起运行；该迁移说明页不再作为统一详情的跳板。
+              如果这是历史 review 记录，可先尝试打开统一运行详情；若数据已清理，再从 Skill 入口重新发起运行。
             </AlertDescription>
           </Alert>
 
@@ -65,14 +65,14 @@ export default function LegacyReviewDetailPage({
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
                   <Sparkles className="h-4 w-4" />
-                  正式 Skill 入口
+                  统一运行详情
                 </CardTitle>
-                <CardDescription>从正式 Skill 入口重新发起运行，再进入新的统一详情页。</CardDescription>
+                <CardDescription>打开 canonical skill run 页面，并直接进入病历拆解 tab。</CardDescription>
               </CardHeader>
               <CardContent>
                 <Button asChild className="w-full">
-                  <Link href="/my-skills">
-                    去我的技能
+                  <Link href={`/skill-runs/${runId}?tab=case-processing&processingTab=pages`}>
+                    查看病历拆解
                     <ArrowRight className="ml-2 h-4 w-4" />
                   </Link>
                 </Button>

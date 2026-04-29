@@ -300,7 +300,11 @@ def delete_folder(
     """, (now, now, folder_id))
     conn.commit()
 
-    return {"folder_id": folder_id, "deleted": True}
+    return {
+        "folder_id": folder_id,
+        "deleted": True,
+        "visibility_scope": folder.get("visibility_scope"),
+    }
 
 
 def _get_folder_or_raise(

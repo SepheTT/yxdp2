@@ -9,8 +9,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { listLibraryFiles } from "@/lib/api";
-import type { LibraryFile } from "@/lib/api";
+import { getFeatureFlags, listLibraryFiles } from "@/lib/api";
+import type { LibraryFile, LibraryFileCategory } from "@/lib/api";
 import { Loader2, Search } from "lucide-react";
 
 type FileBindingPickerProps = {
@@ -22,6 +22,8 @@ type FileBindingPickerProps = {
   /** Binding role — affects title, disable rules, and hint text */
   bindingRole?: "reference" | "sample";
 };
+
+type PickerCategory = "all" | Extract<LibraryFileCategory, "my_files" | "system_knowledge_base">;
 
 export default function FileBindingPicker({
   open,
@@ -37,12 +39,15 @@ export default function FileBindingPicker({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [category, setCategory] = useState<PickerCategory>("all");
+  const [systemKbEnabled, setSystemKbEnabled] = useState(false);
 
   const loadFiles = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
       const res = await listLibraryFiles({
+        category: category === "all" ? undefined : category,
         q: search || undefined,
         lifecycle_status: "active",
         page,
@@ -57,7 +62,7 @@ export default function FileBindingPicker({
     } finally {
       setLoading(false);
     }
-  }, [search, page]);
+  }, [category, search, page]);
 
   useEffect(() => {
     if (open) {
@@ -71,12 +76,40 @@ export default function FileBindingPicker({
       setPage(1);
       setSearch("");
       setSearchInput("");
+      setCategory("all");
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    void getFeatureFlags()
+      .then((flags) => {
+        if (!cancelled) setSystemKbEnabled(Boolean(flags.system_kb_tab));
+      })
+      .catch(() => {
+        if (!cancelled) setSystemKbEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!systemKbEnabled && category === "system_knowledge_base") {
+      setCategory("all");
+      setPage(1);
+    }
+  }, [category, systemKbEnabled]);
 
   function handleSearch() {
     setPage(1);
     setSearch(searchInput);
+  }
+
+  function handleCategoryChange(nextCategory: PickerCategory) {
+    setCategory(nextCategory);
+    setPage(1);
   }
 
   const totalPages = Math.ceil(total / 20);
@@ -87,6 +120,24 @@ export default function FileBindingPicker({
         <DialogHeader>
           <DialogTitle>{bindingRole === "sample" ? "选择样例文件" : "选择参考文档"}</DialogTitle>
         </DialogHeader>
+
+        <div className="flex flex-wrap gap-2">
+          {([
+            ["all", "全部"],
+            ["my_files", "我的文件"],
+            ...(systemKbEnabled ? [["system_knowledge_base", "系统知识库"]] as const : []),
+          ] as const).map(([value, label]) => (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              variant={category === value ? "default" : "outline"}
+              onClick={() => handleCategoryChange(value)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
 
         {/* Search */}
         <div className="flex gap-2 mt-1">

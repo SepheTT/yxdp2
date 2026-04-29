@@ -176,7 +176,7 @@ def search_kb_hybrid(
     query: str,
     doc_ids: list[str],
     top_k: int = 40,
-    require_searchable: bool = False,
+    require_searchable: bool = True,
 ) -> list[dict[str, Any]]:
     clean_doc_ids = [str(item).strip() for item in doc_ids if str(item).strip()]
     if not clean_doc_ids:
@@ -194,6 +194,7 @@ def search_kb_hybrid(
         source_scope="kb",
         doc_ids=clean_doc_ids,
         limit=candidate_limit,
+        require_searchable=require_searchable,
     )
     return _merge_hybrid_hits(lexical, semantic, top_k=top_k)
 

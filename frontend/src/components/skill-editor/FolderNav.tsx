@@ -10,6 +10,7 @@ type FolderNavProps = {
   selectedFolderId: string | null;
   selectedScope: string | null;
   refreshKey?: number;
+  mode?: "all" | "user_only" | "system_kb";
 };
 
 type NavNode = {
@@ -25,6 +26,7 @@ export default function FolderNav({
   selectedFolderId,
   selectedScope,
   refreshKey,
+  mode = "all",
 }: FolderNavProps) {
   const [folders, setFolders] = useState<LibraryFolder[]>([]);
   const [loading, setLoading] = useState(false);
@@ -33,14 +35,16 @@ export default function FolderNav({
   const loadFolders = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await listLibraryFolders();
+      const res = await listLibraryFolders(
+        mode === "user_only" ? "user" : mode === "system_kb" ? "system_kb" : undefined,
+      );
       setFolders(res.folders);
     } catch {
       // silently ignore
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     void loadFolders();
@@ -61,11 +65,19 @@ export default function FolderNav({
   const systemChildren = buildChildren(null, "system");
   const userChildren = buildChildren(null, "user");
 
-  const tree: NavNode[] = [
-    { key: "all", label: "全部文件", isScope: true },
-    { key: "scope:system", label: "系统文件", isScope: true, children: systemChildren },
-    { key: "scope:user", label: "个人文件", isScope: true, children: userChildren },
-  ];
+  const tree: NavNode[] = mode === "system_kb"
+    ? [
+        { key: "scope:system", label: "系统知识库", isScope: true, children: systemChildren },
+      ]
+    : mode === "user_only"
+      ? [
+          { key: "scope:user", label: "个人文件", isScope: true, children: userChildren },
+        ]
+      : [
+          { key: "all", label: "全部文件", isScope: true },
+          { key: "scope:system", label: "系统文件", isScope: true, children: systemChildren },
+          { key: "scope:user", label: "个人文件", isScope: true, children: userChildren },
+        ];
 
   const selectedKey = selectedFolderId
     ? `folder:${selectedFolderId}`

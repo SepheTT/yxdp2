@@ -36,7 +36,10 @@ export function normalizeQuery(value: string): string {
   return value.trim().toLowerCase();
 }
 
-export function getFileCategory(file: LibraryFile): "my_files" | "chat_attachments" | "ai_generated" {
+export function getFileCategory(file: LibraryFile): "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base" {
+  if (file.source_channel === "system_kb_upload") {
+    return "system_knowledge_base";
+  }
   if (file.source_channel === "chat_upload") {
     return "chat_attachments";
   }

@@ -864,11 +864,211 @@ export type DocumentAccessAuditQuery = {
   user_id?: string;
   source_kind?: "kb" | "case";
   source_id?: string;
-  access_type?: "kb_chunk" | "meta" | "download";
+  access_type?:
+    | "kb_chunk"
+    | "meta"
+    | "download"
+    | "case_processing_summary"
+    | "page_text"
+    | "page_text_compare"
+    | "section_inspect"
+    | "structured_facts_full"
+    | "case_chunk_inspect"
+    | "audit_trace_download";
   date_from?: string;
   date_to?: string;
   page?: number;
   page_size?: number;
+};
+
+export type CaseProcessingStatus =
+  | "not_started"
+  | "pending"
+  | "ready_empty"
+  | "ready"
+  | "ready_partial"
+  | "failed"
+  | "not_applicable";
+
+export type CaseProcessingSummary = {
+  run: {
+    run_id: string;
+    status?: string | null;
+    final_outcome?: string | null;
+    cancel_requested_at?: string | null;
+    created_at?: string | null;
+    started_at?: string | null;
+    ended_at?: string | null;
+    duration_ms?: number | null;
+    execution_path?: string | null;
+    case_skill_run_id?: string | null;
+    qc_run_id?: string | null;
+    qc_status?: string | null;
+    owner_user_id?: string | null;
+    can_view_raw_phi?: boolean;
+  };
+  case: {
+    case_id?: string | null;
+    case_name?: string | null;
+    patient_id_masked?: string | null;
+    case_version?: number | null;
+    visit_date?: string | null;
+  };
+  skill: {
+    skill_id?: string | null;
+    skill_name?: string | null;
+    skill_code?: string | null;
+    skill_version_id?: string | null;
+    version_label?: string | null;
+    capability_type?: string | null;
+    skill_missing?: boolean;
+    snapshot_fallback?: boolean;
+  };
+  files: Array<{
+    file_id?: string | null;
+    source_file_id?: string | null;
+    original_name?: string | null;
+    file_size_bytes?: number | null;
+    file_sha256?: string | null;
+    storage_status?: string | null;
+    page_count?: number | null;
+    parsed_page_count?: number | null;
+  }>;
+  tabs: Record<string, {
+    status: CaseProcessingStatus | string;
+    count?: number;
+    findings?: number;
+    evidence_links?: number;
+    documents?: number;
+    sections?: number;
+    audit_runs?: number;
+    events?: number;
+    source_run_id?: string | null;
+    is_current_run_source?: boolean;
+    section_schema_hash?: string | null;
+    diagnostic_rows?: Array<Record<string, unknown>>;
+    error_text?: string | null;
+    updated_at?: string | null;
+  }>;
+  refresh: {
+    mode: "manual";
+    run_status?: string | null;
+    is_terminal?: boolean;
+  };
+};
+
+export type CaseProcessingPagesResponse = {
+  status: CaseProcessingStatus | string;
+  items: Array<{
+    pdf_page_id?: string | null;
+    file_id?: string | null;
+    source_file_id?: string | null;
+    display_name?: string | null;
+    page_number?: number | null;
+    text_source?: string | null;
+    raw_text_len?: number | null;
+    ocr_text_len?: number | null;
+    main_text?: string;
+    raw_text?: string;
+    ocr_text?: string;
+  }>;
+  total: number;
+  page: number;
+  page_size: number;
+  compare_raw_ocr?: boolean;
+};
+
+export type CaseProcessingDocumentSectionsResponse = {
+  status: CaseProcessingStatus | string;
+  items: Array<{
+    index: number;
+    section_type?: string | null;
+    instance_name?: string | null;
+    checklist_category?: string | null;
+    semantic_roles?: string[];
+    pages?: number[];
+    char_count?: number | null;
+    text_preview?: string;
+    text?: string;
+    evidence?: string | null;
+  }>;
+  total: number;
+  page: number;
+  page_size: number;
+  section_schema_hash?: string | null;
+  source_run_id?: string | null;
+  is_current_run_source?: boolean;
+  scan_summary?: unknown;
+  diagnostic_rows?: Array<Record<string, unknown>>;
+  include_text?: boolean;
+  error_text?: string | null;
+  message?: string;
+};
+
+export type CaseProcessingStructuredFactsResponse = {
+  status: CaseProcessingStatus | string;
+  mode: "summary" | "full";
+  case_id?: string | null;
+  case_version?: number | null;
+  source_run_id?: string | null;
+  is_current_run_source?: boolean;
+  warning?: string | null;
+  structured_status?: string | null;
+  error_text?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  patient_facts_summary?: Record<string, unknown>;
+  clinical_facts_summary?: Record<string, unknown>;
+  patient_facts?: unknown;
+  clinical_facts?: unknown;
+};
+
+export type CaseProcessingEvidenceResponse = {
+  status: CaseProcessingStatus | string;
+  items: Array<{
+    finding_id: string;
+    finding_type?: string | null;
+    risk_level?: string | null;
+    reasoning_path?: string | null;
+    recommendation?: string | null;
+    confidence_score?: number | null;
+    blocked?: boolean;
+    case_skill_run_id?: string | null;
+    capability_type?: string | null;
+    source?: string | null;
+    evidence_status?: string | null;
+    severity?: string | null;
+    title?: string | null;
+    payload?: unknown;
+    created_at?: string | null;
+    evidence: Array<{
+      evidence_id: string;
+      finding_id?: string | null;
+      doc_title?: string | null;
+      doc_version?: string | null;
+      page_no?: number | null;
+      paragraph_id?: string | null;
+      quote_text?: string | null;
+      source_scope?: string | null;
+      source_kind?: string | null;
+      source_subkind?: string | null;
+      source_id?: string | null;
+      source_chunk_id?: string | null;
+      chart_document_id?: string | null;
+      chart_section_id?: string | null;
+      kb_chunk_id?: string | null;
+      retrieval_score?: number | null;
+      is_cross_domain?: boolean | null;
+      document_source_meta_url?: string | null;
+      document_source_download_url?: string | null;
+      kb_chunk_preview_url?: string | null;
+    }>;
+  }>;
+  total: number;
+  page: number;
+  page_size: number;
+  source_scope?: string | null;
+  finding_id?: string | null;
 };
 
 // In Docker, SSR runs inside the frontend container where "localhost" doesn't reach
@@ -1104,6 +1304,8 @@ export type LibraryFileUploadResult = {
   parse_status: string | null;
   index_status: string | null;
   is_searchable: boolean;
+  dedup_hit?: boolean;
+  existing_file_id?: string;
 };
 
 export type UploadSkippedItem = {
@@ -1121,7 +1323,9 @@ export type UploadFailedItem = {
 
 export type UploadSummary = {
   received: number;
+  accepted?: number;
   uploaded: number;
+  deduped?: number;
   skipped_duplicate: number;
   skipped_unsupported: number;
   skipped_empty: number;
@@ -1144,6 +1348,7 @@ export async function uploadLibraryFiles(payload: {
   files: File[];
   folder_id?: string;
   visibility_scope?: string;
+  library_category?: LibraryFileCategory;
   doc_type?: string;
   skip_dedup?: boolean;
   upload_origin?: string;
@@ -1158,6 +1363,9 @@ export async function uploadLibraryFiles(payload: {
   }
   if (payload.visibility_scope) {
     formData.append("visibility_scope", payload.visibility_scope);
+  }
+  if (payload.library_category) {
+    formData.append("library_category", payload.library_category);
   }
   if (payload.doc_type) {
     formData.append("doc_type", payload.doc_type);
@@ -1248,6 +1456,80 @@ export async function getReviewCaseSkillRuns(
   return requestJson<CaseSkillRunsResponse>(
     withQuery(`/skill-runs/${runId}/case-skill-runs`, {
       include_superseded: includeSuperseded ? "true" : undefined,
+    }),
+  );
+}
+
+export async function getCaseProcessingSummary(runId: string): Promise<CaseProcessingSummary> {
+  return requestJson<CaseProcessingSummary>(`/skill-runs/${runId}/case-processing/summary`);
+}
+
+export async function getCaseProcessingPages(
+  runId: string,
+  query: {
+    file_id?: string;
+    page?: number;
+    page_size?: number;
+    q?: string;
+    compare_raw_ocr?: boolean;
+  } = {},
+): Promise<CaseProcessingPagesResponse> {
+  return requestJson<CaseProcessingPagesResponse>(
+    withQuery(`/skill-runs/${runId}/case-processing/pages`, {
+      file_id: query.file_id,
+      page: query.page ?? 1,
+      page_size: query.page_size ?? 20,
+      q: query.q,
+      compare_raw_ocr: query.compare_raw_ocr ? "true" : undefined,
+    }),
+  );
+}
+
+export async function getCaseProcessingDocumentSections(
+  runId: string,
+  query: {
+    section_type?: string;
+    page?: number;
+    page_size?: number;
+    q?: string;
+    include_text?: boolean;
+  } = {},
+): Promise<CaseProcessingDocumentSectionsResponse> {
+  return requestJson<CaseProcessingDocumentSectionsResponse>(
+    withQuery(`/skill-runs/${runId}/case-processing/document-sections`, {
+      section_type: query.section_type,
+      page: query.page ?? 1,
+      page_size: query.page_size ?? 20,
+      q: query.q,
+      include_text: query.include_text ? "true" : undefined,
+    }),
+  );
+}
+
+export async function getCaseProcessingStructuredFacts(
+  runId: string,
+  mode: "summary" | "full" = "summary",
+): Promise<CaseProcessingStructuredFactsResponse> {
+  return requestJson<CaseProcessingStructuredFactsResponse>(
+    withQuery(`/skill-runs/${runId}/case-processing/structured-facts`, { mode }),
+  );
+}
+
+export async function getCaseProcessingEvidence(
+  runId: string,
+  query: {
+    finding_id?: string;
+    source_scope?: "case" | "kb" | "";
+    page?: number;
+    page_size?: number;
+  } = {},
+): Promise<CaseProcessingEvidenceResponse> {
+  return requestJson<CaseProcessingEvidenceResponse>(
+    withQuery(`/skill-runs/${runId}/case-processing/evidence`, {
+      finding_id: query.finding_id,
+      source_scope: query.source_scope,
+      page: query.page ?? 1,
+      page_size: query.page_size ?? 20,
     }),
   );
 }
@@ -2793,9 +3075,18 @@ export type FeatureFlags = {
   skill_studio: boolean;
   studio_max_files: number;
   scheduler: boolean;
+  system_kb_tab: boolean;
 };
 
-const DEFAULT_FLAGS: FeatureFlags = { chat: false, chat_artifacts: false, mcp: false, skill_studio: false, studio_max_files: 8, scheduler: false };
+const DEFAULT_FLAGS: FeatureFlags = {
+  chat: false,
+  chat_artifacts: false,
+  mcp: false,
+  skill_studio: false,
+  studio_max_files: 8,
+  scheduler: false,
+  system_kb_tab: false,
+};
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;
 let featureFlagsInflight: Promise<FeatureFlagsFetchResult> | null = null;
@@ -3387,7 +3678,7 @@ export type LibraryFileListResponse = {
   page_size: number;
 };
 
-export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated";
+export type LibraryFileCategory = "my_files" | "chat_attachments" | "ai_generated" | "system_knowledge_base";
 
 export type LibraryFileQuery = {
   category?: LibraryFileCategory;
@@ -3563,10 +3854,11 @@ export async function listLibraryFiles(
 
 /** List library files for chat reference picker (uses user auth, not admin). */
 export async function listLibraryFilesForChat(
-  query?: Pick<LibraryFileQuery, "q" | "page" | "page_size">
+  query?: Pick<LibraryFileQuery, "q" | "page" | "page_size" | "category">
 ): Promise<LibraryFileListResponse> {
   return requestJson<LibraryFileListResponse>(
     withQuery("/library/files", {
+      category: query?.category,
       q: query?.q,
       lifecycle_status: "active",
       page: query?.page,
@@ -3741,7 +4033,7 @@ export async function saveArtifactToLibrary(payload: {
 }
 
 export async function listLibraryFolders(
-  scope?: "system" | "user"
+  scope?: "system" | "user" | "system_kb"
 ): Promise<{ folders: LibraryFolder[] }> {
   return requestJson<{ folders: LibraryFolder[] }>(
     withQuery("/library/folders", { scope }),

@@ -169,6 +169,8 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
                 "case_version": chunk.get("case_version"),
                 "doc_id": chunk.get("doc_id"),
                 "file_id": chunk.get("file_id"),
+                "lifecycle_status": str(chunk.get("lifecycle_status") or "active"),
+                "is_searchable": bool(chunk.get("is_searchable", False)),
                 "text": str(chunk.get("text") or "")[:1200],
             }
             points.append(
@@ -275,6 +277,7 @@ def search_semantic_remote(
     case_version: int | None = None,
     doc_ids: list[str] | None = None,
     limit: int = 40,
+    require_searchable: bool = False,
 ) -> list[dict]:
     settings = get_settings()
     if settings.vector_backend != "qdrant" or not settings.qdrant_url:
@@ -307,6 +310,10 @@ def search_semantic_remote(
             "key": "doc_id",
             "match": {"any": filter_doc_ids},
         })
+    # Do not add lifecycle_status/is_searchable payload filters here yet:
+    # existing Qdrant points may not have those payload keys, and Qdrant `must`
+    # filters exclude points with missing fields. KB eligibility is enforced by
+    # the upstream active/readable doc_id resolver and the PG FTS branch.
 
     payload: dict[str, Any] = {
         "vector": _embed(query),

@@ -192,4 +192,3 @@ def pre_retrieve_kb(state: GraphState, conn: Any) -> GraphState:
         }
     state["kb_evidence_context"] = kb_context
     return state
-

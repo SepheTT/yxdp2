@@ -81,10 +81,10 @@ export default function FileTable({
         page,
         page_size: pageSize,
       };
-      if (category === "my_files" && folderId !== null) {
+      if ((category === "my_files" || category === "system_knowledge_base") && folderId !== null) {
         query.folder_id = folderId;
       }
-      if (category === "my_files" && scope) {
+      if ((category === "my_files" || category === "system_knowledge_base") && scope) {
         query.scope = scope as "system" | "user";
       }
       if (searchText.trim()) {

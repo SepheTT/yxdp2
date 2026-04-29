@@ -17,6 +17,7 @@ import {
   listLibraryFolders,
   type LibraryFolder,
   uploadLibraryFiles,
+  type LibraryFileCategory,
   type LibraryUploadResponse,
   type UploadSkippedItem,
   type UploadFailedItem,
@@ -28,6 +29,7 @@ type UploadDialogProps = {
   onUploadComplete: () => void;
   targetScope: "system" | "user";
   targetFolderId: string | null;
+  libraryCategory?: LibraryFileCategory;
 };
 
 export default function UploadDialog({
@@ -36,6 +38,7 @@ export default function UploadDialog({
   onUploadComplete,
   targetScope,
   targetFolderId,
+  libraryCategory,
 }: UploadDialogProps) {
   const [docType, setDocType] = useState<"other" | "paper">("other");
   const [uploading, setUploading] = useState(false);
@@ -143,6 +146,7 @@ export default function UploadDialog({
               files: [files[i]],
               folder_id: targetFolderId ?? undefined,
               visibility_scope: targetScope,
+              library_category: libraryCategory,
               doc_type: docType,
               skip_dedup: true,
               relative_paths: rp,
@@ -166,7 +170,9 @@ export default function UploadDialog({
         const combined: LibraryUploadResponse = {
           summary: {
             received: files.length,
-            uploaded: allFiles.length,
+            accepted: allFiles.length,
+            uploaded: allFiles.filter((f) => !f.dedup_hit).length,
+            deduped: allFiles.filter((f) => f.dedup_hit).length,
             skipped_duplicate: allSkipped.filter((s) => s.reason === "skipped_duplicate").length,
             skipped_unsupported: allSkipped.filter((s) => s.reason === "skipped_unsupported").length,
             skipped_empty: allSkipped.filter((s) => s.reason === "skipped_empty").length,
@@ -193,7 +199,7 @@ export default function UploadDialog({
         setUploading(false);
       }
     },
-    [targetScope, targetFolderId, docType, onUploadComplete]
+    [targetScope, targetFolderId, libraryCategory, docType, onUploadComplete]
   );
 
   const handleFileSelect = useCallback(
@@ -248,7 +254,7 @@ export default function UploadDialog({
               variant={targetScope === "system" ? "info" : "success"}
               className="ml-1"
             >
-              {targetScope === "system" ? "系统文件" : "个人文件"}
+              {libraryCategory === "system_knowledge_base" ? "系统知识库" : targetScope === "system" ? "系统文件" : "个人文件"}
             </Badge>
             <span className="text-muted-foreground ml-2 text-caption-light">
               {targetFolderLabel}
@@ -348,8 +354,13 @@ export default function UploadDialog({
             <div className="max-h-[300px] overflow-auto">
               <div className="flex flex-wrap gap-1 mb-2">
                 <Badge variant="success">
-                  成功 {result.summary.uploaded}
+                  成功 {result.summary.accepted ?? result.summary.uploaded}
                 </Badge>
+                {(result.summary.deduped ?? 0) > 0 && (
+                  <Badge variant="secondary">
+                    已存在 {result.summary.deduped}
+                  </Badge>
+                )}
                 {result.summary.skipped_duplicate > 0 && (
                   <Badge variant="warning">
                     重复跳过 {result.summary.skipped_duplicate}
@@ -370,11 +381,11 @@ export default function UploadDialog({
               {allFilesRef.current.length > 0 && (
                 <div className="mb-2">
                   <strong className="text-caption">成功文件：</strong>
-                  {allFilesRef.current.map((f, i) => (
-                    <div key={i} className="text-badge text-success-fg">
-                      {f._relative_path || f.original_name}
-                    </div>
-                  ))}
+	                  {allFilesRef.current.map((f, i) => (
+	                    <div key={i} className="text-badge text-success-fg">
+	                      {f._relative_path || f.original_name}{f.dedup_hit ? "（已存在）" : ""}
+	                    </div>
+	                  ))}
                 </div>
               )}
 
