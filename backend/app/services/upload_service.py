@@ -52,6 +52,7 @@ ALLOWED_EXTENSIONS = {
 class UploadBatchResult:
     """Structured return type for save_uploaded_files()."""
     uploaded: list[dict[str, Any]] = field(default_factory=list)
+    deduped: list[dict[str, Any]] = field(default_factory=list)
     skipped: list[dict[str, Any]] = field(default_factory=list)
     failed: list[dict[str, Any]] = field(default_factory=list)
 
@@ -66,6 +67,7 @@ def save_uploaded_files(
     owner_user_id: Optional[str] = None,
     folder_id: Optional[str] = None,
     skip_dedup: bool = False,
+    dedup_as_success: bool = False,
     check_extension: bool = False,
     relative_paths: Optional[list[Optional[str]]] = None,
 ) -> UploadBatchResult:
@@ -87,7 +89,7 @@ def save_uploaded_files(
     result = UploadBatchResult()
 
     # Track SHA256 seen in this batch (for intra-batch dedup when skip_dedup=True)
-    batch_seen_sha256: set[str] = set()
+    batch_seen_sha256: dict[str, dict[str, Any]] = {}
     # Track finalized file paths for rollback cleanup when skip_dedup=False
     finalized_paths: list[Path] = []
 
@@ -164,28 +166,45 @@ def save_uploaded_files(
             # Intra-batch dedup
             if sha256 in batch_seen_sha256:
                 _cleanup_file(part_path)
-                result.skipped.append({
-                    "original_name": original_name,
-                    "relative_path": rel_path,
-                    "reason": "skipped_duplicate",
-                })
+                previous = dict(batch_seen_sha256[sha256])
+                if dedup_as_success:
+                    previous.update({
+                        "relative_path": rel_path,
+                        "dedup_hit": True,
+                        "existing_file_id": previous["file_id"],
+                    })
+                    result.deduped.append(previous)
+                else:
+                    result.skipped.append({
+                        "original_name": original_name,
+                        "relative_path": rel_path,
+                        "reason": "skipped_duplicate",
+                    })
                 continue
 
             # DB-level dedup within same scope
             existing = _find_existing_file(conn, sha256=sha256,
                                            visibility_scope=visibility_scope,
-                                           owner_user_id=effective_owner)
+                                           owner_user_id=effective_owner,
+                                           source_channel=source_channel)
             if existing:
                 _cleanup_file(part_path)
-                result.skipped.append({
-                    "original_name": original_name,
-                    "relative_path": rel_path,
-                    "reason": "skipped_duplicate",
-                    "existing_file_id": existing["file_id"],
-                })
+                if dedup_as_success:
+                    deduped_record = dict(existing)
+                    deduped_record.update({
+                        "relative_path": rel_path,
+                        "dedup_hit": True,
+                        "existing_file_id": existing["file_id"],
+                    })
+                    result.deduped.append(deduped_record)
+                else:
+                    result.skipped.append({
+                        "original_name": original_name,
+                        "relative_path": rel_path,
+                        "reason": "skipped_duplicate",
+                        "existing_file_id": existing["file_id"],
+                    })
                 continue
-
-        batch_seen_sha256.add(sha256)
 
         # Atomic rename .part -> final
         try:
@@ -259,6 +278,9 @@ def save_uploaded_files(
             "lifecycle_status": "active",
         }
         result.uploaded.append(file_record)
+        # Mark batch-level dedup only after storage + DB insert succeeds; a failed
+        # first attempt should not poison later files with the same SHA256.
+        batch_seen_sha256[sha256] = file_record
 
     return result
 
@@ -269,6 +291,7 @@ def _find_existing_file(
     sha256: str,
     visibility_scope: str,
     owner_user_id: str,
+    source_channel: str | None = None,
 ) -> Optional[dict[str, Any]]:
     """Check if an active file with same SHA256 exists in the same scope.
 
@@ -283,13 +306,21 @@ def _find_existing_file(
     params: list = [sha256]
     if visibility_scope != "system":
         params.append(owner_user_id)
+    source_filter = ""
+    if source_channel:
+        source_filter = " AND f.source_channel = %s"
+        params.append(source_channel)
 
     rows = fetch_all(
         conn,
-        f"""SELECT f.file_id, f.storage_backend, f.storage_key, f.stored_path FROM files f
+        f"""SELECT f.file_id, f.original_name, f.stored_path, f.file_sha256, f.file_size_bytes,
+                   f.visibility_scope, f.owner_user_id, f.folder_id, f.source_channel, f.lifecycle_status,
+                   f.storage_backend, f.storage_key, f.storage_status, f.storage_last_checked_at
+            FROM files f
             LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
             WHERE f.file_sha256 = %s AND {scope_filter}
               AND f.lifecycle_status = 'active'
+              {source_filter}
             ORDER BY (d.is_searchable IS TRUE) DESC, f.created_at DESC""",
         tuple(params),
     )
@@ -537,6 +568,8 @@ def build_upload_response(
             "parse_status": doc_row["parse_status"] if doc_row else None,
             "index_status": doc_row["index_status"] if doc_row else None,
             "is_searchable": bool(doc_row["is_searchable"]) if doc_row else False,
+            "dedup_hit": bool(rec.get("dedup_hit")),
+            "existing_file_id": rec.get("existing_file_id"),
         }
         response.append(entry)
 

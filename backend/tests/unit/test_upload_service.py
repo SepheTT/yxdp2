@@ -200,6 +200,49 @@ class TestSaveUploadedFiles(unittest.TestCase):
         self.assertEqual(len(result.skipped), 1)
         self.assertEqual(result.skipped[0]["reason"], "skipped_duplicate")
 
+    def test_dedup_as_success_returns_existing_file(self):
+        from app.services.upload_service import save_uploaded_files
+
+        files = [
+            _make_upload_file("a.pdf", b"same content"),
+            _make_upload_file("b.pdf", b"same content"),
+        ]
+        result = save_uploaded_files(
+            self.conn,
+            files=files,
+            user_id="admin",
+            source_channel="system_kb_upload",
+            visibility_scope="system",
+            owner_user_id="system",
+            skip_dedup=True,
+            dedup_as_success=True,
+        )
+
+        self.assertEqual(len(result.uploaded), 1)
+        self.assertEqual(len(result.deduped), 1)
+        self.assertEqual(result.deduped[0]["file_id"], result.uploaded[0]["file_id"])
+        self.assertTrue(result.deduped[0]["dedup_hit"])
+        self.assertEqual(result.skipped, [])
+
+    @patch("app.services.upload_service._find_existing_file")
+    def test_skip_dedup_passes_source_channel_for_user_scope(self, mock_find):
+        from app.services.upload_service import save_uploaded_files
+
+        mock_find.return_value = None
+        result = save_uploaded_files(
+            self.conn,
+            files=[_make_upload_file("chat.pdf", b"chat content")],
+            user_id="alice",
+            source_channel="chat_upload",
+            visibility_scope="user",
+            skip_dedup=True,
+        )
+
+        self.assertEqual(len(result.uploaded), 1)
+        self.assertEqual(mock_find.call_args.kwargs["visibility_scope"], "user")
+        self.assertEqual(mock_find.call_args.kwargs["owner_user_id"], "alice")
+        self.assertEqual(mock_find.call_args.kwargs["source_channel"], "chat_upload")
+
     @patch("app.services.upload_service.require_local_path")
     @patch("app.services.upload_service.fetch_all")
     def test_find_existing_file_ignores_malformed_storage_key_and_falls_back_to_metadata(
@@ -228,6 +271,68 @@ class TestSaveUploadedFiles(unittest.TestCase):
         )
 
         self.assertEqual(result["file_id"], "f-existing")
+
+    @patch("app.services.upload_service.require_local_path")
+    @patch("app.services.upload_service.fetch_all")
+    def test_find_existing_file_scopes_system_dedup_by_source_channel(
+        self,
+        mock_fetch_all,
+        mock_require_local_path,
+    ):
+        from app.services.upload_service import _find_existing_file
+
+        mock_fetch_all.return_value = []
+
+        _find_existing_file(
+            self.conn,
+            sha256="b" * 64,
+            visibility_scope="system",
+            owner_user_id="system",
+            source_channel="system_kb_upload",
+        )
+
+        sql = mock_fetch_all.call_args.args[1]
+        params = mock_fetch_all.call_args.args[2]
+        self.assertIn("f.source_channel = %s", sql)
+        self.assertEqual(params, ("b" * 64, "system_kb_upload"))
+
+    @patch("app.services.upload_service.fetch_all")
+    def test_find_existing_file_scopes_user_dedup_by_source_channel(self, mock_fetch_all):
+        from app.services.upload_service import _find_existing_file
+
+        mock_fetch_all.return_value = []
+
+        _find_existing_file(
+            self.conn,
+            sha256="c" * 64,
+            visibility_scope="user",
+            owner_user_id="alice",
+            source_channel="chat_upload",
+        )
+
+        sql = mock_fetch_all.call_args.args[1]
+        params = mock_fetch_all.call_args.args[2]
+        self.assertIn("f.visibility_scope = 'user' AND f.owner_user_id = %s", sql)
+        self.assertIn("f.source_channel = %s", sql)
+        self.assertEqual(params, ("c" * 64, "alice", "chat_upload"))
+
+    @patch("app.services.upload_service.fetch_all")
+    def test_find_existing_file_without_source_channel_preserves_legacy_fallback(self, mock_fetch_all):
+        from app.services.upload_service import _find_existing_file
+
+        mock_fetch_all.return_value = []
+
+        _find_existing_file(
+            self.conn,
+            sha256="d" * 64,
+            visibility_scope="system",
+            owner_user_id="system",
+        )
+
+        sql = mock_fetch_all.call_args.args[1]
+        params = mock_fetch_all.call_args.args[2]
+        self.assertNotIn("f.source_channel = %s", sql)
+        self.assertEqual(params, ("d" * 64,))
 
     def test_no_dedup_mints_new_ids_for_same_content(self):
         """Without skip_dedup, same content gets separate file_ids."""
@@ -608,9 +713,37 @@ class TestBuildUploadResponse(unittest.TestCase):
         required_fields = [
             "file_id", "original_name", "visibility_scope", "folder_id",
             "source_channel", "doc_id", "doc_type", "parse_status", "index_status", "is_searchable",
+            "dedup_hit", "existing_file_id",
         ]
         for field in required_fields:
             self.assertIn(field, entry, f"Missing required field: {field}")
+
+    def test_dedup_response_contract_fields(self):
+        from app.services.upload_service import build_upload_response
+
+        self.mock_fetch.return_value = {
+            "doc_id": "d-existing",
+            "doc_type": "other",
+            "parse_status": "success",
+            "index_status": "success",
+            "is_searchable": True,
+        }
+        conn = MagicMock()
+
+        result = build_upload_response(conn, [{
+            "file_id": "f-existing",
+            "original_name": "dup.pdf",
+            "visibility_scope": "system",
+            "folder_id": None,
+            "source_channel": "system_kb_upload",
+            "dedup_hit": True,
+            "existing_file_id": "f-existing",
+        }])
+
+        entry = result[0]
+        self.assertTrue(entry["dedup_hit"])
+        self.assertEqual(entry["existing_file_id"], "f-existing")
+        self.assertEqual(entry["doc_id"], "d-existing")
 
 
 class TestLibraryUploadEndpoint(unittest.TestCase):
@@ -787,6 +920,129 @@ class TestLibraryUploadEndpoint(unittest.TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(self.mock_save.call_args.kwargs.get("source_channel"), "chat_upload")
         self.assertEqual(self.mock_pending.call_args.kwargs.get("kb_tier"), "personal")
+
+    def test_system_kb_dedup_returns_success_contract(self):
+        from app.services.upload_service import UploadBatchResult
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        dedup_record = {
+            "file_id": "f-existing",
+            "original_name": "dup.pdf",
+            "stored_path": "/tmp/uploads/f-existing.pdf",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "folder_id": None,
+            "source_channel": "system_kb_upload",
+            "dedup_hit": True,
+            "existing_file_id": "f-existing",
+        }
+        self.mock_save.return_value = UploadBatchResult(uploaded=[], deduped=[dedup_record], skipped=[], failed=[])
+        self.mock_response.return_value = [{
+            "file_id": "f-existing",
+            "original_name": "dup.pdf",
+            "visibility_scope": "system",
+            "folder_id": None,
+            "source_channel": "system_kb_upload",
+            "doc_id": "d-existing",
+            "doc_type": "other",
+            "parse_status": "success",
+            "index_status": "success",
+            "is_searchable": True,
+            "dedup_hit": True,
+            "existing_file_id": "f-existing",
+        }]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        with patch("app.api.v1.library._system_kb_enabled", return_value=True):
+            resp = client.post(
+                "/library/files/upload",
+                files=[("files", ("dup.pdf", b"same", "application/pdf"))],
+                data={"library_category": "system_knowledge_base"},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["summary"]["accepted"], 1)
+        self.assertEqual(body["summary"]["uploaded"], 0)
+        self.assertEqual(body["summary"]["deduped"], 1)
+        self.assertEqual(body["summary"]["skipped_duplicate"], 0)
+        self.assertEqual(body["files"][0]["file_id"], "f-existing")
+        self.assertTrue(body["files"][0]["dedup_hit"])
+        self.assertEqual(body["files"][0]["existing_file_id"], "f-existing")
+        self.mock_pending.assert_not_called()
+        self.assertTrue(self.mock_save.call_args.kwargs["dedup_as_success"])
+        self.assertEqual(self.mock_save.call_args.kwargs["source_channel"], "system_kb_upload")
+
+    def test_system_kb_relative_path_dedup_kept_in_success_contract(self):
+        from app.services.upload_service import UploadBatchResult
+        from fastapi.testclient import TestClient
+        from app.api.v1.library import router
+        from fastapi import FastAPI
+        from app.api.deps import get_db, get_current_user
+        from app.schemas.auth import CurrentUser
+
+        self.mock_save.return_value = UploadBatchResult(uploaded=[], deduped=[{
+            "file_id": "f-existing",
+            "original_name": "dup.pdf",
+            "stored_path": "/tmp/uploads/f-existing.pdf",
+            "visibility_scope": "system",
+            "owner_user_id": "system",
+            "folder_id": None,
+            "source_channel": "system_kb_upload",
+            "dedup_hit": True,
+            "existing_file_id": "f-existing",
+        }], skipped=[], failed=[])
+        self.mock_response.return_value = [{
+            "file_id": "f-existing",
+            "original_name": "dup.pdf",
+            "visibility_scope": "system",
+            "folder_id": None,
+            "source_channel": "system_kb_upload",
+            "doc_id": "d-existing",
+            "doc_type": "other",
+            "parse_status": "success",
+            "index_status": "success",
+            "is_searchable": True,
+            "dedup_hit": True,
+            "existing_file_id": "f-existing",
+        }]
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides = {
+            get_db: lambda: MagicMock(),
+            get_current_user: lambda: CurrentUser(user_id="admin-1", role="admin", display_name="Admin", auth_method="test"),
+        }
+
+        client = TestClient(app)
+        with patch("app.api.v1.library._system_kb_enabled", return_value=True):
+            resp = client.post(
+                "/library/files/upload",
+                files=[("files", ("dup.pdf", b"same", "application/pdf"))],
+                data={
+                    "library_category": "system_knowledge_base",
+                    "relative_paths[]": "folder/dup.pdf",
+                },
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()["data"]
+        self.assertEqual(body["summary"]["accepted"], 1)
+        self.assertEqual(body["summary"]["uploaded"], 0)
+        self.assertEqual(body["summary"]["deduped"], 1)
+        self.assertTrue(body["files"][0]["dedup_hit"])
+        self.mock_pending.assert_not_called()
 
 
 class TestLegacyFilesEndpoint(unittest.TestCase):

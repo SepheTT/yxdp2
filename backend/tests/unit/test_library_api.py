@@ -141,6 +141,112 @@ class TestSavedArtifactsRouteOrder(unittest.TestCase):
         mock_list.assert_not_called()
 
 
+class TestSystemKbFeatureFlag(unittest.TestCase):
+    def test_system_kb_list_returns_503_when_disabled(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library.list_library_files") as mock_list:
+            resp = client.get("/api/v1/library/files?category=system_knowledge_base")
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_list.assert_not_called()
+
+    def test_system_kb_folder_scope_returns_503_when_disabled(self):
+        app = _make_library_app(user=_MEMBER_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library.list_folders") as mock_list:
+            resp = client.get("/api/v1/library/folders?scope=system_kb")
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_list.assert_not_called()
+
+    def test_system_kb_patch_returns_503_when_disabled(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library._lookup_file_for_flag", return_value={"file_id": "f1", "source_channel": "system_kb_upload"}), \
+                patch("app.api.v1.library.patch_library_file") as mock_patch:
+            resp = client.patch("/api/v1/library/files/f1", json={"display_name": "new.pdf", "folder_id": None})
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_patch.assert_not_called()
+
+    def test_system_kb_delete_returns_503_when_disabled(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library._lookup_file_for_flag", return_value={"file_id": "f1", "source_channel": "system_kb_upload"}), \
+                patch("app.api.v1.library.soft_delete_file") as mock_delete:
+            resp = client.delete("/api/v1/library/files/f1")
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_delete.assert_not_called()
+
+    def test_system_kb_reprocess_returns_503_when_disabled(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library._lookup_file_for_flag", return_value={"file_id": "f1", "source_channel": "system_kb_upload"}), \
+                patch("app.api.v1.library.reprocess_file") as mock_reprocess:
+            resp = client.post("/api/v1/library/files/f1/reprocess")
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_reprocess.assert_not_called()
+
+    def test_system_folder_create_returns_503_when_disabled(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library.create_folder") as mock_create:
+            resp = client.post("/api/v1/library/folders", json={
+                "folder_name": "System",
+                "visibility_scope": "system",
+            })
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_create.assert_not_called()
+
+    def test_system_folder_rename_returns_503_when_disabled(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library._lookup_folder_for_flag", return_value={"folder_id": "fold-1", "visibility_scope": "system"}), \
+                patch("app.api.v1.library.rename_folder") as mock_rename:
+            resp = client.patch("/api/v1/library/folders/fold-1", json={"folder_name": "New"})
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_rename.assert_not_called()
+
+    def test_system_folder_delete_returns_503_when_disabled(self):
+        app = _make_library_app(user=_ADMIN_USER, conn=_mock_conn())
+        client = TestClient(app, raise_server_exceptions=False)
+
+        with patch("app.api.v1.library.get_settings", return_value=types.SimpleNamespace(feature_system_kb_tab=False)), \
+                patch("app.api.v1.library._lookup_folder_for_flag", return_value={"folder_id": "fold-1", "visibility_scope": "system"}), \
+                patch("app.api.v1.library.delete_folder") as mock_delete:
+            resp = client.delete("/api/v1/library/folders/fold-1")
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("FEATURE_DISABLED", resp.text)
+        mock_delete.assert_not_called()
+
+
 class TestFilePreviewEndpoints(unittest.TestCase):
     def test_download_file_inline_returns_file_response(self):
         import app.api.v1.library as lib_mod
@@ -560,6 +666,30 @@ class TestListLibraryFiles(unittest.TestCase):
         list_library_files(conn, user_id="u1", category="ai_generated")
         sql = mock_one.call_args[0][1]
         self.assertIn("f.source_channel = 'chat_artifact'", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_category_system_knowledge_base(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", category="system_knowledge_base")
+        sql = mock_one.call_args[0][1]
+        self.assertIn("f.visibility_scope = 'system'", sql)
+        self.assertIn("f.owner_user_id = 'system'", sql)
+        self.assertIn("f.source_channel = 'system_kb_upload'", sql)
+
+    @patch(f"{_FILE_SVC}.fetch_all")
+    @patch(f"{_FILE_SVC}.fetch_one")
+    def test_hide_system_kb_for_kill_switch(self, mock_one, mock_all):
+        conn = _mock_conn()
+        mock_one.return_value = {"total": 0}
+        mock_all.return_value = []
+
+        list_library_files(conn, user_id="u1", hide_system_kb=True)
+        sql = mock_one.call_args[0][1]
+        self.assertIn("COALESCE(f.source_channel, '') <> 'system_kb_upload'", sql)
 
 
 class TestDuplicateFileGroups(unittest.TestCase):

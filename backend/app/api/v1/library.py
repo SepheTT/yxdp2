@@ -23,6 +23,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, get_user_id, get_current_user, require_role, get_is_admin
+from app.core.config import get_settings
 from app.core.storage import StorageKeyError, require_local_path
 from app.core.advisory_locks import StorageMaintenanceLocked
 from app.schemas.auth import CurrentUser
@@ -99,6 +100,67 @@ from app.services.upload_service import (
 router = APIRouter(prefix="/library", tags=["library"])
 
 
+SYSTEM_KB_CATEGORY = "system_knowledge_base"
+SYSTEM_KB_SOURCE_CHANNEL = "system_kb_upload"
+
+
+def _system_kb_enabled() -> bool:
+    return bool(get_settings().feature_system_kb_tab)
+
+
+def _ensure_system_kb_enabled() -> None:
+    if not _system_kb_enabled():
+        raise HTTPException(status_code=503, detail="FEATURE_DISABLED")
+
+
+def _is_system_kb_category(category: Optional[str]) -> bool:
+    return category == SYSTEM_KB_CATEGORY
+
+
+def _is_system_kb_scope(scope: Optional[str]) -> bool:
+    return scope == "system_kb"
+
+
+def _audit_system_kb_event(event: str, **payload: Any) -> None:
+    logger.info("system_kb_event %s", {"event": event, **payload})
+
+
+def _lookup_file_for_flag(conn, file_id: str) -> Optional[dict[str, Any]]:
+    from app.core.database import fetch_one
+    row = fetch_one(
+        conn,
+        """SELECT file_id, original_name, folder_id, lifecycle_status, source_channel
+           FROM files WHERE file_id = %s""",
+        (file_id,),
+    )
+    return dict(row) if row else None
+
+
+def _lookup_folder_for_flag(conn, folder_id: str) -> Optional[dict[str, Any]]:
+    from app.core.database import fetch_one
+    row = fetch_one(
+        conn,
+        """SELECT folder_id, folder_name, parent_folder_id, visibility_scope, deleted_at
+           FROM library_folders WHERE folder_id = %s""",
+        (folder_id,),
+    )
+    return dict(row) if row else None
+
+
+def _ensure_system_kb_file_write_enabled(conn, file_id: str) -> Optional[dict[str, Any]]:
+    row = _lookup_file_for_flag(conn, file_id)
+    if row and row.get("source_channel") == SYSTEM_KB_SOURCE_CHANNEL:
+        _ensure_system_kb_enabled()
+    return row
+
+
+def _ensure_system_folder_write_enabled(conn, folder_id: str) -> Optional[dict[str, Any]]:
+    row = _lookup_folder_for_flag(conn, folder_id)
+    if row and row.get("visibility_scope") == "system":
+        _ensure_system_kb_enabled()
+    return row
+
+
 # ─── Path validation ────────────────────────────────────────────────
 
 # Pattern to reject control characters and null bytes
@@ -165,6 +227,7 @@ def upload_library_files(
     files: list[UploadFile] = File(...),
     folder_id: Optional[str] = Form(default=None),
     visibility_scope: Optional[str] = Form(default=None),
+    library_category: Optional[str] = Form(default=None),
     doc_type: Optional[str] = Form(default=None),
     skip_dedup: Optional[str] = Form(default=None),
     upload_origin: Optional[str] = Form(default=None),
@@ -182,8 +245,20 @@ def upload_library_files(
     if not files:
         raise HTTPException(status_code=400, detail="files is required")
 
+    is_system_kb_upload = _is_system_kb_category(library_category)
+    if is_system_kb_upload:
+        _ensure_system_kb_enabled()
+        if not is_admin:
+            _audit_system_kb_event(
+                "system_kb_write_denied",
+                user_id=user_id,
+                operation="upload",
+                error_code="SYSTEM_KB_WRITE_DENIED",
+            )
+            raise HTTPException(status_code=403, detail="SYSTEM_KB_WRITE_DENIED")
+
     # Defaults
-    effective_scope = visibility_scope or "user"
+    effective_scope = "system" if is_system_kb_upload else (visibility_scope or "user")
     effective_doc_type = doc_type or "other"
     # Parse skip_dedup: form fields are strings, handle bool-like values
     effective_skip_dedup = _parse_bool_form(skip_dedup, default=True)
@@ -201,7 +276,11 @@ def upload_library_files(
         raise HTTPException(status_code=400, detail="doc_type must be 'other' or 'paper'")
 
     is_chat_upload = (upload_origin == "chat")
-    effective_source_channel = "chat_upload" if is_chat_upload else "library_upload"
+    effective_source_channel = (
+        SYSTEM_KB_SOURCE_CHANNEL
+        if is_system_kb_upload
+        else ("chat_upload" if is_chat_upload else "library_upload")
+    )
     effective_kb_tier = "system" if effective_scope == "system" else "personal"
 
     # Validate relative_paths
@@ -266,6 +345,7 @@ def upload_library_files(
                     owner_user_id=effective_owner,
                     folder_id=target_folder,
                     skip_dedup=False,
+                    dedup_as_success=is_system_kb_upload,
                     check_extension=True,
                     relative_paths=[rp] if rp else None,
                 )
@@ -292,11 +372,12 @@ def upload_library_files(
                     source_channel=effective_source_channel,
                     visibility_scope=effective_scope,
                     owner_user_id=effective_owner,
-                    folder_id=folder_id,
-                    skip_dedup=True,
-                    check_extension=True,
-                    relative_paths=[rp],
-                )
+                        folder_id=folder_id,
+                        skip_dedup=True,
+                        dedup_as_success=is_system_kb_upload,
+                        check_extension=True,
+                        relative_paths=[rp],
+                    )
                 # Only resolve subfolder path if the file was actually uploaded
                 if batch.uploaded and rp:
                     target_folder = _resolve_folder_for_relative_path(
@@ -309,6 +390,7 @@ def upload_library_files(
                                        (target_folder, rec["file_id"]))
                             rec["folder_id"] = target_folder
                 result.uploaded.extend(batch.uploaded)
+                result.deduped.extend(batch.deduped)
                 result.skipped.extend(batch.skipped)
                 result.failed.extend(batch.failed)
             except ValueError as e:
@@ -326,6 +408,7 @@ def upload_library_files(
                 owner_user_id=effective_owner,
                 folder_id=folder_id,
                 skip_dedup=effective_skip_dedup,
+                dedup_as_success=is_system_kb_upload,
                 check_extension=True,
             )
         except ValueError as e:
@@ -381,7 +464,8 @@ def upload_library_files(
             })
             enqueue_failed_file_ids.add(rec.get("file_id", ""))
 
-    all_response_files = build_upload_response(conn, result.uploaded)
+    response_source_records = result.uploaded + result.deduped
+    all_response_files = build_upload_response(conn, response_source_records)
     # Exclude enqueue-failed files from the success list so frontend doesn't
     # show the same file in both success and failure sections
     if enqueue_failed_file_ids:
@@ -391,7 +475,9 @@ def upload_library_files(
 
     summary = {
         "received": len(files),
+        "accepted": len(response_source_records),
         "uploaded": len(result.uploaded),
+        "deduped": len(result.deduped),
         "skipped_duplicate": sum(1 for s in result.skipped if s.get("reason") == "skipped_duplicate"),
         "skipped_unsupported": sum(1 for s in result.skipped if s.get("reason") == "skipped_unsupported"),
         "skipped_empty": sum(1 for s in result.skipped if s.get("reason") == "skipped_empty"),
@@ -416,6 +502,19 @@ def upload_library_files(
     }
     if worker_warning:
         resp_data["warning"] = worker_warning
+
+    if is_system_kb_upload:
+        _audit_system_kb_event(
+            "system_kb_upload",
+            user_id=user_id,
+            result_status="success",
+            uploaded=len(result.uploaded),
+            dedup_hits=len(result.deduped) + sum(1 for s in result.skipped if s.get("reason") == "skipped_duplicate"),
+            after_state={
+                "uploaded_file_ids": [rec.get("file_id") for rec in result.uploaded],
+                "deduped_file_ids": [rec.get("existing_file_id") for rec in result.deduped],
+            },
+        )
 
     if enqueue_failed:
         resp_data["partial_success"] = True
@@ -565,6 +664,8 @@ def list_files(
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
 ):
+    if _is_system_kb_category(category):
+        _ensure_system_kb_enabled()
     result = list_library_files(
         conn,
         user_id=user_id,
@@ -577,6 +678,7 @@ def list_files(
         linked_skill_id=linked_skill_id,
         index_status=index_status,
         doc_type=doc_type,
+        hide_system_kb=not _system_kb_enabled(),
         page=page,
         page_size=page_size,
     )
@@ -827,6 +929,7 @@ def patch_file(
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    before_row = _ensure_system_kb_file_write_enabled(conn, file_id)
     try:
         result = patch_library_file(
             conn,
@@ -844,6 +947,33 @@ def patch_file(
         if "PERMISSION_DENIED" in msg:
             raise HTTPException(status_code=403, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
+    if result.get("source_channel") == SYSTEM_KB_SOURCE_CHANNEL:
+        _audit_system_kb_event(
+            "system_kb_patch",
+            user_id=user_id,
+            file_id=file_id,
+            operation="patch",
+            before_state={
+                "original_name": (before_row or {}).get("original_name"),
+                "folder_id": (before_row or {}).get("folder_id"),
+                "lifecycle_status": (before_row or {}).get("lifecycle_status"),
+            },
+            after_state={
+                "original_name": result.get("original_name"),
+                "folder_id": result.get("folder_id"),
+                "lifecycle_status": result.get("lifecycle_status"),
+            },
+            changed_fields=[
+                field
+                for field, value in (
+                    ("display_name", body.display_name),
+                    ("folder_id", body.folder_id),
+                    ("lifecycle_action", body.lifecycle_action),
+                )
+                if value is not None
+            ],
+            result_status="success",
+        )
     return ok(result)
 
 
@@ -858,6 +988,7 @@ def delete_file(
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    before_row = _ensure_system_kb_file_write_enabled(conn, file_id)
     try:
         result = soft_delete_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
@@ -867,6 +998,18 @@ def delete_file(
         if "PERMISSION_DENIED" in msg:
             raise HTTPException(status_code=403, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
+    if result.get("source_channel") == SYSTEM_KB_SOURCE_CHANNEL:
+        _audit_system_kb_event(
+            "system_kb_delete",
+            user_id=user_id,
+            file_id=file_id,
+            before_state={
+                "lifecycle_status": (before_row or {}).get("lifecycle_status"),
+                "folder_id": (before_row or {}).get("folder_id"),
+            },
+            after_state={"lifecycle_status": result.get("lifecycle_status")},
+            result_status="success",
+        )
     return ok(result)
 
 
@@ -901,6 +1044,7 @@ def file_reprocess(
     from app.services.kb_service import IngestEnqueueError
     from fastapi.responses import JSONResponse
     from app.schemas.common import fail as fail_response
+    before_row = _ensure_system_kb_file_write_enabled(conn, file_id)
     try:
         result = reprocess_file(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
@@ -915,6 +1059,19 @@ def file_reprocess(
     except IngestEnqueueError as e:
         return JSONResponse(status_code=503, content=fail_response(
             "任务队列不可用", code="queue_unavailable", data={"doc_id": e.doc_id}))
+    if result.get("source_channel") == SYSTEM_KB_SOURCE_CHANNEL:
+        _audit_system_kb_event(
+            "system_kb_reprocess",
+            user_id=user_id,
+            file_id=file_id,
+            before_state={"lifecycle_status": (before_row or {}).get("lifecycle_status")},
+            after_state={
+                "parse_status": result.get("parse_status"),
+                "index_status": result.get("index_status"),
+                "is_searchable": result.get("is_searchable"),
+            },
+            result_status="success",
+        )
     return ok(result)
 
 
@@ -928,7 +1085,11 @@ def get_folders(
     user_id: str = Depends(get_user_id),
     is_admin: bool = Depends(get_is_admin),
 ):
-    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=scope)
+    effective_scope = scope
+    if _is_system_kb_scope(scope):
+        _ensure_system_kb_enabled()
+        effective_scope = "system"
+    folders = list_folders(conn, user_id=user_id, is_admin=is_admin, scope=effective_scope)
     return ok({"folders": folders})
 
 
@@ -946,6 +1107,8 @@ def create_folder_endpoint(
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    if body.visibility_scope == "system":
+        _ensure_system_kb_enabled()
     try:
         result = create_folder(
             conn,
@@ -964,6 +1127,18 @@ def create_folder_endpoint(
         if _is_unique_violation(e):
             raise HTTPException(status_code=409, detail="FOLDER_NAME_CONFLICT")
         raise
+    if result.get("visibility_scope") == "system" and _system_kb_enabled():
+        _audit_system_kb_event(
+            "system_kb_folder_create",
+            user_id=user_id,
+            folder_id=result.get("folder_id"),
+            after_state={
+                "folder_name": result.get("folder_name"),
+                "parent_folder_id": result.get("parent_folder_id"),
+                "visibility_scope": result.get("visibility_scope"),
+            },
+            result_status="success",
+        )
     return ok(result)
 
 
@@ -980,6 +1155,7 @@ def rename_folder_endpoint(
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    before_row = _ensure_system_folder_write_enabled(conn, folder_id)
     try:
         result = rename_folder(
             conn,
@@ -999,6 +1175,15 @@ def rename_folder_endpoint(
         if _is_unique_violation(e):
             raise HTTPException(status_code=409, detail="FOLDER_NAME_CONFLICT")
         raise
+    if result.get("visibility_scope") == "system" and _system_kb_enabled():
+        _audit_system_kb_event(
+            "system_kb_folder_rename",
+            user_id=user_id,
+            folder_id=folder_id,
+            before_state={"folder_name": (before_row or {}).get("folder_name")},
+            after_state={"folder_name": result.get("folder_name")},
+            result_status="success",
+        )
     return ok(result)
 
 
@@ -1010,6 +1195,7 @@ def delete_folder_endpoint(
     is_admin: bool = Depends(get_is_admin),
     _current_user: CurrentUser = Depends(require_role("member")),
 ):
+    before_row = _ensure_system_folder_write_enabled(conn, folder_id)
     try:
         result = delete_folder(conn, folder_id=folder_id, user_id=user_id, is_admin=is_admin)
     except ValueError as e:
@@ -1021,6 +1207,18 @@ def delete_folder_endpoint(
         if "NOT_EMPTY" in msg:
             raise HTTPException(status_code=409, detail=msg)
         raise HTTPException(status_code=400, detail=msg)
+    if result.get("visibility_scope") == "system" and _system_kb_enabled():
+        _audit_system_kb_event(
+            "system_kb_folder_delete",
+            user_id=user_id,
+            folder_id=folder_id,
+            before_state={
+                "folder_name": (before_row or {}).get("folder_name"),
+                "parent_folder_id": (before_row or {}).get("parent_folder_id"),
+            },
+            after_state={"deleted": result.get("deleted")},
+            result_status="success",
+        )
     return ok(result)
 
 

@@ -79,6 +79,7 @@ def list_library_files(
     linked_skill_id: Optional[str] = None,
     index_status: Optional[str] = None,
     doc_type: Optional[str] = None,
+    hide_system_kb: bool = False,
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
@@ -112,6 +113,12 @@ def list_library_files(
         where_clauses.append("f.owner_user_id = %s")
         where_clauses.append("f.source_channel = 'chat_artifact'")
         params.append(user_id)
+    elif category == "system_knowledge_base":
+        where_clauses.append("f.visibility_scope = 'system'")
+        where_clauses.append("f.owner_user_id = 'system'")
+        where_clauses.append("f.source_channel = 'system_kb_upload'")
+    elif hide_system_kb:
+        where_clauses.append("COALESCE(f.source_channel, '') <> 'system_kb_upload'")
 
     if folder_id is not None:
         if folder_id == "":
@@ -714,7 +721,12 @@ def soft_delete_file(
         (file_id,),
     )
     conn.commit()
-    return {"file_id": file_id, "lifecycle_status": "deleted", "deleted_at": now}
+    return {
+        "file_id": file_id,
+        "lifecycle_status": "deleted",
+        "deleted_at": now,
+        "source_channel": row.get("source_channel"),
+    }
 
 
 # ─── References ──────────────────────────────────────────────────────
@@ -828,6 +840,7 @@ def reprocess_file(
             "index_status": doc["index_status"],
             "parse_status": "pending",
             "is_searchable": False,
+            "source_channel": row.get("source_channel"),
         }
     else:
         # No doc → create placeholder + enqueue (new upload semantics)
@@ -855,4 +868,5 @@ def reprocess_file(
             "index_status": index_status,
             "parse_status": "pending",
             "is_searchable": False,
+            "source_channel": row.get("source_channel"),
         }
