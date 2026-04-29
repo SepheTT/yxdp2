@@ -10,6 +10,7 @@ from app.services.skill_service import (
     _apply_skill_package_summary,
     resolve_preferred_entry_shell,
 )
+from app.services.skill_version_resolver import resolve_latest_published
 
 logger = logging.getLogger(__name__)
 
@@ -20,31 +21,11 @@ _DEFAULT_USER = "system"
 def _load_preferred_versions(conn, skill_ids: list[str]) -> dict[str, dict]:
     if not skill_ids:
         return {}
-    rows = fetch_all(
-        conn,
-        """
-        WITH ranked AS (
-            SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
-                   launch_contract_json, reasoning_schema_json, is_published,
-                   package_id, entry_shell_policy,
-                   ROW_NUMBER() OVER (PARTITION BY skill_id ORDER BY created_at DESC) AS rn_latest,
-                   ROW_NUMBER() OVER (PARTITION BY skill_id, is_published ORDER BY created_at DESC) AS rn_pub
-            FROM skill_versions
-            WHERE skill_id = ANY(%s)
-        )
-        SELECT skill_id, runtime_mode, runtime_adapter, output_object_types_json,
-               launch_contract_json, reasoning_schema_json, is_published, rn_latest, rn_pub,
-               package_id, entry_shell_policy
-        FROM ranked
-        WHERE rn_latest = 1 OR (is_published = 1 AND rn_pub = 1)
-        """,
-        (skill_ids,),
-    )
     version_map: dict[str, dict] = {}
-    for row in rows:
-        sid = row["skill_id"]
-        if sid not in version_map or (row["is_published"] and row["rn_pub"] == 1):
-            version_map[sid] = row
+    for skill_id in dict.fromkeys(skill_ids):
+        version = resolve_latest_published(conn, skill_id)
+        if version:
+            version_map[skill_id] = version
     return version_map
 
 

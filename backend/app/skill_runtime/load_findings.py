@@ -19,7 +19,7 @@ def load_review_findings(
         f"""
         SELECT case_skill_run_id, review_run_id, skill_id, capability_type, status,
                sequence_no, attempt_no, is_active, superseded_by, started_at,
-               completed_at, error_text, catalog_hash
+               completed_at, error_text, catalog_hash, execution_path
           FROM case_skill_run
          WHERE review_run_id = %s
            {active_filter}

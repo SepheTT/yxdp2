@@ -231,6 +231,8 @@ def _run_skill(task: dict, run_id: str, attempt: int) -> dict:
             user_id=task["user_id"],
             run_id_override=run_id,
             scheduled_task_id=task["task_id"],
+            lifecycle_enforcement="active_published",
+            run_purpose="scheduled_task",
             options_override={"retry_attempt": attempt} if attempt > 0 else None,
         )
 

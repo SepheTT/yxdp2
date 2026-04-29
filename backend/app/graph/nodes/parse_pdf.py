@@ -20,6 +20,24 @@ def parse_pdf(state: GraphState) -> GraphState:
 
     for file_index, file_item in enumerate(files, start=1):
         path = require_local_path(file_item)
+        if path.suffix.lower() in {".txt", ".md"}:
+            text = path.read_text(encoding="utf-8").strip()
+            if text:
+                file_texts.append(text)
+                pages.append(
+                    {
+                        "file_id": file_item.get("file_id"),
+                        "file_order": file_item.get("file_order") or file_index,
+                        "page_no": 1,
+                        "global_page_no": page_offset + 1,
+                        "text": text,
+                        "source": "text_file",
+                        "file_name": file_item.get("original_name"),
+                    }
+                )
+            page_offset += 1
+            total_pages_all += 1
+            continue
         parsed = parse_pdf_routed(path, parse_strategy=strategy, vlm_page_limit_mode="truncate")
         if parsed.text:
             file_texts.append(parsed.text)

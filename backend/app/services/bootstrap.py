@@ -67,12 +67,25 @@ SAMPLE_SKILLS = [
             "pipeline": [
                 "parse_pdf",
                 "chunk_documents",
-                "classify_subtype",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
+                "build_document_sections",
                 "extract_chart_sections",
+                "build_extension_facts",
+                "derive_skill_views",
                 {"step": "pre_retrieve_kb", "binding": "pharma_kb_v1", "top_k": 30},
                 "llm_reason",
+                "retrieve_evidence",
+                "bind_evidence",
+                "assess_findings_with_llm",
+                "postprocess_findings",
                 "catalog_evaluate",
+                "aggregate_findings",
+                "generate_report",
                 "persist_finding",
+                "audit_persist",
+                "finalize_run",
             ],
             "ui_manifest": {
                 "display_name": "全量用药分析",
@@ -150,12 +163,20 @@ SAMPLE_SKILLS = [
             "pipeline": [
                 "parse_pdf",
                 "chunk_documents",
-                "classify_subtype",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
+                "build_document_sections",
                 "extract_chart_sections",
+                "build_extension_facts",
+                "derive_skill_views",
                 {"step": "pre_retrieve_kb", "binding": "pharma_kb_v1", "top_k": 30},
-                "llm_reason",
+                "run_reasoning_units",
                 "catalog_evaluate",
+                "generate_report",
                 "persist_artifact",
+                "audit_persist",
+                "finalize_run",
             ],
             "ui_manifest": {
                 "display_name": "用药教育卡",
@@ -234,13 +255,38 @@ SAMPLE_SKILLS = [
             "pipeline": [
                 "parse_pdf",
                 "chunk_documents",
-                "classify_subtype",
+                "extract_patient_facts",
+                "extract_clinical_facts_v1",
+                "load_skill_version",
+                "build_document_sections",
                 "extract_chart_sections",
                 "populate_chart_assets",
+                "build_extension_facts",
+                "derive_skill_views",
                 {"step": "pre_retrieve_kb", "binding": "chart_qc_kb_v1", "top_k": 30},
                 "llm_reason",
+                "retrieve_evidence",
+                "bind_evidence",
+                "assess_findings_with_llm",
+                "postprocess_findings",
+                "chart_qc_rule_gate_v2",
                 "catalog_evaluate",
+                "aggregate_findings",
+                # V1 wiring (graph/workflow.py edges 330-334) is
+                # aggregate_findings -> generate_report -> build_report_inputs
+                # -> compile_chart_qc_report -> project_compiler_shadow ->
+                # finalize. generate_report writes state.report (including
+                # fallback findings + blocked-aware summary) which the
+                # downstream compile/projection consume; running the shadow
+                # before generate_report would write qc_projection_manifest /
+                # qc_finding rows against pre-report state and diverge from V1.
+                "generate_report",
+                "build_report_inputs",
+                "compile_chart_qc_report",
+                "project_compiler_shadow",
                 "persist_finding",
+                "audit_persist",
+                "finalize_run",
             ],
             "ui_manifest": {
                 "display_name": "病历质控",
@@ -506,6 +552,15 @@ def _ensure_sample_skill(
             ),
         )
     else:
+        # Bump created_at on every bootstrap so the seed row stays the freshest
+        # *published* version for this sample skill. Reason: publish_version
+        # (skill_service.py) demotes every other version to is_published=0 when
+        # a user publishes a custom draft on top, which left dirty dev DBs in
+        # a state where a manually-published draft without skill_config.pipeline
+        # was selected by _resolve_selected_skill_snapshots' "latest published"
+        # ORDER BY. Re-asserting is_published=1 + created_at=now ensures the
+        # seed (which carries skill_config.pipeline + pipeline_plan) wins the
+        # selection for sample skills that the V2 dispatch needs to route.
         execute(
             conn,
             """
@@ -524,7 +579,8 @@ def _ensure_sample_skill(
                 validation_messages_json = %s,
                 is_published = %s,
                 release_note = %s,
-                entry_shell_policy = %s
+                entry_shell_policy = %s,
+                created_at = %s
             WHERE skill_version_id = %s
             """,
             (
@@ -543,6 +599,7 @@ def _ensure_sample_skill(
                 1,
                 "seed",
                 entry_shell_policy,
+                now,
                 str(version["skill_version_id"]),
             ),
         )

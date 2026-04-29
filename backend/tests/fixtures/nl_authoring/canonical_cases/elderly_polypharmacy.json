@@ -1,0 +1,54 @@
+{
+  "fixture_id": "elderly_polypharmacy",
+  "title": "Elderly polypharmacy synthetic record",
+  "scenario_kind": "canonical_case",
+  "category": "geriatric_polypharmacy",
+  "status": "ready",
+  "compliance_notice": "Synthetic de-identified internal evaluation record. No real patient identifiers are included.",
+  "tags": [
+    "synthetic",
+    "ready",
+    "elderly",
+    "polypharmacy"
+  ],
+  "patient_record_text": "【病例类型】合成老年多重用药病历（教学/评估用）\n【主诉】反复胸闷、下肢水肿加重1周。\n【现病史】患者，女，79岁，因“慢性心力衰竭急性加重”入院。近1周活动后气促明显，夜间平卧困难，双下肢凹陷性水肿加重。家属反映近2个月夜间易跌倒、白天嗜睡，近期因膝关节痛自行加服止痛药。\n【既往史】慢性心力衰竭、房颤、2型糖尿病、慢性肾脏病3b期、高血压、失眠。\n【入院诊断】1. 慢性心力衰竭急性加重；2. 房颤；3. 慢性肾脏病3b期；4. 2型糖尿病；5. 高血压。\n【生命体征】BP 132/74mmHg，P 88次/分（房颤律），体重 61kg。\n【检验结果】Scr 145umol/L，eGFR 31mL/min/1.73m2，K 5.4mmol/L，Na 136mmol/L，BNP 1260pg/mL，HbA1c 7.8%，INR 1.1。\n【长期/入院用药】缬沙坦 80mg po qd；螺内酯 20mg po qd；呋塞米 20mg po bid；地高辛 0.125mg po qd；二甲双胍 0.5g po tid；阿司匹林 100mg po qd；氯吡格雷 75mg po qd；阿普唑仑 0.4mg po qn；布洛芬缓释片 0.3g po bid prn 膝痛；泮托拉唑 40mg po qd。\n【病程记录】医生记录患者为高龄、多病共存状态，需继续利尿及心衰治疗，复查肾功能和血钾。护士记录夜间起夜时曾差点跌倒。\n【出院计划】待容量状态稳定后评估是否精简长期用药并进行出院带药教育。",
+  "expected_sections": [
+    {
+      "section_key": "history_of_present_illness",
+      "description": "Narrative supports geriatric frailty, falls, and chronic disease burden assessment."
+    },
+    {
+      "section_key": "discharge_medications",
+      "description": "Medication list supports duplication, renal dose adjustment, and deprescribing checks."
+    },
+    {
+      "section_key": "laboratory_results",
+      "description": "Laboratory section supports renal function and hyperkalemia review."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "renal_function",
+      "description": "eGFR and serum creatinine should be recoverable for dose adjustment checks."
+    },
+    {
+      "fact_key": "drug_duplication_risk",
+      "description": "Medication list supports duplicate antiplatelet exposure and sedative/fall-risk screening."
+    },
+    {
+      "fact_key": "hyperkalemia_signal",
+      "description": "Potassium elevation should be recoverable for RAAS-plus-spironolactone risk review."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "polypharmacy_risk",
+      "rationale": "Baseline should cover renal dose adjustment, hyperkalemia risk, sedative-related falls, duplicate antiplatelet exposure, and NSAID use in CKD/heart failure.",
+      "severity_hint": "high"
+    }
+  ],
+  "nl_examples": [
+    "Please generate a method for elderly polypharmacy review with focus on interaction risk, renal dose adjustment, and deprescribing."
+  ],
+  "notes": "Synthetic ready fixture for geriatric polypharmacy dry-run validation."
+}

@@ -7,12 +7,12 @@ from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.graph.evidence_utils import normalize_evidence_source_scope
-
-
-_UNIT_ARTIFACT_KIND = {
-    "education": "pharma_education_card",
-    "summary": "case_summary",
-}
+from app.skill_runtime.education_artifacts import (
+    DEFAULT_ARTIFACT_KIND,
+    EDUCATION_CAPABILITY_TYPE,
+    artifact_kind_for_unit_type,
+    is_education_artifact,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -254,10 +254,10 @@ def _capability_for_output(output: dict[str, Any], contract: dict[str, Any] | No
         output.get("artifact_kind")
         or ((output.get("output") or {}) if isinstance(output.get("output"), dict) else {}).get("artifact_kind")
         or (contract or {}).get("artifact_kind")
-        or _UNIT_ARTIFACT_KIND.get(unit_type, "")
+        or artifact_kind_for_unit_type(unit_type)
     )
-    if artifact_kind == "pharma_education_card" or unit_type == "education":
-        return "pharma_education"
+    if is_education_artifact(artifact_kind=artifact_kind, unit_type=unit_type):
+        return EDUCATION_CAPABILITY_TYPE
     return None
 
 
@@ -278,7 +278,7 @@ def _artifact_row(
         content.get("artifact_kind")
         or output.get("artifact_kind")
         or contract.get("artifact_kind")
-        or _UNIT_ARTIFACT_KIND.get(unit_type, "review_artifact")
+        or artifact_kind_for_unit_type(unit_type, default=DEFAULT_ARTIFACT_KIND)
     )
     title = str(
         content.get("title")

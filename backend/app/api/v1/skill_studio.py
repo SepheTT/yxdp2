@@ -1682,6 +1682,7 @@ def _execute_eval_skill(args: dict, *, context: Any = None) -> str:
             result = run_skill_sync(
                 conn, skill_id=skill_id, version=dict(version),
                 input_text=test_input, user_id=user_id, is_admin=False,
+                lifecycle_enforcement="allow_non_active", run_purpose="studio_eval",
             )
 
         elapsed_ms = int((time.monotonic() - start_ts) * 1000)

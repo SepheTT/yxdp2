@@ -1,0 +1,251 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+
+def _member_user():
+    from app.schemas.auth import CurrentUser
+
+    return CurrentUser(
+        user_id="member-1",
+        role="member",
+        display_name="Member",
+        auth_method="test",
+        department="pharmacy",
+        is_department_head=False,
+    )
+
+
+def _other_member_user():
+    from app.schemas.auth import CurrentUser
+
+    return CurrentUser(
+        user_id="member-2",
+        role="member",
+        display_name="Other Member",
+        auth_method="test",
+        department="pharmacy",
+        is_department_head=False,
+    )
+
+
+class TestSkillNormalizerApi(unittest.TestCase):
+    def setUp(self) -> None:
+        from app.api.v1.skill_normalizer import router
+        from app.api.deps import get_current_user, get_db
+
+        self.app = FastAPI()
+        self.app.include_router(router, prefix="/api/v1")
+        self.client = TestClient(self.app, raise_server_exceptions=False)
+        self.mock_conn = object()
+        self.app.dependency_overrides[get_db] = lambda: self.mock_conn
+        self.app.dependency_overrides[get_current_user] = _member_user
+
+    def tearDown(self) -> None:
+        self.app.dependency_overrides.clear()
+
+    @patch("app.api.v1.skill_normalizer.preview_draft")
+    def test_preview_endpoint_returns_expected_payload(self, mock_preview_draft) -> None:
+        from app.services.skill_normalizer.models import MappingCoverage, PreviewDict
+        from app.services.skill_normalizer.pipeline import NormalizePreviewResult
+
+        mock_preview_draft.return_value = NormalizePreviewResult(
+            skill_id="skill-1",
+            draft_id="draft-1",
+            preview=PreviewDict(
+                trigger_conditions=["触发条件"],
+                judgment_points=["判断点"],
+                required_sections=["医嘱单"],
+                output_format="输出格式",
+                evidence_requirement="证据要求",
+            ),
+            warnings=[],
+            mapping_coverage=MappingCoverage(),
+            publishable=True,
+            reasoning_schema={"reasoning_units": []},
+            authoring_meta={},
+            clinical_intent="intent",
+            logic_notes="notes",
+            applicable_review_type="chart_qc_case_review",
+            review_type_source="author_hint",
+            candidate_review_types=[],
+            needs_review_type_confirmation=False,
+        )
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/preview",
+            json={
+                "nl_description": "检查围手术期抗菌药是否规范",
+                "source": {"type": "guideline_doc", "doc_ids": ["doc-1"]},
+                "skill_scope_hint": "case",
+                "applicable_review_type_hint": "chart_qc_case_review",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["draft_id"], "draft-1")
+        self.assertEqual(data["skill_id"], "skill-1")
+        self.assertTrue(data["publishable"])
+
+    @patch("app.api.v1.skill_normalizer.list_available_fixtures")
+    def test_fixtures_endpoint_returns_registry_payload(self, mock_list_available_fixtures) -> None:
+        from app.services.skill_normalizer.fixtures_registry import FixtureMeta
+
+        mock_list_available_fixtures.return_value = [
+            FixtureMeta(
+                fixture_id="typical_inpatient",
+                title="典型住院病例",
+                scenario_kind="canonical_case",
+                category="inpatient",
+                status="placeholder",
+                compliance_notice="待合规填充",
+                tags=["placeholder"],
+            )
+        ]
+
+        resp = self.client.get("/api/v1/skill-normalize/fixtures")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()["data"]
+        self.assertEqual(payload[0]["fixture_id"], "typical_inpatient")
+        self.assertEqual(payload[0]["status"], "placeholder")
+
+    @patch("app.api.v1.skill_normalizer.publish_draft")
+    def test_publish_endpoint_passes_explicit_current_user_and_token(self, mock_publish_draft) -> None:
+        from app.services.skill_normalizer.pipeline import NormalizePublishResult
+
+        mock_publish_draft.return_value = NormalizePublishResult(
+            skill_id="skill-1",
+            skill_version_id="draft-1",
+            status="published",
+            reason=None,
+        )
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/publish",
+            json={
+                "draft_id": "draft-1",
+                "method_version": "1.0.0",
+                "release_note": "release",
+                "approval_token_id": "token-1",
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        kwargs = mock_publish_draft.call_args.kwargs
+        self.assertEqual(kwargs["current_user_id"], "member-1")
+        self.assertFalse(kwargs["is_admin"])
+        self.assertEqual(kwargs["approval_token_id"], "token-1")
+        self.assertIsNotNone(kwargs["current_user_id"])
+
+    @patch("app.api.v1.skill_normalizer.publish_draft", side_effect=ValueError("publish_restricted_requires_approval_token"))
+    def test_publish_endpoint_maps_restricted_error_to_403(self, _mock_publish_draft) -> None:
+        resp = self.client.post(
+            "/api/v1/skill-normalize/publish",
+            json={"draft_id": "draft-1", "method_version": "1.0.0"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
+    @patch("app.api.v1.skill_normalizer.run_dryrun")
+    def test_dryrun_endpoint_passes_current_user(self, mock_run_dryrun) -> None:
+        from app.services.skill_normalizer.dryrun_service import NormalizeDryRunResult
+
+        mock_run_dryrun.return_value = NormalizeDryRunResult(
+            run_id="run-1",
+            run_purpose="authoring_dryrun",
+            status="success",
+            findings_count=2,
+        )
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun",
+            json={
+                "draft_version_id": "draft-1",
+                "fixture_id": "fixture-1",
+                "stream": False,
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        kwargs = mock_run_dryrun.call_args.kwargs
+        self.assertEqual(kwargs["current_user_id"], "member-1")
+        self.assertFalse(kwargs["is_admin"])
+
+    @patch("app.api.v1.skill_normalizer.run_dryrun", side_effect=ValueError("fixture_content_not_populated"))
+    def test_dryrun_endpoint_maps_placeholder_fixture_to_422(self, _mock_run_dryrun) -> None:
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun",
+            json={"draft_version_id": "draft-1", "fixture_id": "fixture-1"},
+        )
+        self.assertEqual(resp.status_code, 422)
+
+    @patch("app.api.v1.skill_normalizer.approve_dryrun")
+    def test_dryrun_approve_endpoint_passes_current_user(self, mock_approve_dryrun) -> None:
+        from app.services.skill_normalizer.dryrun_service import NormalizeDryRunApproveResult
+
+        mock_approve_dryrun.return_value = NormalizeDryRunApproveResult(
+            draft_id="draft-1",
+            run_id="run-1",
+            approved_at="2026-04-19T10:00:00Z",
+        )
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun-approve",
+            json={"draft_version_id": "draft-1", "run_id": "run-1"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        kwargs = mock_approve_dryrun.call_args.kwargs
+        self.assertEqual(kwargs["current_user_id"], "member-1")
+        self.assertFalse(kwargs["is_admin"])
+
+    @patch("app.api.v1.skill_normalizer.resolve_alert")
+    @patch("app.api.v1.skill_normalizer.fetch_one")
+    def test_alert_resolve_endpoint_passes_current_user(self, mock_fetch_one, mock_resolve_alert) -> None:
+        mock_fetch_one.return_value = {"owner_user_id": "member-1", "updated_by": "member-1"}
+        mock_resolve_alert.return_value = {
+            "alert_id": "alert-1",
+            "skill_id": "skill-1",
+            "skill_version_id": "draft-1",
+            "resolved_at": "2026-04-19T10:00:00Z",
+            "resolved_by": "member-1",
+            "resolved_action": "accept_no_action",
+            "resolve_note": "accepted",
+            "switched_to_version_id": None,
+            "skill_status": "published",
+            "publish_restricted": False,
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/alerts/alert-1/resolve",
+            json={"action": "accept_no_action", "note": "accepted"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        kwargs = mock_resolve_alert.call_args.kwargs
+        self.assertEqual(kwargs["resolved_by"], "member-1")
+        self.assertEqual(kwargs["action"], "accept_no_action")
+
+    @patch("app.api.v1.skill_normalizer.fetch_one")
+    def test_alert_resolve_endpoint_blocks_unrelated_member(self, mock_fetch_one) -> None:
+        from app.api.deps import get_current_user
+
+        self.app.dependency_overrides[get_current_user] = _other_member_user
+        mock_fetch_one.return_value = {"owner_user_id": "member-1", "updated_by": "member-1"}
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/alerts/alert-1/resolve",
+            json={"action": "accept_no_action", "note": "accepted"},
+        )
+        self.assertEqual(resp.status_code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from backend.scripts.generate_shandong_chart_qc_skill import (
+from scripts.generate_shandong_chart_qc_skill import (
     DEFAULT_GLOBAL_LLM_RULE_IDS,
     SOURCE_RULE_DOC,
     _build_compiled_dsl,
@@ -38,6 +38,7 @@ class TestGenerateShandongChartQcSkill(unittest.TestCase):
             sum(len(v.get("items") or []) for v in checklists.values()) + len(selected_global_rule_ids),
         )
         self.assertEqual(reasoning_schema.get("execution_mode"), "hybrid_deterministic_first")
+        self.assertIs((reasoning_schema.get("deterministic_hint_policy") or {}).get("enabled"), True)
         self.assertEqual(
             (reasoning_schema.get("deterministic_hint_policy") or {}).get("unresolved_action"),
             "fallback_to_llm",

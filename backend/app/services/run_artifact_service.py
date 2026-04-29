@@ -94,7 +94,7 @@ def _resolve_run_skill_bundle_root(conn, run_id: str) -> Optional[Path]:
         conn,
         """
         SELECT srv.skill_id, srv.skill_version_id, sv.bundle_root_path
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         LEFT JOIN skill_versions sv ON sv.skill_version_id = srv.skill_version_id
         WHERE srv.run_id = %s
           AND srv.runner_scope = 'general'

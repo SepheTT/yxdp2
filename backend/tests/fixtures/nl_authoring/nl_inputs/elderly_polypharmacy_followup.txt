@@ -1,0 +1,1 @@
+Create an elderly polypharmacy review method. Check duplicate therapy, high-risk sedatives, renal dose adjustment, and discharge medication simplification.

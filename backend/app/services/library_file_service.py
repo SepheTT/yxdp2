@@ -4,12 +4,18 @@ Phase 2: visibility enforced via object_access_policy (department-aware).
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Optional
 from pathlib import Path
 
-from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.core.database import execute, executemany, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import (
     FileResolverError,
+    STORAGE_BACKEND_LOCAL,
+    STORAGE_STATUS_AVAILABLE,
+    STORAGE_STATUS_MISSING,
+    STORAGE_STATUS_UNKNOWN,
+    StorageKeyError,
     require_local_path,
     resolve_file_reference_path,
     resolver_error_code,
@@ -18,6 +24,24 @@ from app.services.object_access_policy import build_object_read_where, _lookup_u
 
 
 _PERSONAL_LIBRARY_SOURCE_SQL = "('library_upload', 'kb_submission', 'legacy', 'kb_upload')"
+logger = logging.getLogger(__name__)
+_REFRESH_STORAGE_STATUS_SQL = """
+    UPDATE files
+    SET storage_status = %s,
+        storage_last_checked_at = %s,
+        storage_missing_detected_at = %s
+    WHERE file_id = %s
+      AND storage_backend = %s
+      AND lifecycle_status = 'active'
+"""
+_UNKNOWN_STORAGE_REFERENCE_ERRORS = {
+    "FILE_REFERENCE_EMPTY",
+    "FILE_REFERENCE_HAS_NO_PATH",
+    "FILE_ROW_HAS_NO_STORAGE_REFERENCE",
+    "STRICT_MODE_REQUIRES_FILE_ROW",
+    "STRICT_MODE_REQUIRES_STORAGE_KEY",
+    "RESOLVER_REFUSES_RELATIVE_PATH",
+}
 
 
 # ─── Visibility SQL builder ─────────────────────────────────────────
@@ -158,9 +182,9 @@ def list_library_files(
         ORDER BY f.created_at DESC
         LIMIT %s OFFSET %s
     """
-    rows = fetch_all(conn, data_sql, tuple(data_params))
+    rows = refresh_storage_status_for_rows(conn, [dict(row) for row in fetch_all(conn, data_sql, tuple(data_params))])
 
-    items = [_serialize_library_file_row(dict(row), include_probe=False) for row in rows]
+    items = [_serialize_library_file_row(row, include_probe=False) for row in rows]
 
     return {
         "items": items,
@@ -176,7 +200,7 @@ def _probe_stored_file(file_ref: Any) -> tuple[bool, str | None]:
         return False, "FILE_REFERENCE_EMPTY"
     try:
         return resolve_file_reference_path(file_ref).is_file(), None
-    except FileResolverError as exc:
+    except (FileResolverError, StorageKeyError) as exc:
         return False, resolver_error_code(exc) or "FILE_RESOLUTION_FAILED"
     except Exception:
         return False, "FILE_PROBE_FAILED"
@@ -187,9 +211,80 @@ def _stored_file_exists(file_ref: Any) -> bool:
     return exists
 
 
+def _probe_target_status(row: dict[str, Any], exists: bool, error: str | None) -> str | None:
+    """Map a live source-file probe to the cached DB storage_status value."""
+    backend = str(row.get("storage_backend") or STORAGE_BACKEND_LOCAL).strip().lower()
+    if backend != STORAGE_BACKEND_LOCAL:
+        return None
+    if error:
+        if error in _UNKNOWN_STORAGE_REFERENCE_ERRORS or error.startswith("STORAGE_KEY_"):
+            return STORAGE_STATUS_UNKNOWN
+        return None
+    return STORAGE_STATUS_AVAILABLE if exists else STORAGE_STATUS_MISSING
+
+
+def refresh_storage_status_for_rows(conn, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Probe visible local files and opportunistically heal stale storage_status.
+
+    ``storage_status`` is a cache of physical availability, not the source of
+    truth. The source of truth is the current resolver + filesystem result.
+    This lightweight page-sized probe prevents stale ``missing`` rows from
+    repeatedly poisoning the library UI after files have been restored.
+    """
+    if not rows:
+        return rows
+
+    now = utc_now_iso()
+    updates: list[tuple[Any, ...]] = []
+    refreshed: list[dict[str, Any]] = []
+
+    for original in rows:
+        row = dict(original)
+        exists, error = _probe_stored_file(row)
+        row["stored_file_exists"] = exists
+        row["stored_file_error"] = error
+
+        target_status = _probe_target_status(row, exists, error)
+        if target_status:
+            current_status = str(row.get("storage_status") or "").strip().lower()
+            current_missing_at = str(row.get("storage_missing_detected_at") or "").strip()
+            if target_status == STORAGE_STATUS_MISSING:
+                next_missing_at = current_missing_at or now
+            else:
+                next_missing_at = None
+
+            if (
+                current_status != target_status
+                or row.get("storage_missing_detected_at") != next_missing_at
+            ) and row.get("file_id"):
+                updates.append((
+                    target_status,
+                    now,
+                    next_missing_at,
+                    row.get("file_id"),
+                    STORAGE_BACKEND_LOCAL,
+                ))
+                row["storage_status"] = target_status
+                row["storage_last_checked_at"] = now
+                row["storage_missing_detected_at"] = next_missing_at
+
+        refreshed.append(row)
+
+    if updates:
+        try:
+            executemany(conn, _REFRESH_STORAGE_STATUS_SQL, updates)
+        except Exception:
+            logger.warning("Failed to persist live storage status refresh", exc_info=True)
+
+    return refreshed
+
+
 def _serialize_library_file_row(row: dict[str, Any], *, include_probe: bool = True) -> dict[str, Any]:
     """Convert a file row into the stable library API payload shape."""
-    if include_probe:
+    if "stored_file_exists" in row or "stored_file_error" in row:
+        stored_file_exists = row.get("stored_file_exists")
+        stored_file_error = row.get("stored_file_error")
+    elif include_probe:
         stored_file_exists, stored_file_error = _probe_stored_file(row)
     else:
         stored_file_exists, stored_file_error = None, None

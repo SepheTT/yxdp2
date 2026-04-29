@@ -81,6 +81,7 @@ class ValidateSkillRequest(BaseModel):
 class PublishSkillRequest(BaseModel):
     version_id: str
     release_note: Optional[str] = None
+    approval_token_id: Optional[str] = None
 
 
 class RollbackSkillRequest(BaseModel):

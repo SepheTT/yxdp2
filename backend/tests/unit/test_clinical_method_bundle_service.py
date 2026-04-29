@@ -5,6 +5,7 @@ import unittest
 from app.services.clinical_method_bundle_service import (
     build_clinical_method_bundle,
     normalize_reasoning_schema_execution_mode,
+    resolve_deterministic_hint_policy,
 )
 
 
@@ -89,6 +90,171 @@ class TestClinicalMethodBundleService(unittest.TestCase):
             (reasoning_schema.get("deterministic_hint_policy") or {}).get("unresolved_action"),
             "fallback_to_llm",
         )
+
+    def test_resolve_policy_missing_enabled_uses_policy_thresholds(self) -> None:
+        schema = {
+            "deterministic_hint_policy": {
+                "hint_source": "document_field_hints",
+                "fail_confidence_min": "medium",
+                "pass_confidence_min": "high",
+                "unresolved_action": "fallback_to_llm",
+            }
+        }
+
+        policy = resolve_deterministic_hint_policy(schema)
+
+        self.assertTrue(policy.get("enabled"))
+        self.assertEqual(policy.get("policy_source"), "policy")
+        self.assertEqual(policy.get("fail_confidence_min"), "medium")
+        self.assertEqual(policy.get("pass_confidence_min"), "high")
+        self.assertEqual(policy.get("warnings"), [])
+
+    def test_resolve_policy_false_enabled_warns_but_runtime_enables(self) -> None:
+        schema = {
+            "execution_mode": "hybrid_deterministic_first",
+            "deterministic_hint_policy": {
+                "enabled": False,
+                "hint_source": "document_field_hints",
+                "fail_confidence_min": "high",
+                "pass_confidence_min": "medium",
+                "unresolved_action": "fallback_to_llm",
+            },
+        }
+
+        policy = resolve_deterministic_hint_policy(schema)
+
+        self.assertTrue(policy.get("enabled"))
+        self.assertIn(
+            "deterministic_hint_policy.enabled_false_ignored",
+            {item.get("code") for item in policy.get("warnings") or []},
+        )
+        self.assertIn(
+            "policy_disabled_explicit",
+            {item.get("event") for item in policy.get("audit_events") or []},
+        )
+        self.assertEqual((policy.get("audit_events") or [])[0].get("policy_source"), "policy")
+
+    def test_publish_validation_rejects_false_or_invalid_enabled(self) -> None:
+        for enabled in (False, 0, "", "true"):
+            schema = self._reasoning_schema()
+            schema["execution_mode"] = "hybrid_deterministic_first"
+            schema["deterministic_hint_policy"] = {
+                "enabled": enabled,
+                "hint_source": "document_field_hints",
+            }
+
+            with self.subTest(enabled=enabled):
+                with self.assertRaisesRegex(ValueError, "enabled must be the boolean true"):
+                    normalize_reasoning_schema_execution_mode(
+                        schema,
+                        authoring_bundle=self._authoring_bundle(),
+                        validate_deterministic_policy=True,
+                    )
+
+    def test_resolve_policy_invalid_enabled_type_does_not_emit_disabled_audit(self) -> None:
+        schema = {
+            "deterministic_hint_policy": {
+                "enabled": "true",
+                "hint_source": "document_field_hints",
+                "unresolved_action": "fallback_to_llm",
+            }
+        }
+
+        policy = resolve_deterministic_hint_policy(schema)
+
+        self.assertTrue(policy.get("enabled"))
+        self.assertIn(
+            "deterministic_hint_policy.enabled_type_invalid",
+            {item.get("code") for item in policy.get("warnings") or []},
+        )
+        self.assertNotIn(
+            "policy_disabled_explicit",
+            {item.get("event") for item in policy.get("audit_events") or []},
+        )
+
+    def test_resolve_policy_reports_unknown_key(self) -> None:
+        schema = {
+            "deterministic_hint_policy": {
+                "enabled": True,
+                "hint_source": "document_field_hints",
+                "fail_min_confidence": "low",
+            }
+        }
+
+        policy = resolve_deterministic_hint_policy(schema)
+
+        self.assertIn(
+            "deterministic_hint_policy.unknown_key",
+            {item.get("code") for item in policy.get("warnings") or []},
+        )
+
+    def test_publish_validation_rejects_invalid_hint_source(self) -> None:
+        schema = self._reasoning_schema()
+        schema["execution_mode"] = "hybrid_deterministic_first"
+        schema["deterministic_hint_policy"] = {
+            "enabled": True,
+            "hint_source": "other_hint_source",
+        }
+
+        with self.assertRaisesRegex(ValueError, "hint_source must be document_field_hints"):
+            normalize_reasoning_schema_execution_mode(
+                schema,
+                authoring_bundle=self._authoring_bundle(),
+                validate_deterministic_policy=True,
+            )
+
+    def test_publish_validation_rejects_invalid_confidence_thresholds(self) -> None:
+        for field_name in ("fail_confidence_min", "pass_confidence_min"):
+            schema = self._reasoning_schema()
+            schema["execution_mode"] = "hybrid_deterministic_first"
+            schema["deterministic_hint_policy"] = {
+                "enabled": True,
+                "hint_source": "document_field_hints",
+                "fail_confidence_min": "high",
+                "pass_confidence_min": "medium",
+                field_name: "very_high",
+                "unresolved_action": "fallback_to_llm",
+            }
+
+            with self.subTest(field_name=field_name):
+                with self.assertRaisesRegex(ValueError, f"{field_name} must be one of"):
+                    normalize_reasoning_schema_execution_mode(
+                        schema,
+                        authoring_bundle=self._authoring_bundle(),
+                        validate_deterministic_policy=True,
+                    )
+
+    def test_publish_validation_rejects_invalid_unresolved_action(self) -> None:
+        schema = self._reasoning_schema()
+        schema["execution_mode"] = "hybrid_deterministic_first"
+        schema["deterministic_hint_policy"] = {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "unresolved_action": "block",
+        }
+
+        with self.assertRaisesRegex(ValueError, "unresolved_action must be fallback_to_llm"):
+            normalize_reasoning_schema_execution_mode(
+                schema,
+                authoring_bundle=self._authoring_bundle(),
+                validate_deterministic_policy=True,
+            )
+
+    def test_publish_validation_rejects_unknown_policy_keys(self) -> None:
+        schema = self._reasoning_schema()
+        schema["execution_mode"] = "hybrid_deterministic_first"
+        schema["deterministic_hint_policy"] = {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "fail_min_confidence": "low",
+        }
+
+        with self.assertRaisesRegex(ValueError, "unknown keys"):
+            normalize_reasoning_schema_execution_mode(
+                schema,
+                authoring_bundle=self._authoring_bundle(),
+                validate_deterministic_policy=True,
+            )
 
 
 if __name__ == "__main__":

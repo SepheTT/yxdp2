@@ -72,6 +72,15 @@ class TestConfigErrorDetection(unittest.TestCase):
         self.assertEqual(result, "skill_missing")
 
     @patch(f"{_SVC}.fetch_one")
+    def test_skill_drift_requires_repair(self, mock_fetch):
+        from app.services.scheduled_task_service import _check_task_config
+        mock_fetch.side_effect = [
+            {"skill_id": "s1", "status": "published", "archived_at": "2026-04-27T00:00:00Z"},
+        ]
+        result = _check_task_config(MagicMock(), {"skill_id": "s1"})
+        self.assertEqual(result, "skill_drift_repair_required")
+
+    @patch(f"{_SVC}.fetch_one")
     def test_version_unavailable(self, mock_fetch):
         from app.services.scheduled_task_service import _check_task_config
         mock_fetch.side_effect = [
@@ -292,6 +301,8 @@ class TestRunSkillSync(unittest.TestCase):
             skill_id="skill-1",
             version={"skill_version_id": "ver-1", "runtime_mode": "default"},
             input_text="hello",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
             user_id="user-1",
             run_id_override="run-1",
             scheduled_task_id="task-1",
@@ -486,7 +497,7 @@ class TestScheduledTaskDetail(unittest.TestCase):
 
         recent_runs_sql = mock_fetch_all.call_args.args[1]
         recent_runs_params = mock_fetch_all.call_args.args[2]
-        self.assertIn("FROM skill_runs_view srv", recent_runs_sql)
+        self.assertIn("FROM production_skill_runs_view srv", recent_runs_sql)
         self.assertIn("srv.scheduled_task_id = %s", recent_runs_sql)
         self.assertIn("srv.runner_scope = 'general'", recent_runs_sql)
         self.assertEqual(recent_runs_params, ("task-1",))

@@ -21,7 +21,7 @@ class SkillLifecycleImpactTests(unittest.TestCase):
 
         historical_sql = mock_fetch_one.call_args_list[2].args[1]
         historical_params = mock_fetch_one.call_args_list[2].args[2]
-        self.assertIn("FROM skill_runs_view srv", historical_sql)
+        self.assertIn("FROM production_skill_runs_view srv", historical_sql)
         self.assertIn("srv.runner_scope = 'case'", historical_sql)
         self.assertIn("srv.runner_scope = 'general' AND srv.parent_run_id IS NULL", historical_sql)
         self.assertEqual(historical_params, ("skill-123",))

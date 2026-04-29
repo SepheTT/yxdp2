@@ -72,39 +72,39 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         )
 
     @patch("app.api.v1.chart_studio.fetch_all", return_value=[])
+    @patch("app.api.v1.chart_studio.resolve_latest_for_authoring")
     @patch("app.api.v1.chart_studio._check_skill_visibility")
     @patch("app.api.v1.chart_studio.fetch_one")
     def test_get_authoring_prefers_runtime_bundle_over_legacy_fields(
         self,
         mock_fetch_one,
         mock_check_visibility,
+        mock_resolve_latest,
         mock_fetch_all,
     ) -> None:
         from app.api.v1.chart_studio import get_authoring
 
         runtime_bundle = self._runtime_bundle()
         mock_check_visibility.return_value = None
-        mock_fetch_one.side_effect = [
-            self._skill_row(),
-            {
-                "skill_version_id": "ver-1",
-                "version_label": "v1",
-                "is_published": 0,
-                "clinical_intent": "legacy intent",
-                "logic_notes": "legacy notes",
-                "validation_result": "pass",
-                "validation_messages_json": json.dumps([], ensure_ascii=False),
-                "compiled_dsl_json": json.dumps({"rules": []}, ensure_ascii=False),
-                "runtime_bundle_json": json.dumps(runtime_bundle, ensure_ascii=False),
-                "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"], ensure_ascii=False),
-                "section_schema_json": json.dumps({"schema_id": "legacy-schema", "sections": []}, ensure_ascii=False),
-                "facts_contract_json": json.dumps({"contract_id": "legacy-contract"}, ensure_ascii=False),
-                "report_template_json": json.dumps({"template_id": "legacy-template"}, ensure_ascii=False),
-                "authoring_meta_json": json.dumps({"compat_mode": "legacy"}, ensure_ascii=False),
-                "reasoning_schema_json": json.dumps({"reasoning_units": [{"unit_id": "legacy-unit"}]}, ensure_ascii=False),
-                "skill_config_json": json.dumps({"required_case_views": ["timeline"]}, ensure_ascii=False),
-            },
-        ]
+        mock_fetch_one.return_value = self._skill_row()
+        mock_resolve_latest.return_value = {
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "is_published": 0,
+            "clinical_intent": "legacy intent",
+            "logic_notes": "legacy notes",
+            "validation_result": "pass",
+            "validation_messages_json": json.dumps([], ensure_ascii=False),
+            "compiled_dsl_json": json.dumps({"rules": []}, ensure_ascii=False),
+            "runtime_bundle_json": json.dumps(runtime_bundle, ensure_ascii=False),
+            "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"], ensure_ascii=False),
+            "section_schema_json": json.dumps({"schema_id": "legacy-schema", "sections": []}, ensure_ascii=False),
+            "facts_contract_json": json.dumps({"contract_id": "legacy-contract"}, ensure_ascii=False),
+            "report_template_json": json.dumps({"template_id": "legacy-template"}, ensure_ascii=False),
+            "authoring_meta_json": json.dumps({"compat_mode": "legacy"}, ensure_ascii=False),
+            "reasoning_schema_json": json.dumps({"reasoning_units": [{"unit_id": "legacy-unit"}]}, ensure_ascii=False),
+            "skill_config_json": json.dumps({"required_case_views": ["timeline"]}, ensure_ascii=False),
+        }
 
         response = get_authoring("skill-1", conn=object(), current_user=_admin_user())
         data = response["data"]

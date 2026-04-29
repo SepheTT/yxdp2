@@ -1,0 +1,670 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, BookOpenCheck, FlaskConical, Sparkles, Wand2 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  ApiRequestError,
+  getReviewDetail,
+  type KbDocument,
+  type RunStatus,
+} from "@/lib/api";
+import { Header } from "@/components/layout/header";
+import { Main } from "@/components/layout/main";
+import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import NLInputPanel from "./components/NLInputPanel";
+import SourceBinder from "./components/SourceBinder";
+import PreviewPanel from "./components/PreviewPanel";
+import WarningsPanel from "./components/WarningsPanel";
+import RevisionPanel from "./components/RevisionPanel";
+import ReviewTypeSelector from "./components/ReviewTypeSelector";
+import DryRunPanel from "./components/DryRunPanel";
+import {
+  approveSkillNormalizerDryrun,
+  dryrunSkillNormalization,
+  listSkillNormalizerFixtures,
+  previewSkillNormalization,
+  publishSkillNormalization,
+  reviseSkillNormalization,
+} from "@/lib/api/skill_normalizer";
+import type {
+  NlAllowedReviewType,
+  SkillNormalizerDryRunResponse,
+  SkillNormalizerFixtureMeta,
+  SkillNormalizerPreviewResponse,
+  SkillNormalizerPublishResponse,
+  SkillNormalizerSourceSpec,
+} from "./types";
+
+const DEFAULT_SOURCE: SkillNormalizerSourceSpec = {
+  type: "guideline_doc",
+  doc_ids: [],
+};
+
+const TERMINAL_DRYRUN_STATUSES: ReadonlySet<RunStatus> = new Set<RunStatus>([
+  "success",
+  "failed",
+  "blocked",
+  "partial_failed",
+  "cancelled",
+]);
+
+const DRYRUN_POLL_INTERVAL_MS = 2000;
+const DRYRUN_POLL_TIMEOUT_MS = 10 * 60 * 1000; // hard cap so a stuck queued row eventually surfaces in the UI
+const DRYRUN_POLL_TRANSIENT_MAX_ATTEMPTS = 5; // after this many consecutive transient errors we give up
+
+function readApiErrorCode(error: unknown): string | null {
+  if (!(error instanceof ApiRequestError)) {
+    return null;
+  }
+  return error.error_code || error.detail || error.message || null;
+}
+
+function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean, reviewTypeValue: string, approvedAt: string | null, methodVersion: string, showApprovalTokenInput: boolean, approvalTokenId: string, publishOutcome: SkillNormalizerPublishResponse | null): string | null {
+  if (publishOutcome?.status === "published") {
+    return "当前版本已经发布完成";
+  }
+  if (!preview) {
+    return "请先生成 preview";
+  }
+  if (!preview.draft_id) {
+    return "当前 preview 尚未持久化为 draft";
+  }
+  if (reviewTypeDirty || ((preview.review_type_source === "candidate_pending_confirmation" || preview.review_type_source === "undetermined") && !reviewTypeValue)) {
+    return "review 类型变化后需先重新生成 preview";
+  }
+  if (!preview.publishable) {
+    return "当前 preview 仍有阻断项，需先修订";
+  }
+  if (!approvedAt) {
+    return "请先完成 dry-run 并 approve";
+  }
+  if (!methodVersion.trim()) {
+    return "请填写方法版本";
+  }
+  if (showApprovalTokenInput && !approvalTokenId.trim()) {
+    return "当前发布受限，请先填写 approval token";
+  }
+  return null;
+}
+
+export default function NLAuthoringPage() {
+  const [nlDescription, setNlDescription] = useState("");
+  const [source, setSource] = useState<SkillNormalizerSourceSpec>(DEFAULT_SOURCE);
+  const [selectedDocs, setSelectedDocs] = useState<KbDocument[]>([]);
+
+  const [previewResponse, setPreviewResponse] = useState<SkillNormalizerPreviewResponse | null>(null);
+  const [previousPreview, setPreviousPreview] = useState<SkillNormalizerPreviewResponse | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+
+  const [reviewTypeValue, setReviewTypeValue] = useState<NlAllowedReviewType | "">("");
+  const [reviewTypeDirty, setReviewTypeDirty] = useState(false);
+
+  const [fixtures, setFixtures] = useState<SkillNormalizerFixtureMeta[]>([]);
+  const [fixturesLoading, setFixturesLoading] = useState(false);
+  const [selectedFixtureId, setSelectedFixtureId] = useState("");
+
+  const [dryrunLoading, setDryrunLoading] = useState(false);
+  const [dryrunError, setDryrunError] = useState<string | null>(null);
+  const [dryrunResult, setDryrunResult] = useState<SkillNormalizerDryRunResponse | null>(null);
+  const [dryrunDetail, setDryrunDetail] = useState<Awaited<ReturnType<typeof getReviewDetail>> | null>(null);
+  const [approveLoading, setApproveLoading] = useState(false);
+  const [approvedAt, setApprovedAt] = useState<string | null>(null);
+
+  const [methodVersion, setMethodVersion] = useState("1.0.0");
+  const [releaseNote, setReleaseNote] = useState("");
+  const [publishLoading, setPublishLoading] = useState(false);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishOutcome, setPublishOutcome] = useState<SkillNormalizerPublishResponse | null>(null);
+  const [showApprovalTokenInput, setShowApprovalTokenInput] = useState(false);
+  const [approvalTokenId, setApprovalTokenId] = useState("");
+
+  const pollAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadFixtures() {
+      setFixturesLoading(true);
+      try {
+        const result = await listSkillNormalizerFixtures();
+        if (!cancelled) {
+          setFixtures(result);
+          const firstReady = result.find((item) => item.status === "ready");
+          if (firstReady) {
+            setSelectedFixtureId(firstReady.fixture_id);
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          toast.error(error instanceof Error ? error.message : "加载 fixtures 失败");
+        }
+      } finally {
+        if (!cancelled) {
+          setFixturesLoading(false);
+        }
+      }
+    }
+
+    void loadFixtures();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function resetDownstreamState() {
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    setDryrunError(null);
+    setDryrunResult(null);
+    setDryrunDetail(null);
+    setApprovedAt(null);
+    setPublishError(null);
+    setPublishOutcome(null);
+    setShowApprovalTokenInput(false);
+    setApprovalTokenId("");
+  }
+
+  function syncPreviewState(next: SkillNormalizerPreviewResponse, preservePrevious: boolean) {
+    if (preservePrevious && previewResponse) {
+      setPreviousPreview(previewResponse);
+    }
+    if (!preservePrevious) {
+      setPreviousPreview(null);
+    }
+    setPreviewResponse(next);
+    const nextReviewType = next.applicable_review_type ?? next.candidate_review_types[0] ?? "";
+    setReviewTypeValue(nextReviewType);
+    setReviewTypeDirty(false);
+    resetDownstreamState();
+  }
+
+  async function handleGeneratePreview() {
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const result = await previewSkillNormalization({
+        nl_description: nlDescription,
+        source,
+        applicable_review_type_hint: reviewTypeValue || undefined,
+      });
+      syncPreviewState(result, Boolean(previewResponse));
+      toast.success("Preview 已生成");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "生成 preview 失败";
+      setPreviewError(message);
+      toast.error(message);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function handleRevise() {
+    if (!previewResponse?.draft_id) {
+      return;
+    }
+    setPreviewLoading(true);
+    setPreviewError(null);
+    try {
+      const result = await reviseSkillNormalization({
+        draft_id: previewResponse.draft_id,
+        revised_nl: nlDescription,
+        applicable_review_type_hint: reviewTypeValue || undefined,
+      });
+      syncPreviewState(result, true);
+      toast.success("Draft 已按新的描述重新生成");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "重新生成失败";
+      setPreviewError(message);
+      toast.error(message);
+    } finally {
+      setPreviewLoading(false);
+    }
+  }
+
+  async function handleRunDryrun() {
+    if (!previewResponse?.draft_id || !selectedFixtureId) {
+      return;
+    }
+    pollAbortRef.current?.abort();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+
+    setDryrunLoading(true);
+    setDryrunError(null);
+    setDryrunResult(null);
+    setDryrunDetail(null);
+    setApprovedAt(null);
+    setPublishOutcome(null);
+    try {
+      const result = await dryrunSkillNormalization({
+        draft_version_id: previewResponse.draft_id,
+        fixture_id: selectedFixtureId,
+        stream: false,
+      });
+      if (controller.signal.aborted) {
+        return;
+      }
+      setDryrunResult(result);
+      toast.info("Dry-run 已入队，正在等待执行...");
+
+      let terminalDetail: Awaited<ReturnType<typeof getReviewDetail>> | null = null;
+      let pollFailureMessage: string | null = null;
+      let consecutiveTransientErrors = 0;
+      const pollDeadline = Date.now() + DRYRUN_POLL_TIMEOUT_MS;
+      while (!controller.signal.aborted) {
+        if (Date.now() > pollDeadline) {
+          pollFailureMessage = "试跑等待超时（>10 分钟），请到运行详情页排查 worker。";
+          break;
+        }
+        try {
+          const detail = await getReviewDetail(result.run_id);
+          if (controller.signal.aborted) {
+            return;
+          }
+          setDryrunDetail(detail);
+          consecutiveTransientErrors = 0;
+          if (TERMINAL_DRYRUN_STATUSES.has(detail.status)) {
+            terminalDetail = detail;
+            break;
+          }
+        } catch (error) {
+          // 4xx (other than 408/429) is permanent — auth/route mismatch won't
+          // recover by retrying. Surface immediately so the user isn't watching
+          // a forever-spinning UI.
+          if (error instanceof ApiRequestError) {
+            const status = error.status;
+            const transient = status === 408 || status === 429 || status >= 500;
+            if (!transient) {
+              pollFailureMessage = error.detail || error.message || `试跑状态查询失败 (HTTP ${status})`;
+              break;
+            }
+          }
+          consecutiveTransientErrors += 1;
+          if (consecutiveTransientErrors >= DRYRUN_POLL_TRANSIENT_MAX_ATTEMPTS) {
+            pollFailureMessage = error instanceof Error
+              ? `试跑状态查询连续失败：${error.message}`
+              : "试跑状态查询连续失败";
+            break;
+          }
+        }
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, DRYRUN_POLL_INTERVAL_MS);
+          controller.signal.addEventListener(
+            "abort",
+            () => {
+              clearTimeout(timer);
+              resolve();
+            },
+            { once: true },
+          );
+        });
+      }
+
+      if (controller.signal.aborted) {
+        return;
+      }
+      if (pollFailureMessage) {
+        setDryrunError(pollFailureMessage);
+        toast.error(pollFailureMessage);
+      } else if (terminalDetail) {
+        if (terminalDetail.status === "success") {
+          toast.success("Dry-run 已完成");
+        } else {
+          toast.error(`Dry-run 终止：${terminalDetail.status}`);
+        }
+      }
+    } catch (error) {
+      if (controller.signal.aborted) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : "Dry-run 失败";
+      setDryrunError(message);
+      toast.error(message);
+    } finally {
+      if (!controller.signal.aborted) {
+        setDryrunLoading(false);
+      }
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+    }
+  }
+
+  async function handleApproveDryrun() {
+    if (!previewResponse?.draft_id || !dryrunResult?.run_id) {
+      return;
+    }
+    setApproveLoading(true);
+    setPublishOutcome(null);
+    try {
+      const result = await approveSkillNormalizerDryrun({
+        draft_version_id: previewResponse.draft_id,
+        run_id: dryrunResult.run_id,
+      });
+      setApprovedAt(result.approved_at);
+      toast.success("Dry-run 已 approve");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Approve 失败";
+      setDryrunError(message);
+      toast.error(message);
+    } finally {
+      setApproveLoading(false);
+    }
+  }
+
+  async function handlePublish() {
+    if (!previewResponse?.draft_id) {
+      return;
+    }
+    setPublishLoading(true);
+    setPublishError(null);
+    setPublishOutcome(null);
+    try {
+      const result = await publishSkillNormalization({
+        draft_id: previewResponse.draft_id,
+        method_version: methodVersion.trim(),
+        release_note: releaseNote.trim() || undefined,
+        approval_token_id: approvalTokenId.trim() || undefined,
+      });
+      setPublishOutcome(result);
+      setShowApprovalTokenInput(false);
+      if (result.status === "published") {
+        toast.success("方法已发布");
+      } else {
+        toast.success("方法保留为 draft，可继续试跑与修订");
+      }
+    } catch (error) {
+      const code = readApiErrorCode(error);
+      const message = error instanceof Error ? error.message : "发布失败";
+      if (code === "publish_restricted_requires_approval_token") {
+        setShowApprovalTokenInput(true);
+        setPublishError("当前 skill 处于 restricted 状态，请粘贴 approval token 后在原页重试。");
+        toast.error("需要 approval token 才能继续发布");
+      } else {
+        setPublishError(message);
+        toast.error(message);
+      }
+    } finally {
+      setPublishLoading(false);
+    }
+  }
+
+  function handleReviewTypeChange(value: NlAllowedReviewType) {
+    const baseValue = previewResponse?.applicable_review_type ?? previewResponse?.candidate_review_types[0] ?? "";
+    setReviewTypeValue(value);
+    setReviewTypeDirty(
+      value !== baseValue
+      || previewResponse?.review_type_source === "candidate_pending_confirmation"
+      || previewResponse?.review_type_source === "undetermined",
+    );
+    setPublishOutcome(null);
+  }
+
+  const canGeneratePreview = nlDescription.trim().length > 0 && (
+    source.type === "clinical_experience" || source.doc_ids.length > 0
+  );
+
+  // Backend skips draft persistence when applicable_review_type isn't on
+  // NL_AUTHORING_SUPPORTED_REVIEW_TYPES (currently only chart_qc_case_review),
+  // so previewResponse.draft_id stays null even though preview itself rendered.
+  // Without this gate, clicking "开始试跑" would early-return inside
+  // handleRunDryrun with no toast — looks like the page hung.
+  const dryrunDisabledReason: string | null = !previewResponse
+    ? "请先生成 preview"
+    : !previewResponse.draft_id
+      ? "当前 review 类型暂不支持 NL dryrun，请改回 chart_qc_case_review 后重新生成 preview"
+      : reviewTypeDirty
+        ? "review 类型已改动，需先重新生成 preview"
+        : null;
+
+  const publishDisabledReason = describePublishBlock(
+    previewResponse,
+    reviewTypeDirty,
+    reviewTypeValue,
+    approvedAt,
+    methodVersion,
+    showApprovalTokenInput,
+    approvalTokenId,
+    publishOutcome,
+  );
+
+  return (
+    <>
+      <Header
+        fixed
+        breadcrumbs={[
+          { label: "创作中心", href: "/skill-studio" },
+          { label: "NL 临床方法创作" },
+        ]}
+      >
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/skill-studio">
+            返回创作中心
+          </Link>
+        </Button>
+      </Header>
+
+      <Main className="space-y-6">
+        <div className="overflow-hidden rounded-[28px] border border-[rgba(8,145,178,0.15)] bg-[linear-gradient(135deg,rgba(8,145,178,0.12),rgba(255,255,255,0.92)_42%,rgba(14,165,233,0.06))] p-6 shadow-sm">
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+            <div className="max-w-3xl space-y-3">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="info">PR2 主作者路径</Badge>
+                <Badge variant="secondary">Preview / Revise / Dry-run / Publish</Badge>
+              </div>
+              <div>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">NL Clinical Method Authoring</h1>
+                <p className="mt-2 text-sm leading-7 text-muted-foreground">
+                  把临床目标写成自然语言，绑定正式来源或经验性草稿，直接看到医生视角的 preview。
+                  整个页面只呈现业务语义，不要求你面对 blueprint、schema 或运行时技术字段。
+                </p>
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
+                <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  <Wand2 className="h-3.5 w-3.5 text-primary" />
+                  Draft
+                </div>
+                <div className="text-sm font-medium text-foreground">{previewResponse?.draft_id ? "已生成" : "未开始"}</div>
+              </div>
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
+                <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  <FlaskConical className="h-3.5 w-3.5 text-primary" />
+                  Dry-run
+                </div>
+                <div className="text-sm font-medium text-foreground">{approvedAt ? "已 approve" : (dryrunDetail?.status ?? dryrunResult?.status ?? "未执行")}</div>
+              </div>
+              <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
+                <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+                  Publish
+                </div>
+                <div className="text-sm font-medium text-foreground">{publishOutcome?.status ?? "待发布"}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span className="rounded-full bg-white/80 px-3 py-1">写 NL</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+            <span className="rounded-full bg-white/80 px-3 py-1">绑来源</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+            <span className="rounded-full bg-white/80 px-3 py-1">看 preview</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+            <span className="rounded-full bg-white/80 px-3 py-1">dry-run</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+            <span className="rounded-full bg-white/80 px-3 py-1">approve / publish</span>
+          </div>
+        </div>
+
+        {previewError ? (
+          <Alert variant="destructive">
+            <AlertTitle>当前操作没有完成</AlertTitle>
+            <AlertDescription>{previewError}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+          <div className="space-y-6">
+            <PageSectionCard
+              title="1. 输入 NL 方法描述"
+              description="先写目标、适用人群、判断标准和输出要求。"
+              action={
+                <Button onClick={() => void handleGeneratePreview()} disabled={!canGeneratePreview || previewLoading}>
+                  {previewLoading ? "生成中..." : "生成 Preview"}
+                </Button>
+              }
+            >
+              <NLInputPanel value={nlDescription} onChange={setNlDescription} disabled={previewLoading} />
+            </PageSectionCard>
+
+            <PageSectionCard
+              title="2. 绑定来源"
+              description="正式来源需要选择 KB 文档；经验性草稿则直接进入 draft-only 语义。"
+            >
+              <SourceBinder
+                value={source}
+                selectedDocs={selectedDocs}
+                onChange={(nextValue, nextDocs) => {
+                  setSource(nextValue);
+                  setSelectedDocs(nextDocs);
+                  setPreviewError(null);
+                  setPublishOutcome(null);
+                }}
+                disabled={previewLoading}
+              />
+            </PageSectionCard>
+
+            {previewResponse ? (
+              <PageSectionCard
+                title="3. 修订"
+                description="改描述、改 review 类型后，都要重新生成才能继续发布。"
+              >
+                <RevisionPanel
+                  value={nlDescription}
+                  onChange={setNlDescription}
+                  onRevise={() => void handleRevise()}
+                  submitting={previewLoading}
+                  reviewTypeDirty={reviewTypeDirty}
+                  currentPreview={previewResponse.preview}
+                  previousPreview={previousPreview?.preview ?? null}
+                />
+              </PageSectionCard>
+            ) : null}
+          </div>
+
+          <div className="space-y-6">
+            {previewResponse ? (
+              <>
+                <PageSectionCard
+                  title="Preview"
+                  description="从医生视角审阅触发条件、判断要点和证据要求。"
+                  action={
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant={previewResponse.publishable ? "success" : "warning"}>
+                        {previewResponse.publishable ? "publishable" : "需继续修订"}
+                      </Badge>
+                      {previewResponse.skill_id ? <Badge variant="outline">skill: {previewResponse.skill_id.slice(0, 8)}</Badge> : null}
+                    </div>
+                  }
+                >
+                  <PreviewPanel preview={previewResponse.preview} publishable={previewResponse.publishable} />
+                </PageSectionCard>
+
+                <PageSectionCard
+                  title="Review 类型确认"
+                  description="作者可以确认或覆盖自动推断结果。"
+                >
+                  <ReviewTypeSelector
+                    preview={previewResponse}
+                    selectedValue={reviewTypeValue}
+                    dirty={reviewTypeDirty}
+                    onChange={handleReviewTypeChange}
+                  />
+                </PageSectionCard>
+
+                <PageSectionCard
+                  title="Warnings"
+                  description="把 warning 翻译成医生可理解的原因，而不是直接暴露技术 code。"
+                >
+                  <WarningsPanel warnings={previewResponse.warnings} publishable={previewResponse.publishable} />
+                </PageSectionCard>
+
+                <PageSectionCard
+                  title="Dry-run 与发布"
+                  description="先跑 fixture，再决定 approve、修订或发布。"
+                >
+                  <DryRunPanel
+                    fixtures={fixtures}
+                    fixturesLoading={fixturesLoading}
+                    selectedFixtureId={selectedFixtureId}
+                    onSelectFixture={setSelectedFixtureId}
+                    onRunDryrun={() => void handleRunDryrun()}
+                    dryrunRunning={dryrunLoading}
+                    dryrunError={dryrunError}
+                    dryrunResult={dryrunResult}
+                    dryrunDetail={dryrunDetail}
+                    approvedAt={approvedAt}
+                    approving={approveLoading}
+                    onApprove={() => void handleApproveDryrun()}
+                    onReject={() => {
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                      setPublishOutcome(null);
+                    }}
+                    methodVersion={methodVersion}
+                    onMethodVersionChange={setMethodVersion}
+                    releaseNote={releaseNote}
+                    onReleaseNoteChange={setReleaseNote}
+                    onPublish={() => void handlePublish()}
+                    publishing={publishLoading}
+                    publishDisabledReason={publishDisabledReason}
+                    publishError={publishError}
+                    publishOutcome={publishOutcome}
+                    approvalTokenId={approvalTokenId}
+                    onApprovalTokenIdChange={setApprovalTokenId}
+                    showApprovalTokenInput={showApprovalTokenInput}
+                    isClinicalExperience={source.type === "clinical_experience"}
+                    skillId={previewResponse.skill_id}
+                    dryrunDisabledReason={dryrunDisabledReason}
+                  />
+                </PageSectionCard>
+              </>
+            ) : (
+              <PageSectionCard
+                title="右侧工作区"
+                description="生成 preview 后，这里会逐步展开 review 类型确认、warnings、dry-run 和 publish。"
+              >
+                <div className="px-6 py-12">
+                  <div className="rounded-[28px] border border-dashed border-[rgba(8,145,178,0.22)] bg-[linear-gradient(180deg,rgba(248,250,252,0.9),rgba(255,255,255,0.96))] px-6 py-10 text-center">
+                    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[rgba(8,145,178,0.08)]">
+                      <BookOpenCheck className="h-6 w-6 text-primary" />
+                    </div>
+                    <h2 className="text-lg font-medium text-foreground">等待第一次 preview</h2>
+                    <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-muted-foreground">
+                      左侧填好 NL 描述并绑定来源后，点击“生成 Preview”。系统会创建 draft，
+                      给出医生可读的预览结果，并继续开放 revise、dry-run 和 publish。
+                    </p>
+                  </div>
+                </div>
+              </PageSectionCard>
+            )}
+          </div>
+        </div>
+      </Main>
+    </>
+  );
+}

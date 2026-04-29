@@ -126,14 +126,14 @@ class TestGeneralDefaultNoRegression(unittest.TestCase):
 
         result = run_skill_sync(
             conn, skill_id="sk-1", version=version,
-            input_text="hello", user_id="u1",
+            input_text="hello", lifecycle_enforcement="allow_non_active", run_purpose="eval", user_id="u1",
         )
         self.assertIn("output", result)
         self.assertEqual(result["runtime_mode"], "default")
-        # Verify audit record was created (INSERT + UPDATE)
+        # Verify audit record was created (INSERT + terminal UPDATE ... RETURNING)
         insert_calls = [c for c in mock_exec.call_args_list if "INSERT INTO general_runs" in str(c)]
         self.assertEqual(len(insert_calls), 1)
-        update_calls = [c for c in mock_exec.call_args_list if "UPDATE general_runs" in str(c)]
+        update_calls = [c for c in conn.execute.call_args_list if "UPDATE general_runs" in str(c)]
         self.assertTrue(len(update_calls) >= 1)
 
 
@@ -212,6 +212,25 @@ class TestRuntimeStatusFiltering(unittest.TestCase):
             create_general_task(_mock_conn(), {"skill_id": "sk-1", "input_text": "test"})
         self.assertIn("RUNTIME_NOT_READY", str(ctx.exception))
 
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.execute")
+    def test_create_general_task_rejects_drift_skill_id(self, mock_exec, mock_fetch):
+        from app.services.general_task_service import create_general_task
+
+        mock_fetch.return_value = {
+            "skill_id": "sk-1",
+            "execution_profile": "general_flexible",
+            "status": "published",
+            "archived_at": "2026-04-27T00:00:00Z",
+            "skill_name": "t",
+        }
+
+        with self.assertRaises(ValueError) as ctx:
+            create_general_task(_mock_conn(), {"skill_id": "sk-1", "input_text": "test"})
+
+        self.assertEqual(str(ctx.exception), "skill_drift_repair_required")
+        mock_exec.assert_not_called()
+
 
 # ─── 4. safe_mode=true → deep_agent_disabled ─────────────────────────
 
@@ -252,7 +271,7 @@ class TestSafeMode(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             run_skill_sync(
                 _mock_conn(), skill_id="sk-1", version=version,
-                input_text="test", safe_mode=True,
+                input_text="test", lifecycle_enforcement="allow_non_active", run_purpose="eval", safe_mode=True,
             )
         self.assertIn("DEEP_AGENT_DISABLED", str(ctx.exception))
 
@@ -277,7 +296,7 @@ class TestSafeMode(unittest.TestCase):
             with patch(f"{_SVC}.execute"):
                 result = run_skill_sync(
                     conn, skill_id="sk-1", version=version,
-                    input_text="test", safe_mode=True,
+                    input_text="test", lifecycle_enforcement="allow_non_active", run_purpose="eval", safe_mode=True,
                 )
             self.assertIn("output", result)
         finally:
@@ -433,7 +452,7 @@ class TestNoBoundFiles(unittest.TestCase):
         with self.assertRaises(ValueError) as ctx:
             run_skill_sync(
                 _mock_conn(), skill_id="sk-1", version=version,
-                input_text="test",
+                input_text="test", lifecycle_enforcement="allow_non_active", run_purpose="eval",
             )
         self.assertIn("NO_BOUND_FILES", str(ctx.exception))
 
@@ -473,7 +492,7 @@ class TestAuditRecords(unittest.TestCase):
 
         run_skill_sync(
             conn, skill_id="sk-1", version=version,
-            input_text="test", user_id="admin-user", is_admin=True,
+            input_text="test", lifecycle_enforcement="allow_non_active", run_purpose="eval", user_id="admin-user", is_admin=True,
         )
 
         # Check INSERT call
@@ -3318,12 +3337,12 @@ class TestWarningsPersistence(unittest.TestCase):
             "skill_md_path": None,
         }
 
-        run_skill_sync(conn, skill_id="sk-1", version=version, input_text="test")
+        run_skill_sync(conn, skill_id="sk-1", version=version, input_text="test", lifecycle_enforcement="allow_non_active", run_purpose="eval")
 
         # The UPDATE call should include warnings_json
-        update_calls = [c for c in mock_exec.call_args_list if "UPDATE general_runs" in str(c)]
+        update_calls = [c for c in conn.execute.call_args_list if "UPDATE general_runs" in str(c)]
         self.assertTrue(len(update_calls) >= 1)
-        self.assertTrue(any("warnings_json" in c[0][1] for c in update_calls))
+        self.assertTrue(any("warnings_json" in c[0][0] for c in update_calls))
 
     @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "artifacts": [], "warnings": ["tool_warning"]})
     @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
@@ -3352,6 +3371,8 @@ class TestWarningsPersistence(unittest.TestCase):
             skill_id="sk-1",
             version=version,
             input_text="test",
+            lifecycle_enforcement="allow_non_active",
+            run_purpose="eval",
             runtime_file_ids=["good-file", "bad-file"],
         )
 
@@ -3435,6 +3456,9 @@ class TestWarningsPersistence(unittest.TestCase):
             "user_id": "u1",
             "caller_is_admin": 0,
             "file_role_context_snapshot": "",
+            "run_purpose": "production_review",
+            "skill_status": "published",
+            "skill_archived_at": None,
         }
         version = {
             "skill_id": "sk-1",
@@ -3445,7 +3469,7 @@ class TestWarningsPersistence(unittest.TestCase):
         _run_task("run-1", {"input_text": "hello", "safe_mode": False}, version)
 
         self.assertEqual(mock_execute_workflow.call_args.kwargs["runtime_file_ids"], ["good-file"])
-        update_calls = [c for c in mock_execute.call_args_list if "UPDATE general_runs" in c.args[1]]
+        update_calls = [c for c in mock_fetch_one.call_args_list if "UPDATE general_runs" in c.args[1]]
         warnings_json = update_calls[-1].args[2][9]
         self.assertIn("workflow_warning", json.loads(warnings_json))
         self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", json.loads(warnings_json))
@@ -3487,6 +3511,9 @@ class TestWarningsPersistence(unittest.TestCase):
             "user_id": "u1",
             "caller_is_admin": 0,
             "file_role_context_snapshot": "",
+            "run_purpose": "production_review",
+            "skill_status": "published",
+            "skill_archived_at": None,
         }
         version = {
             "skill_id": "sk-1",
@@ -3497,10 +3524,59 @@ class TestWarningsPersistence(unittest.TestCase):
         _run_task("run-2", {"input_text": "hello", "options": {}}, version)
 
         self.assertEqual(mock_build_tools.call_args.kwargs["runtime_files"], [{"file_id": "good-file", "stored_path": "/tmp/good.txt"}])
-        update_calls = [c for c in mock_execute.call_args_list if "UPDATE general_runs" in c.args[1]]
+        update_calls = [c for c in mock_fetch_one.call_args_list if "UPDATE general_runs" in c.args[1]]
         warnings_json = update_calls[-1].args[2][9]
         self.assertIn("tool_warning", json.loads(warnings_json))
         self.assertIn("runtime_file_skipped:bad-file(FILE_MISSING)", json.loads(warnings_json))
+
+    @patch(f"{_SVC}.build_general_run_trace_payload", return_value={})
+    @patch(f"{_SVC}.append_general_run_event")
+    @patch(f"{_SVC}.execute")
+    @patch(f"{_SVC}.fetch_one")
+    @patch(f"{_SVC}.get_conn")
+    @patch(f"{_SVC}._build_file_role_context", return_value={"system": "", "data": ""})
+    @patch(f"{_SVC}._enrich_version_with_skill_metadata", side_effect=lambda conn, version, skill_id=None: version)
+    @patch(f"{_SVC}._execute_default", return_value={"output": "ok", "status": "success", "warnings": []})
+    @patch(f"{_SVC}._build_skill_runtime_tools", return_value=([], {}, None))
+    def test_background_eval_run_purpose_allows_non_active_skill(
+        self,
+        mock_build_tools,
+        mock_execute_default,
+        mock_enrich,
+        mock_build_file_role_context,
+        mock_get_conn,
+        mock_fetch_one,
+        mock_execute,
+        mock_append_event,
+        mock_build_trace,
+    ):
+        from app.services.general_task_service import _run_task
+
+        conn = _mock_conn()
+        ctx = MagicMock()
+        ctx.__enter__.return_value = conn
+        ctx.__exit__.return_value = False
+        mock_get_conn.return_value = ctx
+        mock_fetch_one.return_value = {
+            "bound_files_snapshot_json": None,
+            "input_files_json": None,
+            "user_id": "eval-system",
+            "caller_is_admin": 0,
+            "file_role_context_snapshot": "",
+            "run_purpose": "eval",
+            "skill_status": "draft",
+            "skill_archived_at": None,
+        }
+        version = {
+            "skill_id": "sk-1",
+            "runtime_mode": "default",
+            "compiled_dsl_json": None,
+        }
+
+        _run_task("run-eval", {"input_text": "hello", "options": {}}, version)
+
+        mock_build_tools.assert_called_once()
+        mock_execute_default.assert_called_once()
 
 
 # ─── 15. Caller identity propagation ─────────────────────────────────

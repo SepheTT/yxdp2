@@ -54,8 +54,21 @@ def run_compiled_pipeline(
     context: PipelineExecutionContext,
     registry: PipelineStepRegistry,
     scopes: set[str] | None = None,
+    halt_after_step: Callable[[dict[str, Any]], bool] | None = None,
+    skip_step: Callable[[PipelineStepPlan, dict[str, Any]], bool] | None = None,
 ) -> dict[str, Any]:
-    """Execute a compiled declarative pipeline through an explicit registry."""
+    """Execute a compiled declarative pipeline through an explicit registry.
+
+    ``halt_after_step`` is called with the current state after each handler
+    runs. Returning True stops the pipeline immediately so callers can
+    replicate V1's hard-error edges.
+
+    ``skip_step`` is called with each upcoming step + the current state. It
+    lets callers skip individual steps without halting the rest of the
+    pipeline — V1 short-circuits on flags.blocked by routing past business
+    nodes directly to finalize, and we mirror that here so callers can
+    bypass reasoning/persistence while still running terminal steps.
+    """
     if not plan.is_valid:
         raise InvalidPipelinePlan("; ".join(plan.errors) or "invalid pipeline plan")
 
@@ -72,8 +85,12 @@ def run_compiled_pipeline(
             },
         )
 
+    skipped: list[str] = []
     for step in plan.steps:
         if step.scope not in allowed_scopes:
+            continue
+        if skip_step is not None and skip_step(step, current_state):
+            skipped.append(step.step)
             continue
         handler = registry.get(step.step)
         if handler is None:
@@ -87,6 +104,12 @@ def run_compiled_pipeline(
         updated = handler(current_state, step, context)
         if updated is not None:
             current_state = updated
+        if halt_after_step is not None and halt_after_step(current_state):
+            current_state["pipeline_halted_at"] = step.step
+            break
+
+    if skipped:
+        current_state["pipeline_skipped_steps"] = skipped
 
     return current_state
 
@@ -104,13 +127,37 @@ def build_legacy_graph_step_registry(
     """
     registry = PipelineStepRegistry()
 
+    from datetime import datetime, timezone
+
+    from app.core.config import get_settings
     from app.graph.nodes.aggregate_findings import aggregate_findings
+    from app.graph.nodes.assess_findings_with_llm import assess_findings_with_llm
+    from app.graph.nodes.audit_persist import audit_persist
+    from app.graph.nodes.bind_evidence import bind_evidence_node
+    from app.graph.nodes.build_document_sections import build_document_sections
+    from app.graph.nodes.build_extension_facts import build_extension_facts
+    from app.graph.nodes.build_report_inputs import build_report_inputs
     from app.graph.nodes.chunk_and_index import chunk_and_index
+    from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
+    from app.graph.nodes.derive_skill_views import derive_skill_views
     from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
+    from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
+    from app.graph.nodes.extract_patient_facts import extract_patient_facts
+    from app.graph.nodes.finalize_run import finalize_run
+    from app.graph.nodes.finding_postprocess import (
+        apply_chart_qc_rule_gate_v2_to_findings,
+        postprocess_findings,
+    )
+    from app.graph.nodes.generate_report import generate_report
+    from app.graph.nodes.load_skill_version import load_skill_version
     from app.graph.nodes.parse_pdf import parse_pdf
     from app.graph.nodes.populate_chart_assets import populate_chart_assets
     from app.graph.nodes.pre_retrieve_kb import pre_retrieve_kb
+    from app.graph.nodes.project_compiler_shadow import project_compiler_shadow
+    from app.graph.nodes.retrieve_evidence import retrieve_evidence
+    from app.graph.nodes.run_reasoning_units import run_reasoning_units
     from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
+    from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
     from app.skill_runtime.artifacts import persist_platform_document_outputs
 
     def _state_only(fn: Callable[[dict[str, Any]], dict[str, Any]]) -> StepHandler:
@@ -125,12 +172,80 @@ def build_legacy_graph_step_registry(
 
     registry.register("parse_pdf", _state_only(parse_pdf))
     registry.register("chunk_documents", _state_only(chunk_and_index))
+    registry.register("build_document_sections", _with_conn(build_document_sections))
+    registry.register("build_extension_facts", _state_only(build_extension_facts))
+    registry.register("derive_skill_views", _state_only(derive_skill_views))
+    registry.register("extract_patient_facts", _state_only(extract_patient_facts))
+
+    def _extract_clinical_facts_handler(state, _step, _ctx):
+        # Mirror workflow.py:node_extract_clinical_facts so V2 also writes the
+        # structured-facts snapshot used by audit / cache services.
+        next_state = extract_clinical_facts_v1(state)
+        case_id = str(next_state.get("case_id") or "").strip()
+        if case_id and conn is not None:
+            try:
+                persist_case_structured_facts_snapshot(
+                    conn,
+                    case_id=case_id,
+                    case_version=int(next_state.get("case_version") or 1),
+                    run_id=next_state.get("run_id"),
+                    patient_facts=next_state.get("patient_facts") or {},
+                    clinical_facts=next_state.get("clinical_decision_facts") or {},
+                    structured_status=next_state.get("structured_facts_status") or "pending",
+                    error_text=next_state.get("structured_facts_error_text"),
+                )
+            except Exception:
+                # snapshot is a side audit; do not fail the pipeline if it can't write
+                import logging as _logging
+                _logging.getLogger(__name__).exception(
+                    "V2 clinical facts snapshot persistence failed (case_id=%s)", case_id
+                )
+        return next_state
+
+    registry.register("extract_clinical_facts_v1", _extract_clinical_facts_handler)
+    registry.register("load_skill_version", _with_conn(load_skill_version))
     registry.register("extract_chart_sections", _with_conn(populate_chart_assets))
     registry.register("populate_chart_assets", _with_conn(populate_chart_assets))
     registry.register("pre_retrieve_kb", _with_conn(pre_retrieve_kb))
+    registry.register("retrieve_evidence", _with_conn(retrieve_evidence))
     registry.register("llm_reason", _state_only(run_skill_reasoning))
+    registry.register("run_reasoning_units", _state_only(run_reasoning_units))
+    registry.register("bind_evidence", _state_only(bind_evidence_node))
+    registry.register("assess_findings_with_llm", _state_only(assess_findings_with_llm))
+
+    def _postprocess_findings_handler(state, _step, _ctx):
+        findings = list(state.get("findings") or [])
+        state["findings"] = postprocess_findings(findings)
+        return state
+
+    registry.register("postprocess_findings", _postprocess_findings_handler)
+
+    def _chart_qc_rule_gate_handler(state, _step, _ctx):
+        settings = get_settings()
+        warnings = state.setdefault("warnings", [])
+        findings = list(state.get("findings") or [])
+        state["findings"] = apply_chart_qc_rule_gate_v2_to_findings(
+            findings,
+            enabled=bool(getattr(settings, "chart_qc_rule_gate_v2", False)),
+            qc_verifier_context=state.get("qc_verifier_context"),
+            warnings=warnings,
+        )
+        return state
+
+    registry.register("chart_qc_rule_gate_v2", _chart_qc_rule_gate_handler)
     registry.register("catalog_evaluate", _state_only(evaluate_catalog_shadow))
     registry.register("aggregate_findings", _state_only(aggregate_findings))
+    registry.register("build_report_inputs", _state_only(build_report_inputs))
+    registry.register("compile_chart_qc_report", _state_only(compile_chart_qc_report))
+    registry.register("project_compiler_shadow", _with_conn(project_compiler_shadow))
+    registry.register("generate_report", _state_only(generate_report))
+
+    def _finalize_run_handler(state, _step, ctx):
+        started_at = state.get("_v2_started_at") or datetime.now(timezone.utc)
+        return finalize_run(state, conn, started_at)
+
+    registry.register("finalize_run", _finalize_run_handler)
+    registry.register("audit_persist", _with_conn(audit_persist))
 
     def _persist_artifact(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
         persist_platform_document_outputs(conn, state)

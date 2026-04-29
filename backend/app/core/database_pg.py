@@ -262,6 +262,7 @@ skills = Table(
     Column("capability_family", String),
     Column("domain_profile_json", Text),
     Column("default_launch_contract_json", Text),
+    Column("publish_restricted", Boolean, nullable=False, server_default="false"),
 )
 
 skill_packages = Table(
@@ -308,6 +309,14 @@ skill_versions = Table(
     Column("facts_contract_json", Text),
     Column("report_template_json", Text),
     Column("authoring_meta_json", Text),
+    Column("authoring_source", String, nullable=False, server_default="manual"),
+    Column("source_type", String),
+    Column("method_source_doc_id", String),
+    Column("source_doc_ids_json", Text),
+    Column("method_version", String),
+    Column("method_compile_hash", String),
+    Column("last_dryrun_run_id", String),
+    Column("dryrun_approved_at", DateTime),
     Column("reasoning_schema_json", Text),
     Column("rule_templates_json", Text),
     Column("risk_mapping_rules_json", Text),
@@ -631,6 +640,7 @@ review_runs = Table(
     Column("trace_version", String),
     Column("selected_skills_json", Text),
     Column("catalog_snapshot_hash", String),
+    Column("run_purpose", String, nullable=False, server_default="production_review"),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
 )
@@ -660,6 +670,12 @@ qc_run = Table(
     Column("attempt_no", Integer, server_default="1"),
     Column("is_active", Boolean, server_default="true"),
     Column("superseded_by", String, ForeignKey("qc_run.qc_run_id")),
+    # Fresh schema enforces NOT NULL with a 'v1' default — execution_path is
+    # an audit field and a freshly-init DB has no historical NULL rows to
+    # migrate. Existing prod DBs follow the staged backfill in
+    # scripts/migrations/qc_run_execution_path_backfill.md (the loose CHECK
+    # added by init_pg_tables only fires when no constraint exists yet).
+    Column("execution_path", String, nullable=False, server_default="v1"),
     CheckConstraint(
         "run_type IN ('formal','content','cross','full','replay')",
         name="qc_run_type_ck",
@@ -667,6 +683,10 @@ qc_run = Table(
     CheckConstraint(
         "(status IS NULL) OR (status IN ('pending','running','succeeded','failed','cancelled'))",
         name="ck_case_skill_run_status",
+    ),
+    CheckConstraint(
+        "execution_path IN ('v1','v2_declarative')",
+        name="ck_qc_run_execution_path",
     ),
 )
 
@@ -962,6 +982,69 @@ audit_runs = Table(
     Column("error_type", String),
     Column("created_at", String, nullable=False),
     Index("idx_audit_runs_run_id", "run_id"),
+)
+
+nl_authoring_events = Table(
+    "nl_authoring_events",
+    metadata,
+    Column("event_id", String, primary_key=True),
+    Column("event_type", String, nullable=False),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("payload_json", Text),
+    Column("success", Boolean, nullable=False, server_default="true"),
+    Column("failure_kind", String),
+    Column("created_at", String, nullable=False),
+    Index("idx_nl_authoring_events_type_created", "event_type", "created_at"),
+    Index("idx_nl_authoring_events_version_created", "skill_version_id", "created_at"),
+)
+
+nl_authoring_mapping_gaps = Table(
+    "nl_authoring_mapping_gaps",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("gap_kind", String, nullable=False),
+    Column("missing_item", String, nullable=False),
+    Column("draft_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("created_at", String, nullable=False),
+    Index("idx_nl_authoring_mapping_gaps_kind_item", "gap_kind", "missing_item"),
+    Index("idx_nl_authoring_mapping_gaps_draft", "draft_id"),
+)
+
+nl_authoring_alerts = Table(
+    "nl_authoring_alerts",
+    metadata,
+    Column("alert_id", String, primary_key=True),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
+    Column("metric_name", String, nullable=False),
+    Column("threshold", Float, nullable=False),
+    Column("observed_value", Float, nullable=False),
+    Column("created_at", String, nullable=False),
+    Column("resolved_at", String),
+    Column("resolved_by", String),
+    Column("resolved_action", String),
+    Column("resolve_note", Text),
+    Index(
+        "idx_nl_authoring_alerts_unresolved_metric",
+        "skill_version_id",
+        "metric_name",
+        unique=True,
+        postgresql_where=text("resolved_at IS NULL"),
+    ),
+    Index("idx_nl_authoring_alerts_version_created", "skill_version_id", "created_at"),
+    Index("idx_nl_authoring_alerts_resolved_at", "resolved_at"),
+)
+
+skill_publish_approval_tokens = Table(
+    "skill_publish_approval_tokens",
+    metadata,
+    Column("token_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("granted_by", String, nullable=False),
+    Column("granted_at", String, nullable=False),
+    Column("consumed_at", String),
+    Column("expires_at", String),
+    Index("idx_skill_publish_tokens_skill", "skill_id", "granted_at"),
+    Index("idx_skill_publish_tokens_consumed", "consumed_at"),
 )
 
 catalog_load_events = Table(
@@ -1629,6 +1712,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS capability_family VARCHAR",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS domain_profile_json TEXT",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS default_launch_contract_json TEXT",
+        "ALTER TABLE skills ADD COLUMN IF NOT EXISTS publish_restricted BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",
@@ -1637,6 +1721,14 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS facts_contract_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS report_template_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_meta_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS authoring_source VARCHAR NOT NULL DEFAULT 'manual'",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS source_type VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS method_source_doc_id VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS source_doc_ids_json TEXT",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS method_version VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS method_compile_hash VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS last_dryrun_run_id VARCHAR",
+        "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS dryrun_approved_at TIMESTAMP",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",
         """CREATE TABLE IF NOT EXISTS skill_packages (
            package_id VARCHAR PRIMARY KEY,
@@ -1704,6 +1796,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS file_role_context_snapshot TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS run_purpose VARCHAR NOT NULL DEFAULT 'production_review'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS enqueued_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ",
@@ -1724,6 +1817,7 @@ def init_pg_tables() -> None:
            ON general_run_events (run_id, seq)""",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS engine_profile VARCHAR DEFAULT 'medical_strict'",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS skill_snapshot_json TEXT",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS run_purpose VARCHAR NOT NULL DEFAULT 'production_review'",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_status VARCHAR DEFAULT 'active'",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS case_version INTEGER DEFAULT 1",
         "ALTER TABLE review_cases ADD COLUMN IF NOT EXISTS last_structured_at VARCHAR",
@@ -1763,6 +1857,62 @@ def init_pg_tables() -> None:
         )""",
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_review_run_events_run_seq
            ON review_run_events (run_id, seq)""",
+        # NL Authoring: events / mapping_gaps / alerts / approval_tokens
+        """CREATE TABLE IF NOT EXISTS nl_authoring_events (
+           event_id VARCHAR PRIMARY KEY,
+           event_type VARCHAR NOT NULL,
+           skill_version_id VARCHAR REFERENCES skill_versions(skill_version_id),
+           payload_json TEXT,
+           success BOOLEAN NOT NULL DEFAULT TRUE,
+           failure_kind VARCHAR,
+           created_at VARCHAR NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_events_type_created
+           ON nl_authoring_events (event_type, created_at)""",
+        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_events_version_created
+           ON nl_authoring_events (skill_version_id, created_at)""",
+        """CREATE TABLE IF NOT EXISTS nl_authoring_mapping_gaps (
+           id VARCHAR PRIMARY KEY,
+           gap_kind VARCHAR NOT NULL,
+           missing_item VARCHAR NOT NULL,
+           draft_id VARCHAR REFERENCES skill_versions(skill_version_id),
+           created_at VARCHAR NOT NULL
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_mapping_gaps_kind_item
+           ON nl_authoring_mapping_gaps (gap_kind, missing_item)""",
+        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_mapping_gaps_draft
+           ON nl_authoring_mapping_gaps (draft_id)""",
+        """CREATE TABLE IF NOT EXISTS nl_authoring_alerts (
+           alert_id VARCHAR PRIMARY KEY,
+           skill_version_id VARCHAR NOT NULL REFERENCES skill_versions(skill_version_id),
+           metric_name VARCHAR NOT NULL,
+           threshold DOUBLE PRECISION NOT NULL,
+           observed_value DOUBLE PRECISION NOT NULL,
+           created_at VARCHAR NOT NULL,
+           resolved_at VARCHAR,
+           resolved_by VARCHAR,
+           resolved_action VARCHAR,
+           resolve_note TEXT
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_alerts_version_created
+           ON nl_authoring_alerts (skill_version_id, created_at)""",
+        """CREATE INDEX IF NOT EXISTS idx_nl_authoring_alerts_resolved_at
+           ON nl_authoring_alerts (resolved_at)""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS idx_nl_authoring_alerts_unresolved_metric
+           ON nl_authoring_alerts (skill_version_id, metric_name)
+           WHERE resolved_at IS NULL""",
+        """CREATE TABLE IF NOT EXISTS skill_publish_approval_tokens (
+           token_id VARCHAR PRIMARY KEY,
+           skill_id VARCHAR NOT NULL REFERENCES skills(skill_id),
+           granted_by VARCHAR NOT NULL,
+           granted_at VARCHAR NOT NULL,
+           consumed_at VARCHAR,
+           expires_at VARCHAR
+        )""",
+        """CREATE INDEX IF NOT EXISTS idx_skill_publish_tokens_skill
+           ON skill_publish_approval_tokens (skill_id, granted_at)""",
+        """CREATE INDEX IF NOT EXISTS idx_skill_publish_tokens_consumed
+           ON skill_publish_approval_tokens (consumed_at)""",
         # MCP: owner tracking for object ACL
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS owner_im_subject VARCHAR",
         # PR1-RBAC: user_api_tokens index (conditional, table created by metadata.create_all)
@@ -1789,6 +1939,30 @@ def init_pg_tables() -> None:
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS attempt_no INTEGER DEFAULT 1",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
         "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS superseded_by VARCHAR REFERENCES qc_run(qc_run_id)",
+        # execution_path: only the cheap parts run in init_pg_tables on a
+        # large existing qc_run. ADD COLUMN with a constant DEFAULT is O(1)
+        # on PostgreSQL 11+, and the CHECK constraint (when added) is added
+        # NOT VALID so it doesn't scan the table at startup.
+        # The expensive parts — UPDATE qc_run SET execution_path='v1', the
+        # ALTER COLUMN SET NOT NULL rewrite, and VALIDATE CONSTRAINT — are
+        # left for an explicit batched migration (see scripts/migrations/
+        # qc_run_execution_path_backfill.md or operator runbook). Fresh DBs
+        # come out of metadata.create_all() already strict (NOT NULL + tight
+        # CHECK), so this block guards the loose CHECK behind IF NOT EXISTS
+        # to avoid downgrading the constraint on a freshly-init DB.
+        "ALTER TABLE qc_run ADD COLUMN IF NOT EXISTS execution_path VARCHAR DEFAULT 'v1'",
+        """DO $$ BEGIN
+            IF NOT EXISTS (
+                SELECT 1
+                FROM pg_constraint
+                WHERE conname = 'ck_qc_run_execution_path'
+                  AND conrelid = 'qc_run'::regclass
+            ) THEN
+                ALTER TABLE qc_run
+                  ADD CONSTRAINT ck_qc_run_execution_path
+                  CHECK (execution_path IS NULL OR execution_path IN ('v1','v2_declarative')) NOT VALID;
+            END IF;
+        END $$""",
         """DO $$ BEGIN
             ALTER TABLE qc_run DROP CONSTRAINT IF EXISTS qc_run_review_run_id_fkey;
             ALTER TABLE qc_run
@@ -2010,7 +2184,8 @@ def init_pg_tables() -> None:
              error_text,
              attempt_no,
              is_active,
-             superseded_by
+             superseded_by,
+             execution_path
            FROM qc_run""",
         # PR-B4: platform context columns on review_runs
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS platform_context_json TEXT",
@@ -2308,8 +2483,11 @@ def init_pg_tables() -> None:
 
         # skill_runs_view depends on review/general run time columns, so drop it
         # before widening legacy VARCHAR columns to TIMESTAMPTZ and recreate it
-        # later from the canonical definition below.
-        conn.execute(text("DROP VIEW IF EXISTS skill_runs_view"))
+        # later from the canonical definition below. CASCADE removes any dependent
+        # NL-authoring views (production_skill_runs_view, v_nl_authoring_*) that
+        # would otherwise block the drop; they're recreated immediately after the
+        # base view is rebuilt.
+        conn.execute(text("DROP VIEW IF EXISTS skill_runs_view CASCADE"))
 
         for tbl in ("review_runs", "general_runs"):
             for col in ("enqueued_at", "cancel_requested_at"):
@@ -3186,6 +3364,11 @@ def init_pg_tables() -> None:
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS idx_artifact_versions_artifact ON artifact_versions(artifact_id)"
         ))
+        # The NL views (production_skill_runs_view, v_nl_authoring_*) all
+        # depend on skill_runs_view, which itself depends on review_runs columns
+        # that may have changed shape. CASCADE removes the entire chain in one
+        # call; everything is recreated below from the canonical definition.
+        conn.execute(text("DROP VIEW IF EXISTS skill_runs_view CASCADE"))
         conn.execute(text("""
             CREATE OR REPLACE VIEW skill_runs_view AS
             SELECT
@@ -3213,7 +3396,8 @@ def init_pg_tables() -> None:
                 rr.visibility_scope,
                 rr.department_id,
                 rr.trace_json,
-                rr.trace_version
+                rr.trace_version,
+                rr.run_purpose
             FROM review_runs rr
             UNION ALL
             SELECT
@@ -3241,8 +3425,80 @@ def init_pg_tables() -> None:
                 gr.visibility_scope,
                 gr.department_id,
                 gr.trace_json,
-                gr.trace_version
+                gr.trace_version,
+                gr.run_purpose
             FROM general_runs gr
+        """))
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW production_skill_runs_view AS
+            SELECT *
+            FROM skill_runs_view
+            WHERE run_purpose = 'production_review'
+        """))
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW v_nl_authoring_quality AS
+            SELECT
+                date_trunc('day', created_at::timestamptz) AS day,
+                count(*) FILTER (WHERE event_type = 'preview') AS preview_count,
+                count(*) FILTER (WHERE event_type = 'compile_failure') AS compile_failure_count,
+                count(*) FILTER (WHERE event_type = 'dryrun') AS dryrun_count,
+                count(*) FILTER (WHERE event_type = 'dryrun' AND success IS TRUE) AS dryrun_success_count,
+                count(*) FILTER (WHERE event_type = 'dryrun' AND success IS FALSE) AS dryrun_failure_count
+            FROM nl_authoring_events
+            GROUP BY day
+            ORDER BY day DESC
+        """))
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW v_nl_authoring_mapping_gaps AS
+            SELECT
+                gap_kind,
+                missing_item,
+                count(*) AS occurrence_count,
+                max(created_at::timestamptz) AS last_seen_at,
+                min(draft_id) AS sample_draft_id,
+                count(*) >= 3 AS adr_trigger_candidate
+            FROM nl_authoring_mapping_gaps
+            GROUP BY gap_kind, missing_item
+            ORDER BY occurrence_count DESC, last_seen_at DESC
+        """))
+        conn.execute(text("""
+            CREATE OR REPLACE VIEW v_nl_authoring_evidence_link_monitor AS
+            WITH nl_production_runs AS (
+                SELECT DISTINCT srv.run_id
+                FROM production_skill_runs_view srv
+                LEFT JOIN skill_versions case_sv
+                  ON case_sv.skill_id = srv.skill_id
+                 AND case_sv.is_published = 1
+                LEFT JOIN skill_versions general_sv
+                  ON general_sv.skill_version_id = srv.skill_version_id
+                WHERE (
+                    srv.runner_scope = 'case'
+                    AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                ) OR (
+                    srv.runner_scope = 'general'
+                    AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                )
+            ),
+            finding_stats AS (
+                SELECT
+                    f.finding_id,
+                    f.created_at::timestamptz AS created_at,
+                    EXISTS (
+                        SELECT 1 FROM evidence_links el
+                        WHERE el.finding_id = f.finding_id
+                    ) AS has_evidence
+                FROM findings f
+                JOIN nl_production_runs nr ON nr.run_id = f.run_id
+                WHERE f.created_at::timestamptz > now() - interval '30 days'
+            )
+            SELECT
+                date_trunc('day', created_at) AS day,
+                count(*) FILTER (WHERE NOT has_evidence) * 1.0 / NULLIF(count(*), 0) AS empty_evidence_ratio,
+                count(*) FILTER (WHERE NOT has_evidence) AS findings_without_evidence,
+                count(*) AS findings_total
+            FROM finding_stats
+            GROUP BY day
+            ORDER BY day DESC
         """))
 
         updated_shell_policies = _backfill_general_entry_shell_policies(conn)

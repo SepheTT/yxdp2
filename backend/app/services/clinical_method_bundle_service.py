@@ -24,6 +24,206 @@ HYBRID_DETERMINISTIC_HINT_POLICY = {
     "pass_confidence_min": "medium",
     "unresolved_action": "fallback_to_llm",
 }
+_DETERMINISTIC_HINT_POLICY_KEYS = frozenset(HYBRID_DETERMINISTIC_HINT_POLICY)
+_DETERMINISTIC_HINT_POLICY_HINT_SOURCE = "document_field_hints"
+_DETERMINISTIC_HINT_POLICY_UNRESOLVED_ACTION = "fallback_to_llm"
+_DETERMINISTIC_HINT_POLICY_CONFIDENCES = {"low", "medium", "high"}
+_LEGACY_DETERMINISTIC_EXECUTION_MODE = "hybrid_deterministic_first"
+_LEGACY_DETERMINISTIC_SOURCE = "shandong_chart_qc_generated"
+
+
+def _policy_warning(code: str, **payload: Any) -> dict[str, Any]:
+    warning: dict[str, Any] = {"code": code}
+    warning.update(payload)
+    return warning
+
+
+def _policy_audit_event(event: str, **payload: Any) -> dict[str, Any]:
+    audit_event: dict[str, Any] = {"event": event}
+    audit_event.update(payload)
+    return audit_event
+
+
+def _legacy_hybrid_deterministic_first(reasoning_schema: dict[str, Any] | None) -> bool:
+    if not isinstance(reasoning_schema, dict):
+        return False
+    execution_mode = str(reasoning_schema.get("execution_mode") or "").strip()
+    source = str(reasoning_schema.get("source") or "").strip()
+    return execution_mode == _LEGACY_DETERMINISTIC_EXECUTION_MODE or source == _LEGACY_DETERMINISTIC_SOURCE
+
+
+def _normalize_hint_confidence(
+    value: Any,
+    default: str,
+    warnings: list[dict[str, Any]],
+    *,
+    field_name: str,
+) -> str:
+    if value is None:
+        return default
+    normalized = str(value or "").strip().lower()
+    if normalized in _DETERMINISTIC_HINT_POLICY_CONFIDENCES:
+        return normalized
+    warnings.append(
+        _policy_warning(
+            "deterministic_hint_policy.confidence_invalid",
+            field=field_name,
+            raw_value=value,
+            fallback=default,
+        )
+    )
+    return default
+
+
+def _normalize_hint_source(value: Any, warnings: list[dict[str, Any]]) -> str:
+    if value is None:
+        return _DETERMINISTIC_HINT_POLICY_HINT_SOURCE
+    normalized = str(value or "").strip()
+    if normalized == _DETERMINISTIC_HINT_POLICY_HINT_SOURCE:
+        return normalized
+    warnings.append(
+        _policy_warning(
+            "deterministic_hint_policy.hint_source_invalid",
+            raw_value=value,
+            fallback=_DETERMINISTIC_HINT_POLICY_HINT_SOURCE,
+        )
+    )
+    return _DETERMINISTIC_HINT_POLICY_HINT_SOURCE
+
+
+def _normalize_unresolved_action(
+    value: Any,
+    warnings: list[dict[str, Any]],
+    audit_events: list[dict[str, Any]],
+) -> str:
+    if value is None:
+        return _DETERMINISTIC_HINT_POLICY_UNRESOLVED_ACTION
+    normalized = str(value or "").strip()
+    if normalized == _DETERMINISTIC_HINT_POLICY_UNRESOLVED_ACTION:
+        return normalized
+    payload = {
+        "raw_value": value,
+        "fallback": _DETERMINISTIC_HINT_POLICY_UNRESOLVED_ACTION,
+    }
+    warnings.append(_policy_warning("deterministic_hint_policy.unresolved_action_unknown", **payload))
+    audit_events.append(_policy_audit_event("unresolved_action_unknown", **payload))
+    return _DETERMINISTIC_HINT_POLICY_UNRESOLVED_ACTION
+
+
+def resolve_deterministic_hint_policy(reasoning_schema: dict[str, Any] | None) -> dict[str, Any]:
+    """Resolve deterministic hint pregate policy for runtime callers.
+
+    The runtime is intentionally forgiving for historical published rows:
+    invalid fields are normalized to safe defaults and exposed as diagnostics.
+    New saves/publishes are validated by normalize_reasoning_schema_execution_mode
+    when validate_deterministic_policy=True.
+    """
+    defaults = HYBRID_DETERMINISTIC_HINT_POLICY
+    if not isinstance(reasoning_schema, dict):
+        return {
+            "enabled": False,
+            "hint_source": defaults["hint_source"],
+            "fail_confidence_min": defaults["fail_confidence_min"],
+            "pass_confidence_min": defaults["pass_confidence_min"],
+            "unresolved_action": defaults["unresolved_action"],
+            "policy_source": "legacy_string_fallback",
+            "warnings": [],
+            "audit_events": [],
+        }
+
+    policy = reasoning_schema.get("deterministic_hint_policy")
+    if isinstance(policy, dict):
+        warnings: list[dict[str, Any]] = []
+        audit_events: list[dict[str, Any]] = []
+        for key in sorted(set(policy) - _DETERMINISTIC_HINT_POLICY_KEYS):
+            warnings.append(_policy_warning("deterministic_hint_policy.unknown_key", key=key))
+
+        raw_enabled = policy.get("enabled", True)
+        if raw_enabled is False:
+            warnings.append(
+                _policy_warning(
+                    "deterministic_hint_policy.enabled_false_ignored",
+                    raw_value=raw_enabled,
+                    fallback=True,
+                )
+            )
+            audit_events.append(
+                _policy_audit_event(
+                    "policy_disabled_explicit",
+                    policy_source="policy",
+                    raw_value=raw_enabled,
+                    fallback=True,
+                )
+            )
+        elif not isinstance(raw_enabled, bool):
+            warnings.append(
+                _policy_warning(
+                    "deterministic_hint_policy.enabled_type_invalid",
+                    raw_value=raw_enabled,
+                    fallback=True,
+                )
+            )
+
+        return {
+            "enabled": True,
+            "hint_source": _normalize_hint_source(policy.get("hint_source"), warnings),
+            "fail_confidence_min": _normalize_hint_confidence(
+                policy.get("fail_confidence_min"),
+                str(defaults["fail_confidence_min"]),
+                warnings,
+                field_name="fail_confidence_min",
+            ),
+            "pass_confidence_min": _normalize_hint_confidence(
+                policy.get("pass_confidence_min"),
+                str(defaults["pass_confidence_min"]),
+                warnings,
+                field_name="pass_confidence_min",
+            ),
+            "unresolved_action": _normalize_unresolved_action(
+                policy.get("unresolved_action"),
+                warnings,
+                audit_events,
+            ),
+            "policy_source": "policy",
+            "warnings": warnings,
+            "audit_events": audit_events,
+        }
+
+    return {
+        "enabled": _legacy_hybrid_deterministic_first(reasoning_schema),
+        "hint_source": defaults["hint_source"],
+        "fail_confidence_min": defaults["fail_confidence_min"],
+        "pass_confidence_min": defaults["pass_confidence_min"],
+        "unresolved_action": defaults["unresolved_action"],
+        "policy_source": "legacy_string_fallback",
+        "warnings": [],
+        "audit_events": [],
+    }
+
+
+def _validate_deterministic_hint_policy_for_publish(policy: dict[str, Any]) -> None:
+    enabled = policy.get("enabled")
+    if enabled is not True:
+        raise ValueError("deterministic_hint_policy.enabled must be the boolean true in phase 1")
+
+    hint_source = str(policy.get("hint_source") or "").strip()
+    if hint_source != _DETERMINISTIC_HINT_POLICY_HINT_SOURCE:
+        raise ValueError("deterministic_hint_policy.hint_source must be document_field_hints in phase 1")
+
+    for field_name in ("fail_confidence_min", "pass_confidence_min"):
+        confidence = str(policy.get(field_name) or "").strip().lower()
+        if confidence not in _DETERMINISTIC_HINT_POLICY_CONFIDENCES:
+            raise ValueError(
+                f"deterministic_hint_policy.{field_name} must be one of low, medium, high"
+            )
+
+    unresolved_action = str(policy.get("unresolved_action") or "").strip()
+    if unresolved_action != _DETERMINISTIC_HINT_POLICY_UNRESOLVED_ACTION:
+        raise ValueError("deterministic_hint_policy.unresolved_action must be fallback_to_llm in phase 1")
+
+    unknown_keys = sorted(set(policy) - _DETERMINISTIC_HINT_POLICY_KEYS)
+    if unknown_keys:
+        raise ValueError(f"deterministic_hint_policy has unknown keys: {', '.join(unknown_keys)}")
 
 
 def _normalize_clinical_runtime_adapter(raw: Any) -> str:
@@ -162,6 +362,7 @@ def normalize_reasoning_schema_execution_mode(
     reasoning_schema: dict[str, Any] | None,
     *,
     authoring_bundle: dict[str, Any] | None = None,
+    validate_deterministic_policy: bool = False,
 ) -> dict[str, Any] | None:
     if not isinstance(reasoning_schema, dict):
         return None
@@ -176,11 +377,13 @@ def normalize_reasoning_schema_execution_mode(
             execution_mode = "hybrid_deterministic_first"
             normalized["execution_mode"] = execution_mode
 
-    if execution_mode == "hybrid_deterministic_first":
-        existing_policy = normalized.get("deterministic_hint_policy")
+    existing_policy = normalized.get("deterministic_hint_policy")
+    if execution_mode == "hybrid_deterministic_first" or isinstance(existing_policy, dict):
         merged_policy = dict(HYBRID_DETERMINISTIC_HINT_POLICY)
         if isinstance(existing_policy, dict):
             merged_policy.update(existing_policy)
+        if validate_deterministic_policy:
+            _validate_deterministic_hint_policy_for_publish(merged_policy)
         normalized["deterministic_hint_policy"] = merged_policy
 
     return normalized

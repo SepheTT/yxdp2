@@ -48,6 +48,9 @@ _SERVICE_ERROR_MAP: list[tuple[str, str]] = [
     # general_task_service
     ("NO_MATCHING_SKILL", "NO_MATCHING_SKILL"),
     ("skill not found", "SKILL_NOT_FOUND"),
+    ("skill_archived_must_restore_first", "SKILL_ARCHIVED"),
+    ("skill_drift_repair_required", "SKILL_DRIFT_REPAIR_REQUIRED"),
+    ("skill_not_active_published", "SKILL_NOT_ACTIVE_PUBLISHED"),
     ("skill is not a general_flexible", "SKILL_PROFILE_MISMATCH"),
     ("skill is not published", "SKILL_NOT_PUBLISHED"),
     ("skill not installed", "SKILL_NOT_INSTALLED"),
@@ -497,6 +500,7 @@ def register_tools(mcp: FastMCP) -> None:
             "s.execution_profile = 'medical_strict'",
             "s.applicable_review_type != 'general_task'",
             "s.status = 'published'",
+            "NULLIF(BTRIM(s.archived_at), '') IS NULL",
         ]
         params: list = list(vis_params)
         if query:
@@ -558,6 +562,7 @@ def register_tools(mcp: FastMCP) -> None:
                 JOIN skill_installs si ON si.installed_skill_id = s.skill_id
                 WHERE s.execution_profile = 'general_flexible'
                   AND s.status = 'published'
+                  AND NULLIF(BTRIM(s.archived_at), '') IS NULL
                   AND si.user_id IN ('system', 'default', %s) AND si.status = 'active'
                   AND s.skill_name ILIKE %s ESCAPE '\\'
                 ORDER BY

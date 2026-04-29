@@ -1,0 +1,54 @@
+{
+  "fixture_id": "typical_inpatient",
+  "title": "Typical inpatient synthetic record",
+  "scenario_kind": "canonical_case",
+  "category": "inpatient",
+  "status": "ready",
+  "compliance_notice": "Synthetic de-identified internal evaluation record. No real patient identifiers are included.",
+  "tags": [
+    "synthetic",
+    "ready",
+    "inpatient",
+    "baseline"
+  ],
+  "patient_record_text": "【病例类型】合成住院病历（教学/评估用）\n【主诉】咳嗽、咳黄痰伴发热3天。\n【现病史】患者，男，58岁，3天前受凉后出现咳嗽、黄痰、体温最高38.6℃，伴乏力。门诊胸片提示右下肺片状渗出影，收入院进一步治疗。入院前自行口服复方感冒药，无明显缓解。\n【既往史】2型糖尿病8年，高血压6年。否认慢性肾病史。既往自述“青霉素后皮疹”，无呼吸困难史。\n【入院诊断】1. 社区获得性肺炎；2. 2型糖尿病；3. 高血压病。\n【生命体征】T 38.2℃，P 96次/分，R 20次/分，BP 148/86mmHg，SpO2 95%（室内空气）。\n【检验结果】WBC 13.2×10^9/L，NEU% 84%，CRP 76mg/L，PCT 0.48ng/mL，Scr 78umol/L，eGFR 92mL/min/1.73m2，ALT 26U/L，AST 22U/L，随机血糖 12.4mmol/L。\n【入院医嘱】头孢曲松 2g iv qd；阿奇霉素 0.5g iv qd；氨溴索 30mg iv bid；二甲双胍 0.5g po tid；甘精胰岛素 10U qn；缬沙坦 80mg po qd；奥美拉唑 40mg po qd。\n【病程记录】入院第2天体温降至37.4℃，咳痰较前减少，仍有活动后气促。医生记录继续抗感染治疗并监测血糖和肝肾功能。\n【出院计划】拟在症状稳定、炎症指标下降后改口服抗菌药并完善出院带药核对。",
+  "expected_sections": [
+    {
+      "section_key": "admission_note",
+      "description": "Synthetic admission narrative covers chief complaint, history of present illness, and admission diagnoses."
+    },
+    {
+      "section_key": "medication_orders",
+      "description": "Medication orders support antimicrobial reconciliation, chronic medication carry-over, and monitoring checks."
+    },
+    {
+      "section_key": "laboratory_results",
+      "description": "Laboratory section supports infection severity and renal function confirmation."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "primary_diagnosis",
+      "description": "Community-acquired pneumonia, diabetes, and hypertension should be recoverable."
+    },
+    {
+      "fact_key": "active_medications",
+      "description": "Current inpatient antimicrobials and chronic medications should be recoverable."
+    },
+    {
+      "fact_key": "allergy_history",
+      "description": "The chart contains a reported beta-lactam allergy history that can be surfaced for review."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "medication_reconciliation",
+      "rationale": "Baseline should cover antibiotic-allergy reconciliation, glycemic monitoring, and chronic medication continuity in a standard inpatient chart.",
+      "severity_hint": "medium"
+    }
+  ],
+  "nl_examples": [
+    "Please draft a clinical method for a typical inpatient medication review with emphasis on reconciliation and monitoring."
+  ],
+  "notes": "Synthetic ready fixture for UI dry-run and smoke validation."
+}

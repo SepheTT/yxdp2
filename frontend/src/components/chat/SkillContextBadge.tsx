@@ -9,6 +9,7 @@ import {
   type ChatSession,
   type SkillItem,
 } from "@/lib/api";
+import { isGeneralChatSkill } from "@/lib/skills";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +40,7 @@ export function SkillContextBadge({
 
   const availableSkills = useMemo(() => {
     return skills
-      .filter((skill) => skill.execution_profile === "general_flexible" && skill.status === "published")
+      .filter(isGeneralChatSkill)
       .sort((a, b) => a.skill_name.localeCompare(b.skill_name, "zh-CN"));
   }, [skills]);
 

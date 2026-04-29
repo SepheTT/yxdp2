@@ -75,13 +75,62 @@ def fetch_case_skill_runs(
         f"""
         SELECT case_skill_run_id, review_run_id, skill_id, capability_type, status,
                sequence_no, attempt_no, is_active, superseded_by, catalog_hash,
-               started_at, completed_at, error_text
+               started_at, completed_at, error_text, execution_path
           FROM case_skill_run
          WHERE {' AND '.join(where)}
          ORDER BY sequence_no ASC, attempt_no ASC, case_skill_run_id ASC
         """,
         tuple(params),
     )
+
+
+def deactivate_orphan_case_skill_runs(
+    conn: Any,
+    review_run_id: str,
+    selected_skills: list[dict[str, Any]],
+) -> list[str]:
+    """Mark active case_skill_runs whose skill_id is not in selected_skills as inactive.
+
+    Today selected_skills is per-review immutable, so this guard is normally a
+    no-op. It exists so a future selected-skills editing interface, or a manual
+    DB tweak, cannot leave stale active rows pointing at skills that have been
+    removed from the review.
+
+    Active rows with NULL skill_id are also deactivated: they cannot match any
+    selected skill, and leaving them active would let the worker iterate over a
+    blank-skill row and misattribute findings/artifacts.
+    """
+    selected = _validate_selected_skills(selected_skills)
+    selected_ids = sorted({item["skill_id"] for item in selected})
+    if not selected_ids:
+        return []
+    placeholders = ",".join(["%s"] * len(selected_ids))
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT case_skill_run_id
+          FROM case_skill_run
+         WHERE review_run_id = %s
+           AND is_active = TRUE
+           AND (skill_id IS NULL OR skill_id NOT IN ({placeholders}))
+        """,
+        (review_run_id, *selected_ids),
+    )
+    if not rows:
+        return []
+    orphan_ids = [str(row.get("case_skill_run_id") or "") for row in rows if row.get("case_skill_run_id")]
+    execute(
+        conn,
+        f"""
+        UPDATE qc_run
+           SET is_active = FALSE
+         WHERE review_run_id = %s
+           AND is_active = TRUE
+           AND (skill_id IS NULL OR skill_id NOT IN ({placeholders}))
+        """,
+        (review_run_id, *selected_ids),
+    )
+    return orphan_ids
 
 
 def ensure_initial_case_skill_runs(
@@ -93,6 +142,7 @@ def ensure_initial_case_skill_runs(
 ) -> list[dict[str, Any]]:
     """Create attempt_no=1 rows once; on retry/re-entry, return existing rows."""
     selected = _validate_selected_skills(selected_skills)
+    deactivate_orphan_case_skill_runs(conn, review_run_id, selected)
     existing = fetch_case_skill_runs(conn, review_run_id, is_active=True)
     existing_by_skill_id = {
         str(row.get("skill_id") or ""): row
@@ -245,6 +295,25 @@ def create_retry_case_skill_run_attempt(
         "superseded_by": None,
         "catalog_hash": old.get("rulebase_version"),
     }
+
+
+def mark_case_skill_run_execution_path(
+    conn: Any,
+    case_skill_run_id: str,
+    execution_path: str,
+) -> None:
+    """Record which runner (V1 / V2 declarative) handled this case_skill_run."""
+    if execution_path not in {"v1", "v2_declarative"}:
+        raise ValueError(f"unsupported execution_path: {execution_path}")
+    execute(
+        conn,
+        """
+        UPDATE qc_run
+           SET execution_path = %s
+         WHERE qc_run_id = %s
+        """,
+        (execution_path, case_skill_run_id),
+    )
 
 
 def mark_case_skill_runs_running(conn: Any, case_skill_run_ids: list[str]) -> None:

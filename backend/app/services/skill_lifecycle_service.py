@@ -47,7 +47,7 @@ def compute_lifecycle_impact(conn: Any, skill_id: str) -> dict:
         conn,
         """
         SELECT COUNT(*) AS cnt
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         WHERE srv.skill_id = %s
           AND (
                 srv.runner_scope = 'case'

@@ -49,6 +49,58 @@ def _page_count_by_storage_file(parsed_pages: list[dict[str, Any]]) -> dict[str,
     return counts
 
 
+def _is_ocr_text_source(text_source: str) -> bool:
+    normalized = text_source.lower()
+    return "ocr" in normalized or normalized in {"vlm", "adaptive_vlm", "paddle"}
+
+
+def _upsert_pdf_pages(
+    conn: Any,
+    parsed_pages: list[dict[str, Any]],
+    *,
+    source_file_id_by_storage_file: dict[str, str],
+) -> None:
+    for page in parsed_pages:
+        if not isinstance(page, dict):
+            continue
+        storage_file_id = _clean(page.get("file_id"))
+        source_file_id = source_file_id_by_storage_file.get(storage_file_id)
+        if not source_file_id:
+            continue
+        try:
+            page_number = int(page.get("page_no") or 0)
+        except (TypeError, ValueError):
+            continue
+        text = str(page.get("text") or "")
+        if page_number <= 0 or not text:
+            continue
+        text_source = _clean(page.get("source")) or "unknown"
+        raw_text = None if _is_ocr_text_source(text_source) else text
+        ocr_text = text if _is_ocr_text_source(text_source) else None
+        fetch_one(
+            conn,
+            """
+            INSERT INTO pdf_page(
+              pdf_page_id, source_file_id, page_number,
+              raw_text, ocr_text, text_source
+            ) VALUES (%s, %s, %s, %s, %s, %s)
+            ON CONFLICT (source_file_id, page_number) DO UPDATE SET
+              raw_text = EXCLUDED.raw_text,
+              ocr_text = EXCLUDED.ocr_text,
+              text_source = EXCLUDED.text_source
+            RETURNING pdf_page_id
+            """,
+            (
+                _stable_id("pdfp", source_file_id, page_number),
+                source_file_id,
+                page_number,
+                raw_text,
+                ocr_text,
+                text_source,
+            ),
+        )
+
+
 def _section_pages(section_file: dict[str, Any]) -> list[int]:
     pages: list[int] = []
     for raw in section_file.get("pages") or []:
@@ -409,6 +461,14 @@ def populate_chart_assets(conn: Any, state: GraphState) -> GraphState:
         persisted_id = _upsert_source_file(conn, source_file)
         source_file_id_by_planned_id[str(source_file["source_file_id"])] = persisted_id
         source_file["source_file_id"] = persisted_id
+    _upsert_pdf_pages(
+        conn,
+        [page for page in (state.get("parsed_pages") or []) if isinstance(page, dict)],
+        source_file_id_by_storage_file={
+            str(item["storage_file_id"]): str(item["source_file_id"])
+            for item in payloads["source_files"]
+        },
+    )
 
     persisted_documents: list[dict[str, Any]] = []
     for document in payloads["chart_documents"]:

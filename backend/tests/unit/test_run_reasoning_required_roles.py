@@ -13,8 +13,10 @@ import unittest
 from unittest.mock import patch
 
 from app.graph.nodes.run_reasoning_units import (
+    _resolve_standalone_deterministic_policy,
     _select_sections,
     execute_review_unit_standalone,
+    log_deterministic_hint_policy_diagnostics,
 )
 
 
@@ -239,6 +241,208 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(len(outcomes), 1)
         self.assertEqual(outcomes[0]["source"], "deterministic_hint")
         self.assertEqual(outcomes[0]["status"], "issue")
+
+    def test_policy_threshold_allows_medium_confidence_fail_without_llm(self):
+        unit = {
+            "unit_id": "sd_homepage",
+            "unit_name": "病案首页",
+            "unit_type": "review",
+            "task_template": "检查首页字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "SD-001",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "shandong_checklist",
+                    "field": "出院时间",
+                    "suggestion": "补录完整的出院时间。",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "SD-001",
+                        "suggested_result": "fail",
+                        "confidence": "medium",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                    }
+                ],
+            }
+        ]
+        policy = {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "fail_confidence_min": "medium",
+            "pass_confidence_min": "medium",
+            "unresolved_action": "fallback_to_llm",
+            "policy_source": "policy",
+            "warnings": [],
+            "audit_events": [],
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                deterministic_hint_policy=policy,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(outcomes[0]["source"], "deterministic_hint")
+
+    def test_policy_enabled_does_not_short_circuit_non_shandong_checkpoint(self):
+        unit = {
+            "unit_id": "other_source",
+            "unit_name": "其它来源",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "SD-001",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "custom_checklist",
+                    "field": "出院时间",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "SD-001",
+                        "suggested_result": "fail",
+                        "confidence": "high",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                    }
+                ],
+            }
+        ]
+        policy = {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "fail_confidence_min": "medium",
+            "pass_confidence_min": "medium",
+            "unresolved_action": "fallback_to_llm",
+            "policy_source": "policy",
+            "warnings": [],
+            "audit_events": [],
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"SD-001","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["SD-001"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                deterministic_hint_policy=policy,
+            )
+
+        mock_llm.assert_called_once()
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_policy_diagnostics_are_logged_once_per_resolver_call(self):
+        policy = {
+            "enabled": True,
+            "policy_source": "policy",
+            "warnings": [{"code": "deterministic_hint_policy.confidence_invalid"}],
+            "audit_events": [{"event": "unresolved_action_unknown"}],
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units.logger.warning") as mock_warning, patch(
+            "app.graph.nodes.run_reasoning_units.audit_logger.warning"
+        ) as mock_audit:
+            log_deterministic_hint_policy_diagnostics(
+                policy,
+                context={
+                    "caller": "run_reasoning_units",
+                    "review_type": "chart_qc_case_review",
+                    "unit_count": 8,
+                },
+            )
+
+        mock_warning.assert_called_once()
+        mock_audit.assert_called_once()
+        warning_payload = mock_warning.call_args.args[1]
+        audit_payload = mock_audit.call_args.args[1]
+        self.assertEqual(warning_payload["unit_count"], 8)
+        self.assertEqual(audit_payload["unit_count"], 8)
+        self.assertEqual(warning_payload["code"], "deterministic_hint_policy.confidence_invalid")
+        self.assertEqual(audit_payload["event"], "unresolved_action_unknown")
+
+    def test_policy_takes_precedence_over_legacy_bool_conflict(self):
+        policy = {
+            "enabled": False,
+            "policy_source": "policy",
+            "warnings": [],
+            "audit_events": [],
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units.logger.warning") as mock_warning:
+            resolved = _resolve_standalone_deterministic_policy(
+                deterministic_hint_policy=policy,
+                hybrid_deterministic_first=True,
+                unit_name="病案首页",
+            )
+
+        self.assertFalse(resolved["enabled"])
+        self.assertIn(
+            "deterministic_hint_policy.legacy_bool_conflict",
+            {item.get("code") for item in resolved["warnings"]},
+        )
+        mock_warning.assert_called_once()
 
     def test_hybrid_mode_only_sends_unresolved_checkpoints_to_llm(self):
         unit = {

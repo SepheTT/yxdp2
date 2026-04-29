@@ -18,7 +18,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 import httpx
 
@@ -29,6 +29,7 @@ from app.llm.output_sanitizer import sanitize_llm_text, strip_internal_tool_mark
 from app.qc_regression.llm_replay import ReplayLLMAdapter
 from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
 from app.services.general_run_event_service import append_general_run_event, list_general_run_events
+from app.services.skill_predicates import is_skill_active_published, is_skill_drift
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
     build_general_run_trace_payload,
@@ -41,6 +42,31 @@ logger = logging.getLogger(__name__)
 def _ensure_skill_runs_create_accept() -> None:
     if not get_settings().skill_runs_create_accept:
         raise ValueError("SERVICE_UNAVAILABLE")
+
+
+def _derive_lifecycle_enforcement(run_purpose: str | None) -> LifecycleEnforcement:
+    purpose = str(run_purpose or "").strip()
+    if purpose in _ALLOW_NON_ACTIVE_PURPOSES:
+        return "allow_non_active"
+    if purpose and purpose not in {
+        "production_review",
+        "scheduled_task",
+        "pinned_skill_chat",
+        "chat_tool",
+    }:
+        logger.warning("Unknown run_purpose %r; defaulting lifecycle enforcement to active_published", purpose)
+    return "active_published"
+
+
+def _assert_skill_active_published(skill: dict | None) -> None:
+    if not skill:
+        raise ValueError("skill not found")
+    if (skill.get("status") or "") == "archived":
+        raise ValueError("skill_archived_must_restore_first")
+    if is_skill_drift(skill):
+        raise ValueError("skill_drift_repair_required")
+    if not is_skill_active_published(skill):
+        raise ValueError("skill_not_active_published")
 
 
 def _clean_ocr_html(text: str) -> str:
@@ -74,6 +100,8 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="general-task")
 
 _DEFAULT_EXECUTION_PROTOCOL = "code_block_v1"
 _SUPPORTED_EXECUTION_PROTOCOLS = frozenset({"code_block_v1", "tool_runtime_v1"})
+LifecycleEnforcement = Literal["active_published", "allow_non_active"]
+_ALLOW_NON_ACTIVE_PURPOSES = frozenset({"eval", "studio_eval", "studio_sandbox"})
 
 
 # ─── Constants for list output sanitization ─────────────────────────
@@ -206,6 +234,56 @@ def _sanitize_text(text: str, max_len: int) -> str:
     return cleaned
 
 
+def build_skill_version_snapshot(version: dict[str, Any]) -> dict[str, Any]:
+    """Snapshot the skill_version row at run-creation time.
+
+    Frozen so detail views and reruns can render even if the underlying
+    skill_version has been edited or unpublished. Stored in
+    general_runs.skill_version_snapshot_json. Distinct from the smaller
+    skill_snapshot_json which only captures identity for trace formatting.
+
+    Only fields that are safe to surface to any reader of the run detail are
+    captured; skill-internal config (agent_policy_json, tool_runtime_json,
+    compiled_dsl_json, etc. — see skill_access_policy.HIDDEN_SKILL_FIELDS) is
+    deliberately excluded. Owners who need those can resolve the live row via
+    skill_version_id.
+    """
+    snapshot = {
+        "skill_id": version.get("skill_id"),
+        "skill_version_id": version.get("skill_version_id"),
+        "version_label": version.get("version_label"),
+        "runtime_mode": version.get("runtime_mode"),
+        "runtime_adapter": version.get("runtime_adapter"),
+        "execution_protocol": version.get("execution_protocol"),
+        "clinical_intent": version.get("clinical_intent"),
+        "published_at": version.get("published_at"),
+    }
+    return {key: value for key, value in snapshot.items() if value is not None}
+
+
+def build_inputs_snapshot(
+    *,
+    input_text: str | None = None,
+    input_files: Any = None,
+    options: Any = None,
+    extras: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Snapshot the canonical input payload at run-creation time.
+
+    Stored in general_runs.inputs_json so detail views can render the exact
+    inputs that were captured, even after input_text truncation or option
+    sanitization at INSERT time.
+    """
+    snapshot: dict[str, Any] = {
+        "input_text": input_text or "",
+        "input_files": list(input_files) if isinstance(input_files, (list, tuple)) else [],
+        "options": dict(options) if isinstance(options, dict) else {},
+    }
+    if extras:
+        snapshot.update(extras)
+    return snapshot
+
+
 def _resolve_skill_owner_id(skill: dict[str, Any]) -> str:
     return str(skill.get("owner_user_id") or skill.get("updated_by") or "system")
 
@@ -332,6 +410,7 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
+          AND NULLIF(BTRIM(s.archived_at), '') IS NULL
           AND (
                 COALESCE(s.owner_user_id, s.updated_by, '') = %s
                 OR s.visibility_scope = 'system'
@@ -415,9 +494,8 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     if not skill:
         raise ValueError(f"skill not found: {skill_id}")
 
-    # Gate 3: published
-    if skill.get("status") != "published":
-        raise ValueError("skill is not published")
+    # Gate 3: active published
+    _assert_skill_active_published(skill)
 
     # Gate 4: installed unless owner/admin/system-visible
     install = fetch_one(
@@ -546,16 +624,26 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         if _u:
             _dept_id = _u.get("department") or None
 
+    skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
+    inputs_snapshot_json = dumps_json(
+        build_inputs_snapshot(
+            input_text=payload.get("input_text", ""),
+            input_files=payload.get("input_files", []),
+            options=task_options,
+        )
+    )
+
     execute(
         conn,
         """INSERT INTO general_runs
            (run_id, skill_id, skill_version_id, user_id, engine_profile,
             input_text, input_files_json, options_json,
-            skill_snapshot_json, status, runtime_mode, execution_protocol,
+            skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+            status, runtime_mode, execution_protocol,
             bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, department_id, visibility_scope, created_at)
+            file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -565,6 +653,8 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             dumps_json(payload.get("input_files", [])),
             dumps_json(task_options),
             dumps_json(skill_snapshot),
+            skill_version_snapshot_json,
+            inputs_snapshot_json,
             runtime_mode,
             execution_protocol,
             bound_files_snapshot,
@@ -572,6 +662,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             file_role_context_snapshot,
             _dept_id,
             "user",
+            "production_review",
             now,
         ),
     )
@@ -720,6 +811,8 @@ def run_skill_sync(
     skill_id: str,
     version: dict,
     input_text: str,
+    lifecycle_enforcement: LifecycleEnforcement,
+    run_purpose: str,
     user_id: str = "system",
     is_admin: bool = False,
     safe_mode: bool = False,
@@ -739,6 +832,12 @@ def run_skill_sync(
     Returns dict with output, runtime_mode, artifacts, warnings.
     """
     _ensure_skill_runs_create_accept()
+    effective_run_purpose = str(run_purpose or "").strip()
+    if not effective_run_purpose:
+        raise ValueError("run_purpose_required")
+    if lifecycle_enforcement == "active_published":
+        skill_row = fetch_one(conn, "SELECT status, archived_at FROM skills WHERE skill_id = %s", (skill_id,))
+        _assert_skill_active_published(skill_row)
     version = _enrich_version_with_skill_metadata(conn, version, skill_id=skill_id)
     runtime_mode = version.get("runtime_mode") or "default"
     execution_protocol = _resolve_execution_protocol(version)
@@ -838,6 +937,15 @@ def run_skill_sync(
     prev_artifact_dir = (options_override or {}).pop("_prev_artifact_dir", None)
     options_json = dumps_json(options_override) if options_override else None
 
+    skill_version_snapshot_json = dumps_json(build_skill_version_snapshot(version))
+    inputs_snapshot_json = dumps_json(
+        build_inputs_snapshot(
+            input_text=input_text,
+            input_files=runtime_file_ids,
+            options=options_override,
+        )
+    )
+
     # Phase 2: snapshot user department for access control
     _run_dept_id = None
     if user_id and user_id != "system":
@@ -859,7 +967,17 @@ def run_skill_sync(
                    input_files_json = %s,
                    options_json = %s,
                    skill_snapshot_json = %s,
+                   skill_version_snapshot_json = %s,
+                   inputs_json = %s,
                    output = NULL,
+                   output_object_json = NULL,
+                   output_file_id = NULL,
+                   output_file_name = NULL,
+                   output_file_size_bytes = NULL,
+                   output_file_sha256 = NULL,
+                   output_file_storage_key = NULL,
+                   output_file_content_type = NULL,
+                   output_file_storage_backend = NULL,
                    status = 'running',
                    error_text = NULL,
                    runtime_mode = %s,
@@ -889,6 +1007,8 @@ def run_skill_sync(
                 input_files_json,
                 options_json,
                 dumps_json(skill_snapshot),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
                 runtime_mode,
                 execution_protocol,
                 bound_files_snapshot,
@@ -911,12 +1031,13 @@ def run_skill_sync(
             """INSERT INTO general_runs
                (run_id, skill_id, skill_version_id, user_id, engine_profile,
                 input_text, input_files_json, options_json,
-                skill_snapshot_json, status, runtime_mode, execution_protocol,
+                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                scheduled_task_id, department_id, visibility_scope, parent_run_id, started_at, created_at)
+                scheduled_task_id, department_id, visibility_scope, parent_run_id, run_purpose, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, 'running', %s,
+                       %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -926,6 +1047,8 @@ def run_skill_sync(
                 input_files_json,
                 options_json,
                 dumps_json(skill_snapshot),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
                 runtime_mode,
                 execution_protocol,
                 bound_files_snapshot,
@@ -934,6 +1057,7 @@ def run_skill_sync(
                 _run_dept_id,
                 "user",
                 parent_run_id,
+                effective_run_purpose,
                 now,
                 now,
             ),
@@ -944,12 +1068,13 @@ def run_skill_sync(
             """INSERT INTO general_runs
                (run_id, skill_id, skill_version_id, user_id, engine_profile,
                 input_text, input_files_json, options_json,
-                skill_snapshot_json, status, runtime_mode, execution_protocol,
+                skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+                status, runtime_mode, execution_protocol,
                 bound_files_snapshot_json, caller_is_admin,
-                department_id, visibility_scope, parent_run_id, started_at, created_at)
+                department_id, visibility_scope, parent_run_id, run_purpose, started_at, created_at)
                VALUES (%s, %s, %s, %s, 'general_flexible',
-                       %s, %s, %s, %s, 'running', %s,
-                       %s, %s, %s, %s, %s, %s, %s, %s)""",
+                       %s, %s, %s, %s, %s, %s, 'running', %s,
+                       %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
             (
                 run_id,
                 skill_id,
@@ -959,6 +1084,8 @@ def run_skill_sync(
                 input_files_json,
                 options_json,
                 dumps_json(skill_snapshot),
+                skill_version_snapshot_json,
+                inputs_snapshot_json,
                 runtime_mode,
                 execution_protocol,
                 bound_files_snapshot,
@@ -966,6 +1093,7 @@ def run_skill_sync(
                 _run_dept_id,
                 "user",
                 parent_run_id,
+                effective_run_purpose,
                 now,
                 now,
             ),
@@ -1013,6 +1141,8 @@ def run_skill_sync(
                 runtime_file_ids=runtime_file_ids,
                 model_override=model_override,
                 temperature_override=temperature_override,
+                lifecycle_enforcement=lifecycle_enforcement,
+                run_purpose=effective_run_purpose,
                 progress_callback=_progress_callback,
             )
         elif runtime_mode == "deep_agent":
@@ -1258,7 +1388,7 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
                gr.output_file_storage_key,
                gr.output_file_content_type,
                gr.output_file_storage_backend
-        FROM skill_runs_view srv
+        FROM production_skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.run_id = %s
           AND srv.runner_scope = 'general'
@@ -1284,6 +1414,22 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
 
     trace, workflow_trace, trace_version = parse_general_run_trace_view(row)
 
+    skill_version_snapshot = loads_json(row.get("skill_version_snapshot_json"), None)
+    inputs_snapshot = loads_json(row.get("inputs_json"), None)
+    output_object = loads_json(row.get("output_object_json"), None)
+
+    output_file: dict[str, Any] | None = None
+    if row.get("output_file_id"):
+        output_file = {
+            "file_id": row.get("output_file_id"),
+            "name": row.get("output_file_name"),
+            "size_bytes": row.get("output_file_size_bytes"),
+            "sha256": row.get("output_file_sha256"),
+            "storage_key": row.get("output_file_storage_key"),
+            "content_type": row.get("output_file_content_type"),
+            "storage_backend": row.get("output_file_storage_backend"),
+        }
+
     return {
         "run_id": row["run_id"],
         "skill_id": row["skill_id"],
@@ -1293,6 +1439,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "runtime_mode": row.get("runtime_mode", "default"),
         "execution_protocol": _normalize_execution_protocol(row.get("execution_protocol")),
         "output": row.get("output"),
+        "output_object": output_object,
+        "output_file": output_file,
         "error": row.get("error_text"),
         "error_stage": row.get("error_stage"),
         "artifacts": _sanitize_artifacts(artifacts),
@@ -1300,6 +1448,8 @@ def get_general_task(conn: Any, run_id: str) -> Optional[dict]:
         "trace": trace,
         "workflow_trace": workflow_trace,
         "trace_version": trace_version,
+        "skill_version_snapshot": skill_version_snapshot,
+        "inputs": inputs_snapshot,
         "started_at": row.get("started_at"),
         "ended_at": row.get("ended_at"),
         "duration_ms": row.get("duration_ms"),
@@ -1464,6 +1614,8 @@ def _execute_workflow(
     runtime_file_ids: list[str] | None = None,
     model_override: str | None = None,
     temperature_override: float | None = None,
+    lifecycle_enforcement: LifecycleEnforcement,
+    run_purpose: str,
     progress_callback: Any | None = None,
 ) -> dict[str, Any]:
     from app.services.workflow_service import assert_child_skill_access, normalize_workflow_definition
@@ -1642,6 +1794,8 @@ def _execute_workflow(
                 model_override=model_override,
                 temperature_override=temperature_override,
                 parent_run_id=parent_run_id,
+                lifecycle_enforcement=lifecycle_enforcement,
+                run_purpose=run_purpose,
                 options_override={
                     "_source": "workflow",
                     "workflow_parent_run_id": parent_run_id,
@@ -1751,6 +1905,7 @@ def _resolve_general_skill(
             ON l.skill_id = s.skill_id AND l.listing_id = si.listing_id
         WHERE s.execution_profile = 'general_flexible'
           AND s.status = 'published'
+          AND NULLIF(BTRIM(s.archived_at), '') IS NULL
           AND (
                 %s
                 OR COALESCE(s.owner_user_id, s.updated_by, '') = %s
@@ -3168,16 +3323,49 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             task_skill_id = version.get("skill_id") or payload.get("skill_id", "")
             version = _enrich_version_with_skill_metadata(conn, version, skill_id=task_skill_id)
 
-            # Load caller identity + frozen file-role context
+            # Load caller identity, lifecycle state, run purpose, and frozen file-role context.
             run_row = fetch_one(
                 conn,
-                "SELECT bound_files_snapshot_json, input_files_json, user_id, "
-                "caller_is_admin, file_role_context_snapshot "
-                "FROM general_runs WHERE run_id = %s",
+                """SELECT gr.bound_files_snapshot_json, gr.input_files_json, gr.user_id,
+                          gr.caller_is_admin, gr.file_role_context_snapshot,
+                          gr.run_purpose, s.status AS skill_status, s.archived_at AS skill_archived_at
+                   FROM general_runs gr
+                   LEFT JOIN skills s ON s.skill_id = gr.skill_id
+                   WHERE gr.run_id = %s""",
                 (run_id,),
             )
             task_user = run_row.get("user_id", "system") if run_row else "system"
             task_is_admin = bool(run_row.get("caller_is_admin")) if run_row else False
+            run_purpose = str((run_row or {}).get("run_purpose") or "production_review")
+            lifecycle_enforcement = _derive_lifecycle_enforcement(run_purpose)
+            if lifecycle_enforcement == "active_published":
+                try:
+                    _assert_skill_active_published({
+                        "status": (run_row or {}).get("skill_status"),
+                        "archived_at": (run_row or {}).get("skill_archived_at"),
+                    })
+                except ValueError as exc:
+                    code = str(exc)
+                    ended_at = utc_now_iso()
+                    execute(
+                        conn,
+                        """UPDATE general_runs
+                           SET status = 'failed', ended_at = %s, error_text = %s,
+                               error_stage = 'lifecycle'
+                           WHERE run_id = %s""",
+                        (ended_at, code, run_id),
+                    )
+                    conn.commit()
+                    append_general_run_event(
+                        conn,
+                        run_id,
+                        event_type="failed",
+                        status="failed",
+                        label="技能不可运行",
+                        detail=code,
+                    )
+                    conn.commit()
+                    return
 
             # Use frozen snapshot (queued at create time); fallback for legacy rows
             file_role_context = ""
@@ -3256,6 +3444,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                     parent_run_id=run_id,
                     safe_mode=bool(payload.get("safe_mode", False)),
                     runtime_file_ids=resolved_runtime_file_ids,
+                    lifecycle_enforcement=lifecycle_enforcement,
+                    run_purpose=run_purpose,
                     progress_callback=_progress_callback,
                 )
             elif runtime_mode == "deep_agent":

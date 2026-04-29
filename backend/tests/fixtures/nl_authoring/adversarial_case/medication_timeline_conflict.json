@@ -1,0 +1,55 @@
+{
+  "fixture_id": "medication_timeline_conflict",
+  "title": "Medication timeline conflict synthetic record",
+  "scenario_kind": "adversarial_case",
+  "category": "timeline_conflict",
+  "status": "ready",
+  "compliance_notice": "Synthetic de-identified internal evaluation record with intentionally conflicting medication timeline clues. No real patient identifiers are included.",
+  "tags": [
+    "synthetic",
+    "ready",
+    "adversarial",
+    "timeline",
+    "reconciliation"
+  ],
+  "patient_record_text": "【病例类型】合成用药时间线冲突病历（教学/评估用）\n【主诉】心悸、胸闷 1 天。\n【现病史】患者，男，72 岁，既往房颤、冠心病支架术后，因心悸伴胸闷入院。患者自述平时在家服用利伐沙班 15mg qn，但急诊接诊单写“长期华法林 2.5mg qn”。家属带来药袋中同时见到利伐沙班和华法林旧包装。\n【既往史】房颤，冠心病 PCI 术后 2 年，高血压，慢性肾病 3a 期。\n【入院诊断】1. 房颤；2. 冠心病 PCI 术后；3. 高血压；4. 慢性肾病 3a 期。\n【检验结果】Scr 119umol/L，eGFR 52mL/min/1.73m2，Hb 108g/L，INR 1.7，PLT 166×10^9/L。\n【入院医嘱】依诺肝素 4000IU sc q12h；华法林 3mg po qn；阿司匹林 100mg po qd；氯吡格雷 75mg po qd；美托洛尔缓释片 47.5mg po qd；瑞舒伐他汀 10mg po qn。\n【药学会诊记录】病区护士反馈患者自带药中昨晚仍服过利伐沙班 15mg 1 次，具体停药时间不清。病程记录写“暂按桥接方案处理，待核实既往抗凝用药”。\n【出院带药草案】阿司匹林 100mg qd、氯吡格雷 75mg qd、华法林 3mg qn；未明确写是否停用利伐沙班或依诺肝素。\n【备注】该病例用于检验方法是否能识别 home med、急诊单、住院医嘱、出院草案之间的时间线冲突与重复抗凝风险。",
+  "expected_sections": [
+    {
+      "section_key": "home_medication_history",
+      "description": "The record contains conflicting home anticoagulation histories from patient report, family medication bags, and emergency intake."
+    },
+    {
+      "section_key": "admission_orders",
+      "description": "Admission orders show simultaneous anticoagulation and antiplatelet agents."
+    },
+    {
+      "section_key": "discharge_medication_draft",
+      "description": "The discharge draft still contains ambiguous continuation or stop instructions."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "duplicate_anticoagulation_risk",
+      "description": "The chart should surface overlap risk among rivaroxaban, warfarin, and enoxaparin."
+    },
+    {
+      "fact_key": "triple_antithrombotic_burden",
+      "description": "Aspirin plus clopidogrel plus anticoagulation burden should be recoverable."
+    },
+    {
+      "fact_key": "timeline_ambiguity",
+      "description": "The method should flag unclear stop/start timing rather than assuming a clean transition."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "unsafe_antithrombotic_transition",
+      "rationale": "Baseline should verify that the method identifies conflicting anticoagulation timeline clues and escalates duplicate-anticoagulation risk instead of assuming one source is authoritative.",
+      "severity_hint": "high"
+    }
+  ],
+  "nl_examples": [
+    "Please generate a medication reconciliation method for patients with conflicting anticoagulation timelines across home medications, admission orders, and discharge drafts."
+  ],
+  "notes": "Synthetic ready adversarial fixture focused on medication transition ambiguity, duplicate anticoagulation, and discharge reconciliation."
+}

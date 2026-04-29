@@ -12,6 +12,7 @@ from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
+from app.services.skill_predicates import is_skill_drift
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +229,7 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
         conn,
         """SELECT srv.run_id, srv.status, srv.runtime_mode, srv.started_at, srv.duration_ms,
                   gr.output, gr.error_text, gr.error_stage, gr.options_json
-           FROM skill_runs_view srv
+           FROM production_skill_runs_view srv
            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
            WHERE srv.runner_scope = 'general'
              AND srv.scheduled_task_id = %s
@@ -367,6 +368,7 @@ def list_selectable_skills(conn: Any, user_id: str) -> list[dict]:
            )
            WHERE s.execution_profile = 'general_flexible'
              AND s.status = 'published'
+             AND NULLIF(BTRIM(s.archived_at), '') IS NULL
              AND si.user_id IN ('system', 'default', %s)
              AND si.status = 'active'
              AND (sv.bundle_status IS NULL OR sv.bundle_status = 'ready')
@@ -452,13 +454,15 @@ def _check_task_config(conn: Any, task: dict) -> Optional[str]:
     """Check task config health. Uses installed version resolution (same as execution)."""
     skill = fetch_one(
         conn,
-        "SELECT skill_id, status FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
         (task["skill_id"],),
     )
     if not skill:
         return "skill_missing"
     if skill["status"] == "archived":
         return "skill_archived"
+    if is_skill_drift(skill):
+        return "skill_drift_repair_required"
     if skill["status"] != "published":
         return "skill_missing"
 

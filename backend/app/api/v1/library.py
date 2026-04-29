@@ -70,6 +70,7 @@ from app.services.library_file_service import (
     list_library_files,
     patch_library_file,
     reprocess_file,
+    refresh_storage_status_for_rows,
     _serialize_library_file_row,
     soft_delete_file,
 )
@@ -513,10 +514,15 @@ def _resolve_library_file_response(
     try:
         file_path = require_local_path(row)
     except (FileNotFoundError, StorageKeyError, ValueError) as exc:
+        refresh_storage_status_for_rows(conn, [row])
+        conn.commit()
         logger.warning("Failed to resolve library file for download/preview", exc_info=exc)
         raise HTTPException(status_code=404, detail="FILE_MISSING")
     if not file_path.exists():
+        refresh_storage_status_for_rows(conn, [row])
+        conn.commit()
         raise HTTPException(status_code=404, detail="FILE_MISSING")
+    refresh_storage_status_for_rows(conn, [row])
 
     original_name = _display_name_for_file(row)
     content_type = _guess_library_content_type(original_name)
@@ -676,6 +682,36 @@ def archive_duplicates(
     return ok(result)
 
 
+def _raise_artifact_http_error(msg: str) -> None:
+    if msg == "INVALID_ARTIFACT_PATH":
+        raise HTTPException(status_code=400, detail="invalid_artifact_path")
+    if msg == "ARTIFACT_ACCESS_DENIED":
+        raise HTTPException(status_code=403, detail="artifact_access_denied")
+    if msg == "ARTIFACT_RUN_NOT_FOUND":
+        raise HTTPException(status_code=404, detail="artifact_run_not_found")
+    if msg == "ARTIFACT_NOT_FOUND":
+        raise HTTPException(status_code=404, detail="artifact_not_found")
+    raise HTTPException(status_code=400, detail=msg)
+
+
+@router.get("/files/saved-artifacts")
+def get_saved_artifacts(
+    run_id: str = Query(...),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    try:
+        result = list_saved_artifacts(
+            conn,
+            run_id=run_id,
+            user_id=current_user.user_id,
+            role=current_user.role,
+        )
+    except ValueError as e:
+        _raise_artifact_http_error(str(e))
+    return ok(result)
+
+
 @router.get("/files/{file_id}")
 def get_file(
     file_id: str,
@@ -687,7 +723,8 @@ def get_file(
         row = get_file_or_raise(conn, file_id=file_id, user_id=user_id, is_admin=is_admin)
     except ValueError:
         raise HTTPException(status_code=404, detail="FILE_NOT_FOUND")
-    return ok(_serialize_library_file_row(row))
+    row = refresh_storage_status_for_rows(conn, [row])[0]
+    return ok(_serialize_library_file_row(row, include_probe=False))
 
 
 @router.get("/files/{file_id}/download")
@@ -761,18 +798,6 @@ class SaveArtifactBody(BaseModel):
     artifact_name: Optional[str] = None
 
 
-def _raise_artifact_http_error(msg: str) -> None:
-    if msg == "INVALID_ARTIFACT_PATH":
-        raise HTTPException(status_code=400, detail="invalid_artifact_path")
-    if msg == "ARTIFACT_ACCESS_DENIED":
-        raise HTTPException(status_code=403, detail="artifact_access_denied")
-    if msg == "ARTIFACT_RUN_NOT_FOUND":
-        raise HTTPException(status_code=404, detail="artifact_run_not_found")
-    if msg == "ARTIFACT_NOT_FOUND":
-        raise HTTPException(status_code=404, detail="artifact_not_found")
-    raise HTTPException(status_code=400, detail=msg)
-
-
 @router.post("/files/save-artifact")
 def save_artifact(
     body: SaveArtifactBody,
@@ -785,24 +810,6 @@ def save_artifact(
             run_id=body.run_id,
             artifact_path=body.artifact_path,
             artifact_name=body.artifact_name,
-            user_id=current_user.user_id,
-            role=current_user.role,
-        )
-    except ValueError as e:
-        _raise_artifact_http_error(str(e))
-    return ok(result)
-
-
-@router.get("/files/saved-artifacts")
-def get_saved_artifacts(
-    run_id: str = Query(...),
-    conn=Depends(get_db),
-    current_user: CurrentUser = Depends(get_current_user),
-):
-    try:
-        result = list_saved_artifacts(
-            conn,
-            run_id=run_id,
             user_id=current_user.user_id,
             role=current_user.role,
         )

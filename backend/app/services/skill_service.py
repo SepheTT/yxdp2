@@ -26,10 +26,20 @@ from app.services.skill_config_service import (
 )
 from app.services.data_table_service import delete_skill_data_tables
 from app.services.skill_package_service import create_skill_package, update_skill_package_materialization
+from app.services.skill_predicates import is_skill_drift
 from app.skills_runtime.compiler import compile_skill
 from app.skills_runtime.validator import validate_compiled_skill
 
 logger = logging.getLogger(__name__)
+
+
+def _assert_can_transition_to_published(skill: dict | None) -> None:
+    if not skill:
+        raise ValueError("skill not found")
+    if (skill.get("status") or "") == "archived":
+        raise ValueError("skill_archived_must_restore_first")
+    if is_skill_drift(skill):
+        raise ValueError("skill_drift_repair_required")
 
 
 REVIEW_TYPE_KEYWORDS: list[tuple[str, list[str]]] = [
@@ -804,6 +814,8 @@ def list_skills(
     is_department_head: bool = False,
     department: str | None = None,
     include_run_summary: bool = False,
+    active_published: bool = False,
+    lifecycle_state: Optional[str] = None,
 ) -> list[dict]:
     from app.services.visibility_policy import visibility_where
     vis_sql, vis_params = visibility_where(
@@ -813,15 +825,24 @@ def list_skills(
     query = f"SELECT * FROM skills WHERE ({vis_sql})"
     params: list = list(vis_params)
 
+    lifecycle_state = str(lifecycle_state or "").strip() or None
+    if lifecycle_state and lifecycle_state != "drift":
+        raise ValueError("unsupported_lifecycle_state")
+
     if category:
         query += " AND skill_category = %s"
         params.append(category)
-    if status:
-        query += " AND status = %s"
-        params.append(status)
-    elif role != "admin":
-        # Non-admin users don't see archived skills by default
-        query += " AND status != 'archived'"
+    if lifecycle_state == "drift":
+        query += " AND status != 'archived' AND NULLIF(BTRIM(archived_at), '') IS NOT NULL"
+    else:
+        if status:
+            query += " AND status = %s"
+            params.append(status)
+        elif role != "admin":
+            # Non-admin users don't see archived or drift skills by default.
+            query += " AND status != 'archived'"
+        if role != "admin":
+            query += " AND NULLIF(BTRIM(archived_at), '') IS NULL"
     if keyword:
         # ILIKE: case-insensitive substring. Chinese is case-neutral so LIKE/ILIKE
         # are equivalent for 中文, but English names/codes/tags benefit.
@@ -839,7 +860,9 @@ def list_skills(
         kw_pat = f"%{keyword}%"
         params.extend([kw_pat, kw_pat, kw_pat, kw_pat, kw_pat, kw_pat])
     if analysis_only:
-        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published'"
+        query += " AND execution_profile = 'medical_strict' AND applicable_review_type != 'general_task' AND status = 'published' AND NULLIF(BTRIM(archived_at), '') IS NULL"
+    if active_published:
+        query += " AND status = 'published' AND NULLIF(BTRIM(archived_at), '') IS NULL"
 
     query += " ORDER BY updated_at DESC"
     rows = fetch_all(conn, query, tuple(params))
@@ -1031,7 +1054,13 @@ def get_skill_detail(conn, skill_id: str) -> Optional[dict]:
     return skill
 
 
-def list_skill_versions(conn, skill_id: str) -> list[dict]:
+def list_skill_versions(
+    conn,
+    skill_id: str,
+    *,
+    viewer_user_id: Optional[str] = None,
+    is_admin: bool = False,
+) -> list[dict]:
     if not fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,)):
         raise ValueError("skill not found")
 
@@ -1056,7 +1085,24 @@ def list_skill_versions(conn, skill_id: str) -> list[dict]:
         """,
         (skill_id,),
     )
-    return [_hydrate_version(row) for row in rows]
+    items = [_hydrate_version(row) for row in rows]
+    if is_admin or not viewer_user_id:
+        return items
+
+    skill = fetch_one(
+        conn,
+        "SELECT owner_user_id, updated_by FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    ) or {}
+    owner = skill.get("owner_user_id") or skill.get("updated_by")
+    if owner == viewer_user_id:
+        return items
+
+    return [
+        item
+        for item in items
+        if bool(item.get("is_published")) or str(item.get("authoring_source") or "manual") == "manual"
+    ]
 
 
 def create_skill(conn, payload: dict) -> str:
@@ -1252,6 +1298,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     reasoning_schema = normalize_reasoning_schema_execution_mode(
         reasoning_schema,
         authoring_bundle=resolved_authoring_bundle,
+        validate_deterministic_policy=True,
     )
     authoring_bundle = payload.get("authoring_bundle")
     if authoring_bundle is None:
@@ -2170,14 +2217,29 @@ def revalidate_version(conn, skill_id: str, version_id: str) -> dict:
     return {"runtime_status": status, "runtime_error_text": error_text}
 
 
-def publish_version(conn, skill_id: str, version_id: str, release_note: Optional[str]) -> list[str]:
+def publish_version(
+    conn,
+    skill_id: str,
+    version_id: str,
+    release_note: Optional[str],
+    *,
+    user_id: Optional[str] = None,
+    is_admin: bool = False,
+    approval_token_id: Optional[str] = None,
+) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
+    from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish
+    from app.services.skill_normalizer.publish_readiness import resolve_publish_readiness
+    from app.services.skill_normalizer.restriction import consume_approval_token
 
     version = fetch_one(
         conn,
         """
         SELECT validation_result, clinical_intent, rule_templates_json, input_schema_json,
-               runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json
+               runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json,
+               authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
+               method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
+               runtime_adapter, section_schema_json, facts_contract_json
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
@@ -2199,10 +2261,21 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
     # General flexible skills skip sandbox requirement
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, execution_profile, visibility_scope, owner_user_id, updated_by FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at, execution_profile, visibility_scope, owner_user_id, updated_by, publish_restricted, applicable_review_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
+    _assert_can_transition_to_published(skill_row)
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
+
+    validate_nl_authored_publish(
+        conn,
+        skill_id,
+        version_id,
+        user_id=user_id or "system",
+        is_admin=is_admin,
+        prefetched_version=version,
+        prefetched_skill=skill_row,
+    )
 
     runtime_mode = (version.get("runtime_mode") or "default")
     if runtime_mode == "workflow":
@@ -2242,19 +2315,16 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
             (dumps_json(frozen), version_id),
         )
 
-    if not is_general:
-        sandbox = fetch_one(
-            conn,
-            """
-            SELECT passed FROM sandbox_runs
-            WHERE skill_version_id = %s
-            ORDER BY created_at DESC
-            LIMIT 1
-            """,
-            (version_id,),
-        )
-
-        if not sandbox:
+    readiness = resolve_publish_readiness(
+        conn,
+        skill_id,
+        version_id,
+        prefetched_skill=skill_row,
+        prefetched_version=version,
+    )
+    if readiness.kind == "sandbox_required" and not readiness.approved:
+        sandbox = None if readiness.source_run_id is None else {"sandbox_run_id": readiness.source_run_id}
+        if sandbox is None:
             input_schema = loads_json(version.get("input_schema_json"), {})
             source = str(input_schema.get("source") or "").strip().lower()
             if source == "markdown_import":
@@ -2280,20 +2350,31 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
                     validation_messages=[],
                     rule_templates=rule_templates if isinstance(rule_templates, list) else [],
                 )
-                sandbox = fetch_one(
+                readiness = resolve_publish_readiness(
                     conn,
-                    """
-                    SELECT passed FROM sandbox_runs
-                    WHERE skill_version_id = %s
-                    ORDER BY created_at DESC
-                    LIMIT 1
-                    """,
-                    (version_id,),
+                    skill_id,
+                    version_id,
+                    prefetched_skill=skill_row,
+                    prefetched_version=version,
                 )
-
-        if not sandbox or int(sandbox["passed"]) != 1:
+        if not readiness.approved:
             raise ValueError("latest sandbox run must pass before publish")
+    elif readiness.kind == "dryrun_required" and not readiness.approved:
+        raise ValueError("dryrun_not_approved")
 
+    if (
+        not is_general
+        and (skill_row or {}).get("publish_restricted")
+        and not consume_approval_token(
+            conn,
+            skill_id=skill_id,
+            token_id=approval_token_id,
+            consumed_by=user_id,
+        )
+    ):
+        raise ValueError("publish_restricted_requires_approval_token")
+
+    conn.execute("SELECT skill_id FROM skills WHERE skill_id = %s FOR UPDATE", (skill_id,)).fetchone()
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     refreshed_launch_contract = infer_launch_contract(skill=skill_row or {}, version=version)
     execute(
@@ -2342,6 +2423,12 @@ def publish_version(conn, skill_id: str, version_id: str, release_note: Optional
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:
+    skill_row = fetch_one(
+        conn,
+        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    _assert_can_transition_to_published(skill_row)
     row = fetch_one(
         conn,
         "SELECT skill_version_id FROM skill_versions WHERE skill_id = %s AND version_label = %s",
@@ -2534,6 +2621,13 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
                 f"bundle version must have bundle_status='ready', "
                 f"got '{version.get('bundle_status')}'"
             )
+
+    skill_row = fetch_one(
+        conn,
+        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        (skill_id,),
+    )
+    _assert_can_transition_to_published(skill_row)
 
     now = utc_now_iso()
 

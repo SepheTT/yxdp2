@@ -131,9 +131,9 @@ export default function DuplicateFileManagerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[min(88vh,780px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[1100px]">
-        <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 text-left sm:pr-16">
-          <div className="flex items-start justify-between gap-4 pr-2">
+      <DialogContent className="!flex max-h-[min(88vh,780px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[1100px]">
+        <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-14 text-left sm:pr-16">
+          <div className="flex flex-col gap-3 pr-2 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <DialogTitle>重复文件管理</DialogTitle>
               <DialogDescription className="mt-1">
@@ -146,7 +146,7 @@ export default function DuplicateFileManagerDialog({
           </div>
         </DialogHeader>
 
-        <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/20 px-5 py-3">
+        <div className="flex shrink-0 flex-col gap-3 border-b border-border bg-muted/20 px-5 py-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <div className="text-sm font-medium text-foreground">
               当前检测到 {groups.length} 组重复文件，待清理 {totalDuplicateExtras} 份
@@ -155,7 +155,7 @@ export default function DuplicateFileManagerDialog({
               默认文件列表只显示活跃文件。归档后的重复项不会再占据主列表空间，但仍保留原始引用可追溯。
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             <Button
               type="button"
               variant="outline"
@@ -182,13 +182,13 @@ export default function DuplicateFileManagerDialog({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 overflow-hidden">
           {loading ? (
-            <div className="flex h-full items-center justify-center">
+            <div className="flex h-48 items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : groups.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="flex h-56 flex-col items-center justify-center gap-3 px-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 <Files className="h-5 w-5" />
               </div>
@@ -200,12 +200,12 @@ export default function DuplicateFileManagerDialog({
               </div>
             </div>
           ) : (
-            <ScrollArea className="h-full">
+            <ScrollArea className="max-h-[calc(88vh-9rem)] sm:max-h-[600px]">
               <div className="space-y-4 px-5 py-4">
                 {groups.map((group) => (
                   <section
                     key={group.file_sha256}
-                    className="rounded-xl border border-border bg-card/95 shadow-sm"
+                    className="rounded-lg border border-border bg-card/95 shadow-sm"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
                       <div className="min-w-0">

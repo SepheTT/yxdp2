@@ -632,6 +632,12 @@ function CaseSkillRunPanel({
                   <span>Catalog</span>
                   <span className="max-w-[180px] truncate text-right">{run.catalog_hash || "-"}</span>
                 </div>
+                <div className="flex justify-between gap-3">
+                  <span>执行路径</span>
+                  <span className="text-right">
+                    {run.execution_path === "v2_declarative" ? "V2 declarative" : "V1"}
+                  </span>
+                </div>
               </div>
 
               {run.error_text ? (

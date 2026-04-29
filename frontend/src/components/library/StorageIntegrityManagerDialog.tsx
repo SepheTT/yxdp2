@@ -208,9 +208,9 @@ export function StorageIntegrityManagerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="h-[min(84vh,760px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[980px]">
-        <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 text-left sm:pr-16">
-          <div className="flex items-start justify-between gap-4 pr-2">
+      <DialogContent className="!flex max-h-[min(84vh,760px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[980px]">
+        <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-14 text-left sm:pr-16">
+          <div className="flex flex-col gap-3 pr-2 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <DialogTitle>存储完整性</DialogTitle>
               <DialogDescription className="mt-1">
@@ -223,11 +223,11 @@ export function StorageIntegrityManagerDialog({
           </div>
         </DialogHeader>
 
-        <div className="flex items-center justify-between gap-3 border-b border-border bg-muted/20 px-5 py-3">
-          <div className="min-w-0 text-sm text-muted-foreground">
+        <div className="flex shrink-0 flex-col gap-3 border-b border-border bg-muted/20 px-5 py-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="max-w-2xl text-sm leading-5 text-muted-foreground">
             基线登记会以本次扫描结果为准，自动把当前 missing 数登记为允许残留值。
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void loadOverview()}>
               {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
               刷新
@@ -281,19 +281,19 @@ export function StorageIntegrityManagerDialog({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 overflow-hidden">
           {loading && !overview ? (
-            <div className="flex h-full items-center justify-center">
+            <div className="flex h-48 items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <ScrollArea className="h-full">
+            <ScrollArea className="max-h-[calc(84vh-9rem)] sm:max-h-[560px]">
               <div className="space-y-5 px-5 py-4">
                 <div className="grid gap-3 md:grid-cols-4">
                   {summaryCards.map((card) => {
                     const Icon = card.icon;
                     return (
-                      <div key={card.key} className="rounded-xl border border-border bg-card/95 p-4 shadow-sm">
+                      <div key={card.key} className="rounded-lg border border-border bg-card/95 p-4 shadow-sm">
                         <div className="flex items-center justify-between gap-3">
                           <div>
                             <div className="text-xs uppercase tracking-[0.12em] text-muted-foreground">
@@ -316,19 +316,19 @@ export function StorageIntegrityManagerDialog({
                 </div>
 
                 {latestStrictIncompatible > 0 ? (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
                     最近一次扫描仍有 <strong>{latestStrictIncompatible}</strong> 条 strict 不兼容记录。
                     切换到 strict 前，请先修复 storage_key，或使用上方“归档 strict 不兼容”清理历史残留。
                   </div>
                 ) : null}
 
                 {maintenanceInProgress ? (
-                  <div className="rounded-xl border border-sky-200 bg-sky-50/80 px-4 py-3 text-sm text-sky-900">
+                  <div className="rounded-lg border border-sky-200 bg-sky-50/80 px-4 py-3 text-sm text-sky-900">
                     当前有存储维护任务正在运行。扫描、归档和 cleanup 会互斥，请等待当前任务结束后再操作。
                   </div>
                 ) : null}
 
-                <section className="rounded-xl border border-border bg-card/95 shadow-sm">
+                <section className="rounded-lg border border-border bg-card/95 shadow-sm">
                   <div className="border-b border-border px-4 py-3">
                     <div className="text-sm font-semibold text-foreground">最近扫描</div>
                     <p className="mt-1 text-xs text-muted-foreground">

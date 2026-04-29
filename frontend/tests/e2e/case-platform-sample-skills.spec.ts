@@ -217,7 +217,7 @@ async function submitCaseRun(page: Page, fileName: string, content: string): Pro
 
 test.describe("case platform sample skills acceptance", () => {
   test.describe.configure({ mode: "serial" });
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
 
   test.beforeAll(async () => {
     api = await createApiContext();
@@ -259,10 +259,10 @@ test.describe("case platform sample skills acceptance", () => {
     await openUnifiedRunPage(page, sampleSkills.medication.skill_id);
 
     await expect(page.getByTestId("skill-scope-badge")).toHaveText("Case Runner");
-    await expect(page.getByText("patient_facts")).toBeVisible();
-    await expect(page.getByText("clinical_typing")).toBeVisible();
-    await expect(page.getByText("missing_critical_info")).toBeVisible();
-    await expect(page.getByText("reference_kb")).toBeVisible();
+    await expect(page.getByText("patient_facts", { exact: true })).toBeVisible();
+    await expect(page.getByText("clinical_typing", { exact: true })).toBeVisible();
+    await expect(page.getByText("missing_critical_info", { exact: true })).toBeVisible();
+    await expect(page.getByText("reference_kb", { exact: true })).toBeVisible();
 
     const runId = await submitCaseRun(
       page,
@@ -275,7 +275,7 @@ test.describe("case platform sample skills acceptance", () => {
         "辅助检查：Hb 98g/L，肌酐 88umol/L。",
       ].join("\n"),
     );
-    const detail = await waitForRunTerminal(api, runId, 150_000);
+    const detail = await waitForRunTerminal(api, runId, 210_000);
 
     expect(detail.runner_scope).toBe("case");
     expect(detail.status).toBe("success");
@@ -309,7 +309,7 @@ test.describe("case platform sample skills acceptance", () => {
         "当前医嘱：阿托伐他汀20mg qn。",
       ].join("\n"),
     );
-    const detail = await waitForRunTerminal(api, runId, 150_000);
+    const detail = await waitForRunTerminal(api, runId, 210_000);
 
     expect(detail.runner_scope).toBe("case");
     expect(detail.status).toBe("success");

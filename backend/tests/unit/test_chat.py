@@ -56,6 +56,39 @@ class TestDataStreamFormat(unittest.TestCase):
         self.assertIn("text/plain", headers["Content-Type"])
 
 
+class TestPinnedSessionResolve(unittest.TestCase):
+    def test_resolve_pinned_session_uses_public_run_status_mapping(self):
+        from contextlib import nullcontext
+
+        from fastapi import HTTPException
+
+        from app.api.v1.chat import api_resolve_pinned_session
+        from app.schemas.chat import ResolvePinnedSessionRequest
+
+        req = ResolvePinnedSessionRequest(skill_id="sk-blocked")
+        cases = [
+            ("runtime_not_ready", 400, "runtime_not_ready"),
+            ("install_required", 422, "install_required"),
+            ("not_published", 422, "SKILL_NOT_PUBLISHED_NO_SESSION"),
+            ("skill_not_active_published", 409, "skill_not_active_published"),
+        ]
+
+        for reason, expected_status, expected_detail in cases:
+            target = {
+                "skill": {"skill_id": "sk-blocked"},
+                "can_run": False,
+                "block_reason": reason,
+            }
+            with self.subTest(reason=reason), \
+                patch("app.api.v1.chat.get_conn", return_value=nullcontext(MagicMock())), \
+                patch("app.services.skill_run_service.resolve_public_run_target", return_value=target):
+                with self.assertRaises(HTTPException) as ctx:
+                    api_resolve_pinned_session(req, user_id="member-1")
+
+            self.assertEqual(ctx.exception.status_code, expected_status)
+            self.assertEqual(ctx.exception.detail, expected_detail)
+
+
 class TestChatMessageAdapter(unittest.TestCase):
     """Test CoreMessage → UiChatMessageResponse conversion."""
 
