@@ -164,6 +164,27 @@ validate_required_env() {
   [[ "${AUTH_DEBUG_MODE:-false}" == "false" ]] || die "AUTH_DEBUG_MODE 必须为 false"
   [[ "${LLM_MOCK_MODE:-false}" == "false" ]] || die "LLM_MOCK_MODE 必须为 false"
 
+  # SETTINGS_ENCRYPTION_KEY: 非 mock 模式下 backend preflight 强制要求。
+  # 必须 base64 编码且解码后恰好 32 字节，否则 backend 启动会 exit(78)。
+  if [[ "${LLM_MOCK_MODE:-false}" == "false" ]]; then
+    [[ -n "${SETTINGS_ENCRYPTION_KEY:-}" ]] || \
+      die "SETTINGS_ENCRYPTION_KEY 不能为空（非 mock 模式必填）。生成方式：openssl rand -base64 32"
+    python3 - "$SETTINGS_ENCRYPTION_KEY" <<'PY' || die "SETTINGS_ENCRYPTION_KEY 格式错误：必须 base64 编码且解码后正好 32 字节"
+import base64, sys
+try:
+    raw = base64.b64decode(sys.argv[1], validate=True)
+except Exception:
+    raise SystemExit(1)
+sys.exit(0 if len(raw) == 32 else 1)
+PY
+  fi
+
+  # MODEL_REGISTRY_ENABLED: 三态枚举校验，避免拼写错误导致 backend silent fallback
+  case "${MODEL_REGISTRY_ENABLED:-false}" in
+    false|shadow|true) ;;
+    *) die "MODEL_REGISTRY_ENABLED 取值非法（允许 false / shadow / true）：${MODEL_REGISTRY_ENABLED}" ;;
+  esac
+
   if env_true "${FEATURE_SKILL_STUDIO:-false}" || env_true "${FEATURE_MCP:-false}"; then
     [[ -n "${MCP_HMAC_SECRET:-}" ]] || die "启用 Skill Studio 或 MCP 时，MCP_HMAC_SECRET 不能为空"
   fi
