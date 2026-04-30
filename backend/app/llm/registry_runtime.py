@@ -1,0 +1,306 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import time
+import uuid
+from dataclasses import dataclass
+from typing import Any, Optional
+
+import httpx
+
+from app.core.config import Settings, get_settings
+from app.core.database import get_conn
+from app.llm.client import _chat_completions_url
+from app.services.llm_registry_service import (
+    AuditWriteFailed,
+    ProviderNotConfigured,
+    ProviderResolverNotInitialized,
+    ProviderTemporaryKeyCannotDecrypt,
+    ResolvedProvider,
+    effective_model_registry_mode,
+    infer_source_context,
+    old_effective_config,
+    record_llm_call_with_policy,
+    record_shadow_diff,
+    resolve_provider_for_task,
+)
+
+logger = logging.getLogger(__name__)
+
+@dataclass(frozen=True)
+class ChatCompletionTarget:
+    settings: Settings
+    task_name: str
+    source_context: dict[str, Any]
+    model_name: str
+    api_base: str
+    api_key: str
+    registry_mode: str
+    resolved: Optional[ResolvedProvider] = None
+
+    @property
+    def url(self) -> str:
+        return _chat_completions_url(self.api_base)
+
+
+def new_logical_call_id() -> str:
+    return f"llml_{uuid.uuid4().hex}"
+
+
+def request_hash(payload: dict[str, Any]) -> str:
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def resolve_chat_completion_target(
+    *,
+    task_name: str,
+    model_override: str | None = None,
+    source_context: dict[str, Any] | None = None,
+    settings: Settings | None = None,
+) -> ChatCompletionTarget:
+    settings = settings or get_settings()
+    source = source_context or infer_source_context({})
+    registry_mode = getattr(settings, "model_registry_enabled", "false")
+    resolved: ResolvedProvider | None = None
+    model_name = model_override or settings.llm_model_name
+    api_base = settings.llm_api_base
+    api_key = settings.llm_api_key
+
+    if registry_mode in {"shadow", "true"}:
+        try:
+            with get_conn() as conn:
+                registry_mode = effective_model_registry_mode(conn, settings)
+                if registry_mode not in {"shadow", "true"}:
+                    raise ProviderResolverNotInitialized("registry_forced_disabled")
+                resolved = resolve_provider_for_task(conn, task_name=task_name, capability="chat", source_context=source)
+                if registry_mode == "shadow":
+                    record_shadow_diff(
+                        conn,
+                        task_name=task_name,
+                        capability="chat",
+                        old=old_effective_config(settings, task_name=task_name, model_override=model_override),
+                        new=resolved,
+                        error=None,
+                        source=source,
+                    )
+                conn.commit()
+        except Exception as exc:  # noqa: BLE001
+            if registry_mode == "shadow":
+                with get_conn() as conn:
+                    record_shadow_diff(
+                        conn,
+                        task_name=task_name,
+                        capability="chat",
+                        old=old_effective_config(settings, task_name=task_name, model_override=model_override),
+                        new=None,
+                        error=exc,
+                        source=source,
+                    )
+                    conn.commit()
+            elif registry_mode == "true":
+                if source.get("source_kind") in {"review_run", "qc_run"}:
+                    raise
+                if isinstance(exc, (ProviderNotConfigured, ProviderResolverNotInitialized)):
+                    logger.warning(
+                        "registry true non-clinical resolution unavailable; falling back to settings task=%s source_kind=%s error=%s",
+                        task_name,
+                        source.get("source_kind"),
+                        exc,
+                    )
+                elif isinstance(exc, ProviderTemporaryKeyCannotDecrypt):
+                    raise
+                else:
+                    raise
+
+    if registry_mode == "true" and resolved is not None:
+        model_name = resolved.model_name
+        api_base = resolved.api_base
+        api_key = resolved.api_key
+
+    return ChatCompletionTarget(
+        settings=settings,
+        task_name=task_name,
+        source_context=source,
+        model_name=model_name,
+        api_base=api_base,
+        api_key=api_key,
+        registry_mode=registry_mode,
+        resolved=resolved if registry_mode == "true" else None,
+    )
+
+
+def record_chat_completion_attempt(
+    target: ChatCompletionTarget,
+    *,
+    logical_call_id: str,
+    retry_index: int,
+    request_hash_value: str,
+    status_code: int | None,
+    elapsed_ms: int,
+    usage: dict[str, Any] | None = None,
+    error: Exception | None = None,
+) -> None:
+    if target.registry_mode != "true" or target.resolved is None:
+        return
+    source = target.source_context
+    resolved = target.resolved
+    source_kind = str(source.get("source_kind") or "unknown")
+    try:
+        with get_conn() as conn:
+            record_llm_call_with_policy(
+                conn,
+                source_kind=source_kind,
+                original_error=error,
+                logical_call_id=logical_call_id,
+                retry_index=retry_index,
+                source_id=source.get("source_id"),
+                user_id=source.get("user_id"),
+                run_id=source.get("run_id"),
+                qc_run_id=source.get("qc_run_id"),
+                task_name=target.task_name,
+                capability=resolved.capability,
+                provider_id=resolved.provider_id,
+                provider_name=resolved.provider_name,
+                api_base_fingerprint=resolved.api_base_fingerprint,
+                api_base_raw=target.api_base,
+                model_id=resolved.model_id,
+                model_alias=resolved.model_alias,
+                model_name=target.model_name,
+                config_version=resolved.config_version,
+                request_hash=request_hash_value,
+                status_code=status_code,
+                elapsed_ms=elapsed_ms,
+                prompt_tokens=(usage or {}).get("prompt_tokens"),
+                completion_tokens=(usage or {}).get("completion_tokens"),
+                error_kind=type(error).__name__ if error else None,
+                error_text=str(error)[:500] if error else None,
+            )
+            conn.commit()
+    except AuditWriteFailed:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if source_kind in {"review_run", "qc_run"}:
+            raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
+
+
+def post_chat_completion(
+    *,
+    task_name: str,
+    messages: list[dict[str, Any]],
+    model_override: str | None = None,
+    source_context: dict[str, Any] | None = None,
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    target = resolve_chat_completion_target(
+        task_name=task_name,
+        model_override=model_override,
+        source_context=source_context,
+    )
+    return post_chat_completion_to_target(
+        target,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+        extra_payload=extra_payload,
+        timeout=timeout,
+    )
+
+
+def post_chat_completion_to_target(
+    target: ChatCompletionTarget,
+    *,
+    messages: list[dict[str, Any]],
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    extra_payload: dict[str, Any] | None = None,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "model": target.model_name,
+        "messages": messages,
+        "temperature": temperature if temperature is not None else target.settings.llm_temperature,
+    }
+    if max_tokens is not None:
+        payload["max_tokens"] = max_tokens
+    if response_format is not None:
+        payload["response_format"] = response_format
+    if extra_payload:
+        payload.update(extra_payload)
+
+    logical_call_id = new_logical_call_id()
+    req_hash = request_hash(payload)
+    attempts = max(1, target.settings.llm_retry_attempts + 1)
+    last_error: Exception | None = None
+
+    with httpx.Client(timeout=httpx.Timeout(timeout or target.settings.llm_timeout_seconds, connect=10.0)) as client:
+        for attempt in range(attempts):
+            started = time.monotonic()
+            status_code: int | None = None
+            usage: dict[str, Any] = {}
+            try:
+                resp = client.post(
+                    target.url,
+                    json=payload,
+                    headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
+                )
+                status_code = getattr(resp, "status_code", None)
+                resp.raise_for_status()
+                data = resp.json()
+                usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=None,
+                )
+                return data
+            except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code
+                last_error = exc
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=exc,
+                )
+                if status_code < 500 or attempt >= attempts - 1:
+                    raise
+                time.sleep(min(max(0.2, target.settings.llm_retry_backoff_seconds) * float(attempt + 1), 4.0))
+            except AuditWriteFailed:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                if isinstance(exc, AuditWriteFailed):
+                    raise
+                last_error = exc
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=exc,
+                )
+                if attempt >= attempts - 1:
+                    raise
+                time.sleep(min(max(0.2, target.settings.llm_retry_backoff_seconds) * float(attempt + 1), 4.0))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("chat_completion_no_response")

@@ -125,3 +125,7 @@ class SkillFinding(BaseModel):
 class SkillReasoningResult(BaseModel):
     findings: List[SkillFinding] = Field(default_factory=list)
 
+
+class StrategyReviewResult(BaseModel):
+    strategy_summary: str = ""
+    revisions: List[Dict[str, Any]] = Field(default_factory=list)

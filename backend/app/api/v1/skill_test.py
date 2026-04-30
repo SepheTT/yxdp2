@@ -461,6 +461,12 @@ async def api_test_prompt(
                     temperature=temperature,
                     max_tokens=max_tokens,
                     tools=None,
+                    task_name="skill_test",
+                    source_context={
+                        "source_kind": "sandbox",
+                        "source_id": f"skill_test:{user_id}",
+                        "user_id": user_id,
+                    },
                 ):
                     if event.type == "text":
                         yield format_text_delta(event.data)

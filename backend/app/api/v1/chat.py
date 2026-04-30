@@ -2109,6 +2109,13 @@ async def api_send_message(session_id: str, req: SendMessageRequest, request: Re
                     model=_effective_model,
                     tools=_active_chat_tools,
                     max_tokens=8000,
+                    task_name="chat",
+                    source_context={
+                        "source_kind": "chat_session",
+                        "source_id": session_id,
+                        "session_id": session_id,
+                        "user_id": user_id,
+                    },
                 ):
                     if event.type == "text":
                         full_text.append(event.data)
@@ -2877,7 +2884,16 @@ async def api_ai_edit(req: AIEditRequest, user_id: str = Depends(get_user_id)):
     async def generate():
         try:
             async with asyncio.timeout(_AI_EDIT_TIMEOUT):
-                async for event in stream_chat_completion(messages, max_tokens=4000):
+                async for event in stream_chat_completion(
+                    messages,
+                    max_tokens=4000,
+                    task_name="chat_ai_edit",
+                    source_context={
+                        "source_kind": "unknown",
+                        "source_id": f"ai_edit:{user_id}",
+                        "user_id": user_id,
+                    },
+                ):
                     if event.type == "text":
                         yield event.data
         except asyncio.TimeoutError:

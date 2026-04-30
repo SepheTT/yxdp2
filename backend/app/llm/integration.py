@@ -12,6 +12,7 @@ from app.llm.structured_output import (
     ReportGenerationResult,
     SkillCompileResult,
     SkillReasoningResult,
+    StrategyReviewResult,
 )
 
 
@@ -84,4 +85,14 @@ def llm_compile_skill(context: Dict[str, Any]) -> Tuple[dict, dict]:
         output_model=SkillCompileResult,
         allowed_tools=["validate_skill_dsl"],
         model_override=resolve_task_model("compile_skill"),
+    )
+
+
+def llm_strategy_review(context: Dict[str, Any]) -> Tuple[dict, dict]:
+    return get_llm_client().call_structured(
+        task_name="strategy_review",
+        context=context,
+        output_model=StrategyReviewResult,
+        allowed_tools=["bind_evidence"],
+        model_override=resolve_task_model("strategy_review"),
     )

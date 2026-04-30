@@ -258,6 +258,23 @@ def get_effective_llm_model(conn) -> str:
 
     Priority: system_settings > env LLM_MODEL_NAME.
     """
+    try:
+        row = fetch_one(
+            conn,
+            """
+            SELECT m.model_name
+            FROM llm_model_registry m
+            JOIN llm_provider p ON p.provider_id = m.provider_id
+            WHERE m.is_default_chat = true
+              AND m.status = 'enabled'
+              AND p.status = 'enabled'
+            LIMIT 1
+            """,
+        )
+        if row and row.get("model_name"):
+            return str(row["model_name"])
+    except Exception:
+        pass
     raw = _read_setting(conn, _SETTING_KEY_DEFAULT_MODEL)
     if raw and isinstance(raw, str):
         s = get_settings()
@@ -273,6 +290,29 @@ def set_default_llm_model(conn, *, model_name: str, updated_by: str) -> str:
     Validates against CHAT_AVAILABLE_MODELS whitelist.
     """
     s = get_settings()
+    try:
+        row = fetch_one(
+            conn,
+            """
+            SELECT m.model_id
+            FROM llm_model_registry m
+            JOIN llm_provider p ON p.provider_id = m.provider_id
+            WHERE m.model_name = %s
+              AND m.status = 'enabled'
+              AND p.status = 'enabled'
+            ORDER BY m.is_bootstrap DESC, m.sort_order ASC
+            LIMIT 1
+            """,
+            (model_name,),
+        )
+        if row:
+            from app.services.llm_registry_service import promote_default_model
+
+            promote_default_model(conn, str(row["model_id"]))
+            logger.info("Default LLM model changed through registry to '%s' by %s", model_name, updated_by)
+            return model_name
+    except Exception:
+        logger.exception("Registry default model update failed; falling back to legacy setting")
     allowed = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
     if allowed and model_name not in allowed:
         raise ValueError(
@@ -286,10 +326,27 @@ def set_default_llm_model(conn, *, model_name: str, updated_by: str) -> str:
 def get_llm_model_info(conn) -> dict:
     """Return LLM model configuration summary for API responses."""
     s = get_settings()
-    available = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
+    registry_rows = []
+    try:
+        registry_rows = fetch_all(
+            conn,
+            """
+            SELECT DISTINCT m.model_name
+            FROM llm_model_registry m
+            JOIN llm_provider p ON p.provider_id = m.provider_id
+            WHERE m.status = 'enabled' AND p.status = 'enabled'
+            ORDER BY m.model_name
+            """,
+        )
+    except Exception:
+        registry_rows = []
+    available = [str(row["model_name"]) for row in registry_rows if row.get("model_name")]
+    if not available:
+        available = [m.strip() for m in s.chat_available_models.split(",") if m.strip()]
     current = get_effective_llm_model(conn)
     return {
         "current_model": current,
         "available_models": available,
         "env_default": s.llm_model_name,
+        "model_registry_enabled": s.model_registry_enabled,
     }

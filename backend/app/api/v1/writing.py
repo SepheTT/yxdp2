@@ -142,7 +142,16 @@ async def api_ai_compose(
     async def generate():
         try:
             async with asyncio.timeout(_COMPOSE_TIMEOUT):
-                async for event in stream_chat_completion(messages, max_tokens=8000):
+                async for event in stream_chat_completion(
+                    messages,
+                    max_tokens=8000,
+                    task_name="writing_compose",
+                    source_context={
+                        "source_kind": "unknown",
+                        "source_id": f"writing:{current_user.user_id}",
+                        "user_id": current_user.user_id,
+                    },
+                ):
                     if event.type == "text":
                         yield event.data
         except asyncio.TimeoutError:

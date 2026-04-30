@@ -197,7 +197,9 @@ def generate_draft_with_llm(
     from app.llm.prompt_loader import load_prompt
 
     settings = get_settings()
-    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+    if not settings.llm_enabled or settings.llm_mock_mode:
+        return _fallback_result(clinical_intent)
+    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
         return _fallback_result(clinical_intent)
 
     task_prompt = load_prompt("tasks", "generate_chart_skill_draft")
@@ -214,24 +216,22 @@ def generate_draft_with_llm(
     )
 
     try:
-        import httpx
+        from app.llm.registry_runtime import post_chat_completion
+
         task_model = resolve_task_model("generate_chart_skill_draft", settings=settings)
-        response = httpx.post(
-            f"{settings.llm_api_base}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-            json={
-                "model": task_model,
-                "messages": [
-                    {"role": "system", "content": "你是临床药学专家。按要求的 markdown 格式输出审查单元，不要用 JSON。"},
-                    {"role": "user", "content": user_message},
-                ],
-                "temperature": 0.3,
-                "max_tokens": 16000,
-            },
+        response_json = post_chat_completion(
+            task_name="generate_chart_skill_draft",
+            model_override=task_model,
+            source_context={"source_kind": "admin_test", "source_id": "chart_skill_draft"},
+            messages=[
+                {"role": "system", "content": "你是临床药学专家。按要求的 markdown 格式输出审查单元，不要用 JSON。"},
+                {"role": "user", "content": user_message},
+            ],
+            temperature=0.3,
+            max_tokens=16000,
             timeout=120.0,
         )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
+        content = response_json["choices"][0]["message"]["content"]
         logger.info("Draft LLM returned %d chars", len(content or ""))
 
         units = _parse_markdown_units(content)

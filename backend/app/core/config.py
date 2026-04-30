@@ -67,6 +67,8 @@ class Settings:
     llm_retry_backoff_seconds: float
     llm_enable_thinking: bool
     llm_reasoning_split: bool
+    settings_encryption_key_present: bool
+    model_registry_enabled: str
     retrieval_stack: str
     retrieval_strict: bool
     pg_dsn: str
@@ -230,6 +232,7 @@ _VALID_QC_LLM_MODES = {"live", "record", "replay"}
 _VALID_CHART_QC_CATALOG_SHADOW_EVAL = {"off", "shadow_run"}
 _VALID_CHART_QC_COMPILER = {"legacy", "new_shadow", "new_primary"}
 _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
+_VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
 
 
 def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> str:
@@ -385,6 +388,12 @@ def _get_settings_cached() -> Settings:
         llm_retry_backoff_seconds=float(os.getenv("LLM_RETRY_BACKOFF_SECONDS", "1.2")),
         llm_enable_thinking=llm_enable_thinking,
         llm_reasoning_split=llm_reasoning_split,
+        settings_encryption_key_present=bool(os.getenv("SETTINGS_ENCRYPTION_KEY", "").strip()),
+        model_registry_enabled=_validated_enum_env(
+            "MODEL_REGISTRY_ENABLED",
+            "false",
+            _VALID_MODEL_REGISTRY_ENABLED,
+        ),
         retrieval_stack=retrieval_stack,
         retrieval_strict=retrieval_strict,
         pg_dsn=os.getenv("PG_DSN", "postgresql://postgres:postgres@127.0.0.1:5432/pharmacy_review").strip(),

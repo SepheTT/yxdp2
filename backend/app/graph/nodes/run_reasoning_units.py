@@ -746,7 +746,17 @@ def execute_review_unit_standalone(
             unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
             section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
         )
-        llm_response, llm_event = _call_llm(prompt, batch_unit, settings)
+        llm_response, llm_event = _call_llm(
+            prompt,
+            batch_unit,
+            settings,
+            source_context={
+                "source_kind": "review_run",
+                "source_id": str(state.get("run_id") or "unknown"),
+                "run_id": state.get("run_id"),
+                "config_version": state.get("llm_config_version"),
+            },
+        )
         unit_llm_events.append(llm_event)
         parsed = _parse_review_response(
             llm_response,
@@ -922,7 +932,17 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
                     section_texts=_sec_texts, fact_data=_fact_data, unit_fact_pack=_fact_pack,
                 )
-                llm_response, llm_event = _call_llm(prompt, unit, settings)
+                llm_response, llm_event = _call_llm(
+                    prompt,
+                    unit,
+                    settings,
+                    source_context={
+                        "source_kind": "review_run",
+                        "source_id": str(state.get("run_id") or "unknown"),
+                        "run_id": state.get("run_id"),
+                        "config_version": state.get("llm_config_version"),
+                    },
+                )
                 unit_llm_events_local.append(llm_event)
                 doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
                 if doc_output:
@@ -1432,7 +1452,13 @@ def _assemble_prompt(
     return "\n\n".join(parts)
 
 
-def _call_llm(prompt: str, unit: dict, settings: Any) -> tuple[str, dict[str, Any]]:
+def _call_llm(
+    prompt: str,
+    unit: dict,
+    settings: Any,
+    *,
+    source_context: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
     """Call LLM with assembled prompt. Returns (raw_response_text, llm_event_dict)."""
     import hashlib
 
@@ -1448,7 +1474,7 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> tuple[str, dict[str, An
     }, sort_keys=True, ensure_ascii=False)
     template_hash = hashlib.sha256(template_payload.encode()).hexdigest()[:16]
 
-    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+    if not settings.llm_enabled or settings.llm_mock_mode:
         checkpoints = unit.get("checkpoints") or []
         policy = unit.get("completion_policy") or {}
         require_chart_quote = bool(policy.get("all_checkpoints_required"))
@@ -1485,34 +1511,71 @@ def _call_llm(prompt: str, unit: dict, settings: Any) -> tuple[str, dict[str, An
         }
         return content, event
 
-    import httpx
+    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
+        checkpoints = unit.get("checkpoints") or []
+        policy = unit.get("completion_policy") or {}
+        require_chart_quote = bool(policy.get("all_checkpoints_required"))
+        if checkpoints:
+            mock_results = [
+                {"id": cp.get("id", ""), "has_relevant_chart_info": True, "issue_detected": False, "not_applicable": False,
+                 "chart_quote": "mock", "reasoning": "结论：mock模式\n人话解释：mock模式", "recommendation": "", "severity": cp.get("severity", "")}
+                for cp in checkpoints
+            ]
+            content = json.dumps({"results": mock_results}, ensure_ascii=False)
+        elif unit.get("unit_type") == "education":
+            mock_doc: dict[str, Any] = {
+                "title": "Mock",
+                "body": "mock模式",
+                "key_points": ["按时服药"],
+                "safety_warnings": ["注意观察不良反应"],
+            }
+            if require_chart_quote:
+                mock_doc["source_quotes"] = ["病历原文示例"]
+            content = json.dumps(mock_doc, ensure_ascii=False)
+        else:
+            mock_sections = [{"heading": "用药概况", "content": "mock模式"}]
+            if require_chart_quote:
+                mock_sections[0]["evidence_quote"] = "病历原文示例"
+            content = json.dumps({"title": "Mock", "sections": mock_sections, "summary": "mock模式"}, ensure_ascii=False)
+        event = {
+            "task": "run_reasoning_units", "unit_id": unit_id,
+            "checkpoint_ids": checkpoint_ids, "batch_id": batch_id,
+            "model_name": "mock", "latency_ms": 0,
+            "prompt_chars": len(prompt), "response_chars": len(content),
+            "template_hash": template_hash,
+            "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
+            "parse_ok": True, "validation_error": None,
+        }
+        return content, event
+
+    from app.llm.registry_runtime import post_chat_completion
+
     task_model = resolve_task_model("run_reasoning_units", settings=settings)
     t0 = time.monotonic()
     parse_ok = True
     validation_error = None
     content = ""
     try:
-        response = httpx.post(
-            f"{settings.llm_api_base}/chat/completions",
-            headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-            json={
-                "model": task_model,
-                "messages": [
-                    {"role": "user", "content": prompt},
-                ],
-                "temperature": 0.0,
-                "max_tokens": 4000,
-                "response_format": {"type": "json_object"},
-            },
+        response_json = post_chat_completion(
+            task_name="run_reasoning_units",
+            model_override=task_model,
+            source_context=source_context,
+            messages=[
+                {"role": "user", "content": prompt},
+            ],
+            temperature=0.0,
+            max_tokens=4000,
+            response_format={"type": "json_object"},
             timeout=120.0,
         )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
+        content = response_json["choices"][0]["message"]["content"]
         import re
         content = content.strip()
         if "```" in content:
             content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
     except Exception as exc:
+        if getattr(settings, "model_registry_enabled", "false") == "true" and (source_context or {}).get("source_kind") in {"review_run", "qc_run"}:
+            raise
         logger.error("Platform reasoning LLM call failed for unit '%s': %s",
                      unit.get("unit_name", ""), exc)
         content = json.dumps({"_error": str(exc)[:200]}, ensure_ascii=False)

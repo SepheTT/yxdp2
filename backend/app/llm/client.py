@@ -12,7 +12,21 @@ import httpx
 from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
+from app.core.database import get_conn
 from app.llm.prompt_loader import load_prompt
+from app.services.llm_registry_service import (
+    AuditWriteFailed,
+    ProviderNotConfigured,
+    ProviderResolverNotInitialized,
+    ProviderTemporaryKeyCannotDecrypt,
+    ResolvedProvider,
+    effective_model_registry_mode,
+    infer_source_context,
+    old_effective_config,
+    record_llm_call_with_policy,
+    record_shadow_diff,
+    resolve_provider_for_task,
+)
 
 
 def _chat_completions_url(base: str) -> str:
@@ -93,6 +107,62 @@ class LLMClient:
         }
         prompt_hash = hashlib.sha256(json.dumps(prompt_bundle, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
         effective_model_name = model_override or self.settings.llm_model_name
+        source_context = infer_source_context(context)
+        registry_resolved: ResolvedProvider | None = None
+        registry_mode = getattr(self.settings, "model_registry_enabled", "false")
+        if registry_mode in {"shadow", "true"}:
+            try:
+                with get_conn() as conn:
+                    registry_mode = effective_model_registry_mode(conn, self.settings)
+                    if registry_mode not in {"shadow", "true"}:
+                        raise ProviderResolverNotInitialized("registry_forced_disabled")
+                    registry_resolved = resolve_provider_for_task(
+                        conn,
+                        task_name=task_name,
+                        capability="chat",
+                        source_context=source_context,
+                    )
+                    if registry_mode == "shadow":
+                        record_shadow_diff(
+                            conn,
+                            task_name=task_name,
+                            capability="chat",
+                            old=old_effective_config(self.settings, task_name=task_name, model_override=model_override),
+                            new=registry_resolved,
+                            error=None,
+                            source=source_context,
+                        )
+                    conn.commit()
+            except Exception as exc:  # noqa: BLE001
+                if registry_mode == "shadow":
+                    with get_conn() as conn:
+                        record_shadow_diff(
+                            conn,
+                            task_name=task_name,
+                            capability="chat",
+                            old=old_effective_config(self.settings, task_name=task_name, model_override=model_override),
+                            new=None,
+                            error=exc,
+                            source=source_context,
+                        )
+                        conn.commit()
+                elif registry_mode == "true":
+                    if source_context.get("source_kind") in {"review_run", "qc_run"}:
+                        raise
+                    if isinstance(exc, (ProviderNotConfigured, ProviderResolverNotInitialized)):
+                        import logging
+                        logging.getLogger(__name__).warning(
+                            "registry true non-clinical resolution unavailable; falling back to settings task=%s source_kind=%s error=%s",
+                            task_name,
+                            source_context.get("source_kind"),
+                            exc,
+                        )
+                    elif isinstance(exc, ProviderTemporaryKeyCannotDecrypt):
+                        raise
+                    else:
+                        raise
+        if registry_mode == "true" and registry_resolved is not None:
+            effective_model_name = registry_resolved.model_name
 
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
@@ -103,7 +173,7 @@ class LLMClient:
         if not self.settings.llm_enabled or self.settings.llm_mock_mode:
             raw = self._mock_response(task_name, context)
             tool_calls = [{"name": tool, "source": "mock"} for tool in allowed_tools]
-        elif not self.settings.llm_api_key:
+        elif not (registry_resolved.api_key if registry_mode == "true" and registry_resolved else self.settings.llm_api_key):
             raw = self._mock_response(task_name, context)
             tool_calls = [{"name": tool, "source": "mock_no_key"} for tool in allowed_tools]
             tool_calls.append({"name": "missing_api_key_fallback", "source": "local"})
@@ -118,9 +188,15 @@ class LLMClient:
                     template_prompt=template_prompt,
                     allowed_tools=allowed_tools,
                     model_override=model_override,
+                    resolved=registry_resolved if registry_mode == "true" else None,
+                    source_context=source_context,
                 )
                 llm_mode = "remote"
+            except AuditWriteFailed:
+                raise
             except Exception as exc:  # noqa: BLE001
+                if registry_mode == "true" and source_context.get("source_kind") in {"review_run", "qc_run"}:
+                    raise
                 remote_error = f"{type(exc).__name__}: {str(exc)[:280]}"
                 raw = self._mock_response(task_name, context)
                 tool_calls = [{"name": tool, "source": "mock_fallback"} for tool in allowed_tools]
@@ -149,6 +225,10 @@ class LLMClient:
         meta = {
             "task": task_name,
             "model_name": effective_model_name,
+            "model_id": registry_resolved.model_id if registry_resolved else None,
+            "model_alias": registry_resolved.model_alias if registry_resolved else None,
+            "provider_id": registry_resolved.provider_id if registry_resolved else None,
+            "config_version": registry_resolved.config_version if registry_resolved else None,
             "model_version": self.settings.default_model_version,
             "prompt_hash": prompt_hash,
             "tool_calls": tool_calls,
@@ -172,6 +252,8 @@ class LLMClient:
         template_prompt: str,
         allowed_tools: List[str],
         model_override: Optional[str] = None,
+        resolved: ResolvedProvider | None = None,
+        source_context: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -186,7 +268,7 @@ class LLMClient:
         ]
 
         payload: Dict[str, Any] = {
-            "model": model_override or self.settings.llm_model_name,
+            "model": resolved.model_name if resolved else (model_override or self.settings.llm_model_name),
             "messages": [
                 {
                     "role": "system",
@@ -207,22 +289,48 @@ class LLMClient:
             payload["tools"] = tools
             payload["tool_choice"] = "auto"
 
-        url = _chat_completions_url(self.settings.llm_api_base)
+        api_base = resolved.api_base if resolved else self.settings.llm_api_base
+        api_key = resolved.api_key if resolved else self.settings.llm_api_key
+        url = _chat_completions_url(api_base)
         last_error: Optional[Exception] = None
         attempts = max(1, self.settings.llm_retry_attempts + 1)
         body: Dict[str, Any] = {}
+        logical_call_id = f"llml_{hashlib.sha256((task_name + str(time.time_ns())).encode()).hexdigest()[:24]}"
+        source = source_context or {"source_kind": "unknown", "source_id": f"synthetic:{logical_call_id}"}
+        request_hash = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
 
         for attempt in range(attempts):
+            started = time.monotonic()
+            status_code: int | None = None
+            usage: dict[str, Any] = {}
             try:
                 resp = self._http.post(
                     url,
                     json=payload,
                     headers={
-                        "Authorization": f"Bearer {self.settings.llm_api_key}",
+                        "Authorization": f"Bearer {api_key}",
                     },
                 )
+                status_code = resp.status_code
                 resp.raise_for_status()
                 body = resp.json()
+                usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                self._record_attempt_audit(
+                    source=source,
+                    resolved=resolved,
+                    task_name=task_name,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash=request_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=None,
+                    api_base=api_base,
+                    model_name=payload["model"],
+                )
                 last_error = None
                 break
             except (
@@ -232,11 +340,40 @@ class LLMClient:
                 httpx.ReadError,
             ) as exc:
                 last_error = exc
+                self._record_attempt_audit(
+                    source=source,
+                    resolved=resolved,
+                    task_name=task_name,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash=request_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=exc,
+                    api_base=api_base,
+                    model_name=payload["model"],
+                )
                 if attempt >= attempts - 1:
                     break
                 backoff = max(0.2, self.settings.llm_retry_backoff_seconds) * float(attempt + 1)
                 time.sleep(min(backoff, 4.0))
             except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code
+                self._record_attempt_audit(
+                    source=source,
+                    resolved=resolved,
+                    task_name=task_name,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash=request_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=exc,
+                    api_base=api_base,
+                    model_name=payload["model"],
+                )
                 if exc.response.status_code >= 500:
                     last_error = exc
                     if attempt >= attempts - 1:
@@ -270,6 +407,62 @@ class LLMClient:
 
         reasoning_details = _extract_reasoning_details(message)
         return parsed, tool_calls, reasoning_details
+
+    def _record_attempt_audit(
+        self,
+        *,
+        source: dict[str, Any],
+        resolved: ResolvedProvider | None,
+        task_name: str,
+        logical_call_id: str,
+        retry_index: int,
+        request_hash: str,
+        status_code: int | None,
+        elapsed_ms: int,
+        usage: dict[str, Any],
+        error: Exception | None,
+        api_base: str,
+        model_name: str,
+    ) -> None:
+        if resolved is None or getattr(self.settings, "model_registry_enabled", "false") != "true":
+            return
+        source_kind = str(source.get("source_kind") or "unknown")
+        try:
+            with get_conn() as conn:
+                record_llm_call_with_policy(
+                    conn,
+                    source_kind=source_kind,
+                    original_error=error,
+                    logical_call_id=logical_call_id,
+                    retry_index=retry_index,
+                    source_id=source.get("source_id"),
+                    user_id=source.get("user_id"),
+                    run_id=source.get("run_id"),
+                    qc_run_id=source.get("qc_run_id"),
+                    task_name=task_name,
+                    capability=resolved.capability,
+                    provider_id=resolved.provider_id,
+                    provider_name=resolved.provider_name,
+                    api_base_fingerprint=resolved.api_base_fingerprint,
+                    api_base_raw=api_base,
+                    model_id=resolved.model_id,
+                    model_alias=resolved.model_alias,
+                    model_name=model_name,
+                    config_version=resolved.config_version,
+                    request_hash=request_hash,
+                    status_code=status_code,
+                    elapsed_ms=elapsed_ms,
+                    prompt_tokens=usage.get("prompt_tokens"),
+                    completion_tokens=usage.get("completion_tokens"),
+                    error_kind=type(error).__name__ if error else None,
+                    error_text=str(error)[:500] if error else None,
+                )
+                conn.commit()
+        except AuditWriteFailed:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            if source_kind in {"review_run", "qc_run"}:
+                raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
         if task_name == "extract_patient_facts":

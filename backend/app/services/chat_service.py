@@ -58,23 +58,17 @@ def auto_generate_title(session_id: str, first_message: str) -> None:
         if client.settings.llm_mock_mode or not client.settings.llm_enabled:
             title = first_message[:10].strip() or "新对话"
         else:
-            import httpx
-            from app.llm.client import _chat_completions_url
+            from app.llm.registry_runtime import post_chat_completion
 
-            url = _chat_completions_url(client.settings.llm_api_base)
-            resp = httpx.post(
-                url,
-                json={
-                    "model": client.settings.llm_model_name,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 30,
-                    "temperature": 0.3,
-                },
-                headers={"Authorization": f"Bearer {client.settings.llm_api_key}"},
+            data = post_chat_completion(
+                task_name="chat_title",
+                source_context={"source_kind": "chat_session", "source_id": session_id, "session_id": session_id},
+                messages=[{"role": "user", "content": prompt}],
+                max_tokens=30,
+                temperature=0.3,
                 timeout=15.0,
             )
-            resp.raise_for_status()
-            title = resp.json()["choices"][0]["message"]["content"].strip()
+            title = data["choices"][0]["message"]["content"].strip()
 
         # Sanitize: strip quotes, limit length
         title = title.strip("\"'""''「」").strip()

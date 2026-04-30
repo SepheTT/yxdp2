@@ -5,14 +5,21 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 import httpx
 
 from app.core.config import get_settings
-from app.llm.client import _chat_completions_url
 from app.llm.output_sanitizer import sanitize_llm_text
+from app.llm.registry_runtime import (
+    AuditWriteFailed,
+    new_logical_call_id,
+    record_chat_completion_attempt,
+    request_hash,
+    resolve_chat_completion_target,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +53,8 @@ async def stream_chat_completion(
     temperature: Optional[float] = None,
     max_tokens: int = 2000,
     tools: Optional[List[Dict[str, Any]]] = None,
+    task_name: str = "chat",
+    source_context: Optional[Dict[str, Any]] = None,
 ) -> AsyncGenerator[StreamEvent, None]:
     """Stream chat completion from OpenAI-compatible API.
 
@@ -65,9 +74,14 @@ async def stream_chat_completion(
             await asyncio.sleep(0.02)
         return
 
-    url = _chat_completions_url(settings.llm_api_base)
+    target = resolve_chat_completion_target(
+        task_name=task_name,
+        model_override=model,
+        source_context=source_context,
+        settings=settings,
+    )
     payload: Dict[str, Any] = {
-        "model": model or settings.llm_model_name,
+        "model": target.model_name,
         "messages": messages,
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "max_tokens": max_tokens,
@@ -77,88 +91,118 @@ async def stream_chat_completion(
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
 
-    headers = {"Authorization": f"Bearer {settings.llm_api_key}"}
+    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
+    logical_call_id = new_logical_call_id()
+    req_hash = request_hash(payload)
+    status_code: int | None = None
+    started = time.monotonic()
 
     # Track tool_calls being accumulated (keyed by index)
     tc_accumulators: Dict[int, _ToolCallAccumulator] = {}
 
-    async with httpx.AsyncClient(timeout=httpx.Timeout(settings.chat_stream_timeout_seconds, connect=10.0)) as client:
-        async with client.stream("POST", url, json=payload, headers=headers) as resp:
-            resp.raise_for_status()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(settings.chat_stream_timeout_seconds, connect=10.0)) as client:
+            async with client.stream("POST", target.url, json=payload, headers=headers) as resp:
+                status_code = resp.status_code
+                resp.raise_for_status()
 
-            raw_buffer = ""
-            yielded_len = 0
+                raw_buffer = ""
+                yielded_len = 0
 
-            async for line in resp.aiter_lines():
-                if not line.startswith("data: "):
-                    continue
-                data = line[6:].strip()
-                if data == "[DONE]":
-                    break
-                try:
-                    chunk = json.loads(data)
-                    choice = chunk.get("choices", [{}])[0]
-                    delta = choice.get("delta", {})
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    data = line[6:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                        choice = chunk.get("choices", [{}])[0]
+                        delta = choice.get("delta", {})
 
-                    # --- Text content ---
-                    content = delta.get("content")
-                    if content:
-                        raw_buffer += content
-                        safe = _get_safe_text(
-                            raw_buffer,
-                            strip_think=settings.llm_reasoning_split,
-                        )
-                        if len(safe) > yielded_len:
-                            delta_text = safe[yielded_len:]
-                            yielded_len = len(safe)
-                            yield StreamEvent(type="text", data=delta_text)
+                        # --- Text content ---
+                        content = delta.get("content")
+                        if content:
+                            raw_buffer += content
+                            safe = _get_safe_text(
+                                raw_buffer,
+                                strip_think=settings.llm_reasoning_split,
+                            )
+                            if len(safe) > yielded_len:
+                                delta_text = safe[yielded_len:]
+                                yielded_len = len(safe)
+                                yield StreamEvent(type="text", data=delta_text)
 
-                    # --- Tool calls ---
-                    tool_calls = delta.get("tool_calls")
-                    if tool_calls:
-                        for tc_delta in tool_calls:
-                            idx = tc_delta.get("index", 0)
-                            if idx not in tc_accumulators:
-                                tc_accumulators[idx] = _ToolCallAccumulator()
-                            acc = tc_accumulators[idx]
+                        # --- Tool calls ---
+                        tool_calls = delta.get("tool_calls")
+                        if tool_calls:
+                            for tc_delta in tool_calls:
+                                idx = tc_delta.get("index", 0)
+                                if idx not in tc_accumulators:
+                                    tc_accumulators[idx] = _ToolCallAccumulator()
+                                acc = tc_accumulators[idx]
 
-                            # First chunk: has id and function.name
-                            tc_id = tc_delta.get("id")
-                            if tc_id:
-                                acc.id = tc_id
-                            func = tc_delta.get("function", {})
-                            if func.get("name"):
-                                acc.name = func["name"]
+                                # First chunk: has id and function.name
+                                tc_id = tc_delta.get("id")
+                                if tc_id:
+                                    acc.id = tc_id
+                                func = tc_delta.get("function", {})
+                                if func.get("name"):
+                                    acc.name = func["name"]
 
-                            # Emit start event on first encounter
-                            if acc.id and acc.name and not acc.started:
-                                acc.started = True
-                                yield StreamEvent(
-                                    type="tool_call_start",
-                                    data={"id": acc.id, "name": acc.name},
-                                )
-
-                            # Accumulate arguments
-                            args_delta = func.get("arguments", "")
-                            if args_delta:
-                                acc.arguments += args_delta
-                                if acc.started:
+                                # Emit start event on first encounter
+                                if acc.id and acc.name and not acc.started:
+                                    acc.started = True
                                     yield StreamEvent(
-                                        type="tool_call_delta",
-                                        data={"id": acc.id, "delta": args_delta},
+                                        type="tool_call_start",
+                                        data={"id": acc.id, "name": acc.name},
                                     )
 
-                except (json.JSONDecodeError, IndexError, KeyError):
-                    continue
+                                # Accumulate arguments
+                                args_delta = func.get("arguments", "")
+                                if args_delta:
+                                    acc.arguments += args_delta
+                                    if acc.started:
+                                        yield StreamEvent(
+                                            type="tool_call_delta",
+                                            data={"id": acc.id, "delta": args_delta},
+                                        )
 
-            # Flush remaining safe text
-            if raw_buffer:
-                safe = _get_safe_text(
-                    raw_buffer,
-                    strip_think=settings.llm_reasoning_split,
-                )
-                if len(safe) > yielded_len:
-                    yield StreamEvent(type="text", data=safe[yielded_len:])
+                    except (json.JSONDecodeError, IndexError, KeyError):
+                        continue
+
+                # Flush remaining safe text
+                if raw_buffer:
+                    safe = _get_safe_text(
+                        raw_buffer,
+                        strip_think=settings.llm_reasoning_split,
+                    )
+                    if len(safe) > yielded_len:
+                        yield StreamEvent(type="text", data=safe[yielded_len:])
+        record_chat_completion_attempt(
+            target,
+            logical_call_id=logical_call_id,
+            retry_index=0,
+            request_hash_value=req_hash,
+            status_code=status_code,
+            elapsed_ms=int((time.monotonic() - started) * 1000),
+            usage={},
+            error=None,
+        )
+    except AuditWriteFailed:
+        raise
+    except Exception as exc:
+        record_chat_completion_attempt(
+            target,
+            logical_call_id=logical_call_id,
+            retry_index=0,
+            request_hash_value=req_hash,
+            status_code=status_code,
+            elapsed_ms=int((time.monotonic() - started) * 1000),
+            usage={},
+            error=exc,
+        )
+        raise
 
     # Emit tool_call_done for all accumulated tool calls
     for acc in tc_accumulators.values():

@@ -65,6 +65,8 @@ def strategy_review(state: GraphState) -> GraphState:
     ]
 
     context = {
+        "run_id": state.get("run_id"),
+        "llm_config_version": state.get("llm_config_version"),
         "findings": findings_for_review,
         "patient_facts": patient_summary,
         "clinical_alerts": clinical_alerts,

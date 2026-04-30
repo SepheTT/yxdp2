@@ -879,6 +879,8 @@ def assess_findings_with_llm(state: GraphState) -> GraphState:
         current_risk = str(finding.get("risk_level") or "medium")
         # Phase 2: LLM assessment first, safety guard only upgrades risk
         context = {
+            "run_id": state.get("run_id"),
+            "llm_config_version": state.get("llm_config_version"),
             "strict_mode": strict_mode,
             "review_types": state.get("review_types", []),
             "patient_summary": {

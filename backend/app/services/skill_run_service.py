@@ -668,6 +668,7 @@ async def stream_skill_run(
                     # No tools: stream token-by-token
                     async for line in _stream_default_no_tools(
                         version, input_text,
+                        run_id=run_id,
                         file_role_context=frc.get("system", ""),
                         sample_data_context=frc.get("data", ""),
                     ):
@@ -715,6 +716,7 @@ async def _stream_default_no_tools(
     version: dict,
     input_text: str,
     *,
+    run_id: str | None = None,
     file_role_context: str = "",
     sample_data_context: str = "",
 ) -> AsyncGenerator[str, None]:
@@ -745,6 +747,12 @@ async def _stream_default_no_tools(
         temperature=temperature,
         max_tokens=max_tokens,
         tools=None,
+        task_name="general_task_stream",
+        source_context={
+            "source_kind": "general_run",
+            "source_id": run_id or "unknown",
+            "general_run_id": run_id,
+        },
     ):
         if event.type == "text":
             yield format_text_delta(event.data)

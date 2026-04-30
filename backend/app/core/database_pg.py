@@ -18,6 +18,7 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     Boolean,
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
@@ -984,8 +985,166 @@ audit_runs = Table(
     Column("evidence_status_breakdown_json", Text),
     Column("evidence_link_rate", Float),
     Column("error_type", String),
+    Column("config_version", BigInteger),
     Column("created_at", String, nullable=False),
     Index("idx_audit_runs_run_id", "run_id"),
+)
+
+llm_provider = Table(
+    "llm_provider",
+    metadata,
+    Column("provider_id", String, primary_key=True),
+    Column("provider_name", String, nullable=False, unique=True),
+    Column("display_name", String, nullable=False),
+    Column("provider_type", String, nullable=False, server_default="openai_compatible"),
+    Column("api_base", Text, nullable=False),
+    Column("api_key_cipher", Text, nullable=False),
+    Column("api_key_kid", String, nullable=False),
+    Column("status", String, nullable=False, server_default="enabled"),
+    Column("is_bootstrap", Boolean, nullable=False, server_default="false"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("provider_type IN ('openai_compatible')", name="ck_llm_provider_type"),
+    CheckConstraint("status IN ('enabled','disabled','archived')", name="ck_llm_provider_status"),
+    Index("idx_llm_provider_status", "status"),
+)
+
+llm_model_registry = Table(
+    "llm_model_registry",
+    metadata,
+    Column("model_id", String, primary_key=True),
+    Column("provider_id", String, ForeignKey("llm_provider.provider_id", ondelete="RESTRICT"), nullable=False),
+    Column("model_alias", String, nullable=False, unique=True),
+    Column("model_name", String, nullable=False),
+    Column("display_name", String, nullable=False),
+    Column("capabilities", JSONB, nullable=False, server_default=text("'[\"chat\", \"reasoning\"]'::jsonb")),
+    Column("status", String, nullable=False, server_default="enabled"),
+    Column("is_default_chat", Boolean, nullable=False, server_default="false"),
+    Column("is_bootstrap", Boolean, nullable=False, server_default="false"),
+    Column("sort_order", Integer, nullable=False, server_default="0"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("status IN ('enabled','disabled','archived')", name="ck_llm_model_status"),
+    CheckConstraint("jsonb_typeof(capabilities) = 'array'", name="ck_llm_model_capabilities_array"),
+    UniqueConstraint("provider_id", "model_name", name="uq_llm_model_provider_name"),
+    Index("idx_llm_model_provider", "provider_id"),
+    Index("idx_llm_model_status", "status"),
+)
+
+llm_task_routing = Table(
+    "llm_task_routing",
+    metadata,
+    Column("task_name", String, primary_key=True),
+    Column("capability", String, nullable=False, server_default="chat"),
+    Column("model_id", String, ForeignKey("llm_model_registry.model_id", ondelete="RESTRICT"), nullable=False),
+    Column("description", Text),
+    Column("is_bootstrap", Boolean, nullable=False, server_default="false"),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("capability IN ('chat','reasoning')", name="ck_llm_task_routing_capability"),
+    Index("idx_llm_task_routing_model", "model_id"),
+)
+
+llm_config_version = Table(
+    "llm_config_version",
+    metadata,
+    Column("singleton", Boolean, primary_key=True, nullable=False, server_default="true"),
+    Column("version", BigInteger, nullable=False, server_default="1"),
+    Column("audit_readonly", Boolean, nullable=False, server_default="false"),
+    Column("registry_forced_disabled", Boolean, nullable=False, server_default="false"),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("singleton = true", name="ck_llm_config_version_singleton"),
+)
+
+llm_capability_health = Table(
+    "llm_capability_health",
+    metadata,
+    Column("health_id", String, primary_key=True),
+    Column("provider_id", String, nullable=False),
+    Column("model_id", String, nullable=False),
+    Column("config_version", BigInteger, nullable=False),
+    Column("gate_phase", String, nullable=False, server_default="manual"),
+    Column("passed", Boolean, nullable=False),
+    Column("case_results", JSONB, nullable=False, server_default=text("'[]'::jsonb")),
+    Column("budget_unit_count", Integer, nullable=False, server_default="0"),
+    Column("mfe_result", JSONB),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("gate_phase IN ('manual','daily','preflight','postflight','mfe')", name="ck_llm_capability_health_gate_phase"),
+    Index("idx_llm_capability_health_provider_created", "provider_id", "created_at"),
+    Index("idx_llm_capability_health_gate", "gate_phase", "passed", "created_at"),
+)
+
+llm_config_snapshot = Table(
+    "llm_config_snapshot",
+    metadata,
+    Column("config_version", BigInteger, primary_key=True),
+    Column("snapshot_json", JSONB, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+)
+
+llm_call_audit = Table(
+    "llm_call_audit",
+    metadata,
+    Column("audit_call_id", String, primary_key=True),
+    Column("logical_call_id", String, nullable=False),
+    Column("retry_index", Integer, nullable=False, server_default="0"),
+    Column("source_kind", String, nullable=False),
+    Column("source_id", String, nullable=False),
+    Column("user_id", String),
+    Column("run_id", String),
+    Column("qc_run_id", String),
+    Column("task_name", String, nullable=False),
+    Column("capability", String, nullable=False),
+    Column("provider_id", String, nullable=False),
+    Column("provider_name", String, nullable=False),
+    Column("api_base_fingerprint", String, nullable=False),
+    Column("api_base_raw", Text),
+    Column("model_id", String, nullable=False),
+    Column("model_alias", String, nullable=False),
+    Column("model_name", String, nullable=False),
+    Column("config_version", BigInteger, nullable=False),
+    Column("task_routing_version", BigInteger),
+    Column("request_hash", String),
+    Column("status_code", Integer),
+    Column("elapsed_ms", Integer),
+    Column("prompt_tokens", Integer),
+    Column("completion_tokens", Integer),
+    Column("error_kind", String),
+    Column("error_text", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint(
+        "source_kind IN ('review_run','qc_run','chat_session','general_run','admin_test','sandbox','unknown')",
+        name="ck_llm_call_audit_source_kind",
+    ),
+    CheckConstraint("capability IN ('chat','reasoning')", name="ck_llm_call_audit_capability"),
+    CheckConstraint("retry_index >= 0", name="ck_llm_call_audit_retry_index"),
+    Index("idx_llm_call_audit_source", "source_kind", "source_id", "created_at"),
+    Index("idx_llm_call_audit_run", "run_id", "created_at"),
+    Index("idx_llm_call_audit_task_created", "task_name", "created_at"),
+    Index("idx_llm_call_audit_config_version", "config_version"),
+    Index("idx_llm_call_audit_logical", "logical_call_id", "retry_index"),
+)
+
+llm_shadow_diff = Table(
+    "llm_shadow_diff",
+    metadata,
+    Column("diff_id", String, primary_key=True),
+    Column("source_kind", String),
+    Column("source_id", String),
+    Column("task_name", String, nullable=False),
+    Column("capability", String, nullable=False),
+    Column("old_model", String),
+    Column("old_source", String),
+    Column("new_model", String),
+    Column("new_model_id", String),
+    Column("old_api_base", Text),
+    Column("new_api_base", Text),
+    Column("match", Boolean, nullable=False),
+    Column("new_path_error", String),
+    Column("config_version", BigInteger),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Index("idx_llm_shadow_diff_match", "match", "created_at"),
+    Index("idx_llm_shadow_diff_source", "source_kind", "source_id"),
 )
 
 nl_authoring_events = Table(
@@ -1672,6 +1831,18 @@ def init_pg_tables() -> None:
         """CREATE INDEX IF NOT EXISTS idx_evidence_links_source_ref
            ON evidence_links (source_kind, source_id)
            WHERE source_id IS NOT NULL""",
+        "ALTER TABLE audit_runs ADD COLUMN IF NOT EXISTS config_version BIGINT",
+        "ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS model_id VARCHAR REFERENCES llm_model_registry(model_id)",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_llm_model_default_chat
+           ON llm_model_registry((true))
+           WHERE is_default_chat = true AND status = 'enabled'""",
+        """CREATE INDEX IF NOT EXISTS idx_llm_model_active_default
+           ON llm_model_registry(is_default_chat, status, provider_id)""",
+        """INSERT INTO llm_config_version (singleton, version, updated_at)
+           VALUES (true, 1, now())
+           ON CONFLICT (singleton) DO NOTHING""",
+        "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS audit_readonly BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS registry_forced_disabled BOOLEAN DEFAULT FALSE",
         "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",
         """WITH ranked_case_files AS (
                SELECT
