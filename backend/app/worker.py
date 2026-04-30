@@ -11,6 +11,7 @@ import dataclasses
 import logging
 from typing import Any
 
+from arq import cron
 from arq.constants import default_queue_name
 
 try:  # Optional metrics backend with log fallback.
@@ -724,6 +725,24 @@ async def index_kb_document(
     return await _new_index(ctx, doc_id)
 
 
+async def run_llm_capability_health(ctx: dict[str, Any]) -> dict[str, Any]:
+    from app.services.llm_health_service import run_daily_capability_health
+
+    with get_conn() as conn:
+        result = run_daily_capability_health(conn)
+        conn.commit()
+        return result
+
+
+async def purge_llm_call_audit_retention_job(ctx: dict[str, Any]) -> dict[str, int]:
+    from app.services.llm_registry_service import purge_llm_call_audit_retention
+
+    with get_conn() as conn:
+        result = purge_llm_call_audit_retention(conn)
+        conn.commit()
+        return result
+
+
 class WorkerSettings:
     """ARQ worker configuration — review workflow + legacy KB drain.
 
@@ -733,7 +752,11 @@ class WorkerSettings:
     path and to drain any older default-queue KB jobs.
     """
 
-    functions = [run_review_workflow, index_kb_document]
+    functions = [run_review_workflow, index_kb_document, run_llm_capability_health, purge_llm_call_audit_retention_job]
+    cron_jobs = [
+        cron(run_llm_capability_health, hour=2, minute=15),
+        cron(purge_llm_call_audit_retention_job, hour=3, minute=5),
+    ]
     # Use the shared parser so prod Redis URLs with passwords / DB index / TLS
     # are handled exactly the same way as other ARQ workers.
     redis_settings = get_arq_redis_settings()

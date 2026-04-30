@@ -714,13 +714,15 @@ def extract_patient_facts(state: GraphState) -> GraphState:
 
             settings = get_settings()
             segment_model = resolve_task_model("extract_segment_facts", settings=settings)
-            if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
-                seg_context = {
-                    "segment_index": i + 1,
-                    "total_segments": len(segments),
-                    "segment_text": segment,
-                    "patient_context": {"chief_complaint": ctx.get("chief_complaint", ""), "manual_notes": ctx.get("manual_notes", "")},
-                }
+            seg_context = {
+                "run_id": state.get("run_id"),
+                "llm_config_version": state.get("llm_config_version"),
+                "segment_index": i + 1,
+                "total_segments": len(segments),
+                "segment_text": segment,
+                "patient_context": {"chief_complaint": ctx.get("chief_complaint", ""), "manual_notes": ctx.get("manual_notes", "")},
+            }
+            if getattr(settings, "model_registry_enabled", "false") == "true" or not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
                 try:
                     seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
                     return i, seg_facts, seg_meta
@@ -789,6 +791,8 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     else:
         # Fallback: use old single-call approach for backward compat
         llm_input = {
+            "run_id": state.get("run_id"),
+            "llm_config_version": state.get("llm_config_version"),
             "patient_context": ctx,
             "parsed_text": parsed_text[:4000],
             "tool_results": {

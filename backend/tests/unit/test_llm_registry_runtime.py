@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from contextlib import contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+from pydantic import BaseModel
+
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+
+class TestRegistryRuntimeAuditGuard(unittest.TestCase):
+    def test_true_mode_clinical_resolution_failure_does_not_fallback_to_settings(self):
+        from app.llm.registry_runtime import resolve_chat_completion_target
+        from app.services.llm_registry_service import ProviderResolverNotInitialized
+
+        @contextmanager
+        def fake_conn():
+            yield object()
+
+        settings = SimpleNamespace(
+            model_registry_enabled="true",
+            llm_model_name="settings-model",
+            llm_api_base="https://settings.example/v1",
+            llm_api_key="settings-key",
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode",
+            return_value="true",
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_task",
+            side_effect=ProviderResolverNotInitialized("clinical_run_config_version_required"),
+        ):
+            with self.assertRaises(ProviderResolverNotInitialized):
+                resolve_chat_completion_target(
+                    task_name="extract_patient_facts",
+                    source_context={"source_kind": "review_run", "source_id": "run-1"},
+                    settings=settings,
+                )
+
+    def test_true_mode_non_clinical_resolution_failure_can_fallback_to_settings(self):
+        from app.llm.registry_runtime import resolve_chat_completion_target
+        from app.services.llm_registry_service import ProviderResolverNotInitialized
+
+        @contextmanager
+        def fake_conn():
+            yield object()
+
+        settings = SimpleNamespace(
+            model_registry_enabled="true",
+            llm_model_name="settings-model",
+            llm_api_base="https://settings.example/v1",
+            llm_api_key="settings-key",
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.effective_model_registry_mode",
+            return_value="true",
+        ), patch(
+            "app.llm.registry_runtime.resolve_provider_for_task",
+            side_effect=ProviderResolverNotInitialized("registry_missing"),
+        ):
+            target = resolve_chat_completion_target(
+                task_name="chat",
+                source_context={"source_kind": "chat_session", "source_id": "chat-1"},
+                settings=settings,
+            )
+
+        self.assertIsNone(target.resolved)
+        self.assertEqual(target.model_name, "settings-model")
+
+    def test_structured_client_true_mode_clinical_resolution_failure_fails_closed(self):
+        from app.llm.client import LLMClient
+        from app.services.llm_registry_service import ProviderResolverNotInitialized
+
+        class SentinelModel(BaseModel):
+            ok: bool = False
+
+        @contextmanager
+        def fake_conn():
+            yield object()
+
+        settings = SimpleNamespace(
+            llm_timeout_seconds=1,
+            llm_model_name="settings-model",
+            model_registry_enabled="true",
+        )
+        with patch("app.llm.client.get_settings", return_value=settings), patch(
+            "app.llm.client.get_conn",
+            fake_conn,
+        ), patch(
+            "app.llm.client.effective_model_registry_mode",
+            return_value="true",
+        ), patch(
+            "app.llm.client.resolve_provider_for_task",
+            side_effect=ProviderResolverNotInitialized("clinical_run_config_version_required"),
+        ):
+            client = LLMClient()
+            with self.assertRaises(ProviderResolverNotInitialized):
+                client.call_structured(
+                    task_name="extract_patient_facts",
+                    context={"run_id": "run-1"},
+                    output_model=SentinelModel,
+                )
+
+    def test_audit_write_failed_after_success_does_not_retry_llm(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
+        from app.services.llm_registry_service import AuditWriteFailed, ResolvedProvider
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 1}}
+
+        class FakeClient:
+            post_count = 0
+
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                self.post_count += 1
+                return FakeResponse()
+
+        fake_client = FakeClient()
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="extract_patient_facts",
+            source_context={"source_kind": "review_run", "run_id": "run-1"},
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="true",
+            resolved=ResolvedProvider(
+                provider_id="p1",
+                provider_name="test",
+                api_base="https://example.test/v1",
+                api_key="sk-test",
+                api_base_fingerprint="fp",
+                model_id="m1",
+                model_alias="MiniMax-M2.7",
+                model_name="MiniMax-M2.7",
+                capability="chat",
+                task_name="extract_patient_facts",
+                config_version=7,
+            ),
+        )
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=fake_client), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=AuditWriteFailed("audit down"),
+        ):
+            with self.assertRaises(AuditWriteFailed):
+                post_chat_completion_to_target(
+                    target,
+                    messages=[{"role": "user", "content": "hello"}],
+                    max_tokens=8,
+                )
+
+        self.assertEqual(fake_client.post_count, 1)
+
+    def test_llm_5xx_and_audit_write_failed_preserves_original_error(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
+        from app.services.llm_registry_service import AuditWriteFailed, ResolvedProvider
+
+        class FakeResponse:
+            status_code = 503
+
+            def raise_for_status(self):
+                request = httpx.Request("POST", "https://example.test/v1/chat/completions")
+                response = httpx.Response(503, request=request)
+                raise httpx.HTTPStatusError("provider unavailable", request=request, response=response)
+
+        class FakeClient:
+            post_count = 0
+
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                self.post_count += 1
+                return FakeResponse()
+
+        fake_client = FakeClient()
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="extract_patient_facts",
+            source_context={"source_kind": "review_run", "run_id": "run-1"},
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="true",
+            resolved=ResolvedProvider(
+                provider_id="p1",
+                provider_name="test",
+                api_base="https://example.test/v1",
+                api_key="sk-test",
+                api_base_fingerprint="fp",
+                model_id="m1",
+                model_alias="MiniMax-M2.7",
+                model_name="MiniMax-M2.7",
+                capability="chat",
+                task_name="extract_patient_facts",
+                config_version=7,
+            ),
+        )
+
+        def fail_audit(*args, **kwargs):
+            raise AuditWriteFailed("audit down", original_error=kwargs.get("error"))
+
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=fake_client), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=fail_audit,
+        ):
+            with self.assertRaises(AuditWriteFailed) as raised:
+                post_chat_completion_to_target(
+                    target,
+                    messages=[{"role": "user", "content": "hello"}],
+                    max_tokens=8,
+                )
+
+        self.assertEqual(fake_client.post_count, 1)
+        self.assertIsInstance(raised.exception.original_error, httpx.HTTPStatusError)
+        self.assertEqual(raised.exception.original_error.response.status_code, 503)
+
+
+class TestRegistryHealthGate(unittest.TestCase):
+    def test_daily_health_all_budget_skipped_does_not_pass(self):
+        from app.services.llm_health_service import run_daily_capability_health
+
+        with patch(
+            "app.services.llm_health_service.fetch_all",
+            return_value=[{"provider_id": "p1", "model_id": "m1"}],
+        ):
+            result = run_daily_capability_health(object(), daily_budget=0)
+
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["budget_used"], 0)
+        self.assertEqual(result["results"][0]["skipped"], "health_skipped_budget_cap")
+
+    def test_daily_health_skipped_default_does_not_pass_even_if_other_model_passes(self):
+        from app.services.llm_health_service import run_daily_capability_health
+
+        rows = [
+            {"provider_id": "p1", "model_id": "recent", "default_required": False, "sample_reason": "recent_changed"},
+            {"provider_id": "p1", "model_id": "default", "default_required": True, "sample_reason": "default"},
+        ]
+
+        def fake_health(conn, **kwargs):
+            return {
+                "provider_id": kwargs["provider_id"],
+                "model_id": kwargs["model_id"],
+                "passed": True,
+                "cases": [{"name": "hello"}, {"name": "json"}, {"name": "reasoning"}, {"name": "long"}],
+            }
+
+        with patch("app.services.llm_health_service.fetch_all", return_value=rows), patch(
+            "app.services.llm_health_service.run_provider_capability_health",
+            side_effect=fake_health,
+        ):
+            result = run_daily_capability_health(object(), daily_budget=4)
+
+        self.assertFalse(result["passed"])
+        self.assertTrue(result["results"][0]["passed"])
+        self.assertEqual(result["results"][1]["skipped"], "health_skipped_budget_cap")
+        self.assertTrue(result["results"][1]["default_required"])
+
+
+class TestRunResolverContextCache(unittest.TestCase):
+    def test_clinical_source_without_config_version_is_rejected(self):
+        from app.services.llm_registry_service import ProviderResolver, ProviderResolverNotInitialized
+
+        resolver = ProviderResolver()
+        with self.assertRaises(ProviderResolverNotInitialized):
+            resolver.resolve_for_source(
+                object(),
+                task_name="extract_patient_facts",
+                source={"source_kind": "review_run", "source_id": "run-without-version"},
+            )
+
+    def test_run_context_cache_evicts_lru_without_clearing_all_contexts(self):
+        from app.services.llm_registry_service import ProviderResolver, RunResolverContext
+
+        resolver = ProviderResolver()
+        for idx in range(513):
+            resolver.register_run_context(
+                f"review_run:run-{idx}",
+                RunResolverContext(config_version=idx, providers={}, models={}, routes={}),
+            )
+
+        self.assertIsNone(resolver.get_run_context("review_run:run-0"))
+        self.assertIsNotNone(resolver.get_run_context("review_run:run-1"))
+        self.assertIsNotNone(resolver.get_run_context("review_run:run-512"))

@@ -45,6 +45,7 @@ from app.graph.nodes.run_reasoning_units import run_reasoning_units
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
 from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
+from app.services.llm_registry_service import register_run_resolver_context
 
 logger = logging.getLogger(__name__)
 
@@ -338,8 +339,12 @@ class ReviewWorkflow:
 
     def run(self, state: GraphState) -> GraphState:
         self._started_at = datetime.now(timezone.utc)
+        run_id = str(state.get("run_id") or "").strip()
 
         try:
+            if run_id:
+                context = register_run_resolver_context(self.conn, source_kind="review_run", source_id=run_id)
+                state["llm_config_version"] = context.config_version
             compiled = self._graph.compile()
             final_state = compiled.invoke(state)
             return final_state

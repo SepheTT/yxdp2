@@ -184,6 +184,8 @@ def generate_report(state: GraphState) -> GraphState:
         final_outcome = "normal"
 
     llm_input = {
+        "run_id": state.get("run_id"),
+        "llm_config_version": state.get("llm_config_version"),
         "blocked": blocked,
         "final_outcome": final_outcome,
         "findings": [

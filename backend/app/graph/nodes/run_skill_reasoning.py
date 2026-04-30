@@ -944,6 +944,8 @@ def _build_runtime_context(state: GraphState, review_type: str | None = None) ->
                 compact_citation_registry[str(rule_ref)] = compact_entries
 
     return {
+        "run_id": state.get("run_id"),
+        "llm_config_version": state.get("llm_config_version"),
         "case_basic": state.get("case_basic") or {},
         "clinical_facts": state.get("clinical_decision_facts") or {},
         "resolved_rule_assets": compact_rule_assets,

@@ -2747,20 +2747,39 @@ def _call_llm_with_tools(
     temperature: float | None = None,
     max_tokens: int | None = None,
     force_tool: bool = False,
+    source_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Call LLM with optional tools, aligned with _call_llm_raw retry behavior."""
     settings = get_settings()
 
-    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+    if not settings.llm_enabled or settings.llm_mock_mode:
+        last_user = next(
+            (str(msg.get("content", "")) for msg in reversed(messages) if msg.get("role") == "user"),
+            "",
+        )
+        return {"content": f"[mock] General task response for: {last_user[:100]}", "tool_calls": None}
+    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
         last_user = next(
             (str(msg.get("content", "")) for msg in reversed(messages) if msg.get("role") == "user"),
             "",
         )
         return {"content": f"[mock] General task response for: {last_user[:100]}", "tool_calls": None}
 
-    url = _normalize_chat_url(settings.llm_api_base)
+    from app.llm.registry_runtime import (
+        new_logical_call_id,
+        record_chat_completion_attempt,
+        request_hash,
+        resolve_chat_completion_target,
+    )
+
+    target = resolve_chat_completion_target(
+        task_name="general_task",
+        model_override=model,
+        source_context=source_context,
+        settings=settings,
+    )
     payload: dict[str, Any] = {
-        "model": model or settings.llm_model_name,
+        "model": target.model_name,
         "messages": messages,
         "temperature": temperature if temperature is not None else settings.llm_temperature,
         "top_p": settings.llm_top_p,
@@ -2778,16 +2797,38 @@ def _call_llm_with_tools(
     attempts = max(1, settings.llm_retry_attempts + 1)
     resp: Optional[httpx.Response] = None
     last_error: Optional[Exception] = None
+    logical_call_id = new_logical_call_id()
+    req_hash = request_hash(payload)
 
     with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
         for attempt in range(attempts):
+            started = time.monotonic()
+            status_code: int | None = None
             try:
                 resp = client.post(
-                    url,
-                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
+                    target.url,
+                    headers={"Authorization": f"Bearer {target.api_key}"} if target.api_key else {},
                     json=payload,
                 )
+                status_code = getattr(resp, "status_code", None)
                 resp.raise_for_status()
+                usage = {}
+                if not payload.get("stream"):
+                    try:
+                        body = resp.json()
+                        usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                    except Exception:
+                        usage = {}
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=None,
+                )
                 last_error = None
                 break
             except (
@@ -2797,11 +2838,32 @@ def _call_llm_with_tools(
                 httpx.ReadError,
             ) as exc:
                 last_error = exc
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage={},
+                    error=exc,
+                )
                 if attempt >= attempts - 1:
                     break
                 backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
                 time.sleep(min(backoff, 4.0))
             except httpx.HTTPStatusError as exc:
+                status_code = exc.response.status_code
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage={},
+                    error=exc,
+                )
                 if exc.response.status_code >= 500:
                     last_error = exc
                     if attempt >= attempts - 1:
@@ -2923,6 +2985,11 @@ def _execute_default(
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
+            source_context={
+                "source_kind": "general_run",
+                "source_id": run_id or "unknown",
+                "general_run_id": run_id,
+            },
         )
         return _finalize_default_result(output, linearrag_trace=linearrag_trace)
 
@@ -2978,6 +3045,11 @@ def _execute_default(
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
+            source_context={
+                "source_kind": "general_run",
+                "source_id": run_id or "unknown",
+                "general_run_id": run_id,
+            },
         )
         tool_calls = response.get("tool_calls") or []
         if not tool_calls:
@@ -3052,6 +3124,11 @@ def _execute_default(
         model=model,
         temperature=temperature,
         max_tokens=max_tokens,
+        source_context={
+            "source_kind": "general_run",
+            "source_id": run_id or "unknown",
+            "general_run_id": run_id,
+        },
     )
     return _finalize_default_result(
         response.get("content", ""),
@@ -3969,7 +4046,15 @@ def _extract_model_config(version: dict) -> dict:
     return {}
 
 
-def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", temperature: float | None = None, max_tokens: int | None = None) -> str:
+def _call_llm_raw(
+    system_prompt: str,
+    user_message: str,
+    *,
+    model: str = "",
+    temperature: float | None = None,
+    max_tokens: int | None = None,
+    source_context: dict[str, Any] | None = None,
+) -> str:
     """Call LLM and return raw text output (no structured/JSON parsing).
 
     Mock condition aligned with LLMClient (client.py:L101-104):
@@ -3977,66 +4062,29 @@ def _call_llm_raw(system_prompt: str, user_message: str, *, model: str = "", tem
     """
     settings = get_settings()
 
-    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+    if not settings.llm_enabled or settings.llm_mock_mode:
+        return f"[mock] General task response for: {user_message[:100]}"
+    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
         return f"[mock] General task response for: {user_message[:100]}"
 
-    url = _normalize_chat_url(settings.llm_api_base)
+    from app.llm.registry_runtime import post_chat_completion
 
-    payload: dict[str, Any] = {
-        "model": model or settings.llm_model_name,
-        "messages": [
+    data = post_chat_completion(
+        task_name="general_task",
+        model_override=model,
+        source_context=source_context,
+        messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
-        "temperature": temperature if temperature is not None else settings.llm_temperature,
-        "top_p": settings.llm_top_p,
-        "max_tokens": max_tokens if max_tokens is not None else settings.llm_max_tokens,
-    }
-    if getattr(settings, "llm_enable_thinking", False):
-        payload["enable_thinking"] = True
-    if settings.llm_reasoning_split:
-        payload["extra_body"] = {"reasoning_split": True}
-
-    attempts = max(1, settings.llm_retry_attempts + 1)
-    resp: Optional[httpx.Response] = None
-    last_error: Optional[Exception] = None
-
-    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
-        for attempt in range(attempts):
-            try:
-                resp = client.post(
-                    url,
-                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                    json=payload,
-                )
-                resp.raise_for_status()
-                last_error = None
-                break
-            except (
-                httpx.TimeoutException,
-                httpx.ConnectError,
-                httpx.RemoteProtocolError,
-                httpx.ReadError,
-            ) as exc:
-                last_error = exc
-                if attempt >= attempts - 1:
-                    break
-                backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                time.sleep(min(backoff, 4.0))
-            except httpx.HTTPStatusError as exc:
-                if exc.response.status_code >= 500:
-                    last_error = exc
-                    if attempt >= attempts - 1:
-                        break
-                    backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                    time.sleep(min(backoff, 4.0))
-                else:
-                    raise
-
-    if last_error is not None or resp is None:
-        raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
-
-    data = resp.json()
+        temperature=temperature if temperature is not None else settings.llm_temperature,
+        max_tokens=max_tokens if max_tokens is not None else settings.llm_max_tokens,
+        extra_payload={
+            **({"enable_thinking": True} if getattr(settings, "llm_enable_thinking", False) else {}),
+            **({"extra_body": {"reasoning_split": True}} if settings.llm_reasoning_split else {}),
+            "top_p": settings.llm_top_p,
+        },
+    )
     text = data["choices"][0]["message"]["content"] or ""
     text = _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split)
 
@@ -4071,6 +4119,7 @@ def _call_llm_raw_messages(
     model: str = "",
     temperature: float | None = None,
     max_tokens: int | None = None,
+    source_context: dict[str, Any] | None = None,
 ) -> str:
     """Call LLM with a pre-built messages list and return raw text.
 
@@ -4079,7 +4128,11 @@ def _call_llm_raw_messages(
     """
     settings = get_settings()
 
-    if not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
+    if not settings.llm_enabled or settings.llm_mock_mode:
+        user_msgs = [m.get("content", "") for m in messages if m.get("role") == "user"]
+        preview = user_msgs[0][:100] if user_msgs else ""
+        return f"[mock] General task response for: {preview}"
+    if not settings.llm_api_key and getattr(settings, "model_registry_enabled", "false") != "true":
         user_msgs = [m.get("content", "") for m in messages if m.get("role") == "user"]
         preview = user_msgs[0][:100] if user_msgs else ""
         return f"[mock] General task response for: {preview}"
@@ -4090,59 +4143,21 @@ def _call_llm_raw_messages(
     replay_adapter = ReplayLLMAdapter.from_settings(settings)
 
     def _invoke_live_llm() -> str:
-        url = _normalize_chat_url(settings.llm_api_base)
-        payload: dict[str, Any] = {
-            "model": effective_model,
-            "messages": messages,
-            "temperature": effective_temperature,
-            "top_p": settings.llm_top_p,
-            "max_tokens": effective_max_tokens,
-        }
-        if getattr(settings, "llm_enable_thinking", False):
-            payload["enable_thinking"] = True
-        if settings.llm_reasoning_split:
-            payload["extra_body"] = {"reasoning_split": True}
+        from app.llm.registry_runtime import post_chat_completion
 
-        attempts = max(1, settings.llm_retry_attempts + 1)
-        resp: Optional[httpx.Response] = None
-        last_error: Optional[Exception] = None
-
-        with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
-            for attempt in range(attempts):
-                try:
-                    resp = client.post(
-                        url,
-                        headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                        json=payload,
-                    )
-                    resp.raise_for_status()
-                    last_error = None
-                    break
-                except (
-                    httpx.TimeoutException,
-                    httpx.ConnectError,
-                    httpx.RemoteProtocolError,
-                    httpx.ReadError,
-                ) as exc:
-                    last_error = exc
-                    if attempt >= attempts - 1:
-                        break
-                    backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                    time.sleep(min(backoff, 4.0))
-                except httpx.HTTPStatusError as exc:
-                    if exc.response.status_code >= 500:
-                        last_error = exc
-                        if attempt >= attempts - 1:
-                            break
-                        backoff = max(0.2, settings.llm_retry_backoff_seconds) * float(attempt + 1)
-                        time.sleep(min(backoff, 4.0))
-                    else:
-                        raise
-
-        if last_error is not None or resp is None:
-            raise last_error if last_error is not None else RuntimeError("LLM request failed without response")
-
-        data = resp.json()
+        data = post_chat_completion(
+            task_name="general_task",
+            model_override=effective_model,
+            source_context=source_context,
+            messages=messages,
+            temperature=effective_temperature,
+            max_tokens=effective_max_tokens,
+            extra_payload={
+                **({"enable_thinking": True} if getattr(settings, "llm_enable_thinking", False) else {}),
+                **({"extra_body": {"reasoning_split": True}} if settings.llm_reasoning_split else {}),
+                "top_p": settings.llm_top_p,
+            },
+        )
         text = data["choices"][0]["message"]["content"] or ""
         return _sanitize_user_visible_llm_text(text, strip_think=settings.llm_reasoning_split).strip()
 

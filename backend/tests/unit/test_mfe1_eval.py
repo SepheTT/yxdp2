@@ -155,3 +155,25 @@ class TestMFE1EvalPartialRuns(unittest.TestCase):
         self.assertEqual(self.pending_case["status"], "pending")
         self.assertEqual(self.pending_case["pending_reason"], "missing_prediction")
         self.assertIsNone(self.pending_case["overall_score"])
+
+
+class TestMFE1RegistryGate(unittest.TestCase):
+    def test_registry_gate_passes_for_m27_fixture(self):
+        from scripts.run_llm_registry_mfe_gate import build_gate_result
+
+        result = build_gate_result(manifest=_MANIFEST_PATH, model="MiniMax-M2.7")
+        self.assertTrue(result["passed"])
+        self.assertEqual(result["selected_models"][0]["model"], "MiniMax-M2.7")
+
+    def test_registry_gate_fails_for_failed_fixture_model(self):
+        from scripts.run_llm_registry_mfe_gate import build_gate_result
+
+        result = build_gate_result(manifest=_MANIFEST_PATH, model="qwen3.5-27b")
+        self.assertFalse(result["passed"])
+
+    def test_registry_gate_all_models_requires_every_model_to_pass(self):
+        from scripts.run_llm_registry_mfe_gate import build_gate_result
+
+        result = build_gate_result(manifest=_MANIFEST_PATH, all_models=True)
+        self.assertFalse(result["passed"])
+        self.assertEqual(len(result["selected_models"]), 2)

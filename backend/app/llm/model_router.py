@@ -12,12 +12,22 @@ _DEFAULT_TASK_MODELS: dict[str, str] = {
     "compile_skill": "MiniMax-M2.7",
     "generate_chart_skill_draft": "MiniMax-M2.7",
     "run_reasoning_units": "MiniMax-M2.7",
+    "strategy_review": "MiniMax-M2.7",
 }
 
 
 def resolve_task_model(task_name: str, *, fallback: str | None = None, settings: Settings | None = None) -> str:
     cfg = settings or get_settings()
     task_key = str(task_name or "").strip()
+    if getattr(cfg, "model_registry_enabled", "false") == "true":
+        try:
+            from app.core.database import get_conn
+            from app.services.llm_registry_service import resolve_model_name_for_task
+
+            with get_conn() as conn:
+                return resolve_model_name_for_task(conn, task_key, fallback=fallback or cfg.llm_model_name)
+        except Exception:
+            pass
     if not task_key:
         return fallback or cfg.llm_model_name
     if task_key in cfg.llm_task_model_overrides:

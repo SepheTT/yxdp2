@@ -22,7 +22,6 @@ from functools import partial
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
@@ -31,7 +30,6 @@ from app.schemas.auth import CurrentUser
 from app.core.config import get_settings
 from app.core.database import get_conn
 from app.llm.chat_stream import stream_chat_completion
-from app.llm.client import _chat_completions_url
 from app.llm.data_stream_format import (
     data_stream_headers,
     format_data_part,
@@ -786,33 +784,26 @@ def _call_completion_sync(
     """Synchronous OpenAI-compatible chat completion. Returns (text, usage_or_none).
 
     - Mock mode: returns fixed text + usage=None
-    - Real call: httpx.post stream=False
+    - Real call: OpenAI-compatible chat completion
     """
     settings = get_settings()
 
     if settings.llm_mock_mode or not settings.llm_enabled:
         return "这是模拟测试输出。实际使用时将由 LLM 生成真实回复。", None
 
-    url = _chat_completions_url(settings.llm_api_base)
-    payload = {
-        "model": model or settings.llm_model_name,
-        "messages": [
+    from app.llm.registry_runtime import post_chat_completion
+
+    data = post_chat_completion(
+        task_name="skill_studio_sync",
+        model_override=model,
+        source_context={"source_kind": "sandbox", "source_id": "skill_studio_sync"},
+        messages=[
             {"role": "system", "content": "你是一个 AI 助手。请根据用户的指令完成任务。"},
             {"role": "user", "content": prompt},
         ],
-        "temperature": temperature if temperature is not None else settings.llm_temperature,
-        "max_tokens": max_tokens,
-        "stream": False,
-    }
-    headers = {}
-    if settings.llm_api_key:
-        headers["Authorization"] = f"Bearer {settings.llm_api_key}"
-
-    with httpx.Client(timeout=httpx.Timeout(settings.llm_timeout_seconds, connect=10.0)) as client:
-        resp = client.post(url, json=payload, headers=headers)
-        resp.raise_for_status()
-
-    data = resp.json()
+        temperature=temperature if temperature is not None else settings.llm_temperature,
+        max_tokens=max_tokens,
+    )
     content = data["choices"][0]["message"]["content"] or ""
     # Strip <think> blocks if reasoning split enabled
     if settings.llm_reasoning_split and "<think>" in content:
@@ -1877,6 +1868,12 @@ async def api_studio_ai_create(
                     llm_messages,
                     tools=STUDIO_TOOLS,
                     max_tokens=8000,
+                    task_name="skill_studio",
+                    source_context={
+                        "source_kind": "sandbox",
+                        "source_id": f"skill_studio:{user_id}",
+                        "user_id": user_id,
+                    },
                 ):
                     if event.type == "text":
                         full_text.append(event.data)

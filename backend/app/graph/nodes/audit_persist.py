@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import uuid
 
-from app.core.database import dumps_json, execute, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.graph.state import GraphState
 from app.services.trace_view_service import PHASE1_TRACE_VERSION, build_review_run_trace_payload
 from app.tools.write_audit import build_audit_payload
+from app.services.llm_registry_service import get_config_version
 
 
 def audit_persist(state: GraphState, conn) -> GraphState:
@@ -24,6 +25,25 @@ def audit_persist(state: GraphState, conn) -> GraphState:
         skill_versions=state.get("skill_version_bundle") or state.get("skill_versions_used", []),
         llm_events=state.get("llm_events", []),
     )
+    config_version = state.get("llm_config_version")
+    if config_version is None:
+        row = fetch_one(
+            conn,
+            """
+            SELECT config_version
+            FROM llm_call_audit
+            WHERE run_id = %s
+            ORDER BY created_at ASC
+            LIMIT 1
+            """,
+            (state["run_id"],),
+        )
+        config_version = row.get("config_version") if row else None
+    if config_version is None:
+        try:
+            config_version = get_config_version(conn)
+        except Exception:
+            config_version = None
 
     execute(
         conn,
@@ -32,8 +52,8 @@ def audit_persist(state: GraphState, conn) -> GraphState:
           audit_id, run_id, skill_version_bundle_json, kb_snapshot_id,
           model_name, model_version, prompt_hash, retrieval_trace_json,
           final_report_hash, insufficient_judgement_count, evidence_link_rate,
-          error_type, evidence_status_breakdown_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          error_type, evidence_status_breakdown_json, config_version, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             str(uuid.uuid4()),
@@ -49,6 +69,7 @@ def audit_persist(state: GraphState, conn) -> GraphState:
             link_rate,
             None,
             dumps_json(evidence_breakdown),
+            config_version,
             utc_now_iso(),
         ),
     )
