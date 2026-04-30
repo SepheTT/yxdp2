@@ -66,6 +66,12 @@ function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string
   if (!isObjectRecord(value)) {
     return {};
   }
+  if (isObjectRecord(value.detail)) {
+    return {
+      detail: typeof value.detail.message === "string" ? value.detail.message : undefined,
+      error_code: typeof value.detail.code === "string" ? value.detail.code : undefined,
+    };
+  }
 
   return {
     detail: typeof value.detail === "string" ? value.detail : undefined,
@@ -2212,6 +2218,7 @@ export type LlmModelInfo = {
   current_model: string;
   available_models: string[];
   env_default: string;
+  model_registry_enabled?: "false" | "shadow" | "true";
 };
 
 export async function getLlmModelInfo(): Promise<LlmModelInfo> {
@@ -2225,6 +2232,187 @@ export async function updateLlmModel(
     method: "PUT",
     body: JSON.stringify({ model_name: modelName }),
   });
+}
+
+export type LlmProviderRow = {
+  provider_id: string;
+  provider_name: string;
+  display_name: string;
+  provider_type: "openai_compatible";
+  api_base: string;
+  api_key_kid: string;
+  status: "enabled" | "disabled" | "archived";
+  is_bootstrap: boolean;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type LlmRegistryModelRow = {
+  model_id: string;
+  provider_id: string;
+  model_alias: string;
+  model_name: string;
+  display_name: string;
+  capabilities: string[];
+  status: "enabled" | "disabled" | "archived";
+  is_default_chat: boolean;
+  is_bootstrap: boolean;
+  sort_order: number;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type LlmTaskRouteRow = {
+  task_name: string;
+  capability: "chat" | "reasoning";
+  model_id: string;
+  description?: string | null;
+  is_bootstrap: boolean;
+};
+
+export type LlmRegistryInfo = {
+  global_config_version: number;
+  providers: LlmProviderRow[];
+  models: LlmRegistryModelRow[];
+  task_routing: LlmTaskRouteRow[];
+  phase0_startup_check_passed: boolean;
+  phase0_runtime_check_passed: boolean;
+  settings_encryption_key_present: boolean;
+  key_mode: "persistent_v1" | "persistent_v2" | "rotating_v1_v2" | "temporary_mock";
+  temporary_key_data_volatile: boolean;
+  missing_items?: string[];
+};
+
+export type LlmRegistryMutationResult = {
+  global_config_version?: number;
+  provider_id?: string;
+  model_id?: string;
+  task_name?: string;
+  warnings?: string[];
+  temporary_key_data_volatile?: boolean;
+};
+
+export type LlmProviderHealthResult = {
+  provider_id: string;
+  model_id: string;
+  model_alias: string;
+  model_name: string;
+  passed: boolean;
+  cases: Array<{
+    name: string;
+    passed: boolean;
+    elapsed_ms: number;
+    error_kind?: string;
+    error_text?: string;
+  }>;
+};
+
+let cachedLlmRegistryConfigVersion: number | undefined;
+
+function registryMutationHeaders(configVersion?: number): Record<string, string> | undefined {
+  const version = configVersion ?? cachedLlmRegistryConfigVersion;
+  return typeof version === "number" ? { "If-Match": String(version) } : undefined;
+}
+
+function rememberRegistryMutation<T extends LlmRegistryMutationResult>(result: T): T {
+  if (typeof result.global_config_version === "number") {
+    cachedLlmRegistryConfigVersion = result.global_config_version;
+  }
+  return result;
+}
+
+export async function getLlmRegistry(): Promise<LlmRegistryInfo> {
+  const registry = await requestJson<LlmRegistryInfo>("/admin/llm/registry");
+  cachedLlmRegistryConfigVersion = registry.global_config_version;
+  return registry;
+}
+
+export async function createLlmProvider(
+  payload: { provider_name: string; display_name?: string; api_base: string; api_key: string },
+  configVersion?: number
+): Promise<LlmRegistryMutationResult> {
+  const result = await requestJson<LlmRegistryMutationResult>("/admin/llm/providers", {
+    method: "POST",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify(payload),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function testLlmProvider(providerId: string, modelId?: string): Promise<LlmProviderHealthResult> {
+  return requestJson<LlmProviderHealthResult>(`/admin/llm/providers/${providerId}/test`, {
+    method: "POST",
+    body: JSON.stringify({ model_id: modelId, include_long_context: true }),
+  });
+}
+
+export async function createRegistryModel(
+  payload: {
+    provider_id: string;
+    model_alias: string;
+    model_name: string;
+    display_name?: string;
+    capabilities: string[];
+    is_default_chat?: boolean;
+    sort_order?: number;
+  },
+  configVersion?: number
+): Promise<LlmRegistryMutationResult> {
+  const result = await requestJson<LlmRegistryMutationResult>("/admin/llm/models", {
+    method: "POST",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify(payload),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function promoteRegistryModel(
+  modelId: string,
+  configVersion?: number
+): Promise<LlmRegistryMutationResult> {
+  const result = await requestJson<LlmRegistryMutationResult>(`/admin/llm/models/${modelId}/promote-default`, {
+    method: "POST",
+    headers: registryMutationHeaders(configVersion),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function upsertLlmTaskRoute(
+  payload: { task_name: string; model_id: string; capability?: "chat" | "reasoning"; description?: string },
+  configVersion?: number
+): Promise<LlmRegistryMutationResult> {
+  const result = await requestJson<LlmRegistryMutationResult>("/admin/llm/task-routing", {
+    method: "PUT",
+    headers: registryMutationHeaders(configVersion),
+    body: JSON.stringify(payload),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function setLlmProviderAction(
+  providerId: string,
+  action: "enable" | "disable" | "archive",
+  options?: { fallback_default_model_id?: string; configVersion?: number }
+): Promise<LlmRegistryMutationResult> {
+  const query = action === "enable" ? "" : withQuery("", { fallback_default_model_id: options?.fallback_default_model_id });
+  const result = await requestJson<LlmRegistryMutationResult>(`/admin/llm/providers/${providerId}/${action}${query}`, {
+    method: "POST",
+    headers: registryMutationHeaders(options?.configVersion),
+  });
+  return rememberRegistryMutation(result);
+}
+
+export async function setLlmModelAction(
+  modelId: string,
+  action: "enable" | "disable" | "archive",
+  options?: { fallback_default_model_id?: string; configVersion?: number }
+): Promise<LlmRegistryMutationResult> {
+  const query = action === "enable" ? "" : withQuery("", { fallback_default_model_id: options?.fallback_default_model_id });
+  const result = await requestJson<LlmRegistryMutationResult>(`/admin/llm/models/${modelId}/${action}${query}`, {
+    method: "POST",
+    headers: registryMutationHeaders(options?.configVersion),
+  });
+  return rememberRegistryMutation(result);
 }
 
 export async function bindKbDocuments(
