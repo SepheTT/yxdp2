@@ -1,17 +1,19 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from app.core.config import get_settings
+from app.api.deps import get_db
 from app.parsing.pdf_router import _is_router_enabled
+from app.services.llm_registry_service import phase0_status
 
 router = APIRouter(tags=["features"])
 
 
 @router.get("/features")
-def get_features() -> dict:
+def get_features(conn=Depends(get_db)) -> dict:
     s = get_settings()
-    return {
+    payload = {
         "chat": s.feature_chat,
         "chat_artifacts": s.feature_chat_artifacts,
         "mcp": s.feature_mcp,
@@ -21,4 +23,7 @@ def get_features() -> dict:
         "system_kb_tab": s.feature_system_kb_tab,
         "kb_pdf_engine_router_enabled": _is_router_enabled(),
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
+        "model_registry_enabled": s.model_registry_enabled,
     }
+    payload.update(phase0_status(conn))
+    return payload

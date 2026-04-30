@@ -128,6 +128,8 @@ Config loaded from `.env` at repo root or `backend/.env` (existing env vars take
 
 ```
 LLM_MOCK_MODE=true          # false to use real LLM
+MODEL_REGISTRY_ENABLED=false # false | shadow | true
+SETTINGS_ENCRYPTION_KEY=     # required outside mock; 32-byte base64
 LLM_API_BASE / OPENAI_BASE_URL
 LLM_API_KEY / OPENAI_API_KEY
 LLM_MODEL_NAME=qwen3-32b

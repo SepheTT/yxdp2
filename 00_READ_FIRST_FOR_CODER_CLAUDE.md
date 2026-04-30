@@ -13,3 +13,10 @@
 代码与接口对齐：`LANGGRAPH_NODE_SPEC.md`、`API_MAPPING_SPEC.md`、`UI_PAGE_FIELDS_SPEC.md`、`DB_DDL_DRAFT.sql`。
 输出要求：问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作（可追溯）。
 每次提交附变更清单、验证结果、未决风险与下一步计划。
+
+## LLM Governance
+
+- Chat/reasoning provider 配置走 DB model registry；`LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL_NAME` 仅保留为首次 bootstrap 和 mock fallback。
+- `MODEL_REGISTRY_ENABLED=false|shadow|true` 控制灰度；`true` 后所有 v1 范围内 chat/reasoning 调用必须走 resolver + per-attempt audit。
+- 非 mock 环境必须提供 32-byte base64 的 `SETTINGS_ENCRYPTION_KEY`，否则启动期 fail closed。生成命令：
+  `python3 -c "import base64,secrets;print(base64.b64encode(secrets.token_bytes(32)).decode())"`

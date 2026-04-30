@@ -38,6 +38,7 @@ dependencies = [
   "APScheduler>=3.10.0,<4",
   "jieba>=0.42.1",
   "prometheus-client>=0.20.0",
+  "cryptography>=42.0,<46",
 ]
 
 [project.optional-dependencies]

@@ -22,10 +22,11 @@ from app.api.v1.sandbox import router as sandbox_router
 from app.api.v1.skill_test import router as skill_test_router
 from app.api.v1.skill_runs import router as skill_runs_router
 from app.api.v1.skill_normalizer import router as skill_normalizer_router
+from app.api.v1.llm_registry import router as llm_registry_router
 from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
 from app.core.config import get_settings
-from app.core.database import close_pool, get_conn, init_db, init_pool
+from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
 from app.services.bootstrap import ensure_seed_data
 from app.services.kb_service import ensure_kb_chunk_index
@@ -40,6 +41,9 @@ except Exception:  # pragma: no cover - metrics fallback
     generate_latest = None  # type: ignore[assignment]
 
 settings = get_settings()
+from app.startup.preflight import preflight_check_env_and_keys
+preflight_check_env_and_keys(settings)
+
 app = FastAPI(title=settings.app_name, version="0.1.0")
 app.add_middleware(
     CORSMiddleware,
@@ -120,6 +124,26 @@ async def startup() -> None:
             init_db()
             require_stack_or_raise()
             ensure_seed_data(conn, ensure_retrieval_schema=False)
+            from app.services.llm_registry_service import (
+                bootstrap_llm_registry,
+                ensure_exactly_one_active_default,
+                phase0_status,
+            )
+            try:
+                bootstrap_llm_registry(conn)
+                registry_row = fetch_one(conn, "SELECT count(*) AS c FROM llm_provider")
+                registry_count = (registry_row or {}).get("c")
+                if int(registry_count or 0) > 0:
+                    ensure_exactly_one_active_default(conn)
+            except RuntimeError as exc:
+                if settings.model_registry_enabled in {"shadow", "true"}:
+                    logger.error(
+                        "startup_failed",
+                        extra={"event": "startup_failed", "code": str(exc), "stage": "stage2"},
+                    )
+                    raise
+                logger.warning("LLM registry bootstrap skipped: %s", exc)
+            app.state.phase0_status = phase0_status(conn)
             ensure_kb_chunk_index(conn, force=False)
             conn.commit()
             logger.info("Seed data initialized successfully")
@@ -195,6 +219,7 @@ app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
 app.include_router(settings_router, prefix=settings.api_prefix)
+app.include_router(llm_registry_router, prefix=settings.api_prefix)
 
 from app.api.v1.library import router as library_router
 app.include_router(library_router, prefix=settings.api_prefix)
