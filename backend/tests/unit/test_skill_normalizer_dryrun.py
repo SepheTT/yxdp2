@@ -101,6 +101,11 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
         # through running → success/failed/blocked asynchronously.
         self.assertEqual(result.status, "queued")
         self.assertEqual(result.findings_count, 0)
+        self.assertEqual(result.method_run_assertion["assertion_version"], 1)
+        self.assertEqual(result.method_run_assertion["run_status"], "queued")
+        self.assertEqual(result.method_run_assertion["status"], "failed")
+        self.assertIn("run_not_completed", result.method_run_assertion["blocking_reasons"])
+        self.assertEqual(result.method_run_assertion["task_archetype"], "chart_qc_case_review")
         # The INSERT must include run_purpose=authoring_dryrun.
         insert_sql = mock_execute.call_args.args[1]
         insert_params = mock_execute.call_args.args[2]
@@ -336,6 +341,328 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             ),
         )
         return skill_id, draft_id, run_id, qc_run_id
+
+    def _seed_assertion_run(
+        self,
+        conn,
+        *,
+        review_type: str,
+        run_status: str = "success",
+        final_outcome: str = "normal",
+    ) -> tuple[str, str, str]:
+        skill_id = str(uuid.uuid4())
+        draft_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        now = utc_now_iso()
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              status, owner_user_id, updated_by, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                "assertion skill",
+                f"assertion_{uuid.uuid4().hex[:8]}",
+                "record",
+                review_type,
+                "draft",
+                "member-1",
+                "member-1",
+                now,
+                now,
+            ),
+        )
+        execute(
+            conn,
+            "INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at) VALUES (%s, %s, %s, %s)",
+            (case_id, "assertion fixture", "P001", now),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO review_runs(
+              run_id, case_id, review_types_json, skill_ids_json, selected_skills_json,
+              runner_scope, primary_skill_id, status, final_outcome, created_at, run_purpose
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                run_id,
+                case_id,
+                dumps_json([review_type]),
+                dumps_json([skill_id]),
+                dumps_json([
+                    {
+                        "skill_id": skill_id,
+                        "skill_version_id": draft_id,
+                        "version_label": "v0.1",
+                        "capability_type": "medication_analysis"
+                        if review_type == "medication_analysis_case_review"
+                        else "chart_qc",
+                        "review_type": review_type,
+                        "sequence_no": 0,
+                        "attempt_no": 1,
+                    }
+                ]),
+                "case",
+                skill_id,
+                run_status,
+                final_outcome,
+                now,
+                "authoring_dryrun",
+            ),
+        )
+        qc_run_id = str(uuid.uuid4())
+        execute(
+            conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, run_type, skill_id, capability_type,
+              status, sequence_no, attempt_no, is_active, execution_path
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                qc_run_id,
+                run_id,
+                "full",
+                skill_id,
+                "medication_analysis" if review_type == "medication_analysis_case_review" else "chart_qc",
+                "succeeded" if run_status in {"success", "succeeded", "completed"} else "queued",
+                0,
+                1,
+                True,
+                "v2_declarative",
+            ),
+        )
+        return skill_id, draft_id, run_id
+
+    def _insert_assertion_finding(
+        self,
+        conn,
+        *,
+        run_id: str,
+        finding_type: str = "medication_issue",
+        risk_level: str = "medium",
+        blocked: int = 0,
+        trigger_conditions: dict | None = None,
+    ) -> str:
+        finding_id = str(uuid.uuid4())
+        qc_run = fetch_one(
+            conn,
+            "SELECT qc_run_id, capability_type FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
+            (run_id,),
+        ) or {}
+        execute(
+            conn,
+            """
+            INSERT INTO findings(
+              finding_id, run_id, finding_type, risk_level,
+              trigger_conditions_json, blocked, case_skill_run_id, capability_type, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                finding_id,
+                run_id,
+                finding_type,
+                risk_level,
+                dumps_json(trigger_conditions or {}),
+                blocked,
+                str(qc_run.get("qc_run_id") or ""),
+                str(qc_run.get("capability_type") or "medication_analysis"),
+                utc_now_iso(),
+            ),
+        )
+        return finding_id
+
+    def _insert_assertion_evidence(
+        self,
+        conn,
+        *,
+        finding_id: str,
+        source_scope: str,
+        source_kind: str,
+    ) -> None:
+        execute(
+            conn,
+            """
+            INSERT INTO evidence_links(
+              evidence_id, finding_id, quote_text, source_scope, source_kind, source_id,
+              anchor_owner_kind, anchor_owner_id, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                str(uuid.uuid4()),
+                finding_id,
+                "证据摘录",
+                source_scope,
+                source_kind,
+                str(uuid.uuid4()),
+                "finding",
+                finding_id,
+                utc_now_iso(),
+            ),
+        )
+
+    def _insert_llm_audit_attempt(
+        self,
+        conn,
+        *,
+        run_id: str,
+        logical_call_id: str,
+        retry_index: int,
+    ) -> None:
+        execute(
+            conn,
+            """
+            INSERT INTO llm_call_audit(
+              audit_call_id, logical_call_id, retry_index, source_kind, source_id, run_id,
+              task_name, capability, provider_id, provider_name, api_base_fingerprint,
+              model_id, model_alias, model_name, config_version, status_code
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                str(uuid.uuid4()),
+                logical_call_id,
+                retry_index,
+                "review_run",
+                run_id,
+                run_id,
+                "phase1_assertion_test",
+                "reasoning",
+                "test-provider",
+                "Test Provider",
+                "test-base",
+                "test-model",
+                "test-model",
+                "test-model",
+                1,
+                200,
+            ),
+        )
+
+    def test_method_run_assertion_passes_medication_analysis_with_required_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            skill_id, draft_id, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="chart_section",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            logical_call_id = str(uuid.uuid4())
+            self._insert_llm_audit_attempt(conn, run_id=run_id, logical_call_id=logical_call_id, retry_index=0)
+            self._insert_llm_audit_attempt(conn, run_id=run_id, logical_call_id=logical_call_id, retry_index=1)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["skill_id"], skill_id)
+            self.assertEqual(assertion["skill_version_id"], draft_id)
+            self.assertEqual(assertion["task_archetype"], "medication_analysis_case_review")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["run_status"], "success")
+            self.assertEqual(assertion["finding_count"], 1)
+            self.assertEqual(assertion["non_insufficient_finding_count"], 1)
+            self.assertEqual(assertion["evidence_link_count"], 2)
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 0)
+            self.assertFalse(assertion["fallback_only"])
+            self.assertEqual(assertion["llm_call_count_actual"], 1)
+            self.assertEqual(assertion["llm_attempt_count_actual"], 2)
+            self.assertEqual(assertion["blocking_reasons"], [])
+            self.assertEqual(assertion["next_action"]["code"], "approve")
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_medication_analysis_missing_knowledge_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 1)
+            self.assertIn("knowledge_evidence_missing", assertion["blocking_reasons"])
+            self.assertEqual(assertion["next_action"]["code"], "bind_evidence")
+            conn.rollback()
+
+    def test_method_run_assertion_does_not_require_kb_evidence_for_chart_qc(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="chart_qc_case_review",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="chart_qc_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["task_archetype"], "chart_qc_case_review")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 0)
+            self.assertEqual(assertion["blocking_reasons"], [])
+            conn.rollback()
+
+    def test_method_run_assertion_flags_fallback_only(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insufficient",
+                risk_level="low",
+                trigger_conditions={"rule_id": "system_fallback", "rule_type": "system"},
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertTrue(assertion["fallback_only"])
+            self.assertIn("fallback_only", assertion["blocking_reasons"])
+            self.assertEqual(assertion["next_action"]["code"], "revise")
+            conn.rollback()
 
     def test_approve_rejects_when_selected_skills_pins_other_version(self) -> None:
         from app.services.skill_normalizer.dryrun_service import approve_dryrun
