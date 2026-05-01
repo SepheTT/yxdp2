@@ -200,33 +200,68 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             self.assertEqual(version["is_published"], 0)
             conn.rollback()
 
-    def test_preview_skips_persistence_for_unsupported_review_type(self) -> None:
-        # NL authoring v1 only ships section_schema / facts_contract presets
-        # for chart_qc_case_review. preview_draft must therefore refuse to
-        # create a skill / draft row for medication_* hints — otherwise
-        # dryrun_service would dispatch a V2 plan against an empty section
-        # schema and come back as 'success'/'insufficient_info' on a fallback
-        # finding.
+    def test_preview_readiness_for_medication_analysis_does_not_emit_chart_qc_warning(self) -> None:
+        # Phase 1 exposes medication_analysis_case_review as the first V2
+        # method type at preview/readiness level. This PR still does not
+        # persist a runtime bundle or enable dry-run, but the preview contract
+        # must no longer describe medication analysis as a chart_qc-only
+        # unsupported path.
         with get_conn() as conn:
             doc_id = self._insert_doc(conn, title="围手术期抗菌药指南")
             result = preview_draft(
                 conn,
-                nl_description="病历质控：检查围手术期抗菌药使用是否规范",
+                nl_description="创建一个用药点评 Method",
                 source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
                 applicable_review_type_hint="medication_analysis_case_review",
                 updated_by="author-1",
                 owner_user_id="author-1",
                 user_id="author-1",
                 is_admin=True,
-                llm_intent_invoke=self._fake_intent("病历质控：检查围手术期抗菌药使用是否规范"),
-                llm_ir_invoke=self._fake_ir("病历质控：检查围手术期抗菌药使用是否规范"),
+                llm_intent_invoke=self._fake_intent("创建一个用药点评 Method"),
+                llm_ir_invoke=self._fake_ir("创建一个用药点评 Method"),
             )
 
             self.assertIsNone(result.draft_id)
             self.assertIsNone(result.skill_id)
             self.assertFalse(result.publishable)
             warning_codes = {item.get("code") for item in result.warnings}
-            self.assertIn("applicable_review_type_not_supported_by_nl_authoring", warning_codes)
+            self.assertNotIn("applicable_review_type_not_supported_by_nl_authoring", warning_codes)
+            readiness = result.method_readiness
+            self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
+            self.assertIsNone(readiness["domain_variant"])
+            self.assertEqual(readiness["support_status"], "v2_mvp_supported")
+            self.assertEqual(readiness["publish_gate"], "after_dryrun")
+            self.assertFalse(readiness["publish_allowed_now"])
+            self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+            conn.rollback()
+
+    def test_preview_readiness_for_domain_medication_variant_uses_legacy_alias(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn, title="脑卒中用药点评指南")
+            result = preview_draft(
+                conn,
+                nl_description="创建一个脑卒中用药点评 Method",
+                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                updated_by="author-1",
+                owner_user_id="author-1",
+                user_id="author-1",
+                is_admin=True,
+                llm_intent_invoke=self._fake_intent("创建一个脑卒中用药点评 Method"),
+                llm_ir_invoke=self._fake_ir("创建一个脑卒中用药点评 Method"),
+            )
+
+            self.assertEqual(result.applicable_review_type, "medication_analysis_case_review")
+            readiness = result.method_readiness
+            self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
+            self.assertEqual(readiness["domain_variant"], "stroke_medication_review")
+            self.assertEqual(readiness["support_status"], "v2_mvp_supported")
+            self.assertEqual(readiness["publish_gate"], "after_dryrun")
+            self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+            readiness_warning_codes = {item.get("code") for item in readiness["warnings"]}
+            self.assertIn("domain_variant_not_optimized", readiness_warning_codes)
+            top_level_warning_codes = {item.get("code") for item in result.warnings}
+            self.assertNotIn("applicable_review_type_not_supported_by_nl_authoring", top_level_warning_codes)
+            self.assertNotIn("domain_variant_not_optimized", top_level_warning_codes)
             conn.rollback()
 
     def test_publish_draft_refuses_non_nl_authored_draft(self) -> None:

@@ -67,6 +67,15 @@ class TestSkillNormalizerApi(unittest.TestCase):
                 output_format="输出格式",
                 evidence_requirement="证据要求",
             ),
+            method_readiness={
+                "method_type": "chart_qc_case_review",
+                "domain_variant": None,
+                "support_status": "existing_supported",
+                "publish_gate": "existing_gate",
+                "publish_allowed_now": False,
+                "publish_blocked_reason": None,
+                "warnings": [],
+            },
             warnings=[],
             mapping_coverage=MappingCoverage(),
             publishable=True,
@@ -94,6 +103,8 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(data["draft_id"], "draft-1")
         self.assertEqual(data["skill_id"], "skill-1")
         self.assertTrue(data["publishable"])
+        self.assertEqual(data["method_readiness"]["method_type"], "chart_qc_case_review")
+        self.assertEqual(data["method_readiness"]["publish_gate"], "existing_gate")
 
     @patch("app.api.v1.skill_normalizer.list_available_fixtures")
     def test_fixtures_endpoint_returns_registry_payload(self, mock_list_available_fixtures) -> None:

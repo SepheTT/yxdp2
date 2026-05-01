@@ -20,6 +20,16 @@ ALLOWED_REVIEW_TYPES = (
     "ppi_medication_review",
     "antibiotic_medication_review",
 )
+ALLOWED_METHOD_TYPES = (
+    "chart_qc_case_review",
+    "medication_analysis_case_review",
+)
+ALLOWED_DOMAIN_VARIANTS = (
+    "stroke_medication_review",
+    "pneumonia_medication_review",
+    "ppi_medication_review",
+    "antibiotic_medication_review",
+)
 REVIEW_TYPE_SOURCES = (
     "auto_inferred",
     "author_hint",
@@ -251,6 +261,9 @@ class BlueprintDraft(BaseModel):
     applies_to_include: str = ""
     applies_to_exclude: str = ""
     clinical_lines: List[ClinicalLineDraft]
+    method_type: Optional[str] = None
+    domain_variant: Optional[str] = None
+    legacy_review_type: Optional[str] = None
     applicable_review_type: Optional[str] = None
     review_type_source: Literal[
         "auto_inferred",
@@ -271,9 +284,9 @@ class BlueprintDraft(BaseModel):
     def _normalize_scope_fields(cls, value: Any) -> str:
         return str(value or "").strip()
 
-    @field_validator("applicable_review_type", mode="before")
+    @field_validator("method_type", "domain_variant", "legacy_review_type", "applicable_review_type", mode="before")
     @classmethod
-    def _normalize_optional_review_type(cls, value: Any) -> Optional[str]:
+    def _normalize_optional_type_fields(cls, value: Any) -> Optional[str]:
         return _clean_optional_text(value)
 
     @field_validator("candidate_review_types", mode="before")
@@ -283,17 +296,36 @@ class BlueprintDraft(BaseModel):
 
     @model_validator(mode="after")
     def _validate_review_type_fields(self) -> "BlueprintDraft":
+        if self.method_type and self.method_type not in ALLOWED_METHOD_TYPES:
+            raise ValueError(f"unsupported method_type: {self.method_type}")
+        if self.domain_variant and self.domain_variant not in ALLOWED_DOMAIN_VARIANTS:
+            raise ValueError(f"unsupported domain_variant: {self.domain_variant}")
+        if self.legacy_review_type and self.legacy_review_type not in ALLOWED_REVIEW_TYPES:
+            raise ValueError(f"unsupported legacy_review_type: {self.legacy_review_type}")
         if self.applicable_review_type and self.applicable_review_type not in ALLOWED_REVIEW_TYPES:
             raise ValueError(f"unsupported applicable_review_type: {self.applicable_review_type}")
         for item in self.candidate_review_types:
             if item not in ALLOWED_REVIEW_TYPES:
                 raise ValueError(f"unsupported candidate_review_type: {item}")
+        if self.method_type is None and self.applicable_review_type in ALLOWED_METHOD_TYPES:
+            self.method_type = self.applicable_review_type
+        if self.method_type == "medication_analysis_case_review":
+            self.applicable_review_type = "medication_analysis_case_review"
+            if self.domain_variant and self.legacy_review_type is None:
+                self.legacy_review_type = self.domain_variant
+        elif self.method_type == "chart_qc_case_review":
+            self.applicable_review_type = "chart_qc_case_review"
+            self.domain_variant = None
+            self.legacy_review_type = self.legacy_review_type or "chart_qc_case_review"
         if self.review_type_source == "candidate_pending_confirmation":
             self.needs_review_type_confirmation = True
         elif self.review_type_source in ("auto_inferred", "author_hint"):
             self.needs_review_type_confirmation = False
             self.candidate_review_types = []
         elif self.review_type_source == "undetermined":
+            self.method_type = None
+            self.domain_variant = None
+            self.legacy_review_type = None
             self.applicable_review_type = None
             self.candidate_review_types = []
             self.needs_review_type_confirmation = False
@@ -379,8 +411,10 @@ class PreviewDict(BaseModel):
 
 
 __all__ = [
+    "ALLOWED_DOMAIN_VARIANTS",
     "ALLOWED_FACT_NAMES",
     "ALLOWED_FACT_PATHS",
+    "ALLOWED_METHOD_TYPES",
     "ALLOWED_OPS",
     "ALLOWED_REVIEW_TYPES",
     "ALLOWED_SECTION_NAMES",

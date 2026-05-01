@@ -10,9 +10,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.services.skill_normalizer.pipeline import (
     NL_AUTHORING_SUPPORTED_REVIEW_TYPES,
+    _build_method_readiness,
     _nl_authoring_supports_review_type,
     _nl_case_review_pipeline,
 )
+from app.services.skill_normalizer.ir_generator import infer_review_type
+from app.services.skill_normalizer.models import IntentTuple
 
 
 def _settings(**overrides):
@@ -173,6 +176,87 @@ class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
     def test_empty_review_type_is_unsupported(self) -> None:
         self.assertFalse(_nl_authoring_supports_review_type(None))
         self.assertFalse(_nl_authoring_supports_review_type(""))
+
+
+class TestPhase1MethodRouting(unittest.TestCase):
+    def _intent(self, goal: str) -> IntentTuple:
+        return IntentTuple(
+            task_goal=goal,
+            applicable_population="住院患者",
+            judgment_criteria=["判断是否存在用药问题"],
+            information_sources=["医嘱单", "病程记录"],
+        )
+
+    def test_generic_medication_review_routes_to_phase1_method_type(self) -> None:
+        goals = [
+            "创建一个用药点评 Method",
+            "创建一个药学点评 Method",
+            "创建一个用药审查 Method",
+            "创建一个合理用药 Method",
+            "创建一个合理用药完整性 Method",
+        ]
+        for goal in goals:
+            with self.subTest(goal=goal):
+                routed = infer_review_type(self._intent(goal))
+
+                self.assertEqual(routed["method_type"], "medication_analysis_case_review")
+                self.assertIsNone(routed["domain_variant"])
+                self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+                self.assertEqual(routed["review_type_source"], "auto_inferred")
+
+    def test_domain_medication_review_routes_to_method_type_plus_variant(self) -> None:
+        cases = {
+            "创建一个脑卒中用药点评 Method": "stroke_medication_review",
+            "创建一个肺炎用药点评 Method": "pneumonia_medication_review",
+            "创建一个 PPI 用药点评 Method": "ppi_medication_review",
+            "创建一个抗菌药用药点评 Method": "antibiotic_medication_review",
+        }
+        for goal, expected_variant in cases.items():
+            with self.subTest(goal=goal):
+                routed = infer_review_type(self._intent(goal))
+
+                self.assertEqual(routed["method_type"], "medication_analysis_case_review")
+                self.assertEqual(routed["domain_variant"], expected_variant)
+                self.assertEqual(routed["legacy_review_type"], expected_variant)
+                self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+
+    def test_legacy_domain_hint_is_kept_as_variant_not_publishable_method_type(self) -> None:
+        routed = infer_review_type(
+            self._intent("创建一个脑卒中用药点评 Method"),
+            applicable_review_type_hint="stroke_medication_review",
+        )
+
+        self.assertEqual(routed["method_type"], "medication_analysis_case_review")
+        self.assertEqual(routed["domain_variant"], "stroke_medication_review")
+        self.assertEqual(routed["legacy_review_type"], "stroke_medication_review")
+        self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+        self.assertEqual(routed["review_type_source"], "author_hint")
+
+    def test_chart_qc_description_still_routes_to_chart_qc(self) -> None:
+        routed = infer_review_type(self._intent("创建一个病历质控 Method，检查记录完整性"))
+
+        self.assertEqual(routed["method_type"], "chart_qc_case_review")
+        self.assertEqual(routed["applicable_review_type"], "chart_qc_case_review")
+        self.assertEqual(routed["review_type_source"], "auto_inferred")
+
+    def test_candidate_readiness_reports_missing_facts_contract(self) -> None:
+        draft = type(
+            "Draft",
+            (),
+            {
+                "method_type": None,
+                "domain_variant": None,
+                "legacy_review_type": None,
+                "applicable_review_type": None,
+            },
+        )()
+
+        readiness = _build_method_readiness(draft=draft, warnings=[])
+
+        self.assertEqual(readiness["support_status"], "candidate")
+        codes = {item["code"] for item in readiness["warnings"]}
+        self.assertIn("method_type_not_publishable", codes)
+        self.assertIn("facts_contract_missing", codes)
 
 
 if __name__ == "__main__":

@@ -113,6 +113,10 @@ class TestNormalizerToCompilePipeline(unittest.TestCase):
             self.assertTrue(result.draft_id)
             self.assertTrue(result.skill_id)
             self.assertTrue(result.publishable)
+            self.assertEqual(result.method_readiness["method_type"], "chart_qc_case_review")
+            self.assertEqual(result.method_readiness["support_status"], "existing_supported")
+            self.assertEqual(result.method_readiness["publish_gate"], "existing_gate")
+            self.assertIsNone(result.method_readiness["publish_blocked_reason"])
             self.assertEqual(validate_compiled_schema(result.reasoning_schema), [])
 
             version = fetch_one(

@@ -124,6 +124,7 @@ class NormalizePreviewResult:
     skill_id: Optional[str]
     draft_id: Optional[str]
     preview: PreviewDict
+    method_readiness: dict[str, Any]
     warnings: List[dict[str, Any]]
     mapping_coverage: MappingCoverage
     publishable: bool
@@ -158,6 +159,48 @@ def _infer_capability_type(review_type: Optional[str]) -> str:
     if review_type:
         return "medication_review"
     return "chart_qc"
+
+
+_METHOD_TYPE_LABELS = {
+    "chart_qc_case_review": "病历质控",
+    "medication_analysis_case_review": "用药点评",
+}
+
+_DOMAIN_VARIANT_LABELS = {
+    "stroke_medication_review": "脑卒中用药点评",
+    "pneumonia_medication_review": "肺炎用药点评",
+    "ppi_medication_review": "PPI 用药点评",
+    "antibiotic_medication_review": "抗菌药用药点评",
+}
+
+_PUBLISHABLE_BLOCKING_WARNING_CODES = {
+    "draft_validation_failed",
+    "insufficient_mapping_coverage",
+    "iterate_required",
+    "method_source_doc_id_undetermined",
+    "applicable_review_type_undetermined",
+    "applicable_review_type_confirmation_required",
+    "applicable_review_type_not_supported_by_nl_authoring",
+}
+
+
+def _draft_method_type(draft) -> Optional[str]:
+    method_type = str(getattr(draft, "method_type", "") or "").strip()
+    if method_type:
+        return method_type
+    review_type = str(getattr(draft, "applicable_review_type", "") or "").strip()
+    if review_type in _METHOD_TYPE_LABELS:
+        return review_type
+    return None
+
+
+def _draft_domain_variant(draft) -> Optional[str]:
+    value = str(getattr(draft, "domain_variant", "") or "").strip()
+    return value or None
+
+
+def _is_phase1_medication_analysis_draft(draft) -> bool:
+    return _draft_method_type(draft) == "medication_analysis_case_review"
 
 
 def _collect_intent_text(intent: IntentTuple) -> str:
@@ -292,14 +335,17 @@ def _build_warnings(
             }
         )
 
-    if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
+    if (
+        draft.applicable_review_type
+        and not _nl_authoring_supports_review_type(draft.applicable_review_type)
+        and not _is_phase1_medication_analysis_draft(draft)
+    ):
         warnings.append(
             {
                 "code": "applicable_review_type_not_supported_by_nl_authoring",
                 "detail": (
-                    "NL 编辑器目前只支持 chart_qc_case_review；"
-                    "其他 review_type 缺少 section_schema / facts_contract 预设，"
-                    "无法稳定执行 dryrun。"
+                    "当前方法类型缺少 NL 编辑器所需的 section_schema / facts_contract 预设，"
+                    "无法稳定执行 dry-run。"
                 ),
                 "missing_items": [str(draft.applicable_review_type)],
             }
@@ -316,20 +362,190 @@ def bound_source_type_requires_doc_warning(
 
 
 def _is_publishable(draft, warnings: List[dict[str, Any]]) -> bool:
-    blocking_codes = {
-        "draft_validation_failed",
-        "insufficient_mapping_coverage",
-        "iterate_required",
-        "method_source_doc_id_undetermined",
-        "applicable_review_type_undetermined",
-        "applicable_review_type_confirmation_required",
-        "applicable_review_type_not_supported_by_nl_authoring",
-    }
     if draft.review_type_source in {"undetermined", "candidate_pending_confirmation"}:
         return False
     if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
         return False
-    return not any((item.get("code") in blocking_codes) for item in warnings)
+    return not any((item.get("code") in _PUBLISHABLE_BLOCKING_WARNING_CODES) for item in warnings)
+
+
+def _capability_chain_for_method(method_type: Optional[str]) -> list[dict[str, Any]]:
+    if method_type == "chart_qc_case_review":
+        return [
+            {
+                "group_id": "case_preprocessing",
+                "group_label": "病例预处理",
+                "capability_ids": ["parse_pdf", "chunk_documents", "build_document_sections"],
+                "status": "ready",
+            },
+            {
+                "group_id": "chart_qc_assets",
+                "group_label": "质控资产构建",
+                "capability_ids": ["extract_chart_sections", "populate_chart_assets"],
+                "status": "ready",
+            },
+            {
+                "group_id": "clinical_reasoning",
+                "group_label": "质控推理",
+                "capability_ids": ["run_reasoning_units"],
+                "status": "ready",
+            },
+            {
+                "group_id": "evidence_binding",
+                "group_label": "证据绑定",
+                "capability_ids": ["retrieve_evidence", "bind_evidence"],
+                "status": "ready",
+            },
+            {
+                "group_id": "report_generation",
+                "group_label": "报告生成",
+                "capability_ids": ["generate_report"],
+                "status": "ready",
+            },
+        ]
+    # Phase 1 contract caps the user-facing capability chain at 6 groups.
+    # If future work adds a step, merge groups instead of growing this list.
+    return [
+        {
+            "group_id": "case_preprocessing",
+            "group_label": "病例预处理",
+            "capability_ids": ["parse_pdf", "chunk_documents"],
+            "status": "ready",
+        },
+        {
+            "group_id": "facts_extraction",
+            "group_label": "病例事实抽取",
+            "capability_ids": ["extract_patient_facts", "extract_clinical_facts_v1"],
+            "status": "ready",
+        },
+        {
+            "group_id": "evidence_retrieval",
+            "group_label": "知识检索",
+            "capability_ids": ["pre_retrieve_kb", "retrieve_evidence"],
+            "status": "ready",
+        },
+        {
+            "group_id": "clinical_reasoning",
+            "group_label": "临床推理",
+            "capability_ids": ["run_reasoning_units"],
+            "status": "ready",
+        },
+        {
+            "group_id": "evidence_binding",
+            "group_label": "证据绑定",
+            "capability_ids": ["bind_evidence"],
+            "status": "ready",
+        },
+        {
+            "group_id": "report_generation",
+            "group_label": "报告生成",
+            "capability_ids": ["generate_report"],
+            "status": "ready",
+        },
+    ]
+
+
+def _build_method_readiness(
+    *,
+    draft,
+    warnings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    method_type = _draft_method_type(draft)
+    domain_variant = _draft_domain_variant(draft)
+    legacy_review_type = str(getattr(draft, "legacy_review_type", "") or "").strip() or None
+
+    if method_type == "chart_qc_case_review":
+        support_status = "existing_supported"
+        publish_gate = "existing_gate"
+        publish_blocked_reason = None
+        facts_contract_id = "chart_qc_inpatient_v1"
+        facts_contract_label = "病历质控事实 v1"
+        next_action = {"code": "run_existing_gate", "label": "按现有病历质控流程继续"}
+    elif method_type == "medication_analysis_case_review":
+        support_status = "v2_mvp_supported"
+        publish_gate = "after_dryrun"
+        publish_blocked_reason = "awaiting_dryrun"
+        facts_contract_id = "generic_clinical_facts_contract_v1"
+        facts_contract_label = "通用临床事实 v1"
+        next_action = {"code": "run_dryrun", "label": "完成预览后进入试跑检查"}
+    else:
+        support_status = "candidate"
+        publish_gate = "never"
+        publish_blocked_reason = "method_type_not_confirmed"
+        facts_contract_id = None
+        facts_contract_label = None
+        next_action = {"code": "confirm_type", "label": "先确认方法类型"}
+
+    readiness_warnings: list[dict[str, Any]] = []
+    if support_status == "candidate":
+        readiness_warnings.append(
+            {
+                "code": "method_type_not_publishable",
+                "severity": "blocking",
+                "message": "当前方法类型尚未确认，可以继续生成预览，但不能进入试跑或发布。",
+            }
+        )
+    if facts_contract_id is None:
+        readiness_warnings.append(
+            {
+                "code": "facts_contract_missing",
+                "severity": "blocking",
+                "message": "当前方法缺少事实契约，无法稳定抽取病历事实。",
+            }
+        )
+    if method_type == "medication_analysis_case_review" and domain_variant:
+        readiness_warnings.append(
+            {
+                "code": "domain_variant_not_optimized",
+                "severity": "info",
+                "message": "当前领域变体先按通用用药点评路径运行，尚未接入专病优化包；请重点查看证据覆盖和缺信息提示。",
+            }
+        )
+    if any(item.get("code") == "iterate_required" for item in warnings):
+        readiness_warnings.append(
+            {
+                "code": "weak_model_risk",
+                "severity": "warning",
+                "message": "当前方法包含逐项遍历诉求，对弱模型负担较高，建议收窄判断点或拆分方法。",
+            }
+        )
+
+    return {
+        "method_type": method_type,
+        "method_type_label": _METHOD_TYPE_LABELS.get(method_type or "", "待确认"),
+        "domain_variant": domain_variant,
+        "domain_variant_label": _DOMAIN_VARIANT_LABELS.get(domain_variant or "") if domain_variant else None,
+        "legacy_review_type": legacy_review_type,
+        "support_status": support_status,
+        "publish_gate": publish_gate,
+        # Preview never authorizes publish by itself. Later dry-run work should
+        # derive this from method_run_assertion; existing_gate UIs should defer
+        # to the legacy chart_qc gate instead of this preview-time value.
+        "publish_allowed_now": False,
+        "publish_blocked_reason": publish_blocked_reason,
+        "facts_contract_id": facts_contract_id,
+        "facts_contract_label": facts_contract_label,
+        "capability_chain": _capability_chain_for_method(method_type),
+        "evidence_policy_summary": "非缺信息结论必须有病例证据",
+        "weak_model": {
+            "status": "warning" if any(item.get("code") == "weak_model_risk" for item in readiness_warnings) else "pass",
+            "reasons": [
+                item["message"]
+                for item in readiness_warnings
+                if item.get("code") == "weak_model_risk"
+            ],
+            "suggested_actions": ["减少审查单元", "缩短任务描述", "拆成两个方法"]
+            if any(item.get("code") == "weak_model_risk" for item in readiness_warnings)
+            else [],
+        },
+        "llm_budget_estimate": {
+            "preprocessing_calls": None,
+            "reasoning_calls": None,
+            "reporting_calls": None,
+        },
+        "next_action": next_action,
+        "warnings": readiness_warnings,
+    }
 
 
 def _create_draft_skill(
@@ -510,6 +726,7 @@ def preview_draft(
     )
     preview = render_preview(compile_result.reasoning_schema, warnings=warnings)
     publishable = _is_publishable(draft, warnings)
+    method_readiness = _build_method_readiness(draft=draft, warnings=warnings)
 
     persisted_skill_id = skill_id
     draft_id: Optional[str] = None
@@ -578,6 +795,7 @@ def preview_draft(
         skill_id=persisted_skill_id,
         draft_id=draft_id,
         preview=preview,
+        method_readiness=method_readiness,
         warnings=warnings,
         mapping_coverage=mapping_coverage,
         publishable=publishable,

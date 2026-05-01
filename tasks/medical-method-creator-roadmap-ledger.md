@@ -1,0 +1,107 @@
+# Medical Method Creator Roadmap Ledger
+
+Last updated: 2026-05-01
+
+Authoritative roadmap:
+
+- `tasks/medical-method-creator-implementation-roadmap-v0.2-2026-05-01.md`
+- `tasks/medical-method-creator-ui-ux-plan-2026-05-01.md`
+
+Historical discussion draft:
+
+- `tasks/medical-method-creator-architecture-plan-2026-05-01.md`
+
+## Current Phase
+
+- active_phase: Phase 0
+- next_phase: Phase 1
+- last_review_date: 2026-05-01
+- owner: project_owner_to_assign_before_phase1
+- status: v0.2.6_phase1_task_breakdown_active
+
+## Phase Status
+
+| Phase | Status | Entry Gate | Exit Gate | Blockers | Next Review |
+|---|---|---|---|---|---|
+| Phase 0: plan convergence | complete | - | v0.2.6 publish gate and field-key mapping accepted | no blocking review issues | complete |
+| Phase 1: medication analysis MVP | active_task_breakdown | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | implementation task breakdown, Registry table-vs-YAML decision, UI task slicing, response contract implementation | after first Phase 1 task card |
+| Phase 2: type openness view | queued | Phase 1 stable | draft-only/planned/candidate types visible | registry/readiness UI | after Phase 1 |
+| Phase 3: minimal capability catalog | queued | Phase 1 stable | MVP capabilities visible and validated | minimal manifest schema | after Phase 1 |
+| Phase 4: LLM budget enforcement v1 | queued | stable audit task names | budget and audit numbers reconcile | enforcement policy | after Phase 3 |
+| Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
+| Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
+| Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
+| Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
+
+## Rules
+
+1. Every implementation PR or task must name the active phase.
+2. A phase cannot be marked complete unless its exit gate is satisfied.
+3. Completing a phase requires setting the next active phase and next review date.
+4. Skipping or delaying a phase requires a written reason in this file.
+5. Phase 7 remains tracked even though Portable Package is not part of Phase 1 MVP.
+6. Changes to phase scope must update both this ledger and the authoritative roadmap.
+7. Before Phase 1 starts, add an implementation PR template field named `Active Phase:` and require it in every Method Creator implementation PR.
+8. Every implementation task must include a ledger check line: `Ledger updated: yes/no + reason`.
+9. Phase 1 implementation tasks must declare whether they affect UI/UX. If yes, they must reference `tasks/medical-method-creator-ui-ux-plan-2026-05-01.md`.
+
+## Decision Log
+
+### 2026-05-01
+
+- Accepted Claude's critique that the previous MVP was overloaded.
+- Reframed the plan as a full roadmap with a narrow Phase 1.
+- Chose `medication_analysis_case_review` as the first non-chart_qc publishable V2 method type.
+- Kept `chart_qc_case_review` on the legacy-compatible path for Phase 1.
+- Moved Portable Package out of Phase 1 and into Phase 7.
+- Added explicit anti-forgetting ledger so later phases remain visible after Phase 1.
+
+### 2026-05-01 v0.2.1 patch
+
+- Raised weak-model shared prompt threshold to 5000 and limited 1200 chars to V2 method-authored prompts.
+- Replaced non-existent Phase 1 capabilities with aliases mapped to existing `extract_patient_facts` / `extract_clinical_facts_v1`.
+- Changed finding `status` into derived status, avoiding a new persisted field in Phase 1.
+- Removed `critical` from Phase 1 risk levels.
+- Added Phase 1 review-type routing rules for generic and disease-specific medication review inputs.
+- Froze `method_run_assertion` and `source_ref` first-version schemas in the roadmap.
+- Added task_name/audit normalization as a Phase 1 prerequisite.
+- Added demand-pull trigger conditions for Phase 7 Portable Package.
+
+### 2026-05-01 v0.2.2 focused patch
+
+- Aligned `derived_status` mapping with post-normalization finding types and reasoning outcome values.
+- Aligned LLM budget `counted_tasks` with real audit `task_name` values.
+- Kept pipeline node labels separate from LLM audit task names.
+- Marked Phase 0 gate as pass-ready and Phase 1 as ready for implementation preparation.
+
+### 2026-05-01 v0.2.3 UI/UX patch
+
+- Added `tasks/medical-method-creator-ui-ux-plan-2026-05-01.md`.
+- Made UI/UX a Phase 1 parallel gate rather than a post-implementation polish task.
+- Added requirements for Skill Studio entry clarity, NL Authoring terminology, readiness summary, dry-run assertion view, weak-model explainability, and visual/responsive checks.
+- Updated Phase 1 ledger to require backend and UI/UX preparation together.
+
+### 2026-05-01 v0.2.4 backend/UI coupling patch
+
+- Added UI-1 through UI-6 directly to Phase 1 implementation scope.
+- Added `preview.method_readiness` and `dryrun.method_run_assertion` response extensions to Phase 1 scope.
+- Added readiness warning codes and chart_qc-only warning cleanup to Phase 1 scope.
+- Added explicit cleanup for hard-coded `chart_qc_case_review` dry-run disabled copy.
+- Added selector grouping, legacy review type hiding, chart workbench advanced-new dialog copy, invalidation matrix, and visual de-decoration rules.
+- Added a real `.github/pull_request_template.md` requirement to Phase 1 preparation.
+
+### 2026-05-01 v0.2.5 enum/field alignment patch
+
+- Unified `support_status` to six values: `existing_supported`, `v2_mvp_supported`, `draft_only`, `planned`, `planned_hybrid`, `candidate`.
+- Defined `method_type`, `domain_variant`, `legacy_review_type`, and `applicable_review_type` transition rules.
+- Defined `preview.warnings` as compatibility fallback and `method_readiness.warnings` as the Phase 1 primary UI source, with dedupe rules.
+- Clarified `STUDIO_SHORTCUTS` labels for "新建临床方法" and "管理临床方法".
+- Clarified visual check PR filling expectations for the three viewport fields.
+- Clarified that `capability_chain` is grouped into no more than 6 user-readable steps, with raw capability ids reserved for advanced/debug views.
+
+### 2026-05-01 v0.2.6 focused gate patch
+
+- Replaced ambiguous `publish_allowed` boolean semantics with `publish_gate`, `publish_allowed_now`, and `publish_blocked_reason`.
+- Required `nl-author` Phase 1 UI state to key on `method_type + domain_variant`, not legacy `applicable_review_type`.
+- Required backend readiness warnings to avoid double-emitting the same 4 readiness codes in top-level `preview.warnings`.
+- Added inline visual-check filling guidance to `.github/pull_request_template.md`.
