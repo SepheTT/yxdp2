@@ -10,6 +10,7 @@ import type {
 
 type MethodReadinessPanelProps = {
   readiness: SkillNormalizerMethodReadiness;
+  draftId: string | null;
 };
 
 const SUPPORT_STATUS_COPY: Record<string, { label: string; variant: "success" | "info" | "warning" | "secondary" }> = {
@@ -61,6 +62,31 @@ function formatMaybeNumber(value: number | null): string {
   return value === null ? "待估算" : String(value);
 }
 
+function publishStateBadge(readiness: SkillNormalizerMethodReadiness): { label: string; variant: "success" | "warning" } {
+  if (readiness.publish_gate === "existing_gate") {
+    return { label: "沿用既有发布门禁", variant: "success" };
+  }
+  return readiness.publish_allowed_now
+    ? { label: "当前可发布", variant: "success" }
+    : { label: "当前不可直接发布", variant: "warning" };
+}
+
+function blockedReasonLabel(readiness: SkillNormalizerMethodReadiness): string {
+  if (readiness.publish_gate === "existing_gate" && !readiness.publish_blocked_reason) {
+    return "交由既有门禁判断";
+  }
+  return readiness.publish_blocked_reason
+    ? BLOCK_REASON_COPY[readiness.publish_blocked_reason] ?? readiness.publish_blocked_reason
+    : "无";
+}
+
+function nextActionLabel(readiness: SkillNormalizerMethodReadiness, draftId: string | null): string {
+  if (readiness.publish_gate === "after_dryrun" && !draftId) {
+    return "等待 dry-run assertion 接入；当前先核对 preview 与 readiness";
+  }
+  return readiness.next_action?.label ?? "—";
+}
+
 function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWarning }) {
   const copy = WARNING_COPY[warning.code] ?? {
     title: "需要关注的 readiness 提醒",
@@ -91,14 +117,14 @@ function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWa
   );
 }
 
-export default function MethodReadinessPanel({ readiness }: MethodReadinessPanelProps) {
+export default function MethodReadinessPanel({ readiness, draftId }: MethodReadinessPanelProps) {
   const support = SUPPORT_STATUS_COPY[readiness.support_status] ?? {
     label: readiness.support_status,
     variant: "secondary" as const,
   };
-  const blockedReason = readiness.publish_blocked_reason
-    ? BLOCK_REASON_COPY[readiness.publish_blocked_reason] ?? readiness.publish_blocked_reason
-    : "无";
+  const publishBadge = publishStateBadge(readiness);
+  const blockedReason = blockedReasonLabel(readiness);
+  const effectiveNextActionLabel = nextActionLabel(readiness, draftId);
 
   return (
     <div className="space-y-5 px-6 py-6">
@@ -111,8 +137,8 @@ export default function MethodReadinessPanel({ readiness }: MethodReadinessPanel
         </div>
         <div className="flex flex-wrap gap-2">
           <Badge variant={support.variant}>{support.label}</Badge>
-          <Badge variant={readiness.publish_allowed_now ? "success" : "warning"}>
-            {readiness.publish_allowed_now ? "当前可发布" : "当前不可直接发布"}
+          <Badge variant={publishBadge.variant}>
+            {publishBadge.label}
           </Badge>
         </div>
       </div>
@@ -164,7 +190,7 @@ export default function MethodReadinessPanel({ readiness }: MethodReadinessPanel
           </div>
           <div className="rounded-xl border border-border bg-white px-3 py-3">
             <div className="text-xs text-muted-foreground">下一步</div>
-            <div className="mt-1 text-sm font-medium text-foreground">{readiness.next_action.label}</div>
+            <div className="mt-1 text-sm font-medium text-foreground">{effectiveNextActionLabel}</div>
           </div>
           <div className="rounded-xl border border-border bg-white px-3 py-3">
             <div className="text-xs text-muted-foreground">事实契约</div>
@@ -203,7 +229,7 @@ export default function MethodReadinessPanel({ readiness }: MethodReadinessPanel
               <Badge variant={readiness.weak_model.status === "pass" ? "success" : readiness.weak_model.status === "blocked" ? "danger" : "warning"}>
                 {readiness.weak_model.status}
               </Badge>
-              {readiness.weak_model.suggested_actions.map((action) => (
+              {(readiness.weak_model.suggested_actions ?? []).map((action) => (
                 <Badge key={action} variant="outline">{action}</Badge>
               ))}
             </div>

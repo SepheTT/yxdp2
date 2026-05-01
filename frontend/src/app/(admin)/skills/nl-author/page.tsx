@@ -451,6 +451,9 @@ export default function NLAuthoringPage() {
   );
 
   const dryrunDisabledReason = describeDryrunBlock(previewResponse, reviewTypeDirty);
+  // Defensive dedupe for the Phase 1 contract: method_readiness.warnings is
+  // the primary source if a future backend response repeats the same code in
+  // the legacy preview.warnings array.
   const readinessWarningCodes = new Set(
     previewResponse?.method_readiness.warnings.map((warning) => warning.code) ?? [],
   );
@@ -618,7 +621,10 @@ export default function NLAuthoringPage() {
                   title="Method Readiness"
                   description="展示方法类型、领域变体、发布门禁和 readiness warnings。"
                 >
-                  <MethodReadinessPanel readiness={previewResponse.method_readiness} />
+                  <MethodReadinessPanel
+                    readiness={previewResponse.method_readiness}
+                    draftId={previewResponse.draft_id}
+                  />
                 </PageSectionCard>
 
                 <PageSectionCard
