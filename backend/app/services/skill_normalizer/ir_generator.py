@@ -21,6 +21,42 @@ from .models import (
     SourceSpec,
 )
 
+_MEDICATION_ANALYSIS_TYPE = "medication_analysis_case_review"
+_CHART_QC_TYPE = "chart_qc_case_review"
+
+_DOMAIN_VARIANT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("stroke_medication_review", ("脑卒中", "卒中")),
+    ("pneumonia_medication_review", ("肺炎", "社区获得性肺炎", "CAP")),
+    ("ppi_medication_review", ("PPI", "ppi", "质子泵")),
+    ("antibiotic_medication_review", ("抗菌药", "抗生素")),
+)
+
+_MEDICATION_ANALYSIS_KEYWORDS = (
+    "用药点评",
+    "药学点评",
+    "用药审查",
+    "用药合理性",
+    "合理用药",
+    "用药分析",
+    "全量用药",
+    "综合评估",
+)
+
+_CHART_QC_STRONG_KEYWORDS = (
+    "病历质控",
+    "病历质量",
+    "病历规范",
+    "病历完整性",
+    "病历格式",
+)
+
+_CHART_QC_FALLBACK_KEYWORDS = (
+    "质量",
+    "规范",
+    "完整性",
+    "格式",
+)
+
 
 def _call_generator(
     *,
@@ -58,7 +94,36 @@ def _collect_intent_text(intent: IntentTuple) -> str:
 
 
 def _match_keywords(text: str, keywords: tuple[str, ...]) -> bool:
-    return any(keyword in text for keyword in keywords)
+    normalized = str(text or "").lower()
+    return any(keyword.lower() in normalized for keyword in keywords)
+
+
+def _infer_domain_variant(text: str) -> Optional[str]:
+    for variant, keywords in _DOMAIN_VARIANT_KEYWORDS:
+        if _match_keywords(text, keywords):
+            return variant
+    return None
+
+
+def _method_payload(
+    *,
+    method_type: Optional[str],
+    review_type_source: str,
+    domain_variant: Optional[str] = None,
+    legacy_review_type: Optional[str] = None,
+    candidate_review_types: Optional[list[str]] = None,
+    needs_review_type_confirmation: bool = False,
+) -> Dict[str, Any]:
+    applicable_review_type = method_type if method_type in {_CHART_QC_TYPE, _MEDICATION_ANALYSIS_TYPE} else None
+    return {
+        "method_type": method_type,
+        "domain_variant": domain_variant,
+        "legacy_review_type": legacy_review_type,
+        "applicable_review_type": applicable_review_type,
+        "review_type_source": review_type_source,
+        "candidate_review_types": list(candidate_review_types or []),
+        "needs_review_type_confirmation": needs_review_type_confirmation,
+    }
 
 
 def infer_review_type(
@@ -70,52 +135,60 @@ def infer_review_type(
         hint = str(applicable_review_type_hint).strip()
         if hint not in ALLOWED_REVIEW_TYPES:
             raise ValueError("applicable_review_type_not_allowed")
-        return {
-            "applicable_review_type": hint,
-            "review_type_source": "author_hint",
-            "candidate_review_types": [],
-            "needs_review_type_confirmation": False,
-        }
+        if hint == _CHART_QC_TYPE:
+            return _method_payload(
+                method_type=_CHART_QC_TYPE,
+                review_type_source="author_hint",
+                legacy_review_type=_CHART_QC_TYPE,
+            )
+        if hint == _MEDICATION_ANALYSIS_TYPE:
+            return _method_payload(
+                method_type=_MEDICATION_ANALYSIS_TYPE,
+                review_type_source="author_hint",
+            )
+        return _method_payload(
+            method_type=_MEDICATION_ANALYSIS_TYPE,
+            domain_variant=hint,
+            legacy_review_type=hint,
+            review_type_source="author_hint",
+        )
 
     text = _collect_intent_text(intent)
-    if _match_keywords(text, ("病历质控", "质量", "规范", "完整性", "格式")):
-        return {
-            "applicable_review_type": "chart_qc_case_review",
-            "review_type_source": "auto_inferred",
-            "candidate_review_types": [],
-            "needs_review_type_confirmation": False,
-        }
-    if _match_keywords(text, ("用药分析", "合理性", "综合评估", "全量用药")):
-        return {
-            "applicable_review_type": "medication_analysis_case_review",
-            "review_type_source": "auto_inferred",
-            "candidate_review_types": [],
-            "needs_review_type_confirmation": False,
-        }
+    if _match_keywords(text, _CHART_QC_STRONG_KEYWORDS):
+        return _method_payload(
+            method_type=_CHART_QC_TYPE,
+            review_type_source="auto_inferred",
+            legacy_review_type=_CHART_QC_TYPE,
+        )
+
+    domain_variant = _infer_domain_variant(text)
+    if _match_keywords(text, _MEDICATION_ANALYSIS_KEYWORDS):
+        return _method_payload(
+            method_type=_MEDICATION_ANALYSIS_TYPE,
+            domain_variant=domain_variant,
+            legacy_review_type=domain_variant,
+            review_type_source="auto_inferred",
+        )
+
+    if _match_keywords(text, _CHART_QC_FALLBACK_KEYWORDS):
+        return _method_payload(
+            method_type=_CHART_QC_TYPE,
+            review_type_source="auto_inferred",
+            legacy_review_type=_CHART_QC_TYPE,
+        )
 
     candidates: List[str] = []
-    if _match_keywords(text, ("脑卒中", "卒中")):
-        candidates.append("stroke_medication_review")
-    if _match_keywords(text, ("肺炎",)):
-        candidates.append("pneumonia_medication_review")
-    if _match_keywords(text, ("PPI", "质子泵")):
-        candidates.append("ppi_medication_review")
-    if _match_keywords(text, ("抗菌药", "抗生素")):
-        candidates.append("antibiotic_medication_review")
+    if domain_variant:
+        candidates.append(domain_variant)
 
     if candidates:
-        return {
-            "applicable_review_type": None,
-            "review_type_source": "candidate_pending_confirmation",
-            "candidate_review_types": candidates,
-            "needs_review_type_confirmation": True,
-        }
-    return {
-        "applicable_review_type": None,
-        "review_type_source": "undetermined",
-        "candidate_review_types": [],
-        "needs_review_type_confirmation": False,
-    }
+        return _method_payload(
+            method_type=None,
+            review_type_source="candidate_pending_confirmation",
+            candidate_review_types=candidates,
+            needs_review_type_confirmation=True,
+        )
+    return _method_payload(method_type=None, review_type_source="undetermined")
 
 
 def _detect_sections(intent: IntentTuple) -> List[str]:

@@ -97,6 +97,7 @@ def _build_response_payload(result) -> dict:
     return {
         "draft_id": result.draft_id,
         "preview": result.preview.model_dump(),
+        "method_readiness": result.method_readiness,
         "warnings": result.warnings,
         "mapping_coverage": result.mapping_coverage.model_dump(),
         "publishable": result.publishable,
