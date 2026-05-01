@@ -70,9 +70,9 @@ export default function RevisionPanel({
       {reviewTypeDirty ? (
         <Alert className="border-amber-200 bg-amber-50">
           <GitCompareArrows className="h-4 w-4" />
-          <AlertTitle>review 类型选择已变更</AlertTitle>
+          <AlertTitle>方法类型选择已变更</AlertTitle>
           <AlertDescription>
-            当前 preview 还没吸收新的 review 类型，请点右上角按钮重新生成，让后端按你刚选的值重跑。
+            当前 preview 还没吸收新的方法类型或领域变体，请点右上角按钮重新生成，让后端按你刚选的值重跑。
           </AlertDescription>
         </Alert>
       ) : null}

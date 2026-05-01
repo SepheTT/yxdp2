@@ -40,14 +40,18 @@ export default function ReviewTypeSelector({
   const sourceMeta = SOURCE_COPY[preview.review_type_source];
   const needsConfirmation = preview.review_type_source === "candidate_pending_confirmation";
   const undetermined = preview.review_type_source === "undetermined";
+  const readiness = preview.method_readiness;
+  const currentMethodLabel = readiness.domain_variant_label
+    ? `${readiness.method_type_label} / ${readiness.domain_variant_label}`
+    : readiness.method_type_label;
 
   return (
     <div className="space-y-4 px-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="text-sm font-medium text-foreground">适用 review 类型</div>
+          <div className="text-sm font-medium text-foreground">方法类型与领域变体</div>
           <p className="text-sm text-muted-foreground">
-            这里决定这条方法未来落到哪类病例质控路径。你改动后需要重新生成一次 preview，发布按钮才会放开。
+            这里决定这条方法进入哪条 Method Creator 路径。改动后需要重新生成 preview，后续门禁才会按新值重算。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -65,17 +69,17 @@ export default function ReviewTypeSelector({
           )}
           <AlertTitle>
             {needsConfirmation
-              ? "需要作者确认 review 类型"
+              ? "需要作者确认方法类型"
               : undetermined
-                ? "请先选择 review 类型"
-                : "已修改 review 类型"}
+                ? "请先选择方法类型"
+                : "已修改方法类型"}
           </AlertTitle>
           <AlertDescription>
             {needsConfirmation
               ? "系统只给出了候选值，当前预填只是建议项。请明确选择后点击“修改 NL 重新生成”，让后端用作者确认值重跑。"
               : undetermined
-                ? "当前尚未推断出可发布的 review 类型。请选择一个允许值，再重新生成 preview。"
-                : "当前选择还没回写到后端 draft。重新生成后，publishable 才会按新的 review 类型重新判断。"}
+                ? "当前尚未推断出可发布的方法类型。请选择一个允许值，再重新生成 preview。"
+                : "当前选择还没回写到后端 draft。重新生成后，readiness 与 publish gate 才会按新的方法类型重新判断。"}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -97,10 +101,15 @@ export default function ReviewTypeSelector({
             当前生效值
           </div>
           <div className="text-base font-medium text-foreground">
-            {preview.applicable_review_type ? reviewTypeLabel(preview.applicable_review_type) : "尚未确定"}
+            {currentMethodLabel || "尚未确定"}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {readiness.method_type ? <Badge variant="outline">method_type: {readiness.method_type}</Badge> : null}
+            {readiness.domain_variant ? <Badge variant="outline">domain_variant: {readiness.domain_variant}</Badge> : null}
+            {preview.applicable_review_type ? <Badge variant="secondary">legacy alias: {preview.applicable_review_type}</Badge> : null}
           </div>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            发布白名单只包含 6 类病例质控场景。超出白名单的值会在后端直接被 422 拦住。
+            applicable_review_type 仍会随请求发送给旧接口；Phase 1 UI 主显示和主判断改用 method_type + domain_variant。
           </p>
         </div>
 
@@ -116,7 +125,7 @@ export default function ReviewTypeSelector({
             }}
           >
             <SelectTrigger className="h-11 rounded-2xl bg-white">
-              <SelectValue placeholder="请选择 review 类型" />
+              <SelectValue placeholder="请选择方法类型" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__empty__">请选择</SelectItem>

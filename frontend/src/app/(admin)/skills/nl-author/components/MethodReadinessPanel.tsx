@@ -1,0 +1,263 @@
+"use client";
+
+import { AlertCircle, CheckCircle2, CircleDot, Info, Route, ShieldCheck } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import type {
+  SkillNormalizerMethodReadiness,
+  SkillNormalizerReadinessWarning,
+} from "../types";
+
+type MethodReadinessPanelProps = {
+  readiness: SkillNormalizerMethodReadiness;
+  draftId: string | null;
+};
+
+const SUPPORT_STATUS_COPY: Record<string, { label: string; variant: "success" | "info" | "warning" | "secondary" }> = {
+  existing_supported: { label: "沿用既有稳定路径", variant: "success" },
+  v2_mvp_supported: { label: "Phase 1 可进入发布流程", variant: "info" },
+  draft_only: { label: "仅草稿", variant: "secondary" },
+  planned: { label: "已规划，暂未开放", variant: "warning" },
+  planned_hybrid: { label: "Hybrid 已规划", variant: "warning" },
+  candidate: { label: "候选类型，需确认", variant: "warning" },
+};
+
+const PUBLISH_GATE_COPY: Record<string, string> = {
+  existing_gate: "沿用既有发布门禁",
+  after_dryrun: "dry-run assertion 通过后才可发布",
+  never: "当前类型不开放发布",
+};
+
+const BLOCK_REASON_COPY: Record<string, string> = {
+  awaiting_dryrun: "等待 dry-run assertion",
+  method_type_not_confirmed: "方法类型尚未确认",
+  type_not_publishable: "当前类型不可发布",
+  assertion_failed: "dry-run assertion 未通过",
+};
+
+const WARNING_COPY: Record<string, { title: string; fallback: string; variant: "danger" | "warning" | "info" }> = {
+  method_type_not_publishable: {
+    title: "方法类型暂不可发布",
+    fallback: "当前方法类型尚未确认，可以继续生成预览，但不能进入试跑或发布。",
+    variant: "danger",
+  },
+  domain_variant_not_optimized: {
+    title: "领域变体先走通用用药点评路径",
+    fallback: "当前专病变体尚未接入专病优化包，请重点查看证据覆盖和缺信息提示。",
+    variant: "info",
+  },
+  facts_contract_missing: {
+    title: "事实契约缺失",
+    fallback: "当前方法缺少事实契约，无法稳定抽取病历事实。",
+    variant: "danger",
+  },
+  weak_model_risk: {
+    title: "弱模型风险较高",
+    fallback: "当前方法对模型负担较高，建议收窄判断点或拆分方法。",
+    variant: "warning",
+  },
+};
+
+function formatMaybeNumber(value: number | null): string {
+  return value === null ? "待估算" : String(value);
+}
+
+function publishStateBadge(readiness: SkillNormalizerMethodReadiness): { label: string; variant: "success" | "warning" } {
+  if (readiness.publish_gate === "existing_gate") {
+    return { label: "沿用既有发布门禁", variant: "success" };
+  }
+  return readiness.publish_allowed_now
+    ? { label: "当前可发布", variant: "success" }
+    : { label: "当前不可直接发布", variant: "warning" };
+}
+
+function blockedReasonLabel(readiness: SkillNormalizerMethodReadiness): string {
+  if (readiness.publish_gate === "existing_gate" && !readiness.publish_blocked_reason) {
+    return "交由既有门禁判断";
+  }
+  return readiness.publish_blocked_reason
+    ? BLOCK_REASON_COPY[readiness.publish_blocked_reason] ?? readiness.publish_blocked_reason
+    : "无";
+}
+
+function nextActionLabel(readiness: SkillNormalizerMethodReadiness, draftId: string | null): string {
+  if (readiness.publish_gate === "after_dryrun" && !draftId) {
+    return "等待 dry-run assertion 接入；当前先核对 preview 与 readiness";
+  }
+  return readiness.next_action?.label ?? "—";
+}
+
+function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWarning }) {
+  const copy = WARNING_COPY[warning.code] ?? {
+    title: "需要关注的 readiness 提醒",
+    fallback: warning.message,
+    variant: warning.severity === "blocking" ? "danger" as const : warning.severity === "warning" ? "warning" as const : "info" as const,
+  };
+
+  return (
+    <Alert
+      className={[
+        copy.variant === "danger"
+          ? "border-rose-200 bg-rose-50"
+          : copy.variant === "warning"
+            ? "border-amber-200 bg-amber-50"
+            : "border-blue-200 bg-blue-50",
+      ].join(" ")}
+    >
+      {copy.variant === "danger" ? (
+        <AlertCircle className="h-4 w-4" />
+      ) : copy.variant === "warning" ? (
+        <Info className="h-4 w-4" />
+      ) : (
+        <Info className="h-4 w-4" />
+      )}
+      <AlertTitle>{copy.title}</AlertTitle>
+      <AlertDescription>{warning.message || copy.fallback}</AlertDescription>
+    </Alert>
+  );
+}
+
+export default function MethodReadinessPanel({ readiness, draftId }: MethodReadinessPanelProps) {
+  const support = SUPPORT_STATUS_COPY[readiness.support_status] ?? {
+    label: readiness.support_status,
+    variant: "secondary" as const,
+  };
+  const publishBadge = publishStateBadge(readiness);
+  const blockedReason = blockedReasonLabel(readiness);
+  const effectiveNextActionLabel = nextActionLabel(readiness, draftId);
+
+  return (
+    <div className="space-y-5 px-6 py-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="text-sm font-medium text-foreground">方法就绪度</div>
+          <p className="text-sm leading-6 text-muted-foreground">
+            这里以 method_type 和 domain_variant 为主语义；applicable_review_type 只保留为旧接口别名。
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Badge variant={support.variant}>{support.label}</Badge>
+          <Badge variant={publishBadge.variant}>
+            {publishBadge.label}
+          </Badge>
+        </div>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-2xl border border-border bg-white p-4">
+          <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase text-muted-foreground">
+            <CircleDot className="h-3.5 w-3.5 text-primary" />
+            Method Type
+          </div>
+          <div className="text-base font-medium text-foreground">
+            {readiness.method_type_label || readiness.method_type || "待确认"}
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {readiness.method_type || "method_type 尚未落定"}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-border bg-white p-4">
+          <div className="mb-2 flex items-center gap-2 text-xs font-medium uppercase text-muted-foreground">
+            <Route className="h-3.5 w-3.5 text-primary" />
+            Domain Variant
+          </div>
+          <div className="text-base font-medium text-foreground">
+            {readiness.domain_variant_label || "通用路径"}
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {readiness.domain_variant || "未指定专病变体"}
+          </p>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="text-sm font-medium text-foreground">发布门禁</div>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {PUBLISH_GATE_COPY[readiness.publish_gate] ?? readiness.publish_gate}
+            </p>
+          </div>
+          <Badge variant={readiness.publish_gate === "never" ? "danger" : readiness.publish_gate === "after_dryrun" ? "warning" : "success"}>
+            {readiness.publish_gate}
+          </Badge>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-xl border border-border bg-white px-3 py-3">
+            <div className="text-xs text-muted-foreground">当前阻断原因</div>
+            <div className="mt-1 text-sm font-medium text-foreground">{blockedReason}</div>
+          </div>
+          <div className="rounded-xl border border-border bg-white px-3 py-3">
+            <div className="text-xs text-muted-foreground">下一步</div>
+            <div className="mt-1 text-sm font-medium text-foreground">{effectiveNextActionLabel}</div>
+          </div>
+          <div className="rounded-xl border border-border bg-white px-3 py-3">
+            <div className="text-xs text-muted-foreground">事实契约</div>
+            <div className="mt-1 text-sm font-medium text-foreground">{readiness.facts_contract_label || "未配置"}</div>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
+        <div className="rounded-2xl border border-border bg-white p-4">
+          <div className="mb-3 flex items-center gap-2 text-sm font-medium text-foreground">
+            <ShieldCheck className="h-4 w-4 text-primary" />
+            能力链
+          </div>
+          <div className="grid gap-2">
+            {readiness.capability_chain.map((group) => (
+              <div key={group.group_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[rgba(248,250,252,0.88)] px-3 py-2">
+                <div>
+                  <div className="text-sm font-medium text-foreground">{group.group_label}</div>
+                  <div className="text-xs text-muted-foreground">{group.capability_ids.join(", ")}</div>
+                </div>
+                <Badge variant={group.status === "ready" ? "success" : "warning"}>{group.status}</Badge>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-2xl border border-border bg-white p-4">
+          <div>
+            <div className="text-sm font-medium text-foreground">证据策略</div>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{readiness.evidence_policy_summary}</p>
+          </div>
+          <div className="border-t border-border pt-3">
+            <div className="text-sm font-medium text-foreground">弱模型状态</div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Badge variant={readiness.weak_model.status === "pass" ? "success" : readiness.weak_model.status === "blocked" ? "danger" : "warning"}>
+                {readiness.weak_model.status}
+              </Badge>
+              {(readiness.weak_model.suggested_actions ?? []).map((action) => (
+                <Badge key={action} variant="outline">{action}</Badge>
+              ))}
+            </div>
+          </div>
+          <div className="border-t border-border pt-3">
+            <div className="text-sm font-medium text-foreground">LLM 预算估算</div>
+            <div className="mt-2 grid gap-2 text-sm text-muted-foreground">
+              <div>预处理：{formatMaybeNumber(readiness.llm_budget_estimate.preprocessing_calls)}</div>
+              <div>推理：{formatMaybeNumber(readiness.llm_budget_estimate.reasoning_calls)}</div>
+              <div>报告：{formatMaybeNumber(readiness.llm_budget_estimate.reporting_calls)}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {readiness.warnings.length ? (
+        <div className="grid gap-3">
+          {readiness.warnings.map((warning) => (
+            <ReadinessWarningItem key={[warning.code, warning.message].join("-")} warning={warning} />
+          ))}
+        </div>
+      ) : (
+        <Alert className="border-emerald-200 bg-emerald-50">
+          <CheckCircle2 className="h-4 w-4" />
+          <AlertTitle>Readiness 没有额外提醒</AlertTitle>
+          <AlertDescription>当前方法类型、事实契约和能力链已经能进入对应门禁流程。</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
