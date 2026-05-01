@@ -173,6 +173,13 @@ class TestSkillNormalizerApi(unittest.TestCase):
             run_purpose="authoring_dryrun",
             status="success",
             findings_count=2,
+            method_run_assertion={
+                "assertion_version": 1,
+                "run_id": "run-1",
+                "task_archetype": "chart_qc_case_review",
+                "status": "succeeded",
+                "blocking_reasons": [],
+            },
         )
 
         resp = self.client.post(
@@ -185,6 +192,9 @@ class TestSkillNormalizerApi(unittest.TestCase):
         )
 
         self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["method_run_assertion"]["assertion_version"], 1)
+        self.assertEqual(data["method_run_assertion"]["status"], "succeeded")
         kwargs = mock_run_dryrun.call_args.kwargs
         self.assertEqual(kwargs["current_user_id"], "member-1")
         self.assertFalse(kwargs["is_admin"])

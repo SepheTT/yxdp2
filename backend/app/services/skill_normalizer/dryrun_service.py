@@ -6,7 +6,7 @@ import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
@@ -37,6 +37,7 @@ class NormalizeDryRunResult:
     run_purpose: str
     status: str
     findings_count: int
+    method_run_assertion: dict[str, Any]
 
 
 @dataclass
@@ -44,6 +45,349 @@ class NormalizeDryRunApproveResult:
     draft_id: str
     run_id: str
     approved_at: str
+
+
+_ASSERTION_VERSION = 1
+_SUCCESS_RUN_STATUSES = {"success", "succeeded", "completed"}
+_IN_PROGRESS_RUN_STATUSES = {"queued", "running", "pending"}
+_CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section"}
+_KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
+
+
+def _empty_status_breakdown() -> dict[str, int]:
+    return {
+        "pass": 0,
+        "warning": 0,
+        "failed": 0,
+        "insufficient_info": 0,
+        "blocked": 0,
+    }
+
+
+def _next_action_for_assertion(assertion_status: str, blocking_reasons: list[str]) -> dict[str, str]:
+    if assertion_status == "succeeded":
+        return {"code": "approve", "label": "dry-run assertion 已通过，可以进入 approve"}
+    if "patient_evidence_missing" in blocking_reasons or "knowledge_evidence_missing" in blocking_reasons:
+        return {"code": "bind_evidence", "label": "补齐 finding 的病例证据和知识证据后重新试跑"}
+    if "budget_exceeded" in blocking_reasons:
+        return {"code": "reduce_complexity", "label": "降低方法复杂度后重新试跑"}
+    if "fallback_only" in blocking_reasons or "final_outcome_insufficient_info" in blocking_reasons:
+        return {"code": "revise", "label": "修订 Method 后重新试跑"}
+    return {"code": "rerun", "label": "等待 dry-run 完成或重新试跑"}
+
+
+def _selected_skill_entries(run: dict[str, Any]) -> list[dict[str, Any]]:
+    selected = loads_json(run.get("selected_skills_json"), [])
+    if not isinstance(selected, list):
+        return []
+    return [entry for entry in selected if isinstance(entry, dict)]
+
+
+def _selected_skill_entry(run: dict[str, Any], skill_id: str) -> dict[str, Any]:
+    entries = _selected_skill_entries(run)
+    for entry in entries:
+        if str(entry.get("skill_id") or "") == skill_id:
+            return entry
+    return entries[0] if entries else {}
+
+
+def _review_type_from_run(run: dict[str, Any], selected_entry: dict[str, Any]) -> str:
+    review_type = str(selected_entry.get("review_type") or "").strip()
+    if review_type:
+        return review_type
+    review_types = loads_json(run.get("review_types_json"), [])
+    if isinstance(review_types, list) and review_types:
+        return str(review_types[0] or "").strip()
+    return ""
+
+
+def _queued_method_run_assertion(
+    *,
+    run_id: str,
+    skill_id: str,
+    skill_version_id: str,
+    task_archetype: str,
+) -> dict[str, Any]:
+    blocking_reasons = ["run_not_completed"]
+    return {
+        "assertion_version": _ASSERTION_VERSION,
+        "run_id": run_id,
+        "skill_id": skill_id,
+        "skill_version_id": skill_version_id,
+        "task_archetype": task_archetype,
+        "run_status": "queued",
+        "status": "failed",
+        "final_outcome": "normal",
+        "finding_count": 0,
+        "non_insufficient_finding_count": 0,
+        "evidence_link_count": 0,
+        "findings_without_patient_evidence_count": 0,
+        "findings_without_required_knowledge_evidence_count": 0,
+        "fallback_only": False,
+        "llm_call_count_estimated": None,
+        "llm_call_count_actual": 0,
+        "llm_attempt_count_actual": 0,
+        "budget_exceeded": False,
+        "derived_status_breakdown": _empty_status_breakdown(),
+        "blocking_reasons": blocking_reasons,
+        "next_action": _next_action_for_assertion("failed", blocking_reasons),
+    }
+
+
+def _source_scope_sql(source_kinds: set[str], *, include_chart_refs: bool = False, include_kb_refs: bool = False) -> str:
+    quoted = ", ".join(f"'{kind}'" for kind in sorted(source_kinds))
+    ref_clause = ""
+    if include_chart_refs:
+        ref_clause = " OR ev.chart_document_id IS NOT NULL OR ev.chart_section_id IS NOT NULL"
+    if include_kb_refs:
+        ref_clause = " OR ev.kb_chunk_id IS NOT NULL"
+    return (
+        f"(LOWER(COALESCE(ev.source_scope, '')) IN ({quoted}) "
+        f"OR LOWER(COALESCE(ev.source_kind, '')) IN ({quoted})"
+        f"{ref_clause})"
+    )
+
+
+def _non_insufficient_sql(alias: str = "f") -> str:
+    return (
+        f"LOWER(COALESCE({alias}.finding_type, '')) "
+        "NOT IN ('insufficient', 'insufficient_info')"
+    )
+
+
+def _fetch_finding_stats(conn, run_id: str) -> dict[str, int]:
+    row = fetch_one(
+        conn,
+        f"""
+        SELECT
+          COUNT(*) AS finding_count,
+          COUNT(*) FILTER (WHERE {_non_insufficient_sql()}) AS non_insufficient_finding_count,
+          COUNT(*) FILTER (
+            WHERE COALESCE(blocked, 0) <> 0
+               OR LOWER(COALESCE(evidence_status, '')) = 'blocked'
+          ) AS blocked_count,
+          COUNT(*) FILTER (
+            WHERE COALESCE(blocked, 0) = 0
+              AND LOWER(COALESCE(evidence_status, '')) <> 'blocked'
+              AND LOWER(COALESCE(finding_type, '')) IN ('insufficient', 'insufficient_info')
+          ) AS insufficient_info_count,
+          COUNT(*) FILTER (
+            WHERE COALESCE(blocked, 0) = 0
+              AND LOWER(COALESCE(evidence_status, '')) <> 'blocked'
+              AND LOWER(COALESCE(finding_type, '')) NOT IN ('insufficient', 'insufficient_info', 'pass', 'normal', 'ok')
+              AND LOWER(COALESCE(risk_level, '')) IN ('high', 'critical')
+          ) AS failed_count,
+          COUNT(*) FILTER (
+            WHERE COALESCE(blocked, 0) = 0
+              AND LOWER(COALESCE(evidence_status, '')) <> 'blocked'
+              AND LOWER(COALESCE(finding_type, '')) NOT IN ('insufficient', 'insufficient_info', 'pass', 'normal', 'ok')
+              AND LOWER(COALESCE(risk_level, '')) NOT IN ('high', 'critical')
+          ) AS warning_count,
+          COUNT(*) FILTER (
+            WHERE COALESCE(blocked, 0) = 0
+              AND LOWER(COALESCE(evidence_status, '')) <> 'blocked'
+              AND LOWER(COALESCE(finding_type, '')) IN ('pass', 'normal', 'ok')
+          ) AS pass_count
+        FROM findings f
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    ) or {}
+    return {key: int(row.get(key) or 0) for key in row.keys()}
+
+
+def _fetch_evidence_counts(conn, *, run_id: str, task_archetype: str) -> dict[str, int]:
+    patient_scope_sql = _source_scope_sql(_CASE_SOURCE_KINDS, include_chart_refs=True)
+    kb_scope_sql = _source_scope_sql(_KB_SOURCE_KINDS, include_kb_refs=True)
+    evidence_row = fetch_one(
+        conn,
+        """
+        SELECT COUNT(*) AS evidence_link_count
+        FROM evidence_links ev
+        JOIN findings f ON f.finding_id = ev.finding_id
+        WHERE f.run_id = %s
+          AND COALESCE(ev.is_cross_domain, FALSE) = FALSE
+        """,
+        (run_id,),
+    ) or {}
+    patient_missing = fetch_one(
+        conn,
+        f"""
+        SELECT COUNT(*) AS missing_count
+        FROM findings f
+        WHERE f.run_id = %s
+          AND {_non_insufficient_sql()}
+          AND NOT EXISTS (
+            SELECT 1
+            FROM evidence_links ev
+            WHERE ev.finding_id = f.finding_id
+              AND COALESCE(ev.is_cross_domain, FALSE) = FALSE
+              AND {patient_scope_sql}
+          )
+        """,
+        (run_id,),
+    ) or {}
+    knowledge_missing_count = 0
+    if task_archetype == "medication_analysis_case_review":
+        knowledge_missing = fetch_one(
+            conn,
+            f"""
+            SELECT COUNT(*) AS missing_count
+            FROM findings f
+            WHERE f.run_id = %s
+              AND {_non_insufficient_sql()}
+              AND NOT EXISTS (
+                SELECT 1
+                FROM evidence_links ev
+                WHERE ev.finding_id = f.finding_id
+                  AND COALESCE(ev.is_cross_domain, FALSE) = FALSE
+                  AND {kb_scope_sql}
+              )
+            """,
+            (run_id,),
+        ) or {}
+        knowledge_missing_count = int(knowledge_missing.get("missing_count") or 0)
+    return {
+        "evidence_link_count": int(evidence_row.get("evidence_link_count") or 0),
+        "findings_without_patient_evidence_count": int(patient_missing.get("missing_count") or 0),
+        "findings_without_required_knowledge_evidence_count": knowledge_missing_count,
+    }
+
+
+def _fetch_fallback_only(conn, run_id: str) -> bool:
+    row = fetch_one(
+        conn,
+        """
+        SELECT
+          COUNT(*) AS total_findings,
+          COUNT(*) FILTER (
+            WHERE trigger_conditions_json::jsonb -> 'rule_id' = '"system_fallback"'
+               OR trigger_conditions_json::jsonb -> 'rule_type' = '"system"'
+          ) AS fallback_findings
+        FROM findings
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    ) or {}
+    total = int(row.get("total_findings") or 0)
+    fallback_count = int(row.get("fallback_findings") or 0)
+    return total > 0 and fallback_count == total
+
+
+def _fetch_llm_call_counts(conn, run_id: str) -> dict[str, int]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT
+          COUNT(DISTINCT logical_call_id) AS call_count,
+          COUNT(*) AS attempt_count
+        FROM llm_call_audit
+        WHERE run_id = %s
+           OR (source_kind = 'review_run' AND source_id = %s)
+        """,
+        (run_id, run_id),
+    ) or {}
+    return {
+        "llm_call_count_actual": int(row.get("call_count") or 0),
+        "llm_attempt_count_actual": int(row.get("attempt_count") or 0),
+    }
+
+
+def _blocking_reasons(
+    *,
+    run_status: str,
+    final_outcome: str,
+    fallback_only: bool,
+    evidence_counts: dict[str, int],
+    budget_exceeded: bool,
+) -> list[str]:
+    reasons: list[str] = []
+    if run_status not in _SUCCESS_RUN_STATUSES:
+        if run_status in _IN_PROGRESS_RUN_STATUSES:
+            reasons.append("run_not_completed")
+        else:
+            reasons.append("run_not_succeeded")
+    if final_outcome == "blocked":
+        reasons.append("final_outcome_blocked")
+    elif final_outcome == "insufficient_info":
+        reasons.append("final_outcome_insufficient_info")
+    if fallback_only:
+        reasons.append("fallback_only")
+    if evidence_counts["findings_without_patient_evidence_count"] > 0:
+        reasons.append("patient_evidence_missing")
+    if evidence_counts["findings_without_required_knowledge_evidence_count"] > 0:
+        reasons.append("knowledge_evidence_missing")
+    if budget_exceeded:
+        reasons.append("budget_exceeded")
+    return reasons
+
+
+def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
+    """Build the Phase 1 dry-run assertion contract without changing gates.
+
+    The assertion is the aggregation point future approve/UI work will consume;
+    this PR only exposes it and leaves approve_dryrun's existing checks intact.
+    """
+    run = fetch_one(
+        conn,
+        """
+        SELECT run_id, primary_skill_id, status, final_outcome,
+               review_types_json, selected_skills_json
+        FROM review_runs
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not run:
+        raise ValueError("dryrun_run_not_found")
+
+    skill_id = str(run.get("primary_skill_id") or "").strip()
+    selected_entry = _selected_skill_entry(run, skill_id)
+    skill_version_id = str(selected_entry.get("skill_version_id") or "").strip()
+    task_archetype = _review_type_from_run(run, selected_entry)
+    run_status = str(run.get("status") or "").strip().lower()
+    final_outcome = str(run.get("final_outcome") or "normal").strip().lower()
+
+    finding_stats = _fetch_finding_stats(conn, run_id)
+    evidence_counts = _fetch_evidence_counts(conn, run_id=run_id, task_archetype=task_archetype)
+    fallback_only = _fetch_fallback_only(conn, run_id)
+    llm_counts = _fetch_llm_call_counts(conn, run_id)
+    budget_exceeded = False
+    reasons = _blocking_reasons(
+        run_status=run_status,
+        final_outcome=final_outcome,
+        fallback_only=fallback_only,
+        evidence_counts=evidence_counts,
+        budget_exceeded=budget_exceeded,
+    )
+    assertion_status = "succeeded" if not reasons else "failed"
+    derived_status_breakdown = {
+        "pass": int(finding_stats.get("pass_count") or 0),
+        "warning": int(finding_stats.get("warning_count") or 0),
+        "failed": int(finding_stats.get("failed_count") or 0),
+        "insufficient_info": int(finding_stats.get("insufficient_info_count") or 0),
+        "blocked": int(finding_stats.get("blocked_count") or 0),
+    }
+    return {
+        "assertion_version": _ASSERTION_VERSION,
+        "run_id": run_id,
+        "skill_id": skill_id or None,
+        "skill_version_id": skill_version_id or None,
+        "task_archetype": task_archetype or None,
+        "run_status": run_status,
+        "status": assertion_status,
+        "final_outcome": final_outcome,
+        "finding_count": int(finding_stats.get("finding_count") or 0),
+        "non_insufficient_finding_count": int(finding_stats.get("non_insufficient_finding_count") or 0),
+        **evidence_counts,
+        "fallback_only": fallback_only,
+        "llm_call_count_estimated": None,
+        **llm_counts,
+        "budget_exceeded": budget_exceeded,
+        "derived_status_breakdown": derived_status_breakdown,
+        "blocking_reasons": reasons,
+        "next_action": _next_action_for_assertion(assertion_status, reasons),
+    }
 
 
 def _load_draft_for_dryrun(conn, draft_version_id: str) -> dict:
@@ -276,6 +620,12 @@ def run_dryrun(
         run_purpose="authoring_dryrun",
         status="queued",
         findings_count=0,
+        method_run_assertion=_queued_method_run_assertion(
+            run_id=run_id,
+            skill_id=str(draft["skill_id"]),
+            skill_version_id=draft_version_id,
+            task_archetype=review_type,
+        ),
     )
 
 
@@ -392,5 +742,6 @@ __all__ = [
     "NormalizeDryRunApproveResult",
     "NormalizeDryRunResult",
     "approve_dryrun",
+    "build_method_run_assertion",
     "run_dryrun",
 ]

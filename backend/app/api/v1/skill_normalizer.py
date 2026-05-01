@@ -215,6 +215,7 @@ def dryrun_skill_normalization(
             "run_purpose": result.run_purpose,
             "status": result.status,
             "findings_count": result.findings_count,
+            "method_run_assertion": result.method_run_assertion,
         }
     )
 
