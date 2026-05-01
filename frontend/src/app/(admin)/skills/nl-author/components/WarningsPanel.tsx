@@ -27,12 +27,12 @@ const WARNING_COPY: Record<string, { title: string; body: string; variant: "warn
     variant: "danger",
   },
   applicable_review_type_undetermined: {
-    title: "还没有确定 review 类型",
-    body: "请先在上方选择适用的 review 类型，再重新生成 preview。",
+    title: "还没有确定方法类型",
+    body: "请先在上方选择适用的方法类型，再重新生成 preview。",
     variant: "danger",
   },
   applicable_review_type_confirmation_required: {
-    title: "候选 review 类型需要人工确认",
+    title: "候选方法类型需要人工确认",
     body: "系统只给出候选项，请明确确认后重新生成，让后端按你的选择重跑。",
     variant: "warning",
   },
@@ -47,8 +47,8 @@ const WARNING_COPY: Record<string, { title: string; body: string; variant: "warn
     variant: "warning",
   },
   applicable_review_type_not_supported_by_nl_authoring: {
-    title: "当前 review 类型尚未接入 NL 编辑器",
-    body: "NL 编辑器目前只支持 chart_qc_case_review；其他 review 类型缺少病历章节 / facts 预设，dryrun 跑出来也只会得到兜底 finding。请改回 chart_qc_case_review，或等待后续版本。",
+    title: "当前方法类型尚未接入 NL 编辑器",
+    body: "当前方法类型缺少 NL 编辑器所需的章节 schema / facts contract 预设，无法稳定执行 dry-run。请确认方法类型或等待后续版本开放。",
     variant: "danger",
   },
 };
@@ -76,7 +76,7 @@ export default function WarningsPanel({ warnings, publishable }: WarningsPanelPr
         <div className="space-y-1">
           <div className="text-sm font-medium text-foreground">医生可读提醒</div>
           <p className="text-sm text-muted-foreground">
-            这里不会直接暴露后端 warning code 的技术语义，只告诉你现在为什么需要继续修订。
+            这里展示旧 preview warning 的兼容提示；方法就绪度相关提醒优先看 Method Readiness。
           </p>
         </div>
         <Badge variant={publishable ? "warning" : "danger"}>

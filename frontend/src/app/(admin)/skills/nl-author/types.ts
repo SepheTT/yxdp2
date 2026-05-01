@@ -7,16 +7,28 @@ export const NL_ALLOWED_REVIEW_TYPES = [
   "antibiotic_medication_review",
 ] as const;
 
-// NL authoring v1 only ships section_schema / facts_contract presets for
-// chart_qc_case_review. Other review_types are visible in the dropdown so the
-// UX shows what's coming, but selecting them produces a non-publishable
-// preview (backend pipeline.NL_AUTHORING_SUPPORTED_REVIEW_TYPES enforces this
-// — it skips persistence so dryrun isn't even available).
+export const NL_METHOD_TYPES = [
+  "chart_qc_case_review",
+  "medication_analysis_case_review",
+] as const;
+
+export const NL_DOMAIN_VARIANTS = [
+  "stroke_medication_review",
+  "pneumonia_medication_review",
+  "ppi_medication_review",
+  "antibiotic_medication_review",
+] as const;
+
+// NL authoring still sends the author's selection through the legacy
+// applicable_review_type_hint request field. Phase 1 response rendering should
+// use method_type + domain_variant from method_readiness as the primary state.
 export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
   "chart_qc_case_review",
 ] as const;
 
 export type NlAllowedReviewType = (typeof NL_ALLOWED_REVIEW_TYPES)[number];
+export type NlMethodType = (typeof NL_METHOD_TYPES)[number];
+export type NlDomainVariant = (typeof NL_DOMAIN_VARIANTS)[number];
 export type NlAuthoringSupportedReviewType =
   (typeof NL_AUTHORING_SUPPORTED_REVIEW_TYPES)[number];
 
@@ -52,6 +64,67 @@ export type SkillNormalizerWarning = {
   affected_line_name?: string | null;
 };
 
+export type SkillNormalizerSupportStatus =
+  | "existing_supported"
+  | "v2_mvp_supported"
+  | "draft_only"
+  | "planned"
+  | "planned_hybrid"
+  | "candidate";
+
+export type SkillNormalizerPublishGate =
+  | "existing_gate"
+  | "after_dryrun"
+  | "never";
+
+export type SkillNormalizerReadinessWarning = {
+  code: "method_type_not_publishable"
+    | "domain_variant_not_optimized"
+    | "facts_contract_missing"
+    | "weak_model_risk"
+    | string;
+  severity: "blocking" | "warning" | "info" | string;
+  message: string;
+};
+
+export type SkillNormalizerCapabilityGroup = {
+  group_id: string;
+  group_label: string;
+  capability_ids: string[];
+  status: "ready" | "planned" | "missing" | string;
+};
+
+export type SkillNormalizerMethodReadiness = {
+  method_type: NlMethodType | null;
+  method_type_label: string;
+  domain_variant: NlDomainVariant | null;
+  domain_variant_label: string | null;
+  legacy_review_type: NlAllowedReviewType | null;
+  support_status: SkillNormalizerSupportStatus;
+  publish_gate: SkillNormalizerPublishGate;
+  publish_allowed_now: boolean;
+  publish_blocked_reason: string | null;
+  facts_contract_id: string | null;
+  facts_contract_label: string | null;
+  capability_chain: SkillNormalizerCapabilityGroup[];
+  evidence_policy_summary: string;
+  weak_model: {
+    status: "pass" | "warning" | "blocked" | string;
+    reasons: string[];
+    suggested_actions: string[];
+  };
+  llm_budget_estimate: {
+    preprocessing_calls: number | null;
+    reasoning_calls: number | null;
+    reporting_calls: number | null;
+  };
+  next_action: {
+    code: string;
+    label: string;
+  };
+  warnings: SkillNormalizerReadinessWarning[];
+};
+
 export type SkillNormalizerMappingCoverage = {
   section_roles_mapped: string[];
   fact_paths_mapped: string[];
@@ -80,6 +153,7 @@ export type SkillNormalizerPreviewResponse = {
   skill_id: string | null;
   preview: SkillNormalizerPreview;
   warnings: SkillNormalizerWarning[];
+  method_readiness: SkillNormalizerMethodReadiness;
   mapping_coverage: SkillNormalizerMappingCoverage;
   publishable: boolean;
   applicable_review_type: NlAllowedReviewType | null;

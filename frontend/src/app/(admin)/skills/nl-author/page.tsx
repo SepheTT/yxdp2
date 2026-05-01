@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/button";
 import NLInputPanel from "./components/NLInputPanel";
 import SourceBinder from "./components/SourceBinder";
 import PreviewPanel from "./components/PreviewPanel";
+import MethodReadinessPanel from "./components/MethodReadinessPanel";
 import WarningsPanel from "./components/WarningsPanel";
 import RevisionPanel from "./components/RevisionPanel";
 import ReviewTypeSelector from "./components/ReviewTypeSelector";
@@ -75,7 +76,7 @@ function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, re
     return "当前 preview 尚未持久化为 draft";
   }
   if (reviewTypeDirty || ((preview.review_type_source === "candidate_pending_confirmation" || preview.review_type_source === "undetermined") && !reviewTypeValue)) {
-    return "review 类型变化后需先重新生成 preview";
+    return "方法类型或领域变体变化后需先重新生成 preview";
   }
   if (!preview.publishable) {
     return "当前 preview 仍有阻断项，需先修订";
@@ -90,6 +91,39 @@ function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, re
     return "当前发布受限，请先填写 approval token";
   }
   return null;
+}
+
+function getPrimaryReviewTypeValue(preview: SkillNormalizerPreviewResponse): NlAllowedReviewType | "" {
+  return (
+    preview.method_readiness.domain_variant
+    ?? preview.method_readiness.method_type
+    ?? preview.applicable_review_type
+    ?? preview.candidate_review_types[0]
+    ?? ""
+  );
+}
+
+function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean): string | null {
+  if (!preview) {
+    return "请先生成 preview";
+  }
+  if (reviewTypeDirty) {
+    return "方法类型或领域变体已改动，需先重新生成 preview";
+  }
+  if (preview.draft_id) {
+    return null;
+  }
+
+  const readiness = preview.method_readiness;
+  if (readiness.publish_gate === "after_dryrun") {
+    return "当前方法类型已通过 preview gate；dry-run assertion 接入前暂不能试跑";
+  }
+  if (readiness.publish_gate === "never") {
+    return readiness.publish_blocked_reason === "method_type_not_confirmed"
+      ? "请先确认方法类型并重新生成 preview"
+      : "当前方法类型尚未开放 dry-run";
+  }
+  return "当前 preview 尚未持久化为 draft，暂不能试跑";
 }
 
 export default function NLAuthoringPage() {
@@ -184,7 +218,7 @@ export default function NLAuthoringPage() {
       setPreviousPreview(null);
     }
     setPreviewResponse(next);
-    const nextReviewType = next.applicable_review_type ?? next.candidate_review_types[0] ?? "";
+    const nextReviewType = getPrimaryReviewTypeValue(next);
     setReviewTypeValue(nextReviewType);
     setReviewTypeDirty(false);
     resetDownstreamState();
@@ -402,7 +436,7 @@ export default function NLAuthoringPage() {
   }
 
   function handleReviewTypeChange(value: NlAllowedReviewType) {
-    const baseValue = previewResponse?.applicable_review_type ?? previewResponse?.candidate_review_types[0] ?? "";
+    const baseValue = previewResponse ? getPrimaryReviewTypeValue(previewResponse) : "";
     setReviewTypeValue(value);
     setReviewTypeDirty(
       value !== baseValue
@@ -416,18 +450,13 @@ export default function NLAuthoringPage() {
     source.type === "clinical_experience" || source.doc_ids.length > 0
   );
 
-  // Backend skips draft persistence when applicable_review_type isn't on
-  // NL_AUTHORING_SUPPORTED_REVIEW_TYPES (currently only chart_qc_case_review),
-  // so previewResponse.draft_id stays null even though preview itself rendered.
-  // Without this gate, clicking "开始试跑" would early-return inside
-  // handleRunDryrun with no toast — looks like the page hung.
-  const dryrunDisabledReason: string | null = !previewResponse
-    ? "请先生成 preview"
-    : !previewResponse.draft_id
-      ? "当前 review 类型暂不支持 NL dryrun，请改回 chart_qc_case_review 后重新生成 preview"
-      : reviewTypeDirty
-        ? "review 类型已改动，需先重新生成 preview"
-        : null;
+  const dryrunDisabledReason = describeDryrunBlock(previewResponse, reviewTypeDirty);
+  const readinessWarningCodes = new Set(
+    previewResponse?.method_readiness.warnings.map((warning) => warning.code) ?? [],
+  );
+  const compatibilityWarnings = previewResponse
+    ? previewResponse.warnings.filter((warning) => !readinessWarningCodes.has(warning.code))
+    : [];
 
   const publishDisabledReason = describePublishBlock(
     previewResponse,
@@ -461,14 +490,14 @@ export default function NLAuthoringPage() {
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
             <div className="max-w-3xl space-y-3">
               <div className="flex flex-wrap gap-2">
-                <Badge variant="info">PR2 主作者路径</Badge>
+                <Badge variant="info">Phase 1 主作者路径</Badge>
                 <Badge variant="secondary">Preview / Revise / Dry-run / Publish</Badge>
               </div>
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">NL Clinical Method Authoring</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">临床 Method 创建</h1>
                 <p className="mt-2 text-sm leading-7 text-muted-foreground">
-                  把临床目标写成自然语言，绑定正式来源或经验性草稿，直接看到医生视角的 preview。
-                  整个页面只呈现业务语义，不要求你面对 blueprint、schema 或运行时技术字段。
+                  用自然语言生成可 dry-run、可证据审计的临床方法草稿。
+                  Phase 1 以方法类型和领域变体为主语义，旧 review type 只作为兼容别名。
                 </p>
               </div>
             </div>
@@ -552,7 +581,7 @@ export default function NLAuthoringPage() {
             {previewResponse ? (
               <PageSectionCard
                 title="3. 修订"
-                description="改描述、改 review 类型后，都要重新生成才能继续发布。"
+                description="改描述、改方法类型或领域变体后，都要重新生成才能继续发布。"
               >
                 <RevisionPanel
                   value={nlDescription}
@@ -586,8 +615,15 @@ export default function NLAuthoringPage() {
                 </PageSectionCard>
 
                 <PageSectionCard
-                  title="Review 类型确认"
-                  description="作者可以确认或覆盖自动推断结果。"
+                  title="Method Readiness"
+                  description="展示方法类型、领域变体、发布门禁和 readiness warnings。"
+                >
+                  <MethodReadinessPanel readiness={previewResponse.method_readiness} />
+                </PageSectionCard>
+
+                <PageSectionCard
+                  title="方法类型确认"
+                  description="作者可以确认或覆盖自动推断出的 method_type / domain_variant。"
                 >
                   <ReviewTypeSelector
                     preview={previewResponse}
@@ -598,10 +634,10 @@ export default function NLAuthoringPage() {
                 </PageSectionCard>
 
                 <PageSectionCard
-                  title="Warnings"
-                  description="把 warning 翻译成医生可理解的原因，而不是直接暴露技术 code。"
+                  title="兼容 Warnings"
+                  description="保留旧 preview.warnings 的展示；readiness warnings 已在 Method Readiness 中优先渲染。"
                 >
-                  <WarningsPanel warnings={previewResponse.warnings} publishable={previewResponse.publishable} />
+                  <WarningsPanel warnings={compatibilityWarnings} publishable={previewResponse.publishable} />
                 </PageSectionCard>
 
                 <PageSectionCard
@@ -646,7 +682,7 @@ export default function NLAuthoringPage() {
             ) : (
               <PageSectionCard
                 title="右侧工作区"
-                description="生成 preview 后，这里会逐步展开 review 类型确认、warnings、dry-run 和 publish。"
+                description="生成 preview 后，这里会逐步展开方法类型确认、readiness、dry-run 和 publish。"
               >
                 <div className="px-6 py-12">
                   <div className="rounded-[28px] border border-dashed border-[rgba(8,145,178,0.22)] bg-[linear-gradient(180deg,rgba(248,250,252,0.9),rgba(255,255,255,0.96))] px-6 py-10 text-center">
