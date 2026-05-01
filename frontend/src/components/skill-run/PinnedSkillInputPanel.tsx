@@ -37,7 +37,7 @@ export default function PinnedSkillInputPanel({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && e.shiftKey) {
         e.preventDefault();
         handleSend();
       }
@@ -52,7 +52,7 @@ export default function PinnedSkillInputPanel({
         value={value}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="输入消息，按 Enter 发送..."
+        placeholder="输入消息，Enter 换行，Shift + Enter 发送..."
         className="min-h-[140px] max-h-[280px] resize-none text-caption-light"
         disabled={running || disabled}
       />

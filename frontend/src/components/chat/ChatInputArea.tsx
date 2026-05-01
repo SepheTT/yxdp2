@@ -453,21 +453,7 @@ const ChatInputArea = React.memo(function ChatInputArea({
               className="min-h-[88px] max-h-[220px] resize-none border-0 bg-transparent px-0 py-0 text-sm shadow-none focus-visible:ring-0"
             />
 
-            <div className="mt-3 flex flex-col gap-3 border-t border-border-faint pt-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-                {attachedFiles.length > 0 ? (
-                  <Badge variant="secondary">{attachedFiles.length} 个附件</Badge>
-                ) : null}
-                {referencedFiles.length > 0 ? (
-                  <Badge variant="secondary">{referencedFiles.length} 个资料引用</Badge>
-                ) : null}
-                {hasUploadingFiles ? (
-                  <Badge variant="info">文件处理中，暂不可发送</Badge>
-                ) : (
-                  <Badge variant="outline">Enter 发送，Shift + Enter 换行</Badge>
-                )}
-              </div>
-
+            <div className="mt-3 flex flex-col gap-3 border-t border-border-faint pt-3 sm:flex-row sm:items-center sm:justify-end">
               {status === "submitted" || status === "streaming" ? (
                 <Button
                   type="button"

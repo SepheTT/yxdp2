@@ -592,7 +592,7 @@ function AICreatePageInner() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey && canSubmit) {
+      if (e.key === "Enter" && e.shiftKey && canSubmit) {
         e.preventDefault();
         void submitWithNote(input);
       }
@@ -620,9 +620,6 @@ function AICreatePageInner() {
               <h1 className="text-caption font-semibold text-foreground">
                 AI 对话创建
               </h1>
-              <Badge variant="secondary" className="text-badge">
-                无状态对话
-              </Badge>
               {hasUnsavedDraftChanges ? (
                 <Badge
                   variant="outline"
