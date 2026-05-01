@@ -43,11 +43,35 @@ function _formatBytes(n: number | null): string {
   return `${n} B`;
 }
 
+function _formatCreatedDate(value?: string | null): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+}
+
 function _artifactSubtitle(artifact: SessionArtifactSummary): string {
-  const parts = [`v${artifact.current_version}`];
+  const parts: string[] = [];
+  const created = _formatCreatedDate(artifact.created_at);
+  if (created) parts.push(`创建于 ${created}`);
+  parts.push(`v${artifact.current_version}`);
   const size = _formatBytes(artifact.size_bytes);
   if (size) parts.push(size);
   if (!artifact.previewable) parts.push("仅下载");
+  return parts.join(" · ");
+}
+
+function _uploadSubtitle(upload: SessionUploadSummary): string {
+  const parts: string[] = [];
+  const created = _formatCreatedDate(upload.created_at);
+  if (created) parts.push(`创建于 ${created}`);
+  if (upload.content_type) parts.push(upload.content_type);
+  const size = _formatBytes(upload.size_bytes);
+  if (size) parts.push(size);
   return parts.join(" · ");
 }
 
@@ -205,10 +229,7 @@ export function SessionFilesPanel({ sessionId, onClose, onOpenArtifact }: Sessio
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium">{u.filename}</div>
-                        <div className="truncate text-xs text-muted-foreground">
-                          {u.content_type}
-                          {u.size_bytes ? ` · ${_formatBytes(u.size_bytes)}` : ""}
-                        </div>
+                        <div className="truncate text-xs text-muted-foreground">{_uploadSubtitle(u)}</div>
                       </div>
                       <Button
                         size="sm"

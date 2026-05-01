@@ -248,6 +248,32 @@ class TestSessionArtifactServiceHelpers(unittest.TestCase):
             (True, True),
         )
 
+    def test_list_session_artifacts_payload_uses_file_created_at_for_uploads(self):
+        from app.services.session_artifact_service import list_session_artifacts_payload
+
+        with patch("app.services.session_artifact_service.fetch_all") as mock_fetch_all:
+            mock_fetch_all.side_effect = [
+                [],
+                [
+                    {
+                        "created_at": "2026-05-02T09:00:00Z",
+                        "attachment_ids_json": json.dumps(["file-1"]),
+                    }
+                ],
+                [
+                    {
+                        "file_id": "file-1",
+                        "original_name": "case.pdf",
+                        "file_size_bytes": 1234,
+                        "created_at": "2026-05-01T08:00:00Z",
+                    }
+                ],
+            ]
+            payload = list_session_artifacts_payload(MagicMock(), "sess-1")
+
+        self.assertEqual(payload["uploads"][0]["created_at"], "2026-05-01T08:00:00Z")
+        self.assertEqual(payload["uploads"][0]["content_type"], "application/pdf")
+
     def test_create_artifact_normalizes_output_pseudo_path_for_job_run(self):
         from app.services.session_artifact_service import (
             OUTPUT_PSEUDO_PATH,
