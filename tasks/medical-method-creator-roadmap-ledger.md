@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 3
-- next_phase: Phase 4
+- active_phase: Phase 4
+- next_phase: Phase 5
 - last_review_date: 2026-05-02
-- owner: project_owner_to_assign_before_phase4_task_breakdown
-- status: phase3_closing_capability_catalog_review
+- owner: project_owner_to_assign_before_phase5_task_breakdown
+- status: phase4_ready_for_task_breakdown
 
 ## Phase Status
 
@@ -26,8 +26,8 @@ Historical discussion draft:
 | Phase 0: plan convergence | complete | - | v0.2.6 publish gate and field-key mapping accepted | no blocking review issues | complete |
 | Phase 1: medication analysis MVP | complete | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | no blocking review issues | complete |
 | Phase 2: type openness view | complete | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues | complete |
-| Phase 3: minimal capability catalog | closing | Phase 2 complete | MVP capabilities visible and validated | review and merge closeout PR | closeout review |
-| Phase 4: LLM budget enforcement v1 | queued | stable audit task names | budget and audit numbers reconcile | enforcement policy | pending Phase 3 close |
+| Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
+| Phase 4: LLM budget enforcement v1 | active | stable audit task names | budget and audit numbers reconcile | enforcement policy | task breakdown |
 | Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
 | Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
@@ -139,3 +139,9 @@ Historical discussion draft:
 - Wired preview readiness capability chains to rule-based recommendations with user-readable reasons and catalog validation.
 - Added read-only NL Authoring display for catalog-backed capability labels without exposing raw capability ids to ordinary authors.
 - Kept Phase 3 in closing state until the closeout PR is reviewed and merged; Phase 4 remains queued and no Phase 4 budget enforcement starts in the Phase 3 PR.
+
+### 2026-05-02 Phase 3 complete / Phase 4 activated
+
+- Confirmed the Phase 3 capability catalog PR merged to `main` with MVP runtime capabilities cataloged, rule-based recommendations in preview readiness, and validator invariants in place.
+- Marked Phase 3 complete and moved the active phase to Phase 4: LLM budget enforcement v1.
+- Kept Phase 4 first implementation scope limited to `llm_call_audit` aggregation and observability; no hard runtime kill switch, DB schema migration, or Phase 5 second publishable type is authorized by this ledger update.
