@@ -502,14 +502,17 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
         finding_id: str,
         source_scope: str,
         source_kind: str,
+        source_id: str | None = None,
+        source_chunk_id: str | None = None,
+        kb_chunk_id: str | None = None,
     ) -> None:
         execute(
             conn,
             """
             INSERT INTO evidence_links(
               evidence_id, finding_id, quote_text, source_scope, source_kind, source_id,
-              anchor_owner_kind, anchor_owner_id, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+              source_chunk_id, kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 str(uuid.uuid4()),
@@ -517,14 +520,63 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 "证据摘录",
                 source_scope,
                 source_kind,
-                str(uuid.uuid4()),
+                source_id or str(uuid.uuid4()),
+                source_chunk_id,
+                kb_chunk_id,
                 "finding",
                 finding_id,
                 utc_now_iso(),
             ),
         )
 
-    def _insert_hybrid_artifacts(self, conn, *, run_id: str, missing: set[str] | None = None) -> None:
+    def _insert_kb_doc(
+        self,
+        conn,
+        *,
+        doc_type: str = "guideline",
+        kb_tier: str = "system",
+    ) -> tuple[str, str]:
+        doc_id = str(uuid.uuid4())
+        chunk_id = str(uuid.uuid4())
+        now = utc_now_iso()
+        execute(
+            conn,
+            """
+            INSERT INTO kb_documents(
+              doc_id, doc_title, doc_type, upload_status, parse_status, index_status,
+              created_at, is_searchable, kb_tier, visibility_scope
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s)
+            """,
+            (
+                doc_id,
+                "policy doc" if doc_type == "policy" else "kb doc",
+                doc_type,
+                "done",
+                "success",
+                "done",
+                now,
+                kb_tier,
+                "system",
+            ),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO kb_chunks(kb_chunk_id, doc_id, chunk_order, page_no, paragraph_id, chunk_text, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (chunk_id, doc_id, 0, 1, "p1", "政策条款", now),
+        )
+        return doc_id, chunk_id
+
+    def _insert_hybrid_artifacts(
+        self,
+        conn,
+        *,
+        run_id: str,
+        missing: set[str] | None = None,
+        status: str = "completed",
+    ) -> None:
         qc_run = fetch_one(
             conn,
             "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
@@ -553,7 +605,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                     qc_run_id,
                     artifact_kind,
                     title,
-                    "draft",
+                    status,
                     "{}",
                     now,
                     now,
@@ -1188,11 +1240,13 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 source_scope="case",
                 source_kind="case",
             )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="policy")
             self._insert_assertion_evidence(
                 conn,
                 finding_id=finding_id,
                 source_scope="kb",
                 source_kind="kb",
+                source_id=policy_doc_id,
             )
             self._insert_hybrid_artifacts(conn, run_id=run_id)
 
@@ -1211,6 +1265,42 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 "structured_findings",
             })
             self.assertEqual(assertion["next_action"]["code"], "approve")
+            conn.rollback()
+
+    def test_method_run_assertion_accepts_policy_kb_chunk_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            _, policy_chunk_id = self._insert_kb_doc(conn, doc_type="policy")
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb_chunk",
+                source_id=policy_chunk_id,
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_policy_evidence_count"], 0)
+            self.assertEqual(assertion["blocking_reasons"], [])
             conn.rollback()
 
     def test_method_run_assertion_blocks_insurance_appeal_missing_policy_evidence(self) -> None:
@@ -1250,6 +1340,42 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["next_action"]["code"], "bind_evidence")
             conn.rollback()
 
+    def test_method_run_assertion_blocks_insurance_appeal_with_non_policy_kb_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            guideline_doc_id, _ = self._insert_kb_doc(conn, doc_type="guideline")
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+                source_id=guideline_doc_id,
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertEqual(assertion["findings_without_policy_evidence_count"], 1)
+            self.assertIn("policy_evidence_missing", assertion["blocking_reasons"])
+            conn.rollback()
+
     def test_method_run_assertion_blocks_insurance_appeal_missing_artifacts(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -1269,11 +1395,13 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 source_scope="case",
                 source_kind="case",
             )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="policy")
             self._insert_assertion_evidence(
                 conn,
                 finding_id=finding_id,
                 source_scope="kb",
                 source_kind="kb",
+                source_id=policy_doc_id,
             )
             self._insert_hybrid_artifacts(conn, run_id=run_id, missing={"evidence_appendix"})
 
@@ -1285,6 +1413,45 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["hybrid_gate_assertion"]["missing_artifact_kinds"], ["evidence_appendix"])
             self.assertEqual(assertion["hybrid_gate_assertion"]["missing_artifact_labels"], ["证据附录"])
             self.assertEqual(assertion["next_action"]["code"], "complete_hybrid_gate")
+            conn.rollback()
+
+    def test_method_run_assertion_ignores_draft_insurance_appeal_artifacts(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="policy")
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+                source_id=policy_doc_id,
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id, status="draft")
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertIn("artifact_output_missing", assertion["blocking_reasons"])
+            self.assertEqual(
+                assertion["hybrid_gate_assertion"]["missing_artifact_kinds"],
+                ["appeal_letter", "evidence_appendix", "structured_findings"],
+            )
             conn.rollback()
 
     def test_method_run_assertion_flags_fallback_only(self) -> None:
@@ -1479,11 +1646,13 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 source_scope="case",
                 source_kind="case",
             )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="policy")
             self._insert_assertion_evidence(
                 conn,
                 finding_id=finding_id,
                 source_scope="kb",
                 source_kind="kb",
+                source_id=policy_doc_id,
             )
             self._insert_hybrid_artifacts(conn, run_id=run_id)
 
@@ -1528,11 +1697,13 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 source_scope="case",
                 source_kind="case",
             )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="policy")
             self._insert_assertion_evidence(
                 conn,
                 finding_id=finding_id,
                 source_scope="kb",
                 source_kind="kb",
+                source_id=policy_doc_id,
             )
 
             with self.assertRaises(ValueError) as ctx:

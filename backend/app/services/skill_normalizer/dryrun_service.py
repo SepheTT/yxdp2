@@ -56,6 +56,9 @@ _SUCCESS_RUN_STATUSES = {"success", "succeeded", "completed"}
 _IN_PROGRESS_RUN_STATUSES = {"queued", "running", "pending"}
 _CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section"}
 _KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
+_POLICY_KB_DOC_TYPES = {"policy", "payer_policy", "insurance_policy", "medical_insurance_policy"}
+_POLICY_KB_TIERS = {"policy"}
+_FINAL_ARTIFACT_STATUSES = {"approved", "completed", "ready", "succeeded"}
 _KNOWLEDGE_EVIDENCE_REQUIRED_REVIEW_TYPES = {"medication_analysis_case_review"}
 _METHOD_RUN_ASSERTION_REVIEW_TYPES = set(method_run_assertion_review_types())
 
@@ -163,6 +166,34 @@ def _source_scope_sql(source_kinds: set[str], *, include_chart_refs: bool = Fals
     )
 
 
+def _sql_string_set(values: set[str]) -> str:
+    return ", ".join("'" + value.replace("'", "''") + "'" for value in sorted(values))
+
+
+def _policy_kb_scope_sql() -> str:
+    doc_types = _sql_string_set(_POLICY_KB_DOC_TYPES)
+    tiers = _sql_string_set(_POLICY_KB_TIERS)
+    policy_doc_predicate = (
+        f"(LOWER(COALESCE(kd.doc_type, '')) IN ({doc_types}) "
+        f"OR LOWER(COALESCE(kd.kb_tier, '')) IN ({tiers}))"
+    )
+    kb_scope_sql = _source_scope_sql(_KB_SOURCE_KINDS, include_kb_refs=True)
+    return (
+        f"({kb_scope_sql} AND ("
+        f"EXISTS ("
+        f"SELECT 1 FROM kb_documents kd "
+        f"WHERE kd.doc_id = ev.source_id AND {policy_doc_predicate}"
+        f") OR EXISTS ("
+        f"SELECT 1 FROM kb_chunks kc "
+        f"JOIN kb_documents kd ON kd.doc_id = kc.doc_id "
+        f"WHERE (kc.kb_chunk_id = ev.kb_chunk_id "
+        f"OR kc.kb_chunk_id = ev.source_chunk_id "
+        f"OR (LOWER(COALESCE(ev.source_kind, '')) = 'kb_chunk' AND kc.kb_chunk_id = ev.source_id)) "
+        f"AND {policy_doc_predicate}"
+        f"))) "
+    )
+
+
 def _non_insufficient_sql(alias: str = "f") -> str:
     return (
         f"LOWER(COALESCE({alias}.finding_type, '')) "
@@ -214,6 +245,7 @@ def _fetch_finding_stats(conn, run_id: str) -> dict[str, int]:
 def _fetch_evidence_counts(conn, *, run_id: str, task_archetype: str) -> dict[str, int]:
     patient_scope_sql = _source_scope_sql(_CASE_SOURCE_KINDS, include_chart_refs=True)
     kb_scope_sql = _source_scope_sql(_KB_SOURCE_KINDS, include_kb_refs=True)
+    policy_kb_scope_sql = _policy_kb_scope_sql()
     evidence_row = fetch_one(
         conn,
         """
@@ -272,10 +304,6 @@ def _fetch_evidence_counts(conn, *, run_id: str, task_archetype: str) -> dict[st
         )
     )
     if policy_required:
-        # Phase 6 PR3 keeps this as an authoring-time approximation: without a
-        # policy-KB document marker, the best available signal is an auditable
-        # KB evidence link. PR4 must narrow this to policy-tagged KB sources
-        # before insurance_appeal publish can open.
         policy_missing = fetch_one(
             conn,
             f"""
@@ -288,7 +316,7 @@ def _fetch_evidence_counts(conn, *, run_id: str, task_archetype: str) -> dict[st
                 FROM evidence_links ev
                 WHERE ev.finding_id = f.finding_id
                   AND COALESCE(ev.is_cross_domain, FALSE) = FALSE
-                  AND {kb_scope_sql}
+                  AND {policy_kb_scope_sql}
               )
             """,
             (run_id,),
@@ -332,7 +360,7 @@ def _fetch_hybrid_gate_assertion(
         str(row.get("artifact_kind") or "").strip()
         for row in rows
         if str(row.get("artifact_kind") or "").strip() in required_outputs
-        and str(row.get("status") or "").strip().lower() not in {"failed", "blocked", "deleted"}
+        and str(row.get("status") or "").strip().lower() in _FINAL_ARTIFACT_STATUSES
     }
     missing = [kind for kind in required_outputs if kind not in present]
     policy_missing_count = int(evidence_counts.get("findings_without_policy_evidence_count") or 0)
@@ -365,9 +393,9 @@ def _fetch_hybrid_gate_assertion(
             "label": "政策依据校验",
             "status": "failed" if policy_failed else "succeeded",
             "message": (
-                "所有非缺信息申诉结果均已绑定可审计依据。"
+                "所有非缺信息申诉结果均已绑定医保政策依据。"
                 if not policy_failed
-                else f"{policy_missing_count} 条非缺信息申诉结果缺少可审计依据。"
+                else f"{policy_missing_count} 条非缺信息申诉结果缺少医保政策依据。"
             ),
         },
         {

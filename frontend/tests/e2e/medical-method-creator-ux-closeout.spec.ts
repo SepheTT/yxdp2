@@ -559,7 +559,7 @@ function insuranceAppealAssertion(status: "succeeded" | "failed", blockingReason
           code: "policy_evidence",
           label: "政策依据校验",
           status: policyMissing ? "failed" : "succeeded",
-          message: policyMissing ? "1 条非缺信息申诉结果缺少可审计依据。" : "所有非缺信息申诉结果均已绑定可审计依据。",
+          message: policyMissing ? "1 条非缺信息申诉结果缺少医保政策依据。" : "所有非缺信息申诉结果均已绑定医保政策依据。",
         },
         {
           code: "artifact_outputs",
