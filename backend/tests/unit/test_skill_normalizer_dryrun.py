@@ -692,6 +692,75 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(by_category["preprocessing"]["total_tokens"], 100)
             conn.rollback()
 
+    def test_method_run_assertion_counts_qc_run_linked_llm_audit(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="chart_qc_case_review",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="chart_qc_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            qc_run = fetch_one(
+                conn,
+                "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
+                (run_id,),
+            ) or {}
+            qc_run_id = str(qc_run.get("qc_run_id") or "")
+            self.assertTrue(qc_run_id)
+            self._insert_llm_audit_attempt(
+                conn,
+                run_id=run_id,
+                audit_run_id="",
+                source_kind="unknown",
+                source_id="unrelated-source",
+                qc_run_id=qc_run_id,
+                logical_call_id=str(uuid.uuid4()),
+                retry_index=0,
+                task_name="extract_patient_facts",
+                prompt_tokens=60,
+                completion_tokens=15,
+            )
+            self._insert_llm_audit_attempt(
+                conn,
+                run_id=run_id,
+                audit_run_id="",
+                source_kind="qc_run",
+                source_id=qc_run_id,
+                logical_call_id=str(uuid.uuid4()),
+                retry_index=0,
+                task_name="run_reasoning_units",
+                prompt_tokens=50,
+                completion_tokens=25,
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["task_archetype"], "chart_qc_case_review")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["llm_call_count_actual"], 2)
+            self.assertEqual(assertion["llm_attempt_count_actual"], 2)
+            self.assertEqual(assertion["llm_budget_actual"]["total_tokens"], 150)
+            by_category = {
+                item["category"]: item
+                for item in assertion["llm_budget_actual"]["categories"]
+            }
+            self.assertEqual(by_category["preprocessing"]["logical_call_count"], 1)
+            self.assertEqual(by_category["preprocessing"]["total_tokens"], 75)
+            self.assertEqual(by_category["reasoning"]["logical_call_count"], 1)
+            self.assertEqual(by_category["reasoning"]["total_tokens"], 75)
+            conn.rollback()
+
     def test_method_run_assertion_accepts_real_bind_evidence_source_literals(self) -> None:
         from app.services.skill_normalizer.dryrun_service import (
             _CASE_SOURCE_KINDS,
