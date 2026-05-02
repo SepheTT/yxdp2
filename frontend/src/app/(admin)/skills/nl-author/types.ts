@@ -79,14 +79,37 @@ export type SkillNormalizerPublishGate =
   | "never";
 
 export const ASSERTION_BLOCK_REASON_COPY: Record<string, string> = {
-  run_not_completed: "dry-run 尚未完成",
-  run_not_succeeded: "dry-run 未成功",
+  run_not_completed: "试跑尚未完成",
+  run_not_succeeded: "试跑未成功",
   final_outcome_blocked: "最终结果被阻断",
   final_outcome_insufficient_info: "缺少足够信息",
-  fallback_only: "只生成了系统 fallback 结果",
-  patient_evidence_missing: "存在 finding 缺少病例证据",
-  knowledge_evidence_missing: "存在用药点评 finding 缺少知识证据",
+  fallback_only: "只生成了系统兜底结果",
+  patient_evidence_missing: "存在结果缺少病例证据",
+  knowledge_evidence_missing: "存在用药点评结果缺少知识证据",
   budget_exceeded: "超过预算限制",
+};
+
+export const RUN_STATUS_COPY: Record<string, string> = {
+  enqueueing: "排队中",
+  queued: "排队中",
+  running: "执行中",
+  cancel_requested: "取消中",
+  success: "已完成",
+  completed: "已完成",
+  partial_failed: "部分失败",
+  failed: "失败",
+  blocked: "已阻断",
+  cancelled: "已取消",
+};
+
+export const RUN_PURPOSE_COPY: Record<string, string> = {
+  authoring_dryrun: "创作试跑",
+};
+
+export const FINAL_OUTCOME_COPY: Record<string, string> = {
+  normal: "正常完成",
+  insufficient_info: "信息不足",
+  blocked: "已阻断",
 };
 
 export type SkillNormalizerReadinessWarning = {

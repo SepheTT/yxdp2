@@ -35,6 +35,7 @@ import {
 } from "@/lib/api/skill_normalizer";
 import {
   ASSERTION_BLOCK_REASON_COPY,
+  RUN_STATUS_COPY,
   type NlAllowedReviewType,
   type SkillNormalizerDryRunResponse,
   type SkillNormalizerFixtureMeta,
@@ -73,25 +74,25 @@ function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, re
     return "当前版本已经发布完成";
   }
   if (!preview) {
-    return "请先生成 preview";
+    return "请先生成预览";
   }
   if (!preview.draft_id) {
-    return "当前 preview 尚未持久化为 draft";
+    return "当前预览尚未保存为草稿";
   }
   if (reviewTypeDirty || ((preview.review_type_source === "candidate_pending_confirmation" || preview.review_type_source === "undetermined") && !reviewTypeValue)) {
-    return "方法类型或领域变体变化后需先重新生成 preview";
+    return "方法类型或领域路径变化后需先重新生成预览";
   }
   if (!preview.publishable) {
-    return "当前 preview 仍有阻断项，需先修订";
+    return "当前预览仍有阻断项，需先修订";
   }
   if (!approvedAt) {
     if (preview.method_readiness.method_type === "medication_analysis_case_review" && assertion?.status === "failed") {
       const primaryReason = assertion.blocking_reasons[0]
         ? (ASSERTION_BLOCK_REASON_COPY[assertion.blocking_reasons[0]] ?? assertion.blocking_reasons[0])
         : "未知阻断原因";
-      return `method_run_assertion 未通过：${primaryReason}`;
+      return `试跑判定未通过：${primaryReason}`;
     }
-    return "请先完成 dry-run 并 approve";
+    return "请先完成试跑并确认通过";
   }
   if (!methodVersion.trim()) {
     return "请填写方法版本";
@@ -114,10 +115,10 @@ function getPrimaryReviewTypeValue(preview: SkillNormalizerPreviewResponse): NlA
 
 function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean): string | null {
   if (!preview) {
-    return "请先生成 preview";
+    return "请先生成预览";
   }
   if (reviewTypeDirty) {
-    return "方法类型或领域变体已改动，需先重新生成 preview";
+    return "方法类型或领域路径已改动，需先重新生成预览";
   }
   if (preview.draft_id) {
     return null;
@@ -125,14 +126,14 @@ function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, rev
 
   const readiness = preview.method_readiness;
   if (readiness.publish_gate === "after_dryrun") {
-    return "当前方法类型需要先生成可试跑 draft";
+    return "当前方法类型需要先生成可试跑草稿";
   }
   if (readiness.publish_gate === "never") {
     return readiness.publish_blocked_reason === "method_type_not_confirmed"
-      ? "请先确认方法类型并重新生成 preview"
-      : "当前方法类型尚未开放 dry-run";
+      ? "请先确认方法类型并重新生成预览"
+      : "当前方法类型尚未开放试跑";
   }
-  return "当前 preview 尚未持久化为 draft，暂不能试跑";
+  return "当前预览尚未保存为草稿，暂不能试跑";
 }
 
 export default function NLAuthoringPage() {
@@ -245,9 +246,9 @@ export default function NLAuthoringPage() {
         applicable_review_type_hint: reviewTypeValue || undefined,
       });
       syncPreviewState(result, Boolean(previewResponse));
-      toast.success("Preview 已生成");
+      toast.success("预览已生成");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "生成 preview 失败";
+      const message = error instanceof Error ? error.message : "生成预览失败";
       setPreviewError(message);
       toast.error(message);
     } finally {
@@ -268,7 +269,7 @@ export default function NLAuthoringPage() {
         applicable_review_type_hint: reviewTypeValue || undefined,
       });
       syncPreviewState(result, true);
-      toast.success("Draft 已按新的描述重新生成");
+      toast.success("草稿已按新的描述重新生成");
     } catch (error) {
       const message = error instanceof Error ? error.message : "重新生成失败";
       setPreviewError(message);
@@ -305,7 +306,7 @@ export default function NLAuthoringPage() {
       }
       setDryrunResult(result);
       setMethodRunAssertion(result.method_run_assertion);
-      toast.info("Dry-run 已入队，正在等待执行...");
+      toast.info("试跑已入队，正在等待执行...");
 
       let terminalDetail: Awaited<ReturnType<typeof getReviewDetail>> | null = null;
       let pollFailureMessage: string | null = null;
@@ -368,9 +369,9 @@ export default function NLAuthoringPage() {
         toast.error(pollFailureMessage);
       } else if (terminalDetail) {
         if (terminalDetail.status === "success") {
-          toast.success("Dry-run 已完成");
+          toast.success("试跑已完成");
         } else {
-          toast.error(`Dry-run 终止：${terminalDetail.status}`);
+          toast.error(`试跑终止：${terminalDetail.status}`);
         }
         try {
           const assertion = await getSkillNormalizerDryrunAssertion({
@@ -381,7 +382,7 @@ export default function NLAuthoringPage() {
             setMethodRunAssertion(assertion);
           }
         } catch (error) {
-          const message = error instanceof Error ? error.message : "读取 dry-run assertion 失败";
+          const message = error instanceof Error ? error.message : "读取试跑判定失败";
           setDryrunError(message);
           toast.error(message);
         }
@@ -390,7 +391,7 @@ export default function NLAuthoringPage() {
       if (controller.signal.aborted) {
         return;
       }
-      const message = error instanceof Error ? error.message : "Dry-run 失败";
+      const message = error instanceof Error ? error.message : "试跑失败";
       setDryrunError(message);
       toast.error(message);
     } finally {
@@ -415,7 +416,7 @@ export default function NLAuthoringPage() {
         run_id: dryrunResult.run_id,
       });
       setApprovedAt(result.approved_at);
-      toast.success("Dry-run 已 approve");
+      toast.success("试跑已确认通过");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Approve 失败";
       setDryrunError(message);
@@ -451,8 +452,8 @@ export default function NLAuthoringPage() {
       const message = error instanceof Error ? error.message : "发布失败";
       if (code === "publish_restricted_requires_approval_token") {
         setShowApprovalTokenInput(true);
-        setPublishError("当前 skill 处于 restricted 状态，请粘贴 approval token 后在原页重试。");
-        toast.error("需要 approval token 才能继续发布");
+        setPublishError("当前方法处于受限状态，请粘贴发布授权令牌后在原页重试。");
+        toast.error("需要发布授权令牌才能继续发布");
       } else {
         setPublishError(message);
         toast.error(message);
@@ -478,9 +479,8 @@ export default function NLAuthoringPage() {
   );
 
   const dryrunDisabledReason = describeDryrunBlock(previewResponse, reviewTypeDirty);
-  // Defensive dedupe for the Phase 1 contract: method_readiness.warnings is
-  // the primary source if a future backend response repeats the same code in
-  // the legacy preview.warnings array.
+  // Defensive dedupe: the backend should avoid double-writing these warning
+  // codes, but the UI still keeps method_readiness as the primary surface.
   const readinessWarningCodes = new Set(
     previewResponse?.method_readiness.warnings.map((warning) => warning.code) ?? [],
   );
@@ -506,7 +506,7 @@ export default function NLAuthoringPage() {
         fixed
         breadcrumbs={[
           { label: "创作中心", href: "/skill-studio" },
-          { label: "NL 临床方法创作" },
+          { label: "新建临床方法" },
         ]}
       >
         <Button variant="outline" size="sm" asChild>
@@ -521,14 +521,13 @@ export default function NLAuthoringPage() {
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
             <div className="max-w-3xl space-y-3">
               <div className="flex flex-wrap gap-2">
-                <Badge variant="info">Phase 1 主作者路径</Badge>
-                <Badge variant="secondary">Preview / Revise / Dry-run / Publish</Badge>
+                <Badge variant="info">Medical Method Creator</Badge>
+                <Badge variant="secondary">预览 / 修订 / 试跑 / 发布</Badge>
               </div>
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">临床 Method 创建</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">新建临床方法</h1>
                 <p className="mt-2 text-sm leading-7 text-muted-foreground">
-                  用自然语言生成可 dry-run、可证据审计的临床方法草稿。
-                  Phase 1 以方法类型和领域变体为主语义，旧 review type 只作为兼容别名。
+                  用自然语言生成可试跑、可证据审计的临床方法草稿。系统会识别方法类型和领域路径，并在发布前展示就绪度与试跑判定。
                 </p>
               </div>
             </div>
@@ -537,21 +536,23 @@ export default function NLAuthoringPage() {
               <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   <Wand2 className="h-3.5 w-3.5 text-primary" />
-                  Draft
+                  草稿
                 </div>
                 <div className="text-sm font-medium text-foreground">{previewResponse?.draft_id ? "已生成" : "未开始"}</div>
               </div>
               <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   <FlaskConical className="h-3.5 w-3.5 text-primary" />
-                  Dry-run
+                  试跑
                 </div>
-                <div className="text-sm font-medium text-foreground">{approvedAt ? "已 approve" : (dryrunDetail?.status ?? dryrunResult?.status ?? "未执行")}</div>
+                <div className="text-sm font-medium text-foreground">
+                  {approvedAt ? "已确认通过" : (RUN_STATUS_COPY[dryrunDetail?.status ?? dryrunResult?.status ?? ""] ?? "未执行")}
+                </div>
               </div>
               <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 backdrop-blur">
                 <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
                   <Sparkles className="h-3.5 w-3.5 text-primary" />
-                  Publish
+                  发布
                 </div>
                 <div className="text-sm font-medium text-foreground">{publishOutcome?.status ?? "待发布"}</div>
               </div>
@@ -559,15 +560,15 @@ export default function NLAuthoringPage() {
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span className="rounded-full bg-white/80 px-3 py-1">写 NL</span>
+            <span className="rounded-full bg-white/80 px-3 py-1">写描述</span>
             <ArrowRight className="h-3.5 w-3.5" />
             <span className="rounded-full bg-white/80 px-3 py-1">绑来源</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">看 preview</span>
+            <span className="rounded-full bg-white/80 px-3 py-1">看预览</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">dry-run</span>
+            <span className="rounded-full bg-white/80 px-3 py-1">试跑</span>
             <ArrowRight className="h-3.5 w-3.5" />
-            <span className="rounded-full bg-white/80 px-3 py-1">approve / publish</span>
+            <span className="rounded-full bg-white/80 px-3 py-1">确认 / 发布</span>
           </div>
         </div>
 
@@ -585,7 +586,7 @@ export default function NLAuthoringPage() {
               description="先写目标、适用人群、判断标准和输出要求。"
               action={
                 <Button onClick={() => void handleGeneratePreview()} disabled={!canGeneratePreview || previewLoading}>
-                  {previewLoading ? "生成中..." : "生成 Preview"}
+                  {previewLoading ? "生成中..." : "生成预览"}
                 </Button>
               }
             >
@@ -594,7 +595,7 @@ export default function NLAuthoringPage() {
 
             <PageSectionCard
               title="2. 绑定来源"
-              description="正式来源需要选择 KB 文档；经验性草稿则直接进入 draft-only 语义。"
+              description="正式来源需要选择知识库文档；经验性草稿会保留在草稿路径。"
             >
               <SourceBinder
                 value={source}
@@ -612,7 +613,7 @@ export default function NLAuthoringPage() {
             {previewResponse ? (
               <PageSectionCard
                 title="3. 修订"
-                description="改描述、改方法类型或领域变体后，都要重新生成才能继续发布。"
+                description="改描述、改方法类型或领域路径后，都要重新生成才能继续发布。"
               >
                 <RevisionPanel
                   value={nlDescription}
@@ -631,14 +632,14 @@ export default function NLAuthoringPage() {
             {previewResponse ? (
               <>
                 <PageSectionCard
-                  title="Preview"
+                  title="预览"
                   description="从医生视角审阅触发条件、判断要点和证据要求。"
                   action={
                     <div className="flex flex-wrap gap-2">
                       <Badge variant={previewResponse.publishable ? "success" : "warning"}>
-                        {previewResponse.publishable ? "publishable" : "需继续修订"}
+                        {previewResponse.publishable ? "可进入发布准备" : "需继续修订"}
                       </Badge>
-                      {previewResponse.skill_id ? <Badge variant="outline">skill: {previewResponse.skill_id.slice(0, 8)}</Badge> : null}
+                      {previewResponse.skill_id ? <Badge variant="outline">方法编号：{previewResponse.skill_id.slice(0, 8)}</Badge> : null}
                     </div>
                   }
                 >
@@ -646,8 +647,8 @@ export default function NLAuthoringPage() {
                 </PageSectionCard>
 
                 <PageSectionCard
-                  title="Method Readiness"
-                  description="展示方法类型、领域变体、发布门禁和 readiness warnings。"
+                  title="方法就绪度"
+                  description="展示方法类型、领域路径、发布门禁和需要关注的提醒。"
                 >
                   <MethodReadinessPanel
                     readiness={previewResponse.method_readiness}
@@ -657,7 +658,7 @@ export default function NLAuthoringPage() {
 
                 <PageSectionCard
                   title="方法类型确认"
-                  description="作者可以确认或覆盖自动推断出的 method_type / domain_variant。"
+                  description="作者可以确认或覆盖系统自动推断的方法类型与领域路径。"
                 >
                   <ReviewTypeSelector
                     preview={previewResponse}
@@ -668,15 +669,15 @@ export default function NLAuthoringPage() {
                 </PageSectionCard>
 
                 <PageSectionCard
-                  title="兼容 Warnings"
-                  description="保留旧 preview.warnings 的展示；readiness warnings 已在 Method Readiness 中优先渲染。"
+                  title="兼容提醒"
+                  description="保留旧版提醒的展示；就绪度相关提醒已在上方优先渲染。"
                 >
                   <WarningsPanel warnings={compatibilityWarnings} publishable={previewResponse.publishable} />
                 </PageSectionCard>
 
                 <PageSectionCard
-                  title="Dry-run 与发布"
-                  description="先跑 fixture，再决定 approve、修订或发布。"
+                  title="试跑与发布"
+                  description="先用样例病例试跑，再决定确认通过、修订或发布。"
                 >
                   <DryRunPanel
                     fixtures={fixtures}
@@ -718,17 +719,17 @@ export default function NLAuthoringPage() {
             ) : (
               <PageSectionCard
                 title="右侧工作区"
-                description="生成 preview 后，这里会逐步展开方法类型确认、readiness、dry-run 和 publish。"
+                description="生成预览后，这里会逐步展开方法类型确认、就绪度、试跑和发布。"
               >
                 <div className="px-6 py-12">
                   <div className="rounded-[28px] border border-dashed border-[rgba(8,145,178,0.22)] bg-[linear-gradient(180deg,rgba(248,250,252,0.9),rgba(255,255,255,0.96))] px-6 py-10 text-center">
                     <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[rgba(8,145,178,0.08)]">
                       <BookOpenCheck className="h-6 w-6 text-primary" />
                     </div>
-                    <h2 className="text-lg font-medium text-foreground">等待第一次 preview</h2>
+                    <h2 className="text-lg font-medium text-foreground">等待第一次预览</h2>
                     <p className="mx-auto mt-2 max-w-xl text-sm leading-7 text-muted-foreground">
-                      左侧填好 NL 描述并绑定来源后，点击“生成 Preview”。系统会创建 draft，
-                      给出医生可读的预览结果，并继续开放 revise、dry-run 和 publish。
+                      左侧填好自然语言描述并绑定来源后，点击“生成预览”。系统会创建草稿，
+                      给出医生可读的预览结果，并继续开放修订、试跑和发布。
                     </p>
                   </div>
                 </div>
