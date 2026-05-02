@@ -16,6 +16,7 @@ REVIEW_TYPE_SET = {
     "medication_analysis_case_review",
     "pharma_education_case_review",
     "chart_qc_case_review",
+    "followup_plan",
 }
 
 
