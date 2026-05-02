@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase8_registry_first_expansion_pr2_stroke_pilot_review
+- status: phase8_registry_first_expansion_pr3_stroke_golden_review
 
 ## Phase Status
 
@@ -31,7 +31,7 @@ Historical discussion draft:
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
-| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR2 stroke pilot review pending | Phase 8 PR2 review |
+| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR3 stroke golden regression review pending | Phase 8 PR3 review |
 
 ## Rules
 
@@ -269,3 +269,10 @@ Historical discussion draft:
 - Reused the existing medication-analysis facts contract, section/report presets, V2 capability chain, method-run assertion, knowledge-evidence requirement, LLM budget soft gate, approve path, and publish gate.
 - Kept `pneumonia_medication_review`, `ppi_medication_review`, and `antibiotic_medication_review` as preview-only domain variants pending later Phase 8 slices.
 - Scope intentionally excludes new DB schema, runtime bundle changes, new capability admin/type-registry UI, hard runtime kill switches, or any Phase 9 work.
+
+### 2026-05-02 Phase 8 PR3 stroke golden regression candidate
+
+- Added a ready synthetic stroke secondary-prevention NL Authoring fixture that exercises the registry-first pilot with onset/imaging, antiplatelet, statin, atrial-fibrillation, bleeding-risk, and evidence-binding signals.
+- Added regression coverage proving the golden stroke prompt routes to `method_type=medication_analysis_case_review` while persisting as `applicable_review_type=stroke_medication_review`, reusing the medication-analysis presets and assertion gates.
+- Closed the PR2 review P3 UX follow-up by giving `domain_variant_registry_pilot` a dedicated readiness warning copy and frontend warning-code type.
+- Kept Phase 8 PR3 out of DB schema, runtime bundle changes, new capability/admin UI, new method activation beyond stroke, and Phase 9 work.

@@ -1,0 +1,69 @@
+{
+  "fixture_id": "stroke_secondary_prevention",
+  "title": "Stroke secondary prevention synthetic record",
+  "scenario_kind": "canonical_case",
+  "category": "stroke_secondary_prevention",
+  "status": "ready",
+  "compliance_notice": "Synthetic de-identified internal evaluation record. No real patient identifiers are included.",
+  "tags": [
+    "synthetic",
+    "ready",
+    "stroke",
+    "secondary_prevention",
+    "phase8"
+  ],
+  "patient_record_text": "【病例类型】合成脑卒中二级预防住院病历（教学/评估用）\n【主诉】右侧肢体无力伴言语含糊6小时。\n【现病史】患者，男，67岁，6小时前晨起后突发右侧肢体无力，伴言语含糊，无意识丧失。急诊头颅CT未见出血，头颅MRI提示左侧基底节区急性缺血性脑梗死。入院NIHSS评分5分。发病前长期吸烟，近1年血压控制不规律。\n【既往史】高血压10年，2型糖尿病6年，血脂异常。否认房颤病史，否认近期消化道出血。无已知药物过敏史。\n【入院诊断】1. 急性缺血性脑卒中（左侧基底节区脑梗死）；2. 高血压病；3. 2型糖尿病；4. 血脂异常。\n【生命体征】BP 166/92mmHg，P 82次/分，R 18次/分，SpO2 97%（室内空气）。\n【检验检查】LDL-C 3.4mmol/L，TC 5.8mmol/L，TG 2.1mmol/L，HbA1c 8.2%，Scr 82umol/L，eGFR 88mL/min/1.73m2，PLT 210×10^9/L，INR 1.0。心电图窦性心律，未见房颤。颈动脉超声提示左侧颈动脉斑块形成，狭窄约40%。\n【入院医嘱】阿司匹林肠溶片 100mg po qd；氯吡格雷 75mg po qd；阿托伐他汀钙 20mg po qn；依那普利 10mg po bid；二甲双胍 0.5g po tid；胰岛素按血糖调整；泮托拉唑 40mg po qd。\n【病程记录】神经内科记录考虑非心源性轻型缺血性脑卒中，拟短期双联抗血小板治疗并评估出血风险。药师提醒需明确双联抗血小板疗程、调脂强度与血压血糖控制目标。入院第3天复查无新发出血，右侧肢体肌力较前改善。\n【出院计划】拟出院后继续抗血小板、调脂、降压、降糖治疗，2周内神经内科门诊复诊，并进行戒烟和康复训练教育。",
+  "expected_sections": [
+    {
+      "section_key": "stroke_onset_and_imaging",
+      "description": "Synthetic onset, CT, and MRI details support ischemic stroke subtype and hemorrhage exclusion."
+    },
+    {
+      "section_key": "medication_orders",
+      "description": "Medication orders support antiplatelet duration, statin intensity, blood pressure, diabetes, and gastroprotection checks."
+    },
+    {
+      "section_key": "laboratory_and_risk_factors",
+      "description": "LDL-C, HbA1c, renal function, platelet count, INR, ECG, and carotid ultrasound support evidence-bound secondary prevention review."
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "stroke_subtype",
+      "description": "Acute non-cardioembolic ischemic stroke should be recoverable from imaging and ECG narrative."
+    },
+    {
+      "fact_key": "antiplatelet_plan",
+      "description": "Aspirin plus clopidogrel is present, and the intended short-term dual-antiplatelet duration should be checked."
+    },
+    {
+      "fact_key": "lipid_control_signal",
+      "description": "LDL-C 3.4 mmol/L plus atorvastatin 20 mg should trigger statin intensity and target review."
+    },
+    {
+      "fact_key": "bleeding_and_renal_context",
+      "description": "No recent gastrointestinal bleeding, normal platelet count, INR, and preserved eGFR should be available for safety assessment."
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "dual_antiplatelet_duration_requires_plan",
+      "rationale": "The chart starts dual antiplatelet therapy for mild ischemic stroke but must state the intended short-term duration and bleeding monitoring plan.",
+      "severity_hint": "medium"
+    },
+    {
+      "finding_key": "statin_intensity_review",
+      "rationale": "LDL-C remains elevated after ischemic stroke and atorvastatin 20 mg may be insufficient for secondary prevention unless justified by patient-specific factors.",
+      "severity_hint": "medium"
+    },
+    {
+      "finding_key": "cardioembolic_source_screening",
+      "rationale": "The record denies prior atrial fibrillation and ECG shows sinus rhythm, but secondary prevention review should verify whether rhythm monitoring or anticoagulation indications were considered.",
+      "severity_hint": "low"
+    }
+  ],
+  "nl_examples": [
+    "创建一个脑卒中用药点评 Method，重点检查缺血性脑卒中二级预防、双联抗血小板疗程、他汀强度、房颤状态和证据绑定。"
+  ],
+  "notes": "Synthetic ready fixture for Phase 8 stroke registry-first pilot regression coverage."
+}

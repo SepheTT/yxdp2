@@ -143,6 +143,7 @@ export const FINAL_OUTCOME_COPY: Record<string, string> = {
 export type SkillNormalizerReadinessWarning = {
   code: "method_type_not_publishable"
     | "domain_variant_not_optimized"
+    | "domain_variant_registry_pilot"
     | "facts_contract_missing"
     | "capability_catalog_mismatch"
     | "hybrid_contract_mismatch"
