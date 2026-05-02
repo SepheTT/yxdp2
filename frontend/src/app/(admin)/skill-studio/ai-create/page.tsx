@@ -170,6 +170,25 @@ function findLatestPendingStudioTool(messages: Message[]): { toolName: string; s
   return null;
 }
 
+function hasCurrentTurnAssistantText(messages: Message[]): boolean {
+  return getCurrentTurnMessages(messages).some((message) => {
+    if (message.role !== "assistant") return false;
+    if (typeof message.content === "string" && message.content.trim().length > 0) {
+      return true;
+    }
+    return Array.isArray(message.parts) && message.parts.some((part) => (
+      part.type === "text" &&
+      "text" in part &&
+      typeof part.text === "string" &&
+      part.text.trim().length > 0
+    ));
+  });
+}
+
+function isScrollNearBottom(el: HTMLElement, slack = 64): boolean {
+  return el.scrollTop + el.clientHeight + slack >= el.scrollHeight;
+}
+
 function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
   return messages.flatMap((message) => {
     if (message.role !== "user" && message.role !== "assistant") {
@@ -239,6 +258,7 @@ function AICreatePageInner() {
   const suppressNextPopStateRef = useRef(false);
   const allowHistoryLeaveRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -481,12 +501,6 @@ function AICreatePageInner() {
     }
   }, [dataLen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-scroll
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages]);
-
   const isLocked = status === "submitted" || status === "streaming";
   const hasPreCreateDraft = !skillId && Boolean(
     messages.length > 0 || attachedFiles.length > 0 || pendingNote || input.trim() || isLocked,
@@ -607,6 +621,7 @@ function AICreatePageInner() {
     if (!content) return;
     setStreamError(null);
     setInput("");
+    shouldAutoScrollRef.current = true;
     try {
       await append({ role: "user", content });
     } catch {
@@ -627,6 +642,24 @@ function AICreatePageInner() {
     }
     return "AI 处理中...";
   }, [isLocked, messages]);
+  const hasStreamingAssistantText = useMemo(
+    () => hasCurrentTurnAssistantText(messages),
+    [messages],
+  );
+  const showBusyStatusBubble = !!busyStatus && !hasStreamingAssistantText;
+
+  useEffect(() => {
+    if (!shouldAutoScrollRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, busyStatus, showBusyStatusBubble]);
+
+  const handleMessageListScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // Keep this handler ref-only so scroll events do not trigger React renders.
+    shouldAutoScrollRef.current = isScrollNearBottom(el);
+  }, []);
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
@@ -676,7 +709,12 @@ function AICreatePageInner() {
               ) : null}
             </div>
 
-            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
+            <div
+              ref={scrollRef}
+              data-testid="ai-create-message-list"
+              className="flex-1 space-y-4 overflow-y-auto p-4"
+              onScroll={handleMessageListScroll}
+            >
               {messages.length === 0 && (
                 <div className="mt-20 text-center text-caption-light text-muted-foreground">
                   <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
@@ -694,7 +732,11 @@ function AICreatePageInner() {
                 />
               ))}
 
+              {showBusyStatusBubble ? <BusyStatusBubble status={busyStatus} /> : null}
             </div>
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {busyStatus ?? ""}
+            </span>
 
             {(streamError || error) ? (
               <div className="flex items-center justify-between border-t border-danger-border bg-danger-bg px-4 py-2 text-badge text-danger-fg">
@@ -705,6 +747,7 @@ function AICreatePageInner() {
                   className="ml-2 h-auto shrink-0 p-0 text-badge text-danger-fg hover:text-foreground"
                   onClick={() => {
                     setStreamError(null);
+                    shouldAutoScrollRef.current = true;
                     reload();
                   }}
                 >
@@ -720,22 +763,6 @@ function AICreatePageInner() {
             ) : null}
 
             <div className="space-y-2 border-t border-border-faint bg-card p-4">
-              <div
-                aria-hidden="true"
-                data-testid="ai-create-busy-status"
-                className={`flex items-center gap-2 text-badge text-muted-foreground ${busyStatus ? "" : "hidden"}`}
-              >
-                {busyStatus ? (
-                  <>
-                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                    <span>{busyStatus}</span>
-                  </>
-                ) : null}
-              </div>
-              <span className="sr-only" aria-live="polite" aria-atomic="true">
-                {busyStatus ?? ""}
-              </span>
-
               {attachedFiles.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {attachedFiles.map((sel) => (
@@ -939,6 +966,21 @@ function MessageBubble({
             ) : (
               <MarkdownRenderer content={message.content} enableArtifactPanel={!!onOpenArtifact} onOpenArtifact={onOpenArtifact} />
             )}
+      </div>
+    </div>
+  );
+}
+
+function BusyStatusBubble({ status }: { status: string }) {
+  return (
+    <div className="flex justify-start">
+      <div
+        aria-hidden="true"
+        data-testid="ai-create-busy-status"
+        className="flex max-w-[85%] items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm leading-relaxed text-muted-foreground"
+      >
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <span>{status}</span>
       </div>
     </div>
   );

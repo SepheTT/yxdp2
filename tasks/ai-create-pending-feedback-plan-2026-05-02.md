@@ -59,7 +59,7 @@ const canSubmit = (input.trim().length > 0 || hasUnsent) && !isLocked;
    - `streaming`：模型正在回复或工具正在执行
 3. 工具调用开始但未完成时，显示更具体的执行状态，如“正在执行：创建技能...”
 4. 发送按钮在 busy 状态下显示 spinner，强化“已收到请求”的反馈。
-5. busy 反馈必须出现在用户不用滚动也能看到的位置；消息流底部提示只能作为辅助反馈。
+5. busy 反馈必须出现在对话窗体中，并在用户发送后自动跟随到底部；发送按钮 spinner 作为输入区辅助反馈。
 6. 不改变 skill 创建流程、工具协议、后端接口、消息持久化语义。
 
 ## 非目标
@@ -75,18 +75,14 @@ const canSubmit = (input.trim().length > 0 || hasUnsent) && !isLocked;
 
 在 AI Create 页新增一个轻量的 busy status 派生层，将 `useChat` 的 `status`、当前 messages、未完成 tool invocation 转成用户可见状态。
 
-采用两个必做反馈点，不再保留消息列表底部 loading bubble：
+采用两个必做反馈点：
 
-1. **输入区上方紧凑状态行（主反馈，必做）**：在输入框上方显示 `AI 处理中...` / `正在执行：创建技能...`。它靠近用户视线和发送动作，不依赖聊天滚动位置。
-2. **发送按钮 spinner（必做）**：busy 时将发送图标替换为 loading spinner，并保持按钮 disabled。
+1. **对话窗体内的临时 assistant busy bubble（主反馈，必做）**：在最新用户消息之后显示 `AI 处理中...` / `正在执行：创建技能...`。它不写入 `messages`，只在渲染层作为临时状态出现，符合用户“发完消息后看对话区回复”的聊天心智。
+2. **发送按钮 spinner（必做）**：busy 时将发送图标替换为 loading spinner，并保持按钮 disabled，作为输入区的辅助反馈。
 
-这样即使 assistant message 尚未出现，用户也能马上知道系统已经进入处理状态。
+这样即使 assistant message 尚未出现，用户也能马上在对话流中知道系统已经进入处理状态。
 
-明确删除现有消息列表底部 fragile loading bubble。理由：
-
-- 主反馈已经固定在输入区上方，用户不用滚动也能看到。
-- 删除底部 bubble 可以避免 `hasCurrentTurnAssistantText`、额外滚动 effect、`aria-live`/`aria-hidden` 双层协调等复杂度。
-- 现有 `messages` 变化时的 auto-scroll 逻辑保留即可，不为 busy 状态新增滚动逻辑。
+v2 修订说明：早版方案曾把主反馈固定在输入区上方，并明确删除消息列表底部 bubble。实际体验评审后发现输入区状态行更像表单状态，不像对话回复；因此本版反转为“对话区临时 assistant bubble + 按钮 spinner”。为避免回到旧版 fragile bubble 的问题，本版仍然不依赖“最后一条 message 是否有 content”，而是继续使用 `busyStatus` 派生；当当前 turn 已经开始输出 assistant 文本时，临时 bubble 隐藏，由真实文本承担视觉反馈。
 
 ## 状态规则
 
@@ -208,33 +204,43 @@ const busyStatus = useMemo(() => {
 
 这比当前“最后一条消息无 content 才显示”更稳定。
 
-短耗时工具（如 `confirm_requirements`、`preview_skill`）可能只短暂显示具体工具名。本次不引入 500ms 最短停留/延迟显示状态机，避免扩大改动；紧凑状态行即使短暂切换也不会像底部 bubble 那样干扰阅读。如果二次评审认为闪烁不可接受，再增加 `pendingToolName` 延迟显示逻辑。
+短耗时工具（如 `confirm_requirements`、`preview_skill`）可能只短暂显示具体工具名。本次不引入 500ms 最短停留/延迟显示状态机，避免扩大改动；如后续评审认为闪烁不可接受，再增加 `pendingToolName` 延迟显示逻辑。
 
-### Step 3：新增输入区上方紧凑状态行（主反馈）
+### Step 3：新增对话窗体内临时 assistant busy bubble（主反馈）
 
-在输入区容器内固定显示主反馈，建议堆叠顺序如下：
+在消息列表末尾显示主反馈，建议堆叠顺序如下：
 
 ```text
 [消息列表]                         // scroll area
+  [user/assistant messages]
+  [busyStatus 临时 assistant bubble] // 新增，不写入 messages
+[sr-only aria-live announcer]       // 视觉隐藏，辅助技术播报
 [error banner]                     // 现有 streamError/error
 [pendingNote banner]               // 现有附件变更提示
-[busyStatus 紧凑状态行]             // 新增
 [attachedFiles badges]             // 现有附件 badge
 [form: paperclip + textarea + send] // 现有输入表单
 ```
 
-busyStatus 紧贴 form 上方，最接近用户刚触发的发送动作。
+busyStatus 跟随最新用户消息，最符合“对话正在回复”的心智。发送按钮 spinner 继续作为输入区的辅助确认。
 
 ```tsx
-{busyStatus ? (
-  <div className="flex items-center gap-2 text-badge text-muted-foreground" aria-live="polite">
-    <Loader2 className="h-3 w-3 animate-spin" />
-    <span>{busyStatus}</span>
+{showBusyStatusBubble ? (
+  <div className="flex justify-start">
+    <div
+      aria-hidden="true"
+      className="flex max-w-[85%] items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground"
+    >
+      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+      <span>{busyStatus}</span>
+    </div>
   </div>
 ) : null}
+<span className="sr-only" aria-live="polite" aria-atomic="true">
+  {busyStatus ?? ""}
+</span>
 ```
 
-这是本修复的核心：不依赖消息列表滚动，也不依赖 assistant message 是否已经出现。
+这是本修复的核心：不依赖 assistant message 是否已经出现，也不把临时状态写入真实 messages。当前 turn 一旦开始输出 assistant 文本，视觉 busy bubble 隐藏，由真实文本承担视觉反馈；sr-only announcer 仍可继续播报状态变化。
 
 ### Step 4：删除现有 fragile loading bubble
 
@@ -248,7 +254,7 @@ messages.length > 0 &&
 ) : null}
 ```
 
-不要替换成新的底部 bubble。主反馈只在输入区上方显示。
+不要保留这段 fragile 条件。新的临时 bubble 必须基于 `busyStatus`，不能再依赖“最后一条 message 是否有 content”。
 
 ### Step 5：发送按钮显示 loading spinner
 
@@ -296,15 +302,15 @@ messages.length > 0 &&
 
 ### 功能验收
 
-1. 在 AI Create 页输入“帮我创建一个文本翻译技能”并发送后，Playwright `locator('[type=submit]').click()` 之后 200ms 内输入区上方显示 `AI 处理中...`。
-2. 该反馈必须在输入区附近可见，不依赖用户滚动到消息列表底部。
-3. 当前消息列表底部不再显示旧的“思考中/生成中”loading bubble。
-4. 当模型开始流式输出但尚未结束时，输入区附近仍显示 `AI 处理中...` 或具体工具状态。
+1. 在 AI Create 页输入“帮我创建一个文本翻译技能”并发送后，Playwright `locator('[type=submit]').click()` 之后 200ms 内，对话窗体末尾显示 `AI 处理中...`。
+2. 该反馈必须出现在最新用户消息之后，呈现为临时 assistant bubble，而不是输入框上方的表单状态行。
+3. 当前消息列表底部不再显示旧的“思考中/生成中”fragile loading bubble。
+4. 当模型开始流式输出 assistant 文本时，临时 busy bubble 隐藏，由真实 assistant 文本承担视觉反馈。
 5. 当当前 turn 出现未完成工具调用时，界面显示“正在执行：确认需求/创建技能/更新技能...”等具体文案。
 6. 如果历史消息里存在旧的未完成 tool invocation，新一轮发送时不得显示旧工具状态。
 7. busy 状态结束后，loading 文案和 spinner 消失。
 8. 请求失败后，现有错误 banner 和重试按钮仍正常出现。
-9. 请求失败后点击“重试”（E2E 可用 `getByRole("button", { name: "重试" })` 或 `getByText("重试")`），重试期间紧凑状态行再次显示 `AI 处理中...`，结束后消失；发送按钮 spinner 表现一致。
+9. 请求失败后点击“重试”（E2E 可用 `getByRole("button", { name: "重试" })` 或 `getByText("重试")`），重试期间对话窗体内再次显示 `AI 处理中...`，结束后消失；发送按钮 spinner 表现一致。
 10. 发送期间不能重复提交；按钮显示 loading spinner，而不是静默 disabled。
 
 ### 回归验收
@@ -317,7 +323,7 @@ messages.length > 0 &&
 
 ### 可访问性验收
 
-1. busy 状态容器使用 `aria-live="polite"`。
+1. 视觉 busy bubble 使用 `aria-hidden="true"`，并用常驻 `sr-only` 节点承载 `aria-live="polite"`。
 2. loading 状态不只依赖颜色变化，必须有文字或 spinner。
 3. busy 状态下发送按钮同时设置 `aria-label="AI 处理中"` 与 `title="AI 处理中"`。
 
@@ -331,7 +337,7 @@ messages.length > 0 &&
 4. 上传/选择附件并发送，观察附件角色确认过程中的 busy 状态。
 5. 走完整创建流程，确认创建成功卡片和右侧编辑器仍出现。
 6. 人为断网或让请求失败，确认错误 banner 替代 busy 状态。
-7. 使用浏览器 Network throttling 或后端 mock 延迟制造首 token 慢响应，确认等待期间输入区附近持续显示 busy 状态。
+7. 使用浏览器 Network throttling 或后端 mock 延迟制造首 token 慢响应，确认等待期间对话窗体内持续显示 busy 状态。
 8. 在一次异常/中断后继续发送新消息，确认不会显示上一轮残留的旧工具状态。
 
 ### E2E 测试
@@ -352,7 +358,7 @@ frontend/tests/e2e/ai-create-busy-feedback.spec.ts
 
 #### Case A：慢响应 fallback 文案
 
-目标：请求发出后，即使后端迟迟没有首个有效回复，输入区上方也能在 200ms 内显示 `AI 处理中...`。
+目标：请求发出后，即使后端迟迟没有首个有效回复，对话窗体末尾也能在 200ms 内显示 `AI 处理中...`。
 
 mock 骨架：
 
@@ -384,7 +390,7 @@ header/body 协议锚点：`backend/app/llm/data_stream_format.py` 的 `data_str
 
 #### Case B：pending tool 文案
 
-目标：当前 turn 收到未完成 tool invocation 后，输入区上方显示具体工具状态，例如 `正在执行：创建技能...`。
+目标：当前 turn 收到未完成 tool invocation 后，对话窗体末尾显示具体工具状态，例如 `正在执行：创建技能...`。
 
 mock 必须返回 AI Data Stream tool-call chunk，覆盖前端 `useChat` 能形成 `tool-invocation` 且 `state !== "result"` 的最小片段。实施前先参考现有 `useChat`/AI SDK 数据流格式和后端 `format_tool_call_streaming_start`、`format_tool_call` 输出，确定最小可用 chunk；不要把 pending tool 分支只留给手工测试。
 
@@ -415,9 +421,9 @@ npm run build
 
 缓解：helper 中保持保守类型判断，参考现有 `ToolResultCard` 和 `normalizeStudioMessages()` 的写法，不引入复杂泛型。
 
-### 风险 2：紧凑状态行文案短暂闪烁
+### 风险 2：busy bubble 文案短暂闪烁
 
-缓解：本次合并 `submitted/streaming` 为统一文案 `AI 处理中...`，只在 pending tool 出现时切换到具体工具文案。短耗时工具可能一闪而过，但紧凑状态行的视觉影响较小；如二次评审要求，可增加 500ms 后才显示具体工具名的延迟逻辑。
+缓解：本次合并 `submitted/streaming` 为统一文案 `AI 处理中...`，只在 pending tool 出现时切换到具体工具文案。短耗时工具可能一闪而过；如二次评审要求，可增加 500ms 后才显示具体工具名的延迟逻辑。
 
 ### 风险 3：工具名映射遗漏
 
@@ -436,10 +442,10 @@ npm run build
 1. 抽出 `getStudioToolLabel()`，让 `ToolResultCard` 与 busy 状态共用。
 2. 增加 `getCurrentTurnMessages()`、`findLatestPendingStudioTool()` helper。
 3. 增加两档 `busyStatus` 派生：pending tool / `AI 处理中...`。
-4. 在输入区上方新增紧凑状态行，作为唯一主反馈。
+4. 在消息列表末尾新增临时 assistant busy bubble，作为主反馈；当前 turn 已有 assistant 文本时隐藏该 bubble。
 5. 发送按钮 busy 时改为 `Loader2` spinner，并补可访问名称。
-6. 删除现有 fragile loading bubble，不新增底部 bubble 或滚动 effect。
-7. 补一条 busy visibility e2e 文件，覆盖慢响应 fallback 与 pending tool 两个 case。
+6. 删除现有 fragile loading bubble，不再依赖“最后一条 message 是否有 content”。
+7. 补一条 busy visibility e2e 文件，覆盖慢响应 fallback、pending tool、assistant text streaming 与 retry case。
 8. 手工走一遍创建 skill 主流程和慢响应场景。
 9. 运行前端构建或记录无法构建原因。
 
@@ -448,7 +454,7 @@ npm run build
 请重点评审：
 
 1. 这个方案是否足够小，是否避免了不必要的 Chat 统一化重构。
-2. 删除底部 bubble、只保留输入区状态行 + 按钮 spinner 是否足够。
+2. 使用渲染层临时 assistant bubble + 按钮 spinner，是否比输入区状态行更符合聊天体验。
 3. 两档 `busyStatus`（pending tool / `AI 处理中...`）是否足够表达等待状态。
 4. TypeScript 类型收窄方案是否稳妥。
 5. 当前 turn 限定是否足以避免旧 pending tool 误显示。

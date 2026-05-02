@@ -83,7 +83,7 @@ async function mockFeatureFlags(page: Page): Promise<void> {
   });
 }
 
-type StudioStreamMockMode = "slow-fallback" | "pending-tool" | "error-then-recover";
+type StudioStreamMockMode = "slow-fallback" | "pending-tool" | "streaming-text" | "error-then-recover";
 
 async function installStudioStreamMock(page: Page, mode: StudioStreamMockMode): Promise<void> {
   await page.addInitScript(({ streamMode }) => {
@@ -122,15 +122,20 @@ async function installStudioStreamMock(page: Page, mode: StudioStreamMockMode): 
                 + '9:{"toolCallId":"tool-create-1","toolName":"create_skill_from_chat","args":{"skill_name":"测试技能"}}\n',
               ));
             }, 300);
+          } else if (streamMode === "streaming-text") {
+            window.setTimeout(() => {
+              controller.enqueue(encoder.encode('0:"正在生成回复"\n'));
+            }, 800);
           }
 
+          const finishDelay = streamMode === "streaming-text" ? 2500 : 1500;
           window.setTimeout(() => {
             controller.enqueue(encoder.encode(
               '0:""\n'
               + 'd:{"finishReason":"stop","usage":{"promptTokens":0,"completionTokens":0}}\n',
             ));
             controller.close();
-          }, 1500);
+          }, finishDelay);
         },
       });
 
@@ -158,13 +163,17 @@ async function sendCreateRequest(page: Page): Promise<void> {
   await page.getByRole("button", { name: "发送" }).click();
 }
 
+function getChatBusyStatus(page: Page) {
+  return page.getByTestId("ai-create-message-list").getByTestId("ai-create-busy-status");
+}
+
 test.describe("AI Create busy feedback", () => {
   test("shows fallback busy status while the studio stream emits no chunks", async ({ page }) => {
     await setupAiCreatePage(page, "slow-fallback");
 
     await sendCreateRequest(page);
 
-    const busyStatus = page.getByTestId("ai-create-busy-status");
+    const busyStatus = getChatBusyStatus(page);
     await expect(busyStatus).toBeVisible({ timeout: 500 });
     await expect(busyStatus).toContainText("AI 处理中...");
     await expect(page.getByRole("button", { name: "AI 处理中" })).toHaveAttribute("title", "AI 处理中");
@@ -178,11 +187,27 @@ test.describe("AI Create busy feedback", () => {
 
     await sendCreateRequest(page);
 
-    const busyStatus = page.getByTestId("ai-create-busy-status");
+    const busyStatus = getChatBusyStatus(page);
     await expect(busyStatus).toBeVisible({ timeout: 500 });
     await expect(busyStatus).toContainText("AI 处理中...");
     await expect(busyStatus).toContainText("正在执行：创建技能...", { timeout: 1000 });
     await expect(busyStatus).toBeHidden({ timeout: 2500 });
+  });
+
+  test("hides the chat busy bubble once assistant text starts streaming", async ({ page }) => {
+    await setupAiCreatePage(page, "streaming-text");
+
+    await sendCreateRequest(page);
+
+    const messageList = page.getByTestId("ai-create-message-list");
+    const busyStatus = getChatBusyStatus(page);
+    await expect(busyStatus).toBeVisible({ timeout: 500 });
+    await expect(busyStatus).toContainText("AI 处理中...");
+
+    await expect(messageList.getByText("正在生成回复")).toBeVisible({ timeout: 1000 });
+    await expect(busyStatus).toBeHidden({ timeout: 500 });
+    await expect(page.getByRole("button", { name: "AI 处理中" })).toHaveAttribute("title", "AI 处理中");
+    await expect(page.getByRole("button", { name: "发送" })).toBeVisible({ timeout: 3000 });
   });
 
   test("shows busy feedback again when retrying after a studio stream error", async ({ page }) => {
@@ -190,7 +215,7 @@ test.describe("AI Create busy feedback", () => {
 
     await sendCreateRequest(page);
 
-    const busyStatus = page.getByTestId("ai-create-busy-status");
+    const busyStatus = getChatBusyStatus(page);
     await expect(busyStatus).toBeVisible({ timeout: 500 });
     await expect(busyStatus).toContainText("AI 处理中...");
 
