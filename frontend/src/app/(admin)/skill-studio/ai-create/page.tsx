@@ -25,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Send, Paperclip, X } from "lucide-react";
+import { ArrowLeft, Loader2, Send, Paperclip, X } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
   getUserId,
@@ -113,6 +113,18 @@ function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue:
   return withStudioReturnTo(baseHref, studioReturnHref);
 }
 
+function getStudioToolLabel(toolName: string): string {
+  switch (toolName) {
+    case "confirm_requirements": return "确认需求";
+    case "create_skill_from_chat": return "创建技能";
+    case "preview_skill": return "预览技能";
+    case "test_skill_prompt": return "测试提示词";
+    case "update_skill_prompt": return "更新技能";
+    case "eval_skill": return "评估技能";
+    default: return toolName;
+  }
+}
+
 // ─── Types ──────────────────────────────────────────────────────────
 
 type StudioToolInvocationPayload = {
@@ -131,6 +143,32 @@ type StudioRequestMessage = {
     | { type: "tool-invocation"; toolInvocation: StudioToolInvocationPayload }
   >;
 };
+
+function getCurrentTurnMessages(messages: Message[]): Message[] {
+  const latestUserIndex = messages.reduce(
+    (acc, message, index) => (message.role === "user" ? index : acc),
+    -1,
+  );
+  return latestUserIndex >= 0 ? messages.slice(latestUserIndex + 1) : messages;
+}
+
+function findLatestPendingStudioTool(messages: Message[]): { toolName: string; state: string } | null {
+  const turnMessages = getCurrentTurnMessages(messages);
+  for (let i = turnMessages.length - 1; i >= 0; i--) {
+    const message = turnMessages[i];
+    if (message.role !== "assistant" || !Array.isArray(message.parts)) continue;
+
+    for (let j = message.parts.length - 1; j >= 0; j--) {
+      const part = message.parts[j];
+      if (part.type !== "tool-invocation" || !("toolInvocation" in part)) continue;
+      const toolInvocation = part.toolInvocation;
+      if (toolInvocation.state !== "result" && typeof toolInvocation.toolName === "string") {
+        return { toolName: toolInvocation.toolName, state: toolInvocation.state };
+      }
+    }
+  }
+  return null;
+}
 
 function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
   return messages.flatMap((message) => {
@@ -581,6 +619,14 @@ function AICreatePageInner() {
   // After note is sent, user needs to type something to send again.
   const hasUnsent = !!pendingNote && !noteSentRef.current;
   const canSubmit = (input.trim().length > 0 || hasUnsent) && !isLocked;
+  const busyStatus = useMemo(() => {
+    if (!isLocked) return null;
+    const pendingTool = findLatestPendingStudioTool(messages);
+    if (pendingTool) {
+      return `正在执行：${getStudioToolLabel(pendingTool.toolName)}...`;
+    }
+    return "AI 处理中...";
+  }, [isLocked, messages]);
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
@@ -648,16 +694,6 @@ function AICreatePageInner() {
                 />
               ))}
 
-              {(status === "submitted" || status === "streaming") &&
-              messages.length > 0 &&
-              !messages[messages.length - 1]?.content ? (
-                <div className="flex justify-start">
-                  <div className="flex items-center gap-2 rounded-[12px] bg-secondary px-4 py-3 text-caption-light text-muted-foreground">
-                    <span className="animate-pulse">●</span>
-                    {status === "submitted" ? "思考中..." : "生成中..."}
-                  </div>
-                </div>
-              ) : null}
             </div>
 
             {(streamError || error) ? (
@@ -684,6 +720,22 @@ function AICreatePageInner() {
             ) : null}
 
             <div className="space-y-2 border-t border-border-faint bg-card p-4">
+              <div
+                aria-hidden="true"
+                data-testid="ai-create-busy-status"
+                className={`flex items-center gap-2 text-badge text-muted-foreground ${busyStatus ? "" : "hidden"}`}
+              >
+                {busyStatus ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    <span>{busyStatus}</span>
+                  </>
+                ) : null}
+              </div>
+              <span className="sr-only" aria-live="polite" aria-atomic="true">
+                {busyStatus ?? ""}
+              </span>
+
               {attachedFiles.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {attachedFiles.map((sel) => (
@@ -745,8 +797,14 @@ function AICreatePageInner() {
                   size="icon"
                   disabled={!canSubmit}
                   className="h-[44px] w-[44px] shrink-0"
+                  aria-label={isLocked ? "AI 处理中" : "发送"}
+                  title={isLocked ? "AI 处理中" : "发送"}
                 >
-                  <Send className="h-4 w-4" />
+                  {isLocked ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
                 </Button>
               </form>
             </div>
@@ -920,15 +978,7 @@ function ToolResultCard({
 
   const isSuccess = parsedResult?.ok === true;
 
-  const toolLabel = useMemo(() => {
-    switch (inv.toolName) {
-      case "create_skill_from_chat": return "创建技能";
-      case "preview_skill": return "预览技能";
-      case "test_skill_prompt": return "测试提示词";
-      case "update_skill_prompt": return "更新技能";
-      default: return inv.toolName;
-    }
-  }, [inv.toolName]);
+  const toolLabel = useMemo(() => getStudioToolLabel(inv.toolName), [inv.toolName]);
 
   const warnings = Array.isArray(parsedResult?.warnings)
     ? parsedResult.warnings.filter((w: unknown): w is string => typeof w === "string")
