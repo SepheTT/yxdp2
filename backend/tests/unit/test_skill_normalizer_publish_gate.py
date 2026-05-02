@@ -150,6 +150,41 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 ),
             )
 
+    def _insert_reasoning_budget_attempts(self, conn, *, run_id: str, attempt_count: int) -> None:
+        logical_call_id = str(uuid.uuid4())
+        for retry_index in range(attempt_count):
+            execute(
+                conn,
+                """
+                INSERT INTO llm_call_audit(
+                  audit_call_id, logical_call_id, retry_index, source_kind, source_id, run_id,
+                  task_name, capability, provider_id, provider_name, api_base_fingerprint,
+                  model_id, model_alias, model_name, config_version, status_code,
+                  prompt_tokens, completion_tokens
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    logical_call_id,
+                    retry_index,
+                    "review_run",
+                    run_id,
+                    run_id,
+                    "run_reasoning_units",
+                    "reasoning",
+                    "test-provider",
+                    "Test Provider",
+                    "test-base",
+                    "test-model",
+                    "test-model",
+                    "test-model",
+                    1,
+                    200,
+                    1,
+                    0,
+                ),
+            )
+
     def _insert_doc(self, conn, *, kb_tier: str = "system", visibility_scope: str = "system") -> str:
         doc_id = str(uuid.uuid4())
         now = utc_now_iso()
@@ -223,6 +258,28 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
         with get_conn() as conn:
             run_id = str(uuid.uuid4())
             self._insert_case_and_dryrun(conn, run_id=run_id)
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json='["%s"]' % doc_id,
+                last_dryrun_run_id=run_id,
+            )
+
+            validate_nl_authored_publish(
+                conn,
+                skill_id,
+                version_id,
+                user_id="admin",
+                is_admin=True,
+            )
+            conn.rollback()
+
+    def test_chart_qc_publish_gate_ignores_budget_data(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            self._insert_case_and_dryrun(conn, run_id=run_id)
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
             doc_id = self._insert_doc(conn)
             skill_id, version_id = self._insert_skill_and_version(
                 conn,
@@ -368,6 +425,39 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 user_id="admin",
                 is_admin=True,
             )
+            conn.rollback()
+
+    def test_medication_analysis_publish_gate_rejects_budget_exceeded(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="medication_analysis_case_review",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            self._insert_medication_assertion_run(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                run_id=run_id,
+                include_kb_evidence=True,
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_nl_authored_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("budget_exceeded", str(ctx.exception))
             conn.rollback()
 
 

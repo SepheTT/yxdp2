@@ -6,6 +6,10 @@ from typing import Any, Optional
 from app.core.database import fetch_all
 
 _BUDGET_VERSION = 1
+_MEDICATION_ANALYSIS_METHOD_TYPE = "medication_analysis_case_review"
+# Phase 4 soft gates publishable canonical method/review types only. Extend
+# this allowlist when Phase 5 opens another non-chart_qc publishable type.
+_SOFT_GATE_METHOD_TYPES = {_MEDICATION_ANALYSIS_METHOD_TYPE}
 
 
 @dataclass(frozen=True)
@@ -77,8 +81,10 @@ def _empty_category_payload(category: BudgetCategory) -> dict[str, Any]:
         "counted_tasks": list(category.counted_tasks),
         "max_logical_calls": category.max_logical_calls,
         "max_attempts": category.max_attempts,
+        "budget_exceeded": False,
         **_zero_counter(),
         "task_names": [],
+        "exceeded_limits": [],
     }
 
 
@@ -90,6 +96,7 @@ def empty_llm_budget_actual() -> dict[str, Any]:
         **_zero_counter(),
         "categories": [_empty_category_payload(category) for category in _BUDGET_CATEGORIES],
         "task_breakdown": [],
+        "exceeded_limits": [],
     }
 
 
@@ -175,6 +182,90 @@ def aggregate_llm_budget_for_run(conn, *, run_id: str) -> dict[str, Any]:
     return summary
 
 
+def _limit_issue(
+    *,
+    category: str,
+    label: str,
+    metric: str,
+    actual: int,
+    limit: int,
+) -> dict[str, Any]:
+    return {
+        "code": f"{category}_{metric}_budget_exceeded",
+        "category": category,
+        "category_label": label,
+        "metric": metric,
+        "actual": actual,
+        "limit": limit,
+        "message": f"{label}超过当前模型调用预算",
+    }
+
+
+def apply_llm_budget_soft_gate(budget: dict[str, Any], *, method_type: Optional[str]) -> dict[str, Any]:
+    """Mark budget overruns for publishable Phase 4 soft-gated method types."""
+    method = str(method_type or "").strip()
+    budget["budget_exceeded"] = False
+    budget["exceeded_limits"] = []
+
+    categories = budget.get("categories")
+    if not isinstance(categories, list):
+        return budget
+
+    for category in categories:
+        if not isinstance(category, dict):
+            continue
+        category["budget_exceeded"] = False
+        category["exceeded_limits"] = []
+
+    if method not in _SOFT_GATE_METHOD_TYPES:
+        return budget
+
+    for category in categories:
+        if not isinstance(category, dict):
+            continue
+        category_name = str(category.get("category") or "uncategorized")
+        label = str(category.get("label") or category_name)
+        issues: list[dict[str, Any]] = []
+
+        max_logical_calls = category.get("max_logical_calls")
+        if max_logical_calls is not None:
+            actual = int(category.get("logical_call_count") or 0)
+            limit = int(max_logical_calls)
+            if actual > limit:
+                issues.append(
+                    _limit_issue(
+                        category=category_name,
+                        label=label,
+                        metric="logical_call_count",
+                        actual=actual,
+                        limit=limit,
+                    )
+                )
+
+        max_attempts = category.get("max_attempts")
+        if max_attempts is not None:
+            actual = int(category.get("attempt_count") or 0)
+            limit = int(max_attempts)
+            if actual > limit:
+                issues.append(
+                    _limit_issue(
+                        category=category_name,
+                        label=label,
+                        metric="attempt_count",
+                        actual=actual,
+                        limit=limit,
+                    )
+                )
+
+        if issues:
+            category["budget_exceeded"] = True
+            category["exceeded_limits"] = issues
+            budget["exceeded_limits"].extend(issues)
+
+    budget["budget_exceeded"] = bool(budget["exceeded_limits"])
+    return budget
+
+
 def estimate_llm_budget_for_method(method_type: Optional[str]) -> dict[str, Optional[int]]:
     method = str(method_type or "").strip()
     if method == "medication_analysis_case_review":
@@ -198,6 +289,7 @@ def estimate_llm_budget_for_method(method_type: Optional[str]) -> dict[str, Opti
 
 __all__ = [
     "aggregate_llm_budget_for_run",
+    "apply_llm_budget_soft_gate",
     "empty_llm_budget_actual",
     "estimate_llm_budget_for_method",
 ]

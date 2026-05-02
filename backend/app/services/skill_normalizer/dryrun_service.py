@@ -22,7 +22,7 @@ from app.services.system_settings_service import get_kb_default_pdf_parse_strate
 from app.services.upload_service import register_copied_file
 
 from .fixtures_registry import load_fixture
-from .llm_budget import aggregate_llm_budget_for_run, empty_llm_budget_actual
+from .llm_budget import aggregate_llm_budget_for_run, apply_llm_budget_soft_gate, empty_llm_budget_actual
 from .metrics import record_dryrun
 from .pipeline import (
     _NL_AUTHORING_SOURCE,
@@ -332,8 +332,11 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
     finding_stats = _fetch_finding_stats(conn, run_id)
     evidence_counts = _fetch_evidence_counts(conn, run_id=run_id, task_archetype=task_archetype)
     fallback_only = _fetch_fallback_only(conn, run_id)
-    llm_budget_actual = aggregate_llm_budget_for_run(conn, run_id=run_id)
-    budget_exceeded = False  # Phase 4 PR1 is observability-only; enforcement follows in a later PR.
+    llm_budget_actual = apply_llm_budget_soft_gate(
+        aggregate_llm_budget_for_run(conn, run_id=run_id),
+        method_type=task_archetype,
+    )
+    budget_exceeded = bool(llm_budget_actual.get("budget_exceeded"))
     reasons = _blocking_reasons(
         run_status=run_status,
         final_outcome=final_outcome,
