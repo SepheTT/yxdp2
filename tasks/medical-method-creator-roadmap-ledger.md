@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 2
-- next_phase: Phase 3
+- active_phase: Phase 3
+- next_phase: Phase 4
 - last_review_date: 2026-05-02
-- owner: project_owner_to_assign_before_phase2_task_breakdown
-- status: phase2_closing_type_openness_review
+- owner: project_owner_to_assign_before_phase3_task_breakdown
+- status: phase3_ready_for_task_breakdown
 
 ## Phase Status
 
@@ -25,8 +25,8 @@ Historical discussion draft:
 |---|---|---|---|---|---|
 | Phase 0: plan convergence | complete | - | v0.2.6 publish gate and field-key mapping accepted | no blocking review issues | complete |
 | Phase 1: medication analysis MVP | complete | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | no blocking review issues | complete |
-| Phase 2: type openness view | closing | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues before closeout | review PR |
-| Phase 3: minimal capability catalog | queued | Phase 2 complete | MVP capabilities visible and validated | minimal manifest schema | after Phase 2 |
+| Phase 2: type openness view | complete | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues | complete |
+| Phase 3: minimal capability catalog | active | Phase 2 complete | MVP capabilities visible and validated | minimal manifest schema | task breakdown |
 | Phase 4: LLM budget enforcement v1 | queued | stable audit task names | budget and audit numbers reconcile | enforcement policy | after Phase 3 |
 | Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
 | Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
@@ -125,3 +125,10 @@ Historical discussion draft:
 - Opened non-MVP registered types for preview-only creation while keeping dry-run, approve, publish, runtime_bundle persistence, and DB schema unchanged.
 - Added UI support-level display in NL Authoring so users can see which types are stable, MVP-supported, draft-only, planned, hybrid-planned, or candidate.
 - Kept Phase 2 in closing state until the closeout PR is reviewed and merged; Phase 3 remains queued and no Phase 3 implementation starts in the Phase 2 closeout PR.
+
+### 2026-05-02 Phase 2 complete / Phase 3 activated
+
+- Confirmed the Phase 2 type openness PR merged to `main` with draft-only, planned, planned_hybrid, and candidate method types visible in NL Authoring.
+- Confirmed non-MVP Phase 2 types remain preview-only: no dry-run, approve, publish, runtime_bundle persistence, or DB schema path was opened.
+- Marked Phase 2 complete and moved the active phase to Phase 3: minimal capability catalog.
+- Kept Phase 3 scope limited to MVP capability catalog visibility and validation; no Phase 4 budget enforcement or Phase 5 second publishable type is authorized by this ledger update.
