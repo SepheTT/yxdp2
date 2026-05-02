@@ -149,20 +149,23 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
 
 
 class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
-    """Regression: NL authoring v1 only ships section_schema /
-    facts_contract presets for chart_qc_case_review. Other review_types let
-    build_document_sections silently no-op and run_reasoning_units sees an
-    empty role_map / section_files. Until those contracts exist the pipeline
-    must reject medication_* drafts everywhere they could trigger a dryrun
-    or publish."""
+    """Phase 1 supports chart_qc plus the generic medication_analysis MVP.
+
+    Domain variants still travel as domain_variant on the canonical
+    medication_analysis_case_review method_type, not as independently
+    persisted applicable_review_type values.
+    """
 
     def test_chart_qc_review_is_supported(self) -> None:
         self.assertTrue(_nl_authoring_supports_review_type("chart_qc_case_review"))
         self.assertIn("chart_qc_case_review", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
 
-    def test_medication_review_types_are_unsupported(self) -> None:
+    def test_medication_analysis_review_is_supported(self) -> None:
+        self.assertTrue(_nl_authoring_supports_review_type("medication_analysis_case_review"))
+        self.assertIn("medication_analysis_case_review", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
+
+    def test_domain_variants_are_not_directly_supported_review_types(self) -> None:
         for review_type in (
-            "medication_analysis_case_review",
             "stroke_medication_review",
             "pneumonia_medication_review",
             "ppi_medication_review",
@@ -170,7 +173,7 @@ class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
         ):
             self.assertFalse(
                 _nl_authoring_supports_review_type(review_type),
-                f"{review_type} must stay rejected until section_schema preset ships",
+                f"{review_type} must stay a domain_variant, not a persisted applicable_review_type",
             )
 
     def test_empty_review_type_is_unsupported(self) -> None:

@@ -31,14 +31,15 @@ from .validator import validate as validate_blueprint_draft
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 
-# NL authoring V1 only ships section_schema / facts_contract / report_template
-# presets for chart_qc_case_review (resolve_default_authoring_preset_refs in
-# skill_authoring_service). For medication_review / medication_analysis,
-# resolve_skill_authoring_bundle returns no section_schema, build_document_sections
-# silently degrades, and run_reasoning_units sees an empty role_map / section_files
-# — dryruns either fall into insufficiency or reason without chart text.
-# Until those contracts exist we restrict NL authoring to chart_qc.
-NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = ("chart_qc_case_review",)
+# Phase 1 opens the first V2 MVP vertical slice beyond chart_qc:
+# medication_analysis_case_review. Domain variants continue to persist through
+# the canonical method_type (medication_analysis_case_review), with
+# domain_variant kept in authoring/readiness metadata rather than as a separate
+# applicable_review_type.
+NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = (
+    "chart_qc_case_review",
+    "medication_analysis_case_review",
+)
 
 
 def _nl_authoring_supports_review_type(review_type: Optional[str]) -> bool:
@@ -518,9 +519,9 @@ def _build_method_readiness(
         "legacy_review_type": legacy_review_type,
         "support_status": support_status,
         "publish_gate": publish_gate,
-        # Preview never authorizes publish by itself. Later dry-run work should
-        # derive this from method_run_assertion; existing_gate UIs should defer
-        # to the legacy chart_qc gate instead of this preview-time value.
+        # Preview never authorizes publish by itself. Dry-run/approve/publish
+        # gates derive current state from method_run_assertion; existing_gate UIs
+        # defer to the legacy chart_qc gate instead of this preview-time value.
         "publish_allowed_now": False,
         "publish_blocked_reason": publish_blocked_reason,
         "facts_contract_id": facts_contract_id,
@@ -820,7 +821,7 @@ def _load_draft_record(conn, draft_id: str) -> dict[str, Any]:
                sv.runtime_adapter, sv.method_version, sv.method_compile_hash,
                sv.last_dryrun_run_id, sv.dryrun_approved_at,
                s.owner_user_id, s.updated_by, s.visibility_scope, s.department_id,
-               s.publish_restricted
+               s.publish_restricted, s.applicable_review_type
           FROM skill_versions sv
           JOIN skills s ON s.skill_id = sv.skill_id
          WHERE sv.skill_version_id = %s

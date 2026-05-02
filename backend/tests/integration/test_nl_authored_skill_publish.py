@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
 from app.core.database import execute, fetch_one, get_conn, init_db, utc_now_iso
+from app.services.skill_normalizer.dryrun_service import approve_dryrun
 from app.services.skill_normalizer.models import SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft
 from app.services.skill_service import publish_version
@@ -81,6 +82,102 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
              WHERE skill_version_id = %s
             """,
             (run_id, now, draft_id),
+        )
+        return run_id
+
+    def _approve_medication_assertion_run(self, conn, *, skill_id: str, draft_id: str) -> str:
+        case_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        qc_run_id = str(uuid.uuid4())
+        finding_id = str(uuid.uuid4())
+        now = utc_now_iso()
+        execute(
+            conn,
+            "INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at) VALUES (%s, %s, %s, %s)",
+            (case_id, "medication fixture", "P001", now),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO review_runs(
+              run_id, case_id, review_types_json, skill_ids_json, selected_skills_json,
+              runner_scope, primary_skill_id, status, final_outcome, created_at, run_purpose
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                run_id,
+                case_id,
+                '["medication_analysis_case_review"]',
+                f'["{skill_id}"]',
+                (
+                    '[{"skill_id":"%s","skill_version_id":"%s","version_label":"v0.1",'
+                    '"capability_type":"medication_analysis","review_type":"medication_analysis_case_review",'
+                    '"sequence_no":0,"attempt_no":1}]'
+                ) % (skill_id, draft_id),
+                "case",
+                skill_id,
+                "success",
+                "normal",
+                now,
+                "authoring_dryrun",
+            ),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO qc_run(
+              qc_run_id, review_run_id, run_type, skill_id, capability_type,
+              status, sequence_no, attempt_no, is_active, execution_path
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (qc_run_id, run_id, "full", skill_id, "medication_analysis", "succeeded", 0, 1, True, "v2_declarative"),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO findings(
+              finding_id, run_id, case_skill_run_id, capability_type,
+              finding_type, risk_level, trigger_conditions_json, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                finding_id,
+                run_id,
+                qc_run_id,
+                "medication_analysis",
+                "medication_issue",
+                "medium",
+                "{}",
+                now,
+            ),
+        )
+        for source_scope, source_kind in (("case", "case"), ("kb", "kb")):
+            execute(
+                conn,
+                """
+                INSERT INTO evidence_links(
+                  evidence_id, finding_id, quote_text, source_scope, source_kind, source_id,
+                  anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    finding_id,
+                    "证据摘录",
+                    source_scope,
+                    source_kind,
+                    str(uuid.uuid4()),
+                    "finding",
+                    finding_id,
+                    now,
+                ),
+            )
+        approve_dryrun(
+            conn,
+            draft_version_id=draft_id,
+            run_id=run_id,
+            current_user_id="author-1",
+            is_admin=True,
         )
         return run_id
 
@@ -202,10 +299,8 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
 
     def test_preview_readiness_for_medication_analysis_does_not_emit_chart_qc_warning(self) -> None:
         # Phase 1 exposes medication_analysis_case_review as the first V2
-        # method type at preview/readiness level. This PR still does not
-        # persist a runtime bundle or enable dry-run, but the preview contract
-        # must no longer describe medication analysis as a chart_qc-only
-        # unsupported path.
+        # method type. It should now persist a draft so the dry-run assertion
+        # path can validate it before approve/publish.
         with get_conn() as conn:
             doc_id = self._insert_doc(conn, title="围手术期抗菌药指南")
             result = preview_draft(
@@ -221,9 +316,9 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 llm_ir_invoke=self._fake_ir("创建一个用药点评 Method"),
             )
 
-            self.assertIsNone(result.draft_id)
-            self.assertIsNone(result.skill_id)
-            self.assertFalse(result.publishable)
+            self.assertIsNotNone(result.draft_id)
+            self.assertIsNotNone(result.skill_id)
+            self.assertTrue(result.publishable)
             warning_codes = {item.get("code") for item in result.warnings}
             self.assertNotIn("applicable_review_type_not_supported_by_nl_authoring", warning_codes)
             readiness = result.method_readiness
@@ -233,6 +328,18 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             self.assertEqual(readiness["publish_gate"], "after_dryrun")
             self.assertFalse(readiness["publish_allowed_now"])
             self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+            version = fetch_one(
+                conn,
+                """
+                SELECT section_schema_json, facts_contract_json, report_template_json
+                FROM skill_versions
+                WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertTrue(version["section_schema_json"])
+            self.assertIn("generic_clinical_facts_contract_v1", version["facts_contract_json"])
+            self.assertIn("medication_analysis_case_review_v1", version["report_template_json"])
             conn.rollback()
 
     def test_preview_readiness_for_domain_medication_variant_uses_legacy_alias(self) -> None:
@@ -250,6 +357,8 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 llm_ir_invoke=self._fake_ir("创建一个脑卒中用药点评 Method"),
             )
 
+            self.assertIsNotNone(result.draft_id)
+            self.assertTrue(result.publishable)
             self.assertEqual(result.applicable_review_type, "medication_analysis_case_review")
             readiness = result.method_readiness
             self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
@@ -262,6 +371,76 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             top_level_warning_codes = {item.get("code") for item in result.warnings}
             self.assertNotIn("applicable_review_type_not_supported_by_nl_authoring", top_level_warning_codes)
             self.assertNotIn("domain_variant_not_optimized", top_level_warning_codes)
+            conn.rollback()
+
+    def test_medication_analysis_publish_succeeds_after_approved_assertion_run(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn, title="合理用药指南")
+            result = preview_draft(
+                conn,
+                nl_description="创建一个用药点评 Method",
+                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                applicable_review_type_hint="medication_analysis_case_review",
+                updated_by="author-1",
+                owner_user_id="author-1",
+                user_id="author-1",
+                is_admin=True,
+                llm_intent_invoke=self._fake_intent("创建一个用药点评 Method"),
+                llm_ir_invoke=self._fake_ir("创建一个用药点评 Method"),
+            )
+            self.assertEqual(result.applicable_review_type, "medication_analysis_case_review")
+            self.assertIsNotNone(result.skill_id)
+            self.assertIsNotNone(result.draft_id)
+
+            run_id = self._approve_medication_assertion_run(
+                conn,
+                skill_id=result.skill_id,
+                draft_id=result.draft_id,
+            )
+            version_before_publish = fetch_one(
+                conn,
+                """
+                SELECT last_dryrun_run_id, dryrun_approved_at
+                  FROM skill_versions
+                 WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertEqual(version_before_publish["last_dryrun_run_id"], run_id)
+            self.assertTrue(version_before_publish["dryrun_approved_at"])
+
+            publish_result = publish_draft(
+                conn,
+                draft_id=result.draft_id,
+                method_version="1.0.0",
+                release_note="release",
+                current_user_id="author-1",
+                is_admin=True,
+            )
+
+            self.assertEqual(publish_result.status, "published")
+            skill = fetch_one(
+                conn,
+                """
+                SELECT applicable_review_type, status
+                  FROM skills WHERE skill_id = %s
+                """,
+                (result.skill_id,),
+            )
+            self.assertEqual(skill["applicable_review_type"], "medication_analysis_case_review")
+            self.assertEqual(skill["status"], "published")
+            version = fetch_one(
+                conn,
+                """
+                SELECT is_published, method_version, method_compile_hash, last_dryrun_run_id
+                  FROM skill_versions WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertEqual(version["is_published"], 1)
+            self.assertEqual(version["method_version"], "1.0.0")
+            self.assertTrue(version["method_compile_hash"])
+            self.assertEqual(version["last_dryrun_run_id"], run_id)
             conn.rollback()
 
     def test_publish_draft_refuses_non_nl_authored_draft(self) -> None:

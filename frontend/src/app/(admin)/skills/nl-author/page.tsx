@@ -27,18 +27,21 @@ import DryRunPanel from "./components/DryRunPanel";
 import {
   approveSkillNormalizerDryrun,
   dryrunSkillNormalization,
+  getSkillNormalizerDryrunAssertion,
   listSkillNormalizerFixtures,
   previewSkillNormalization,
   publishSkillNormalization,
   reviseSkillNormalization,
 } from "@/lib/api/skill_normalizer";
-import type {
-  NlAllowedReviewType,
-  SkillNormalizerDryRunResponse,
-  SkillNormalizerFixtureMeta,
-  SkillNormalizerPreviewResponse,
-  SkillNormalizerPublishResponse,
-  SkillNormalizerSourceSpec,
+import {
+  ASSERTION_BLOCK_REASON_COPY,
+  type NlAllowedReviewType,
+  type SkillNormalizerDryRunResponse,
+  type SkillNormalizerFixtureMeta,
+  type SkillNormalizerMethodRunAssertion,
+  type SkillNormalizerPreviewResponse,
+  type SkillNormalizerPublishResponse,
+  type SkillNormalizerSourceSpec,
 } from "./types";
 
 const DEFAULT_SOURCE: SkillNormalizerSourceSpec = {
@@ -65,7 +68,7 @@ function readApiErrorCode(error: unknown): string | null {
   return error.error_code || error.detail || error.message || null;
 }
 
-function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean, reviewTypeValue: string, approvedAt: string | null, methodVersion: string, showApprovalTokenInput: boolean, approvalTokenId: string, publishOutcome: SkillNormalizerPublishResponse | null): string | null {
+function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean, reviewTypeValue: string, assertion: SkillNormalizerMethodRunAssertion | null, approvedAt: string | null, methodVersion: string, showApprovalTokenInput: boolean, approvalTokenId: string, publishOutcome: SkillNormalizerPublishResponse | null): string | null {
   if (publishOutcome?.status === "published") {
     return "当前版本已经发布完成";
   }
@@ -82,6 +85,12 @@ function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, re
     return "当前 preview 仍有阻断项，需先修订";
   }
   if (!approvedAt) {
+    if (preview.method_readiness.method_type === "medication_analysis_case_review" && assertion?.status === "failed") {
+      const primaryReason = assertion.blocking_reasons[0]
+        ? (ASSERTION_BLOCK_REASON_COPY[assertion.blocking_reasons[0]] ?? assertion.blocking_reasons[0])
+        : "未知阻断原因";
+      return `method_run_assertion 未通过：${primaryReason}`;
+    }
     return "请先完成 dry-run 并 approve";
   }
   if (!methodVersion.trim()) {
@@ -116,7 +125,7 @@ function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, rev
 
   const readiness = preview.method_readiness;
   if (readiness.publish_gate === "after_dryrun") {
-    return "当前方法类型已通过 preview gate；dry-run assertion 接入前暂不能试跑";
+    return "当前方法类型需要先生成可试跑 draft";
   }
   if (readiness.publish_gate === "never") {
     return readiness.publish_blocked_reason === "method_type_not_confirmed"
@@ -147,6 +156,7 @@ export default function NLAuthoringPage() {
   const [dryrunError, setDryrunError] = useState<string | null>(null);
   const [dryrunResult, setDryrunResult] = useState<SkillNormalizerDryRunResponse | null>(null);
   const [dryrunDetail, setDryrunDetail] = useState<Awaited<ReturnType<typeof getReviewDetail>> | null>(null);
+  const [methodRunAssertion, setMethodRunAssertion] = useState<SkillNormalizerMethodRunAssertion | null>(null);
   const [approveLoading, setApproveLoading] = useState(false);
   const [approvedAt, setApprovedAt] = useState<string | null>(null);
 
@@ -203,6 +213,7 @@ export default function NLAuthoringPage() {
     setDryrunError(null);
     setDryrunResult(null);
     setDryrunDetail(null);
+    setMethodRunAssertion(null);
     setApprovedAt(null);
     setPublishError(null);
     setPublishOutcome(null);
@@ -271,6 +282,7 @@ export default function NLAuthoringPage() {
     if (!previewResponse?.draft_id || !selectedFixtureId) {
       return;
     }
+    const draftId = previewResponse.draft_id;
     pollAbortRef.current?.abort();
     const controller = new AbortController();
     pollAbortRef.current = controller;
@@ -279,11 +291,12 @@ export default function NLAuthoringPage() {
     setDryrunError(null);
     setDryrunResult(null);
     setDryrunDetail(null);
+    setMethodRunAssertion(null);
     setApprovedAt(null);
     setPublishOutcome(null);
     try {
       const result = await dryrunSkillNormalization({
-        draft_version_id: previewResponse.draft_id,
+        draft_version_id: draftId,
         fixture_id: selectedFixtureId,
         stream: false,
       });
@@ -291,6 +304,7 @@ export default function NLAuthoringPage() {
         return;
       }
       setDryrunResult(result);
+      setMethodRunAssertion(result.method_run_assertion);
       toast.info("Dry-run 已入队，正在等待执行...");
 
       let terminalDetail: Awaited<ReturnType<typeof getReviewDetail>> | null = null;
@@ -357,6 +371,19 @@ export default function NLAuthoringPage() {
           toast.success("Dry-run 已完成");
         } else {
           toast.error(`Dry-run 终止：${terminalDetail.status}`);
+        }
+        try {
+          const assertion = await getSkillNormalizerDryrunAssertion({
+            draft_version_id: draftId,
+            run_id: result.run_id,
+          });
+          if (!controller.signal.aborted) {
+            setMethodRunAssertion(assertion);
+          }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "读取 dry-run assertion 失败";
+          setDryrunError(message);
+          toast.error(message);
         }
       }
     } catch (error) {
@@ -465,6 +492,7 @@ export default function NLAuthoringPage() {
     previewResponse,
     reviewTypeDirty,
     reviewTypeValue,
+    methodRunAssertion,
     approvedAt,
     methodVersion,
     showApprovalTokenInput,
@@ -660,6 +688,8 @@ export default function NLAuthoringPage() {
                     dryrunError={dryrunError}
                     dryrunResult={dryrunResult}
                     dryrunDetail={dryrunDetail}
+                    methodRunAssertion={methodRunAssertion}
+                    methodType={previewResponse.method_readiness.method_type}
                     approvedAt={approvedAt}
                     approving={approveLoading}
                     onApprove={() => void handleApproveDryrun()}
