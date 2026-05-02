@@ -8,6 +8,12 @@ export type ReviewType =
   | "antibiotic_medication_review"
   | "medication_analysis_case_review"
   | "chart_qc_case_review"
+  | "followup_plan"
+  | "personalized_medication_plan"
+  | "insurance_audit"
+  | "insurance_appeal"
+  | "clinical_pathway_review"
+  | "custom_clinical_method"
   | "clinical_event_review"
   | "general_task";
 
@@ -1102,6 +1108,12 @@ const REVIEW_TYPE_LABELS: Record<ReviewType, string> = {
   antibiotic_medication_review: "抗菌药",
   medication_analysis_case_review: "全量用药分析",
   chart_qc_case_review: "病历质控",
+  followup_plan: "随访计划",
+  personalized_medication_plan: "个体化用药方案",
+  insurance_audit: "医保审核",
+  insurance_appeal: "医保申诉",
+  clinical_pathway_review: "临床路径审查",
+  custom_clinical_method: "自定义临床方法",
   clinical_event_review: "临床事件触发",
   general_task: "通用任务",
 };

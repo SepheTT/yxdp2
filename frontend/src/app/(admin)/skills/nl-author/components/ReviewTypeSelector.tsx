@@ -14,6 +14,7 @@ import {
 import {
   NL_ALLOWED_REVIEW_TYPES,
   type NlAllowedReviewType,
+  type SkillNormalizerMethodTypeRegistryEntry,
   type SkillNormalizerPreviewResponse,
 } from "../types";
 
@@ -21,6 +22,8 @@ type ReviewTypeSelectorProps = {
   preview: SkillNormalizerPreviewResponse;
   selectedValue: NlAllowedReviewType | "";
   dirty: boolean;
+  registryEntries: SkillNormalizerMethodTypeRegistryEntry[];
+  registryLoading: boolean;
   onChange: (value: NlAllowedReviewType) => void;
 };
 
@@ -31,10 +34,25 @@ const SOURCE_COPY: Record<SkillNormalizerPreviewResponse["review_type_source"], 
   undetermined: { label: "未确定", variant: "warning" },
 };
 
+const SUPPORT_STATUS_COPY: Record<string, { label: string; variant: "success" | "info" | "warning" | "secondary" }> = {
+  existing_supported: { label: "既有稳定路径", variant: "success" },
+  v2_mvp_supported: { label: "当前已支持", variant: "info" },
+  draft_only: { label: "仅草稿预览", variant: "secondary" },
+  planned: { label: "已规划", variant: "warning" },
+  planned_hybrid: { label: "复合方法已规划", variant: "warning" },
+  candidate: { label: "候选类型", variant: "warning" },
+};
+
+function supportMeta(status: string): { label: string; variant: "success" | "info" | "warning" | "secondary" } {
+  return SUPPORT_STATUS_COPY[status] ?? { label: "待确认", variant: "secondary" };
+}
+
 export default function ReviewTypeSelector({
   preview,
   selectedValue,
   dirty,
+  registryEntries,
+  registryLoading,
   onChange,
 }: ReviewTypeSelectorProps) {
   const sourceMeta = SOURCE_COPY[preview.review_type_source];
@@ -44,6 +62,26 @@ export default function ReviewTypeSelector({
   const currentMethodLabel = readiness.domain_variant_label
     ? `${readiness.method_type_label} / ${readiness.domain_variant_label}`
     : readiness.method_type_label;
+  const selectableEntries: SkillNormalizerMethodTypeRegistryEntry[] = registryEntries.length
+    ? registryEntries.filter((entry) => entry.authoring_hint_allowed)
+    : NL_ALLOWED_REVIEW_TYPES.map((reviewType) => ({
+      review_type: reviewType,
+      label: reviewTypeLabel(reviewType),
+      method_type: reviewType,
+      method_type_label: reviewTypeLabel(reviewType),
+      domain_variant: null,
+      domain_variant_label: null,
+      support_status: "candidate",
+      publish_gate: "never",
+      publish_blocked_reason: "method_type_not_confirmed",
+      next_action: { code: "confirm_type", label: "先确认方法类型" },
+      capability_type: "clinical_method",
+      facts_contract_id: null,
+      facts_contract_label: null,
+      authoring_hint_allowed: true,
+      nl_authoring_persist_supported: false,
+      phase: "fallback",
+    }));
 
   return (
     <div className="space-y-4 px-6 py-6">
@@ -129,13 +167,54 @@ export default function ReviewTypeSelector({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__empty__">请选择</SelectItem>
-              {NL_ALLOWED_REVIEW_TYPES.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {reviewTypeLabel(item)}
+              {selectableEntries.map((item) => (
+                <SelectItem key={item.review_type} value={item.review_type}>
+                  {item.label || reviewTypeLabel(item.review_type)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-white p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-sm font-medium text-foreground">类型开放视图</div>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              不同类型处于不同开放阶段；仅标记为当前已支持或既有稳定路径的类型可以继续进入试跑和发布。
+            </p>
+          </div>
+          {registryLoading ? <Badge variant="secondary">加载中</Badge> : null}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {selectableEntries.map((entry) => {
+            const meta = supportMeta(entry.support_status);
+            const selected = selectedValue === entry.review_type;
+            return (
+              <div
+                key={entry.review_type}
+                className={[
+                  "rounded-xl border px-3 py-3",
+                  selected ? "border-[rgba(8,145,178,0.35)] bg-[rgba(8,145,178,0.06)]" : "border-border bg-[rgba(248,250,252,0.72)]",
+                ].join(" ")}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-medium text-foreground">{entry.label || reviewTypeLabel(entry.review_type)}</div>
+                  <Badge variant={meta.variant}>{meta.label}</Badge>
+                </div>
+                <div className="mt-2 text-xs leading-5 text-muted-foreground">
+                  {entry.nl_authoring_persist_supported
+                    ? "可生成草稿并进入后续门禁流程。"
+                    : entry.support_status === "draft_only"
+                      ? "可生成预览，但暂不试跑或发布。"
+                      : entry.support_status === "candidate"
+                        ? "可作为候选方向预览，后续需补配置。"
+                        : "已列入路线图，当前只展示预览状态。"}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

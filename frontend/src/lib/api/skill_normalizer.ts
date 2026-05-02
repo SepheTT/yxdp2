@@ -6,6 +6,7 @@ import type {
   SkillNormalizerDryRunRequest,
   SkillNormalizerDryRunResponse,
   SkillNormalizerFixtureMeta,
+  SkillNormalizerMethodTypeRegistryEntry,
   SkillNormalizerPreviewRequest,
   SkillNormalizerPreviewResponse,
   SkillNormalizerPublishRequest,
@@ -129,6 +130,12 @@ export function reviseSkillNormalization(
 
 export function listSkillNormalizerFixtures(): Promise<SkillNormalizerFixtureMeta[]> {
   return requestSkillNormalizerJson<SkillNormalizerFixtureMeta[]>("/fixtures", {
+    method: "GET",
+  });
+}
+
+export function listSkillNormalizerMethodTypes(): Promise<SkillNormalizerMethodTypeRegistryEntry[]> {
+  return requestSkillNormalizerJson<SkillNormalizerMethodTypeRegistryEntry[]>("/method-types", {
     method: "GET",
   });
 }

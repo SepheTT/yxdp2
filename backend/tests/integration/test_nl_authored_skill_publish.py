@@ -373,6 +373,85 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             self.assertNotIn("domain_variant_not_optimized", top_level_warning_codes)
             conn.rollback()
 
+    def test_phase2_non_publishable_types_render_preview_without_persisting(self) -> None:
+        cases = [
+            {
+                "review_type": "followup_plan",
+                "description": "创建一个随访计划 Method",
+                "support_status": "draft_only",
+                "publish_blocked_reason": "type_not_publishable",
+                "next_action_code": "draft_preview_only",
+                "message": "仅开放草稿预览",
+                "capability_status": "planned",
+            },
+            {
+                "review_type": "insurance_audit",
+                "description": "创建一个医保审核 Method",
+                "support_status": "planned",
+                "publish_blocked_reason": "type_not_publishable",
+                "next_action_code": "planned_type",
+                "message": "已列入路线图",
+                "capability_status": "planned",
+            },
+            {
+                "review_type": "insurance_appeal",
+                "description": "创建一个医保申诉 Method",
+                "support_status": "planned_hybrid",
+                "publish_blocked_reason": "type_not_publishable",
+                "next_action_code": "planned_hybrid_type",
+                "message": "复合方法类型",
+                "capability_status": "planned",
+            },
+            {
+                "review_type": "custom_clinical_method",
+                "description": "创建一个自定义临床方法 Method",
+                "support_status": "candidate",
+                "publish_blocked_reason": "method_type_not_confirmed",
+                "next_action_code": "confirm_type",
+                "message": "尚未确认或缺少配置",
+                "capability_status": "missing",
+            },
+        ]
+        with get_conn() as conn:
+            for case in cases:
+                with self.subTest(review_type=case["review_type"]):
+                    doc_id = self._insert_doc(conn, title=f"{case['description']} 规范")
+                    result = preview_draft(
+                        conn,
+                        nl_description=case["description"],
+                        source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                        applicable_review_type_hint=case["review_type"],
+                        updated_by="author-1",
+                        owner_user_id="author-1",
+                        user_id="author-1",
+                        is_admin=True,
+                        llm_intent_invoke=self._fake_intent(case["description"]),
+                        llm_ir_invoke=self._fake_ir(case["description"]),
+                    )
+
+                    self.assertIsNone(result.draft_id)
+                    self.assertIsNone(result.skill_id)
+                    self.assertFalse(result.publishable)
+                    self.assertEqual(result.applicable_review_type, case["review_type"])
+                    warning_codes = {item.get("code") for item in result.warnings}
+                    self.assertIn("applicable_review_type_not_supported_by_nl_authoring", warning_codes)
+                    readiness = result.method_readiness
+                    self.assertEqual(readiness["method_type"], case["review_type"])
+                    self.assertEqual(readiness["support_status"], case["support_status"])
+                    self.assertEqual(readiness["publish_gate"], "never")
+                    self.assertEqual(readiness["publish_blocked_reason"], case["publish_blocked_reason"])
+                    self.assertEqual(readiness["next_action"]["code"], case["next_action_code"])
+                    self.assertEqual(readiness["capability_chain"][1]["status"], case["capability_status"])
+                    readiness_warning_codes = {item.get("code") for item in readiness["warnings"]}
+                    self.assertIn("method_type_not_publishable", readiness_warning_codes)
+                    self.assertIn("facts_contract_missing", readiness_warning_codes)
+                    not_publishable = next(
+                        item for item in readiness["warnings"]
+                        if item.get("code") == "method_type_not_publishable"
+                    )
+                    self.assertIn(case["message"], not_publishable["message"])
+            conn.rollback()
+
     def test_medication_analysis_publish_succeeds_after_approved_assertion_run(self) -> None:
         with get_conn() as conn:
             doc_id = self._insert_doc(conn, title="合理用药指南")

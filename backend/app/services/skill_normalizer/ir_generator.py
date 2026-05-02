@@ -32,12 +32,22 @@ _DOMAIN_VARIANT_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("antibiotic_medication_review", ("抗菌药", "抗生素")),
 )
 
+_PHASE2_METHOD_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("followup_plan", ("随访计划", "随访方案", "出院随访", "复诊计划")),
+    ("personalized_medication_plan", ("个体化用药方案", "个体化用药方案制定", "个体化用药")),
+    ("insurance_audit", ("医保审核", "医保审查", "医保控费", "医保合规")),
+    ("insurance_appeal", ("医保申诉", "申诉材料", "拒付申诉")),
+    ("clinical_pathway_review", ("临床路径审查", "临床路径", "路径审查")),
+    ("custom_clinical_method", ("自定义临床方法", "自定义方法")),
+)
+
 _MEDICATION_ANALYSIS_KEYWORDS = (
     "用药点评",
     "药学点评",
     "用药审查",
     "用药合理性",
     "合理用药",
+    "合理性审查",
     "用药分析",
     "全量用药",
     "综合评估",
@@ -106,6 +116,13 @@ def _infer_domain_variant(text: str) -> Optional[str]:
     return None
 
 
+def _infer_phase2_method_type(text: str) -> Optional[str]:
+    for method_type, keywords in _PHASE2_METHOD_KEYWORDS:
+        if _match_keywords(text, keywords):
+            return method_type
+    return None
+
+
 def _method_payload(
     *,
     method_type: Optional[str],
@@ -161,6 +178,15 @@ def infer_review_type(
             method_type=_CHART_QC_TYPE,
             review_type_source="auto_inferred",
             legacy_review_type=_CHART_QC_TYPE,
+        )
+
+    phase2_method_type = _infer_phase2_method_type(text)
+    if phase2_method_type:
+        phase2_entry = get_registry_entry(phase2_method_type)
+        return _method_payload(
+            method_type=phase2_entry.method_type if phase2_entry else phase2_method_type,
+            review_type_source="auto_inferred",
+            legacy_review_type=phase2_entry.review_type if phase2_entry else phase2_method_type,
         )
 
     domain_variant = _infer_domain_variant(text)

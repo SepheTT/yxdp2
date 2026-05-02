@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 3
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase2_task_breakdown
-- status: phase2_ready_for_task_breakdown
+- status: phase2_closing_type_openness_review
 
 ## Phase Status
 
@@ -25,8 +25,8 @@ Historical discussion draft:
 |---|---|---|---|---|---|
 | Phase 0: plan convergence | complete | - | v0.2.6 publish gate and field-key mapping accepted | no blocking review issues | complete |
 | Phase 1: medication analysis MVP | complete | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | no blocking review issues | complete |
-| Phase 2: type openness view | active | Phase 1 complete | draft-only/planned/candidate types visible | registry/readiness UI | task breakdown |
-| Phase 3: minimal capability catalog | queued | Phase 1 stable | MVP capabilities visible and validated | minimal manifest schema | after Phase 1 |
+| Phase 2: type openness view | closing | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues before closeout | review PR |
+| Phase 3: minimal capability catalog | queued | Phase 2 complete | MVP capabilities visible and validated | minimal manifest schema | after Phase 2 |
 | Phase 4: LLM budget enforcement v1 | queued | stable audit task names | budget and audit numbers reconcile | enforcement policy | after Phase 3 |
 | Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
 | Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
@@ -118,3 +118,10 @@ Historical discussion draft:
 - Confirmed the Phase 1 closeout PR merged to `main` with the medication analysis create→dry-run→publish vertical and UI-1 through UI-6 gates satisfied.
 - Marked Phase 1 complete and moved the active phase to Phase 2: type openness view.
 - Kept Phase 2 scope limited to task breakdown for registry/readiness-driven type openness; no Phase 3+ implementation is authorized by this ledger update.
+
+### 2026-05-02 Phase 2 closeout candidate
+
+- Added registry-driven type openness for draft-only, planned, planned_hybrid, and candidate method types.
+- Opened non-MVP registered types for preview-only creation while keeping dry-run, approve, publish, runtime_bundle persistence, and DB schema unchanged.
+- Added UI support-level display in NL Authoring so users can see which types are stable, MVP-supported, draft-only, planned, hybrid-planned, or candidate.
+- Kept Phase 2 in closing state until the closeout PR is reviewed and merged; Phase 3 remains queued and no Phase 3 implementation starts in the Phase 2 closeout PR.
