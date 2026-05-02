@@ -827,12 +827,60 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await page.goto("/skill-studio/chart", { waitUntil: "networkidle" });
 
     await expect(page.getByRole("heading", { name: "病历工作台" })).toBeVisible();
-    await expect(page.getByText("维护已生成的病历质控、事件触发和病例型临床方法")).toBeVisible();
+    await expect(page.getByText("维护、精修、调试已生成的病历质控、事件触发和病例型临床方法")).toBeVisible();
     await expect(page.getByRole("link", { name: "新建临床方法" })).toHaveAttribute("href", "/skills/nl-author");
-    await page.getByRole("button", { name: "高级创建" }).click();
-    await expect(page.getByRole("heading", { name: "高级创建：病历质控 / 事件触发技能" })).toBeVisible();
+    await page.getByRole("button", { name: "高级新建" }).click();
+    await expect(page.getByRole("heading", { name: "高级新建 chart_qc / 事件触发技能" })).toBeVisible();
     await expect(page.getByText("普通用药点评或新的临床方法建议从“新建临床方法”开始")).toBeVisible();
+    await expect(page.getByText("chart_qc_inpatient_v1")).toBeVisible();
+    await expect(page.getByText("这里不创建 V2 用药点评")).toBeVisible();
     await expect(page.getByText("新建病历类技能")).toHaveCount(0);
+  });
+
+  test("chart advanced creation preserves selected clinical event mode", async ({ page }) => {
+    await mockCommonApi(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+
+    let releaseCreateResponse: (() => void) | null = null;
+    await page.route(`${env.apiBaseUrl}/chart-studio/skills`, async (route) => {
+      await new Promise<void>((resolve) => {
+        releaseCreateResponse = resolve;
+      });
+      await fulfillJson(route, 200, envelope({
+        skill_id: "created-clinical-event",
+        version_id: "created-version",
+      }));
+    });
+
+    await page.goto("/skill-studio/chart", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "高级新建" }).click();
+    await page.getByRole("button", { name: "事件触发型" }).click();
+    await expect(page.getByText("不加载 chart_qc 预设")).toBeVisible();
+
+    await page.getByLabel("技能名称").fill("实验室预警");
+    await page.getByLabel("技能编码").fill("lab-alert-review");
+
+    const createRequestPromise = page.waitForRequest((request) =>
+      request.url() === `${env.apiBaseUrl}/chart-studio/skills` &&
+      request.method() === "POST",
+    );
+    await page.getByRole("button", { name: "创建" }).click();
+    const createRequest = await createRequestPromise;
+    await expect(page.getByRole("button", { name: "创建" })).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "高级新建 chart_qc / 事件触发技能" })).toBeVisible();
+
+    const payload = JSON.parse(createRequest.postData() || "{}") as Record<string, unknown>;
+
+    expect(payload).toMatchObject({
+      skill_name: "实验室预警",
+      skill_code: "lab-alert-review",
+      clinical_mode: "clinical_event",
+    });
+    expect(payload.preset_bundle_id).toBeUndefined();
+
+    releaseCreateResponse?.();
+    await expect(page).toHaveURL(/\/skill-studio\/chart\/created-clinical-event\?returnTo=\/skill-studio\/chart$/);
   });
 
   for (const viewport of [
