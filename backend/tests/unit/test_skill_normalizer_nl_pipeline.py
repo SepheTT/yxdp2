@@ -323,6 +323,33 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertNotIn("method_type_not_publishable", {item["code"] for item in readiness["warnings"]})
         self.assertNotIn("capability_catalog_mismatch", {item["code"] for item in readiness["warnings"]})
 
+    def test_insurance_appeal_readiness_exposes_hybrid_contract_without_publish(self) -> None:
+        draft = type(
+            "Draft",
+            (),
+            {
+                "method_type": "insurance_appeal",
+                "domain_variant": None,
+                "legacy_review_type": "insurance_appeal",
+                "applicable_review_type": "insurance_appeal",
+            },
+        )()
+
+        readiness = _build_method_readiness(draft=draft, warnings=[])
+
+        self.assertEqual(readiness["method_type"], "insurance_appeal")
+        self.assertEqual(readiness["support_status"], "planned_hybrid")
+        self.assertEqual(readiness["publish_gate"], "never")
+        self.assertFalse(readiness["publish_allowed_now"])
+        self.assertEqual(readiness["hybrid_contract"]["contract_id"], "insurance_appeal_hybrid_v1")
+        self.assertEqual(
+            {item["label"] for item in readiness["hybrid_contract"]["artifact_schema"]["outputs"]},
+            {"申诉正文", "证据附录", "结构化问题点"},
+        )
+        self.assertLessEqual(len(readiness["capability_chain"]), 6)
+        self.assertIn("method_type_not_publishable", {item["code"] for item in readiness["warnings"]})
+        self.assertNotIn("hybrid_contract_mismatch", {item["code"] for item in readiness["warnings"]})
+
 
 if __name__ == "__main__":
     unittest.main()

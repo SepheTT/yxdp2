@@ -139,6 +139,7 @@ export type SkillNormalizerReadinessWarning = {
     | "domain_variant_not_optimized"
     | "facts_contract_missing"
     | "capability_catalog_mismatch"
+    | "hybrid_contract_mismatch"
     | "weak_model_risk"
     | string;
   severity: "blocking" | "warning" | "info" | string;
@@ -165,6 +166,37 @@ export type SkillNormalizerCapabilityCatalogEntry = {
   weak_model_notes: string;
 };
 
+export type SkillNormalizerHybridContract = {
+  contract_id: string;
+  method_type: string;
+  label: string;
+  status: "contract_defined" | string;
+  scripts: Array<{
+    label: string;
+    purpose: string;
+    compatibility_scan_required: boolean;
+  }>;
+  references: Array<{
+    label: string;
+    dependency_type: string;
+    required: boolean;
+  }>;
+  artifact_schema: {
+    label: string;
+    outputs: Array<{
+      kind: string;
+      label: string;
+    }>;
+    required_sections: string[];
+  };
+  publish_gate_requirements: {
+    script_compatibility_scan_required?: boolean;
+    policy_kb_dependency_required?: boolean;
+    method_run_assertion_required?: boolean;
+    [key: string]: boolean | undefined;
+  };
+};
+
 export type SkillNormalizerMethodReadiness = {
   method_type: NlMethodType | null;
   method_type_label: string;
@@ -177,6 +209,7 @@ export type SkillNormalizerMethodReadiness = {
   publish_blocked_reason: string | null;
   facts_contract_id: string | null;
   facts_contract_label: string | null;
+  hybrid_contract?: SkillNormalizerHybridContract | null;
   capability_chain: SkillNormalizerCapabilityGroup[];
   evidence_policy_summary: string;
   weak_model: {
@@ -274,6 +307,7 @@ export type SkillNormalizerMethodTypeRegistryEntry = {
   capability_type: string;
   facts_contract_id: string | null;
   facts_contract_label: string | null;
+  hybrid_contract?: SkillNormalizerHybridContract | null;
   authoring_hint_allowed: boolean;
   nl_authoring_persist_supported: boolean;
   phase: string;
