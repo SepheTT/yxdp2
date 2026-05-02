@@ -183,6 +183,7 @@ def list_skill_normalizer_method_types(
             "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
             "authoring_hint_allowed": entry.authoring_hint_allowed,
             "nl_authoring_persist_supported": entry.nl_authoring_persist_supported,
+            "method_run_assertion_required": entry.method_run_assertion_required,
             "phase": entry.phase,
         }
         for entry in list_method_type_registry_entries()

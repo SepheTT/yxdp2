@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 7
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase6_hybrid_gate_groundwork_review
+- status: phase6_hybrid_dryrun_assertion_review
 
 ## Phase Status
 
@@ -29,7 +29,7 @@ Historical discussion draft:
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
-| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | PR2 review pending for hybrid gate groundwork | PR2 review |
+| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | PR3 review pending for hybrid dry-run assertion | PR3 review |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
@@ -194,3 +194,11 @@ Historical discussion draft:
 - Added a label-rich hybrid gate readiness model for script compatibility scanning, policy-evidence dependency checks, and artifact-output completeness while keeping it read-only.
 - Kept `insurance_appeal` at `planned_hybrid` with `publish_gate=never`; PR2 still does not open dry-run, approve, publish, DB schema, runtime_bundle persistence, script sandbox execution, or Portable Package paths.
 - Added readiness/API/UI coverage for the gate groundwork, including validator-to-readiness warning wiring and responsive hybrid-panel checks across desktop, tablet, and mobile viewports.
+
+### 2026-05-02 Phase 6 PR3 hybrid dry-run assertion candidate
+
+- Confirmed the Phase 6 PR2 hybrid gate groundwork slice merged to `main`.
+- Opened `insurance_appeal` for NL-authored draft persistence and authoring dry-run while keeping `publish_gate=never` and backend publish validation fail-closed.
+- Added a hybrid `method_run_assertion` path that checks 病例证据, policy evidence, static hybrid contract issues, and required appeal artifacts (`appeal_letter`, `evidence_appendix`, `structured_findings`) before allowing dry-run approval.
+- Added the `insurance_appeal_v1` default report template and hybrid runtime pipeline artifact persistence step without adding DB schema, runtime_bundle persistence, script sandbox execution, Portable Package support, or a production publish gate.
+- Known PR3 simplification: policy evidence is approximated by auditable KB evidence links until PR4 introduces a policy-KB scoped marker/query; `insurance_appeal` publish must remain closed until that scope is real.

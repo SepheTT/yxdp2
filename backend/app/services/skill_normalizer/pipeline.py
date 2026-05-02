@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import re
 import uuid
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ from .capability_catalog import (
     validate_capability_chain_for_method,
 )
 from .hybrid_contract import (
+    get_hybrid_method_contract,
     hybrid_contract_payload_for_method,
     hybrid_gate_readiness_payload_for_method,
     validate_hybrid_method_contract_for_method,
@@ -125,12 +127,58 @@ def _nl_case_review_pipeline(capability_type: str) -> list[str]:
             "compile_chart_qc_report",
             "project_compiler_shadow",
         ])
-    base.extend([
-        "persist_finding",
-        "audit_persist",
-        "finalize_run",
-    ])
+    base.append("persist_finding")
+    if capability_type == "hybrid_method":
+        base.append("persist_artifact")
+    base.extend(["audit_persist", "finalize_run"])
     return base
+
+
+def _hybrid_artifact_reasoning_units(method_type: Optional[str]) -> list[dict[str, Any]]:
+    contract = get_hybrid_method_contract(method_type)
+    if contract is None:
+        return []
+    required_sections = list(contract.artifact_schema.required_sections)
+    section_hint = "、".join(required_sections)
+    units: list[dict[str, Any]] = []
+    for output in contract.artifact_schema.outputs:
+        units.append(
+            {
+                "unit_id": f"{contract.method_type}_{output.kind}",
+                "unit_name": output.label,
+                "unit_type": "summary",
+                "task_template": (
+                    f"生成{output.label}。必须基于病例事实和可审计政策依据，"
+                    f"覆盖{section_hint}。"
+                ),
+                "completion_policy": {
+                    "allow_insufficient_info": True,
+                    "missing_evidence_action": "block",
+                    "all_checkpoints_required": False,
+                    "min_output_sections": 1,
+                },
+                "output_contract": {
+                    "artifact_kind": output.kind,
+                    "template_id": "insurance_appeal_v1",
+                    "required_sections": required_sections,
+                },
+            }
+        )
+    return units
+
+
+def _runtime_reasoning_schema_for_review_type(
+    review_type: Optional[str],
+    reasoning_schema: dict[str, Any],
+) -> dict[str, Any]:
+    schema = copy.deepcopy(reasoning_schema) if isinstance(reasoning_schema, dict) else {}
+    units = list(schema.get("reasoning_units") or [])
+    existing_ids = {str(unit.get("unit_id") or "") for unit in units if isinstance(unit, dict)}
+    for unit in _hybrid_artifact_reasoning_units(review_type):
+        if unit["unit_id"] not in existing_ids:
+            units.append(unit)
+    schema["reasoning_units"] = units
+    return schema
 
 
 @dataclass
@@ -361,6 +409,9 @@ def _is_publishable(draft, warnings: List[dict[str, Any]]) -> bool:
         return False
     if draft.applicable_review_type and not _nl_authoring_supports_review_type(draft.applicable_review_type):
         return False
+    method_type = _draft_method_type(draft)
+    if readiness_base_for_method_type(method_type).get("publish_gate") == "never":
+        return False
     return not any((item.get("code") in _PUBLISHABLE_BLOCKING_WARNING_CODES) for item in warnings)
 
 
@@ -406,7 +457,7 @@ def _build_method_readiness(
         message_by_status = {
             "draft_only": "当前方法类型仅开放草稿预览，可以查看生成结果，但不能进入试跑或发布。",
             "planned": "当前方法类型已列入路线图，但当前版本暂未开放试跑或发布。",
-            "planned_hybrid": "当前复合方法已列入计划，当前版本尚未开放试跑和发布。",
+            "planned_hybrid": "当前复合方法已开放试跑判定，但当前版本尚未开放发布。",
             "candidate": "当前方法类型尚未确认或缺少配置，可以继续生成预览，但不能进入试跑或发布。",
         }
         readiness_warnings.append(
@@ -574,7 +625,13 @@ def _persist_draft_version(
     validation_messages = [item.get("code") for item in warnings if item.get("code")]
     validation_messages.extend(compile_result.warnings)
     validation_result = "warn" if validation_messages else "pass"
-    nl_pipeline = _nl_case_review_pipeline(_infer_capability_type(draft.applicable_review_type))
+    capability_type = _infer_capability_type(draft.applicable_review_type)
+    nl_pipeline = _nl_case_review_pipeline(capability_type)
+    runtime_reasoning_schema = _runtime_reasoning_schema_for_review_type(
+        draft.applicable_review_type,
+        compile_result.reasoning_schema,
+    )
+    output_object_types = ["finding", "review_artifact"] if capability_type == "hybrid_method" else ["finding"]
 
     execute(
         conn,
@@ -607,7 +664,7 @@ def _persist_draft_version(
             bound_source.type,
             primary_doc_id,
             dumps_json(source_doc_ids),
-            dumps_json(compile_result.reasoning_schema),
+            dumps_json(runtime_reasoning_schema),
             dumps_json([]),
             dumps_json([]),
             dumps_json({"source": "blueprint_compiler_v1"}),
@@ -617,7 +674,7 @@ def _persist_draft_version(
             "default",
             "code_block_v1",
             "clinical_case",
-            dumps_json(["finding"]),
+            dumps_json(output_object_types),
             now,
         ),
     )

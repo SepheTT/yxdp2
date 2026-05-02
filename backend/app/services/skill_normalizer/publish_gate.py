@@ -6,7 +6,7 @@ from app.core.database import fetch_one, loads_json
 from app.services.library_access_service import check_user_can_read_doc
 
 from .models import ALLOWED_REVIEW_TYPES
-from .registry import method_run_assertion_review_types
+from .registry import get_review_type_entry, method_run_assertion_review_types
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 _ALLOWED_SOURCE_TYPES = {"guideline_doc", "hospital_protocol", "clinical_experience"}
@@ -86,6 +86,9 @@ def _validate_nl_publish_context(
         raise ValueError("applicable_review_type_not_allowed")
     if review_type not in NL_AUTHORING_SUPPORTED_REVIEW_TYPES:
         raise ValueError("applicable_review_type_not_supported_by_nl_authoring")
+    registry_entry = get_review_type_entry(review_type)
+    if registry_entry and registry_entry.publish_gate == "never":
+        raise ValueError("method_type_not_publishable")
 
     if str(version.get("runtime_adapter") or "") != "clinical_case":
         raise ValueError("canonical_contract_violation: runtime_adapter must be clinical_case")

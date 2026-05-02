@@ -34,6 +34,7 @@ class TestSkillNormalizerCapabilityCatalog(unittest.TestCase):
             "bind_evidence",
             "generate_report",
             "persist_finding",
+            "persist_artifact",
             "audit_persist",
             "finalize_run",
         ):
@@ -45,7 +46,7 @@ class TestSkillNormalizerCapabilityCatalog(unittest.TestCase):
 
     def test_catalog_covers_publishable_pipeline_steps(self) -> None:
         catalog_ids = {entry.capability_id for entry in list_capability_catalog_entries()}
-        for capability_type in ("chart_qc", "medication_analysis", "clinical_method"):
+        for capability_type in ("chart_qc", "medication_analysis", "clinical_method", "hybrid_method"):
             with self.subTest(capability_type=capability_type):
                 self.assertTrue(set(_nl_case_review_pipeline(capability_type)).issubset(catalog_ids))
 

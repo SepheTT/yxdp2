@@ -21,6 +21,8 @@ def _capability_for_review_type(review_type: str) -> str:
         return "medication_analysis"
     if review_type == "followup_plan":
         return "clinical_method"
+    if review_type == "insurance_appeal":
+        return "hybrid_method"
     return "clinical_method"
 
 
@@ -521,6 +523,42 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 utc_now_iso(),
             ),
         )
+
+    def _insert_hybrid_artifacts(self, conn, *, run_id: str, missing: set[str] | None = None) -> None:
+        qc_run = fetch_one(
+            conn,
+            "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
+            (run_id,),
+        ) or {}
+        qc_run_id = str(qc_run.get("qc_run_id") or "")
+        now = utc_now_iso()
+        for artifact_kind, title in (
+            ("appeal_letter", "申诉正文"),
+            ("evidence_appendix", "证据附录"),
+            ("structured_findings", "结构化问题点"),
+        ):
+            if artifact_kind in (missing or set()):
+                continue
+            execute(
+                conn,
+                """
+                INSERT INTO review_artifact(
+                  artifact_id, review_run_id, case_skill_run_id, artifact_kind,
+                  title, status, content_json, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    run_id,
+                    qc_run_id,
+                    artifact_kind,
+                    title,
+                    "draft",
+                    "{}",
+                    now,
+                    now,
+                ),
+            )
 
     def _insert_llm_audit_attempt(
         self,
@@ -1131,6 +1169,124 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertNotIn("knowledge_evidence_missing", assertion["blocking_reasons"])
             conn.rollback()
 
+    def test_method_run_assertion_passes_insurance_appeal_with_policy_evidence_and_artifacts(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["task_archetype"], "insurance_appeal")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_policy_evidence_count"], 0)
+            self.assertEqual(assertion["blocking_reasons"], [])
+            self.assertEqual(assertion["hybrid_gate_assertion"]["status"], "succeeded")
+            self.assertEqual(set(assertion["hybrid_gate_assertion"]["present_artifact_kinds"]), {
+                "appeal_letter",
+                "evidence_appendix",
+                "structured_findings",
+            })
+            self.assertEqual(assertion["next_action"]["code"], "approve")
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_insurance_appeal_missing_policy_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_policy_evidence_count"], 1)
+            self.assertIn("policy_evidence_missing", assertion["blocking_reasons"])
+            self.assertNotIn("knowledge_evidence_missing", assertion["blocking_reasons"])
+            self.assertEqual(assertion["hybrid_gate_assertion"]["status"], "failed")
+            policy_check = next(
+                check for check in assertion["hybrid_gate_assertion"]["checks"]
+                if check["code"] == "policy_evidence"
+            )
+            self.assertEqual(policy_check["status"], "failed")
+            self.assertEqual(assertion["next_action"]["code"], "bind_evidence")
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_insurance_appeal_missing_artifacts(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id, missing={"evidence_appendix"})
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertIn("artifact_output_missing", assertion["blocking_reasons"])
+            self.assertEqual(assertion["hybrid_gate_assertion"]["status"], "failed")
+            self.assertEqual(assertion["hybrid_gate_assertion"]["missing_artifact_kinds"], ["evidence_appendix"])
+            self.assertEqual(assertion["hybrid_gate_assertion"]["missing_artifact_labels"], ["证据附录"])
+            self.assertEqual(assertion["next_action"]["code"], "complete_hybrid_gate")
+            conn.rollback()
+
     def test_method_run_assertion_flags_fallback_only(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -1302,6 +1458,94 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
 
             self.assertIn("method_run_assertion_failed", str(ctx.exception))
             self.assertIn("budget_exceeded", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_insurance_appeal_marks_version_when_hybrid_assertion_passes(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+            result = approve_dryrun(
+                conn,
+                draft_version_id=draft_id,
+                run_id=run_id,
+                current_user_id="member-1",
+                is_admin=False,
+            )
+
+            self.assertEqual(result.run_id, run_id)
+            row = fetch_one(
+                conn,
+                """
+                SELECT last_dryrun_run_id, dryrun_approved_at
+                FROM skill_versions
+                WHERE skill_version_id = %s
+                """,
+                (draft_id,),
+            )
+            self.assertEqual(row["last_dryrun_run_id"], run_id)
+            self.assertTrue(row["dryrun_approved_at"])
+            conn.rollback()
+
+    def test_approve_insurance_appeal_rejects_missing_hybrid_artifact(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn,
+                    draft_version_id=draft_id,
+                    run_id=run_id,
+                    current_user_id="member-1",
+                    is_admin=False,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("artifact_output_missing", str(ctx.exception))
             conn.rollback()
 
     def test_approve_medication_analysis_rejects_budget_exceeded(self) -> None:

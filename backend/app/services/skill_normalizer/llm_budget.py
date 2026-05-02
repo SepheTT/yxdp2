@@ -7,7 +7,7 @@ from app.core.database import fetch_all
 from app.services.skill_normalizer.registry import method_run_assertion_review_types
 
 _BUDGET_VERSION = 1
-# Phase 4/5 soft gates publishable canonical method/review types that use
+# Phase 4+ soft gates canonical method/review types that use
 # method_run_assertion. Domain variants remain aliases of their canonical type.
 _SOFT_GATE_METHOD_TYPES = set(method_run_assertion_review_types())
 
@@ -279,6 +279,12 @@ def estimate_llm_budget_for_method(method_type: Optional[str]) -> dict[str, Opti
             "preprocessing_calls": 1,
             "reasoning_calls": 1,
             "reporting_calls": 0,
+        }
+    if method == "insurance_appeal":
+        return {
+            "preprocessing_calls": 1,
+            "reasoning_calls": 2,
+            "reporting_calls": 1,
         }
     return {
         "preprocessing_calls": None,

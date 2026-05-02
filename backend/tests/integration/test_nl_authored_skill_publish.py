@@ -95,6 +95,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
         capability_type: str = "medication_analysis",
         finding_type: str = "medication_issue",
         include_kb_evidence: bool = True,
+        include_hybrid_artifacts: bool = False,
     ) -> str:
         case_id = str(uuid.uuid4())
         run_id = str(uuid.uuid4())
@@ -185,6 +186,32 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                     now,
                 ),
             )
+        if include_hybrid_artifacts:
+            for artifact_kind, title in (
+                ("appeal_letter", "申诉正文"),
+                ("evidence_appendix", "证据附录"),
+                ("structured_findings", "结构化问题点"),
+            ):
+                execute(
+                    conn,
+                    """
+                    INSERT INTO review_artifact(
+                      artifact_id, review_run_id, case_skill_run_id, artifact_kind,
+                      title, status, content_json, created_at, updated_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        str(uuid.uuid4()),
+                        run_id,
+                        qc_run_id,
+                        artifact_kind,
+                        title,
+                        "draft",
+                        "{}",
+                        now,
+                        now,
+                    ),
+                )
         approve_dryrun(
             conn,
             draft_version_id=draft_id,
@@ -398,16 +425,6 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 "capability_status": "planned",
             },
             {
-                "review_type": "insurance_appeal",
-                "description": "创建一个医保申诉 Method",
-                "support_status": "planned_hybrid",
-                "publish_blocked_reason": "type_not_publishable",
-                "next_action_code": "planned_hybrid_type",
-                "message": "当前复合方法",
-                "capability_status": "ready",
-                "hybrid_contract_id": "insurance_appeal_hybrid_v1",
-            },
-            {
                 "review_type": "custom_clinical_method",
                 "description": "创建一个自定义临床方法 Method",
                 "support_status": "candidate",
@@ -457,6 +474,82 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                         if item.get("code") == "method_type_not_publishable"
                     )
                     self.assertIn(case["message"], not_publishable["message"])
+            conn.rollback()
+
+    def test_insurance_appeal_persists_for_dryrun_but_publish_stays_closed(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn, title="医保申诉政策规范")
+            result = preview_draft(
+                conn,
+                nl_description="创建一个医保申诉 Method",
+                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                applicable_review_type_hint="insurance_appeal",
+                updated_by="author-1",
+                owner_user_id="author-1",
+                user_id="author-1",
+                is_admin=True,
+                llm_intent_invoke=self._fake_intent("创建一个医保申诉 Method"),
+                llm_ir_invoke=self._fake_ir("创建一个医保申诉 Method"),
+            )
+
+            self.assertEqual(result.applicable_review_type, "insurance_appeal")
+            self.assertIsNotNone(result.skill_id)
+            self.assertIsNotNone(result.draft_id)
+            self.assertFalse(result.publishable)
+            readiness = result.method_readiness
+            self.assertEqual(readiness["method_type"], "insurance_appeal")
+            self.assertEqual(readiness["support_status"], "planned_hybrid")
+            self.assertEqual(readiness["publish_gate"], "never")
+            self.assertEqual(readiness["publish_blocked_reason"], "type_not_publishable")
+            self.assertEqual(readiness["facts_contract_id"], "generic_clinical_facts_contract_v1")
+            self.assertEqual(readiness["hybrid_contract"]["contract_id"], "insurance_appeal_hybrid_v1")
+
+            version_before = fetch_one(
+                conn,
+                """
+                SELECT facts_contract_json, report_template_json, skill_config_json, output_object_types_json
+                  FROM skill_versions
+                 WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertIn("generic_clinical_facts_contract_v1", version_before["facts_contract_json"])
+            self.assertIn("insurance_appeal_v1", version_before["report_template_json"])
+            self.assertIn("persist_artifact", version_before["skill_config_json"])
+            self.assertIn("review_artifact", version_before["output_object_types_json"])
+
+            run_id = self._approve_assertion_run(
+                conn,
+                skill_id=result.skill_id,
+                draft_id=result.draft_id,
+                review_type="insurance_appeal",
+                capability_type="hybrid_method",
+                finding_type="insurance_appeal_issue",
+                include_kb_evidence=True,
+                include_hybrid_artifacts=True,
+            )
+            version_after_approve = fetch_one(
+                conn,
+                """
+                SELECT last_dryrun_run_id, dryrun_approved_at
+                  FROM skill_versions
+                 WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertEqual(version_after_approve["last_dryrun_run_id"], run_id)
+            self.assertTrue(version_after_approve["dryrun_approved_at"])
+
+            with self.assertRaises(ValueError) as ctx:
+                publish_draft(
+                    conn,
+                    draft_id=result.draft_id,
+                    method_version="1.0.0",
+                    release_note="release",
+                    current_user_id="author-1",
+                    is_admin=True,
+                )
+            self.assertIn("method_type_not_publishable", str(ctx.exception))
             conn.rollback()
 
     def test_followup_plan_publish_succeeds_after_approved_assertion_run(self) -> None:

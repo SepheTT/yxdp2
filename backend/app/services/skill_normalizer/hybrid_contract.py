@@ -216,12 +216,12 @@ def hybrid_gate_readiness_for_contract(contract: HybridMethodContract) -> Hybrid
     )
     return HybridGateReadinessSpec(
         status="contract_defined",
-        summary="复合运行包门禁模型已定义；脚本扫描、政策依据校验和输出物检查接入后才能开放试跑。",
+        summary="复合方法试跑会检查脚本扫描声明、政策依据和输出物完整性；发布仍等待后续版本开放。",
         checks=(
             HybridGateCheckSpec(
                 kind="script_compatibility",
                 label="脚本兼容性扫描",
-                status="pending_integration",
+                status="contract_defined",
                 required=script_scan_required,
                 blocking_before_publish=script_scan_required,
                 summary="确认申诉脚本能处理当前方法输入，并且不会绕过证据约束。",
@@ -229,7 +229,7 @@ def hybrid_gate_readiness_for_contract(contract: HybridMethodContract) -> Hybrid
             HybridGateCheckSpec(
                 kind="policy_dependency",
                 label="政策依据校验",
-                status="pending_integration",
+                status="contract_defined",
                 required=policy_kb_required,
                 blocking_before_publish=policy_kb_required,
                 summary="确认申诉材料绑定了可审计的医保政策依据。",

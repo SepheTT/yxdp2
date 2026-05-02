@@ -178,6 +178,11 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
         <Badge variant={assertion.findings_without_required_knowledge_evidence_count ? "warning" : "success"}>
           知识证据缺口: {assertion.findings_without_required_knowledge_evidence_count}
         </Badge>
+        {assertion.hybrid_gate_assertion ? (
+          <Badge variant={assertion.findings_without_policy_evidence_count ? "warning" : "success"}>
+            依据缺口: {assertion.findings_without_policy_evidence_count ?? 0}
+          </Badge>
+        ) : null}
         <Badge variant={assertion.fallback_only ? "warning" : "success"}>
           仅系统兜底：{assertion.fallback_only ? "是" : "否"}
         </Badge>
@@ -233,6 +238,40 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
                 </div>
               ))}
           </div>
+        </div>
+      ) : null}
+
+      {assertion.hybrid_gate_assertion ? (
+        <div className="mt-4 rounded-xl border border-border bg-[rgba(248,250,252,0.8)] p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-medium text-foreground">复合方法试跑检查</div>
+            <Badge variant={assertion.hybrid_gate_assertion.status === "succeeded" ? "success" : "warning"}>
+              {assertion.hybrid_gate_assertion.status === "succeeded" ? "检查通过" : "需要补齐"}
+            </Badge>
+          </div>
+          <div className="grid gap-2 md:grid-cols-3">
+            {assertion.hybrid_gate_assertion.checks.map((check) => (
+              <div
+                key={check.code}
+                className={`rounded-lg border px-3 py-2 ${
+                  check.status === "succeeded" ? "border-border bg-white" : "border-amber-300 bg-amber-50"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-muted-foreground">{check.label}</div>
+                  <Badge variant={check.status === "succeeded" ? "success" : "warning"}>
+                    {check.status === "succeeded" ? "已通过" : "未通过"}
+                  </Badge>
+                </div>
+                <div className="mt-1 text-sm leading-6 text-foreground">{check.message}</div>
+              </div>
+            ))}
+          </div>
+          {assertion.hybrid_gate_assertion.missing_artifact_labels.length ? (
+            <div className="mt-2 text-sm text-amber-700">
+              缺少输出物：{assertion.hybrid_gate_assertion.missing_artifact_labels.join("、")}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

@@ -32,6 +32,12 @@ _DEFAULT_FOLLOWUP_PLAN_PRESET_REFS = {
     "report_template_id": "followup_plan_v1",
 }
 
+_DEFAULT_INSURANCE_APPEAL_PRESET_REFS = {
+    "section_schema_id": "inpatient_cn_base_v1",
+    "facts_contract_id": "generic_clinical_facts_contract_v1",
+    "report_template_id": "insurance_appeal_v1",
+}
+
 
 def _load_json_file(path: Path) -> dict[str, Any]:
     if not path.exists():
@@ -92,6 +98,8 @@ def resolve_default_authoring_preset_refs(
         return dict(_DEFAULT_MEDICATION_ANALYSIS_PRESET_REFS)
     if review == "followup_plan":
         return dict(_DEFAULT_FOLLOWUP_PLAN_PRESET_REFS)
+    if capability == "hybrid_method" or review == "insurance_appeal":
+        return dict(_DEFAULT_INSURANCE_APPEAL_PRESET_REFS)
     return None
 
 

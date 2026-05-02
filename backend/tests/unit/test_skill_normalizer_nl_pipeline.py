@@ -59,7 +59,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         # state.chunks / retrieval_chunks which extract_patient_facts and
         # build_document_sections both consume. Without chunk_documents both
         # nodes silently degrade and reasoning runs against an empty case.
-        for capability in ("chart_qc", "medication_review", "medication_analysis", "clinical_method"):
+        for capability in ("chart_qc", "medication_review", "medication_analysis", "clinical_method", "hybrid_method"):
             steps = _nl_case_review_pipeline(capability)
             parse_idx = steps.index("parse_pdf")
             self.assertEqual(steps[parse_idx + 1], "chunk_documents", capability)
@@ -68,7 +68,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         # run_reasoning_units' hydration prereqs include build_document_sections
         # for every capability — section_files / section_schema is what each
         # unit consumes.
-        for capability in ("chart_qc", "medication_review", "medication_analysis", "clinical_method"):
+        for capability in ("chart_qc", "medication_review", "medication_analysis", "clinical_method", "hybrid_method"):
             steps = _nl_case_review_pipeline(capability)
             self.assertIn("build_document_sections", steps, capability)
 
@@ -137,6 +137,24 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
             f"plan_errors={getattr(decision.plan, 'errors', None)}",
         )
 
+    def test_hybrid_method_pipeline_persists_artifacts_and_passes_dispatch_validation(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        pipeline = _nl_case_review_pipeline("hybrid_method")
+        self.assertIn("persist_artifact", pipeline)
+        self.assertGreater(pipeline.index("persist_artifact"), pipeline.index("generate_report"))
+        decision = should_use_v2_runner(
+            skill_id="sk-nl-1",
+            capability_type="hybrid_method",
+            skill_version=_skill_version(pipeline, "hybrid_method"),
+            settings=_settings(),
+        )
+        self.assertTrue(
+            decision.use_v2,
+            f"hybrid_method NL pipeline must dispatch to V2; got reason={decision.reason}, "
+            f"plan_errors={getattr(decision.plan, 'errors', None)}",
+        )
+
     def test_chart_qc_pipeline_populates_chart_assets_after_sections(self) -> None:
         # Regression: build_report_inputs / project_compiler_shadow read
         # state.chart_assets / qc_verifier_context, and run_reasoning_units
@@ -158,7 +176,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         # populate_chart_assets has capabilities=("chart_qc",) in
         # pipeline_contracts, so emitting it for medication_* would invalidate
         # the plan. Other capabilities should NOT include it.
-        for capability in ("medication_review", "medication_analysis", "clinical_method"):
+        for capability in ("medication_review", "medication_analysis", "clinical_method", "hybrid_method"):
             steps = _nl_case_review_pipeline(capability)
             self.assertNotIn("populate_chart_assets", steps, capability)
             self.assertNotIn("extract_chart_sections", steps, capability)
@@ -184,6 +202,10 @@ class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
     def test_followup_plan_review_is_supported(self) -> None:
         self.assertTrue(_nl_authoring_supports_review_type("followup_plan"))
         self.assertIn("followup_plan", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
+
+    def test_insurance_appeal_review_is_supported_for_hybrid_dryrun(self) -> None:
+        self.assertTrue(_nl_authoring_supports_review_type("insurance_appeal"))
+        self.assertIn("insurance_appeal", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
 
     def test_domain_variants_are_not_directly_supported_review_types(self) -> None:
         for review_type in (
