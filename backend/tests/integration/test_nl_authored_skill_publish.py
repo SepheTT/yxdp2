@@ -403,7 +403,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 "support_status": "planned_hybrid",
                 "publish_blocked_reason": "type_not_publishable",
                 "next_action_code": "planned_hybrid_type",
-                "message": "复合方法类型",
+                "message": "当前复合方法",
                 "capability_status": "ready",
                 "hybrid_contract_id": "insurance_appeal_hybrid_v1",
             },

@@ -14,6 +14,7 @@ from app.services.skill_normalizer.hybrid_contract import (
     HybridScriptSpec,
     get_hybrid_method_contract,
     hybrid_contract_payload_for_method,
+    hybrid_gate_readiness_payload_for_method,
     list_hybrid_method_contracts,
     validate_hybrid_method_contract,
 )
@@ -47,11 +48,30 @@ class TestSkillNormalizerHybridContract(unittest.TestCase):
         self.assertEqual(payload["artifact_schema"]["label"], "医保申诉材料")
         self.assertNotIn("script_id", payload["scripts"][0])
         self.assertNotIn("reference_id", payload["references"][0])
+        self.assertEqual(payload["references"][0]["dependency_label"], "政策依据")
         self.assertIn("申诉正文", {item["label"] for item in payload["artifact_schema"]["outputs"]})
 
     def test_no_contract_for_non_hybrid_publishable_types(self) -> None:
         self.assertIsNone(get_hybrid_method_contract("medication_analysis_case_review"))
         self.assertIsNone(hybrid_contract_payload_for_method("followup_plan"))
+        self.assertIsNone(hybrid_gate_readiness_payload_for_method("followup_plan"))
+
+    def test_gate_readiness_defines_script_policy_and_artifact_checks(self) -> None:
+        payload = hybrid_gate_readiness_payload_for_method("insurance_appeal")
+
+        self.assertIsNotNone(payload)
+        assert payload is not None
+        self.assertEqual(payload["status"], "contract_defined")
+        self.assertEqual(payload["status_label"], "契约已定义")
+        by_label = {item["label"]: item for item in payload["checks"]}
+        self.assertEqual(
+            set(by_label),
+            {"脚本兼容性扫描", "政策依据校验", "输出物完整性"},
+        )
+        self.assertEqual(by_label["脚本兼容性扫描"]["status"], "pending_integration")
+        self.assertEqual(by_label["脚本兼容性扫描"]["status_label"], "待接入")
+        self.assertTrue(by_label["脚本兼容性扫描"]["blocking_before_publish"])
+        self.assertEqual(by_label["输出物完整性"]["status"], "contract_defined")
 
     def test_validator_rejects_missing_script_scan_policy_kb_and_artifact_outputs(self) -> None:
         contract = HybridMethodContract(

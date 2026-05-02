@@ -151,7 +151,16 @@ class TestSkillNormalizerApi(unittest.TestCase):
             {item["label"] for item in by_type["insurance_appeal"]["hybrid_contract"]["artifact_schema"]["outputs"]},
             {"申诉正文", "证据附录", "结构化问题点"},
         )
+        self.assertEqual(
+            {item["label"] for item in by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"]},
+            {"脚本兼容性扫描", "政策依据校验", "输出物完整性"},
+        )
+        self.assertEqual(
+            by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"][0]["status_label"],
+            "待接入",
+        )
         self.assertIsNone(by_type["followup_plan"]["hybrid_contract"])
+        self.assertIsNone(by_type["followup_plan"]["hybrid_gate_readiness"])
 
     def test_capabilities_endpoint_returns_minimal_catalog_payload(self) -> None:
         resp = self.client.get("/api/v1/skill-normalize/capabilities")

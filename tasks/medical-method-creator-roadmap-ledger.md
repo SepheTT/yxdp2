@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 7
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase6_ready_for_task_breakdown
+- status: phase6_hybrid_gate_groundwork_review
 
 ## Phase Status
 
@@ -29,7 +29,7 @@ Historical discussion draft:
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
-| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | PR1 review pending for hybrid contract visibility | PR1 review |
+| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | PR2 review pending for hybrid gate groundwork | PR2 review |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
@@ -187,3 +187,10 @@ Historical discussion draft:
 - Defined the first `hybrid_method_bundle` contract shape around script compatibility scanning, policy/reference dependencies, and artifact outputs for appeal letter, evidence appendix, and structured findings.
 - Kept `insurance_appeal` at `planned_hybrid` with `publish_gate=never`; the UI may explain the contract, but authors still cannot trial-run or publish it in PR1.
 - Kept Phase 6 follow-up work for later PRs: actual script sandbox execution, policy KB dependency gate, artifact persistence schema, method-run assertion for hybrid outputs, and publish gate activation.
+
+### 2026-05-02 Phase 6 PR2 hybrid gate groundwork candidate
+
+- Confirmed the Phase 6 PR1 hybrid contract visibility slice merged to `main`.
+- Added a label-rich hybrid gate readiness model for script compatibility scanning, policy-evidence dependency checks, and artifact-output completeness while keeping it read-only.
+- Kept `insurance_appeal` at `planned_hybrid` with `publish_gate=never`; PR2 still does not open dry-run, approve, publish, DB schema, runtime_bundle persistence, script sandbox execution, or Portable Package paths.
+- Added readiness/API/UI coverage for the gate groundwork, including validator-to-readiness warning wiring and responsive hybrid-panel checks across desktop, tablet, and mobile viewports.

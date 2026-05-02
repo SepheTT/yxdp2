@@ -179,6 +179,7 @@ export type SkillNormalizerHybridContract = {
   references: Array<{
     label: string;
     dependency_type: string;
+    dependency_label: string;
     required: boolean;
   }>;
   artifact_schema: {
@@ -197,6 +198,21 @@ export type SkillNormalizerHybridContract = {
   };
 };
 
+export type SkillNormalizerHybridGateReadiness = {
+  status: string;
+  status_label: string;
+  summary: string;
+  checks: Array<{
+    kind: string;
+    label: string;
+    status: string;
+    status_label: string;
+    required: boolean;
+    blocking_before_publish: boolean;
+    summary: string;
+  }>;
+};
+
 export type SkillNormalizerMethodReadiness = {
   method_type: NlMethodType | null;
   method_type_label: string;
@@ -210,6 +226,7 @@ export type SkillNormalizerMethodReadiness = {
   facts_contract_id: string | null;
   facts_contract_label: string | null;
   hybrid_contract?: SkillNormalizerHybridContract | null;
+  hybrid_gate_readiness?: SkillNormalizerHybridGateReadiness | null;
   capability_chain: SkillNormalizerCapabilityGroup[];
   evidence_policy_summary: string;
   weak_model: {
@@ -308,6 +325,7 @@ export type SkillNormalizerMethodTypeRegistryEntry = {
   facts_contract_id: string | null;
   facts_contract_label: string | null;
   hybrid_contract?: SkillNormalizerHybridContract | null;
+  hybrid_gate_readiness?: SkillNormalizerHybridGateReadiness | null;
   authoring_hint_allowed: boolean;
   nl_authoring_persist_supported: boolean;
   phase: string;

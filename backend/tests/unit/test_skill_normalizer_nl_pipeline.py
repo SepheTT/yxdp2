@@ -5,6 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -342,6 +343,15 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertEqual(readiness["publish_gate"], "never")
         self.assertFalse(readiness["publish_allowed_now"])
         self.assertEqual(readiness["hybrid_contract"]["contract_id"], "insurance_appeal_hybrid_v1")
+        self.assertEqual(readiness["hybrid_gate_readiness"]["status"], "contract_defined")
+        self.assertEqual(
+            {item["label"] for item in readiness["hybrid_gate_readiness"]["checks"]},
+            {"脚本兼容性扫描", "政策依据校验", "输出物完整性"},
+        )
+        self.assertEqual(
+            readiness["evidence_policy_summary"],
+            "医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。",
+        )
         self.assertEqual(
             {item["label"] for item in readiness["hybrid_contract"]["artifact_schema"]["outputs"]},
             {"申诉正文", "证据附录", "结构化问题点"},
@@ -349,6 +359,28 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertLessEqual(len(readiness["capability_chain"]), 6)
         self.assertIn("method_type_not_publishable", {item["code"] for item in readiness["warnings"]})
         self.assertNotIn("hybrid_contract_mismatch", {item["code"] for item in readiness["warnings"]})
+
+    def test_hybrid_contract_mismatch_warning_surfaces_validator_issues(self) -> None:
+        draft = type(
+            "Draft",
+            (),
+            {
+                "method_type": "insurance_appeal",
+                "domain_variant": None,
+                "legacy_review_type": "insurance_appeal",
+                "applicable_review_type": "insurance_appeal",
+            },
+        )()
+
+        with patch(
+            "app.services.skill_normalizer.pipeline.validate_hybrid_method_contract_for_method",
+            return_value=["policy_kb_dependency_missing"],
+        ):
+            readiness = _build_method_readiness(draft=draft, warnings=[])
+
+        warning = next(item for item in readiness["warnings"] if item["code"] == "hybrid_contract_mismatch")
+        self.assertEqual(warning["severity"], "blocking")
+        self.assertEqual(warning["issues"], ["policy_kb_dependency_missing"])
 
 
 if __name__ == "__main__":

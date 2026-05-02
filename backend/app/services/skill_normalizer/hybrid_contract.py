@@ -6,6 +6,22 @@ from typing import Any, Optional
 
 _INSURANCE_APPEAL = "insurance_appeal"
 _ALLOWED_OUTPUT_KINDS = {"appeal_letter", "evidence_appendix", "structured_findings"}
+_DEPENDENCY_LABELS = {
+    "policy_kb": "政策依据",
+    "case_evidence": "病例证据",
+}
+_GATE_STATUS_LABELS = {
+    "contract_defined": "契约已定义",
+    "pending_integration": "待接入",
+}
+
+
+def dependency_type_label(dependency_type: Optional[str]) -> str:
+    return _DEPENDENCY_LABELS.get(str(dependency_type or "").strip(), "参考资料")
+
+
+def gate_status_label(status: Optional[str]) -> str:
+    return _GATE_STATUS_LABELS.get(str(status or "").strip(), "待确认")
 
 
 @dataclass(frozen=True)
@@ -34,6 +50,7 @@ class HybridReferenceSpec:
         return {
             "label": self.label,
             "dependency_type": self.dependency_type,
+            "dependency_label": dependency_type_label(self.dependency_type),
             "required": self.required,
         }
 
@@ -86,6 +103,42 @@ class HybridMethodContract:
             "references": [reference.to_payload() for reference in self.references],
             "artifact_schema": self.artifact_schema.to_payload(),
             "publish_gate_requirements": dict(self.publish_gate_requirements),
+        }
+
+
+@dataclass(frozen=True)
+class HybridGateCheckSpec:
+    kind: str
+    label: str
+    status: str
+    required: bool
+    blocking_before_publish: bool
+    summary: str
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "label": self.label,
+            "status": self.status,
+            "status_label": gate_status_label(self.status),
+            "required": self.required,
+            "blocking_before_publish": self.blocking_before_publish,
+            "summary": self.summary,
+        }
+
+
+@dataclass(frozen=True)
+class HybridGateReadinessSpec:
+    status: str
+    summary: str
+    checks: tuple[HybridGateCheckSpec, ...]
+
+    def to_payload(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "status_label": gate_status_label(self.status),
+            "summary": self.summary,
+            "checks": [check.to_payload() for check in self.checks],
         }
 
 
@@ -155,6 +208,51 @@ def hybrid_contract_payload_for_method(method_type: Optional[str]) -> Optional[d
     return contract.to_payload() if contract else None
 
 
+def hybrid_gate_readiness_for_contract(contract: HybridMethodContract) -> HybridGateReadinessSpec:
+    script_scan_required = any(script.compatibility_scan_required for script in contract.scripts)
+    policy_kb_required = any(
+        reference.required and reference.dependency_type == "policy_kb"
+        for reference in contract.references
+    )
+    return HybridGateReadinessSpec(
+        status="contract_defined",
+        summary="复合运行包门禁模型已定义；脚本扫描、政策依据校验和输出物检查接入后才能开放试跑。",
+        checks=(
+            HybridGateCheckSpec(
+                kind="script_compatibility",
+                label="脚本兼容性扫描",
+                status="pending_integration",
+                required=script_scan_required,
+                blocking_before_publish=script_scan_required,
+                summary="确认申诉脚本能处理当前方法输入，并且不会绕过证据约束。",
+            ),
+            HybridGateCheckSpec(
+                kind="policy_dependency",
+                label="政策依据校验",
+                status="pending_integration",
+                required=policy_kb_required,
+                blocking_before_publish=policy_kb_required,
+                summary="确认申诉材料绑定了可审计的医保政策依据。",
+            ),
+            HybridGateCheckSpec(
+                kind="artifact_outputs",
+                label="输出物完整性",
+                status="contract_defined",
+                required=True,
+                blocking_before_publish=True,
+                summary="确认申诉正文、证据附录和结构化问题点都按契约生成。",
+            ),
+        ),
+    )
+
+
+def hybrid_gate_readiness_payload_for_method(method_type: Optional[str]) -> Optional[dict[str, Any]]:
+    contract = get_hybrid_method_contract(method_type)
+    if contract is None:
+        return None
+    return hybrid_gate_readiness_for_contract(contract).to_payload()
+
+
 def validate_hybrid_method_contract(contract: HybridMethodContract) -> list[str]:
     issues: list[str] = []
     if not contract.method_type:
@@ -201,12 +299,18 @@ def validate_hybrid_method_contract_for_method(method_type: Optional[str]) -> li
 __all__ = [
     "HybridArtifactOutputSpec",
     "HybridArtifactSchemaSpec",
+    "HybridGateCheckSpec",
+    "HybridGateReadinessSpec",
     "HybridMethodContract",
     "HybridReferenceSpec",
     "HybridScriptSpec",
+    "dependency_type_label",
     "get_hybrid_method_contract",
     "get_hybrid_method_contract_by_id",
+    "gate_status_label",
     "hybrid_contract_payload_for_method",
+    "hybrid_gate_readiness_for_contract",
+    "hybrid_gate_readiness_payload_for_method",
     "list_hybrid_method_contracts",
     "validate_hybrid_method_contract",
     "validate_hybrid_method_contract_for_method",
