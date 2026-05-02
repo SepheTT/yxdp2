@@ -141,6 +141,8 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
   const waiting = assertion.blocking_reasons.includes("run_not_completed");
   const passed = assertion.status === "succeeded";
   const reasons = assertion.blocking_reasons.map((reason) => ASSERTION_BLOCK_REASON_COPY[reason] ?? reason);
+  const budget = assertion.llm_budget_actual;
+  const categories = budget?.categories ?? [];
 
   return (
     <div className="rounded-2xl border border-border bg-white p-4">
@@ -174,6 +176,30 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
         <Badge variant="outline">模型调用：{assertion.llm_call_count_actual ?? "-"}</Badge>
         <Badge variant="outline">尝试次数：{assertion.llm_attempt_count_actual ?? "-"}</Badge>
       </div>
+
+      {budget ? (
+        <div className="mt-4 rounded-xl border border-border bg-[rgba(248,250,252,0.8)] p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-medium text-foreground">模型调用预算观察</div>
+            <Badge variant="outline">重试放大：{budget.retry_inflation}</Badge>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {categories
+              .filter((category) => category.category !== "uncategorized" || category.attempt_count > 0)
+              .map((category) => (
+                <div key={category.category} className="rounded-lg border border-border bg-white px-3 py-2">
+                  <div className="text-xs text-muted-foreground">{category.label}</div>
+                  <div className="mt-1 text-sm font-medium text-foreground">
+                    {category.logical_call_count} 次调用 / {category.attempt_count} 次尝试
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    Token：{category.total_tokens}，重试：{category.retry_inflation}
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      ) : null}
 
       {reasons.length ? (
         <div className="mt-3 flex flex-wrap gap-2">

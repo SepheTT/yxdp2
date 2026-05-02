@@ -22,6 +22,7 @@ from app.services.system_settings_service import get_kb_default_pdf_parse_strate
 from app.services.upload_service import register_copied_file
 
 from .fixtures_registry import load_fixture
+from .llm_budget import aggregate_llm_budget_for_run, empty_llm_budget_actual
 from .metrics import record_dryrun
 from .pipeline import (
     _NL_AUTHORING_SOURCE,
@@ -129,6 +130,7 @@ def _queued_method_run_assertion(
         "llm_call_count_estimated": None,
         "llm_call_count_actual": 0,
         "llm_attempt_count_actual": 0,
+        "llm_budget_actual": empty_llm_budget_actual(),
         "budget_exceeded": False,
         "derived_status_breakdown": _empty_status_breakdown(),
         "blocking_reasons": blocking_reasons,
@@ -276,25 +278,6 @@ def _fetch_fallback_only(conn, run_id: str) -> bool:
     return total > 0 and fallback_count == total
 
 
-def _fetch_llm_call_counts(conn, run_id: str) -> dict[str, int]:
-    row = fetch_one(
-        conn,
-        """
-        SELECT
-          COUNT(DISTINCT logical_call_id) AS call_count,
-          COUNT(*) AS attempt_count
-        FROM llm_call_audit
-        WHERE run_id = %s
-           OR (source_kind = 'review_run' AND source_id = %s)
-        """,
-        (run_id, run_id),
-    ) or {}
-    return {
-        "llm_call_count_actual": int(row.get("call_count") or 0),
-        "llm_attempt_count_actual": int(row.get("attempt_count") or 0),
-    }
-
-
 def _blocking_reasons(
     *,
     run_status: str,
@@ -349,8 +332,8 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
     finding_stats = _fetch_finding_stats(conn, run_id)
     evidence_counts = _fetch_evidence_counts(conn, run_id=run_id, task_archetype=task_archetype)
     fallback_only = _fetch_fallback_only(conn, run_id)
-    llm_counts = _fetch_llm_call_counts(conn, run_id)
-    budget_exceeded = False  # Phase 1: hard budget enforcement remains out of scope.
+    llm_budget_actual = aggregate_llm_budget_for_run(conn, run_id=run_id)
+    budget_exceeded = False  # Phase 4 PR1 is observability-only; enforcement follows in a later PR.
     reasons = _blocking_reasons(
         run_status=run_status,
         final_outcome=final_outcome,
@@ -380,7 +363,9 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
         **evidence_counts,
         "fallback_only": fallback_only,
         "llm_call_count_estimated": None,
-        **llm_counts,
+        "llm_call_count_actual": int(llm_budget_actual.get("logical_call_count") or 0),
+        "llm_attempt_count_actual": int(llm_budget_actual.get("attempt_count") or 0),
+        "llm_budget_actual": llm_budget_actual,
         "budget_exceeded": budget_exceeded,
         "derived_status_breakdown": derived_status_breakdown,
         "blocking_reasons": reasons,

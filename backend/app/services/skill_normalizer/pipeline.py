@@ -17,6 +17,7 @@ from .hash import compute_method_compile_hash
 from .intent_parse import parse as parse_intent
 from .ir_generator import generate as generate_blueprint_draft
 from .ir_generator import to_blueprint_ir, to_blueprint_yaml
+from .llm_budget import estimate_llm_budget_for_method
 from .metrics import (
     record_compile_failure,
     record_mapping_gap,
@@ -467,11 +468,7 @@ def _build_method_readiness(
             if any(item.get("code") == "weak_model_risk" for item in readiness_warnings)
             else [],
         },
-        "llm_budget_estimate": {
-            "preprocessing_calls": None,
-            "reasoning_calls": None,
-            "reporting_calls": None,
-        },
+        "llm_budget_estimate": estimate_llm_budget_for_method(method_type),
         "next_action": next_action,
         "warnings": readiness_warnings,
     }
