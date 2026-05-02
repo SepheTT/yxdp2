@@ -327,6 +327,8 @@ async function mockNormalizerCapabilities(page: Page): Promise<void> {
         evidence_behavior: "produces_patient_source_refs",
         applicable_method_types: ["medication_analysis_case_review", "followup_plan"],
         weak_model_notes: "需要分段输入和结构化 schema。",
+        validation_issues: [],
+        validation_status: "ready",
       },
       {
         capability_id: "extract_clinical_facts_v1",
@@ -338,6 +340,8 @@ async function mockNormalizerCapabilities(page: Page): Promise<void> {
         evidence_behavior: "normalizes_patient_facts",
         applicable_method_types: ["medication_analysis_case_review"],
         weak_model_notes: "依赖患者事实抽取质量。",
+        validation_issues: [],
+        validation_status: "ready",
       },
     ]));
   });
@@ -738,6 +742,7 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expect(page.getByRole("link", { name: "新建临床方法" }).first()).toHaveAttribute("href", "/skills/nl-author");
     await expect(page.getByRole("link", { name: "自然语言创建" })).toHaveAttribute("href", "/skills/nl-author");
     await expect(page.getByRole("link", { name: "类型治理" })).toHaveAttribute("href", "/skills/type-registry");
+    await expect(page.getByRole("link", { name: "能力治理" })).toHaveAttribute("href", "/skills/capability-catalog");
     await expect(page.getByText("用自然语言创建用药点评等证据审计方法")).toBeVisible();
     await expect(page.getByText("创建和管理病例、病历、质控、用药点评等临床技能")).toHaveCount(0);
   });
@@ -756,6 +761,23 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expect(page.getByText("知识证据").first()).toBeVisible();
     await expect(page.getByText("复合契约")).toBeVisible();
     await expect(page.getByText("可写 registry")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "刷新" })).toBeEnabled();
+  });
+
+  test("capability catalog governance shows read-only runtime and validation metadata", async ({ page }) => {
+    await mockCommonApi(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("/skills/capability-catalog", { waitUntil: "networkidle" });
+
+    await expect(page.getByText("能力目录治理")).toBeVisible();
+    await expect(page.getByText("能力矩阵")).toBeVisible();
+    await expect(page.getByText("抽取患者事实")).toBeVisible();
+    await expect(page.getByText("extract_patient_facts")).toBeVisible();
+    await expect(page.getByText("medication_analysis_case_review")).toBeVisible();
+    await expect(page.getByText("需要分段输入和结构化 schema。")).toBeVisible();
+    await expect(page.getByText("目录校验通过").first()).toBeVisible();
+    await expect(page.getByText("可写 capability")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "刷新" })).toBeEnabled();
   });
 

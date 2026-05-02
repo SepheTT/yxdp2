@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase9_type_registry_governance_review
+- status: phase9_capability_catalog_governance_review
 
 ## Phase Status
 
@@ -32,7 +32,7 @@ Historical discussion draft:
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
 | Phase 8: registry-first full expansion | complete | multiple types stable | new type added mainly through registry+preset+contract+examples | no blocking review issues | complete |
-| Phase 9: registry governance and release hardening | active | Phase 8 complete | registry/capability governance UI with regression coverage | PR2 type registry governance review pending | Phase 9 PR2 review |
+| Phase 9: registry governance and release hardening | active | Phase 8 complete | registry/capability governance UI with regression coverage | PR3 capability catalog governance review pending | Phase 9 PR3 review |
 
 ## Rules
 
@@ -298,3 +298,10 @@ Historical discussion draft:
 - Extended the existing method-types payload with `knowledge_evidence_required` as read-only metadata so the governance view can show evidence requirements without duplicating backend registry logic.
 - Kept ordinary NL Authoring author flows unchanged; raw registry identifiers are shown only on the admin governance route.
 - Scope intentionally excludes mutable registry editing, new domain variant activation, DB schema changes, runtime behavior changes, publish gate changes, capability governance, and Phase 10 work.
+
+### 2026-05-02 Phase 9 PR3 capability catalog governance candidate
+
+- Added an admin-only, read-only Capability Catalog governance surface for auditing capability IDs, runtime steps, applicable method types, inputs/outputs, evidence behavior, weak-model notes, and catalog validation status.
+- Extended the existing capabilities payload with `validation_status` and `validation_issues` as read-only metadata derived from the backend catalog validator.
+- Linked Type Registry and Capability Catalog governance surfaces together while keeping ordinary NL Authoring author flows unchanged.
+- Scope intentionally excludes capability editing, registry mutation, new domain variant activation, DB schema changes, runtime behavior changes, publish gate changes, and Phase 10 work.

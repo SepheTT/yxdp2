@@ -197,8 +197,12 @@ class TestSkillNormalizerApi(unittest.TestCase):
                 "evidence_behavior",
                 "applicable_method_types",
                 "weak_model_notes",
+                "validation_issues",
+                "validation_status",
             },
         )
+        self.assertEqual(by_id["extract_patient_facts"]["validation_issues"], [])
+        self.assertEqual(by_id["extract_patient_facts"]["validation_status"], "ready")
 
     @patch("app.api.v1.skill_normalizer.publish_draft")
     def test_publish_endpoint_passes_explicit_current_user_and_token(self, mock_publish_draft) -> None:
