@@ -56,6 +56,7 @@ BACKEND_TEST_MODULES=(
   tests.unit.test_skill_normalizer_publish_gate
   tests.unit.test_skill_normalizer_nl_pipeline
   tests.unit.test_skill_normalizer_api
+  tests.unit.test_skill_normalizer_capability_catalog
   tests.unit.test_phase8_stroke_golden_regression
   tests.unit.test_nl_authoring_fixtures_schema
   tests.integration.test_nl_authored_skill_publish

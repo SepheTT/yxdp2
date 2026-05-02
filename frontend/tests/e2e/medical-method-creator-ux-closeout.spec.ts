@@ -120,13 +120,16 @@ async function mockApiCors(page: Page): Promise<void> {
   });
 }
 
-async function mockAuthMe(page: Page): Promise<void> {
+type MockAuthRole = "admin" | "member" | "viewer";
+
+async function mockAuthMe(page: Page, role: MockAuthRole = "admin"): Promise<void> {
+  const username = role === "admin" ? env.adminUsername : `playwright-${role}`;
   await page.route(`${env.apiBaseUrl}/auth/me`, async (route) => {
     await fulfillJson(route, 200, envelope({
-      user_id: env.adminUsername,
-      username: env.adminUsername,
-      display_name: "Playwright Admin",
-      role: "admin",
+      user_id: username,
+      username,
+      display_name: role === "admin" ? "Playwright Admin" : "Playwright Member",
+      role,
     }));
   });
 }
@@ -679,10 +682,10 @@ async function mockReviewDetail(page: Page): Promise<void> {
 
 async function mockCommonApi(
   page: Page,
-  options: { finalAssertion?: SkillNormalizerMethodRunAssertion } = {},
+  options: { finalAssertion?: SkillNormalizerMethodRunAssertion; role?: MockAuthRole } = {},
 ): Promise<void> {
   await mockApiCors(page);
-  await mockAuthMe(page);
+  await mockAuthMe(page, options.role ?? "admin");
   await mockSkills(page);
   await mockKbDocuments(page);
   await mockChartPresets(page);
@@ -755,7 +758,7 @@ test.describe("medical method creator phase 1 UX closeout", () => {
 
     await expect(page.getByText("类型注册表")).toBeVisible();
     await expect(page.getByText("门禁矩阵")).toBeVisible();
-    await expect(page.getByText("脑卒中用药点评")).toBeVisible();
+    await expect(page.getByText("脑卒中用药点评").first()).toBeVisible();
     await expect(page.getByText("stroke_medication_review")).toBeVisible();
     await expect(page.getByText("试跑后发布").first()).toBeVisible();
     await expect(page.getByText("知识证据").first()).toBeVisible();
@@ -770,16 +773,52 @@ test.describe("medical method creator phase 1 UX closeout", () => {
 
     await page.goto("/skills/capability-catalog", { waitUntil: "networkidle" });
 
-    await expect(page.getByText("能力目录治理")).toBeVisible();
+    await expect(page.getByText("能力目录治理").first()).toBeVisible();
     await expect(page.getByText("能力矩阵")).toBeVisible();
     await expect(page.getByText("抽取患者事实")).toBeVisible();
-    await expect(page.getByText("extract_patient_facts")).toBeVisible();
-    await expect(page.getByText("medication_analysis_case_review")).toBeVisible();
+    await expect(page.getByText("extract_patient_facts").first()).toBeVisible();
+    await expect(page.getByText("medication_analysis_case_review").first()).toBeVisible();
     await expect(page.getByText("需要分段输入和结构化 schema。")).toBeVisible();
     await expect(page.getByText("目录校验通过").first()).toBeVisible();
     await expect(page.getByText("可写 capability")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "刷新" })).toBeEnabled();
   });
+
+  test("registry governance routes stay admin-only for direct URL entry", async ({ page }) => {
+    await mockCommonApi(page, { role: "member" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("/skills/type-registry", { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByText("类型注册表")).toHaveCount(0);
+
+    await page.goto("/skills/capability-catalog", { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByText("能力目录治理")).toHaveCount(0);
+  });
+
+  for (const viewport of [
+    { name: "desktop", width: 1440, height: 900 },
+    { name: "tablet", width: 1024, height: 768 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    test(`registry governance surfaces stay readable on ${viewport.name}`, async ({ page }) => {
+      await mockCommonApi(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+      await page.goto("/skills/type-registry", { waitUntil: "networkidle" });
+      await expect(page.getByText("类型注册表").first()).toBeVisible();
+      await expect(page.getByText("门禁矩阵")).toBeVisible();
+      await expect(page.getByText("脑卒中用药点评").first()).toBeVisible();
+      await expect(page.getByText("可写 registry")).toHaveCount(0);
+
+      await page.goto("/skills/capability-catalog", { waitUntil: "networkidle" });
+      await expect(page.getByText("能力目录治理").first()).toBeVisible();
+      await expect(page.getByText("能力矩阵")).toBeVisible();
+      await expect(page.getByText("抽取患者事实")).toBeVisible();
+      await expect(page.getByText("可写 capability")).toHaveCount(0);
+    });
+  }
 
   test("chart workbench presents itself as maintenance, not the default creator", async ({ page }) => {
     await mockCommonApi(page);

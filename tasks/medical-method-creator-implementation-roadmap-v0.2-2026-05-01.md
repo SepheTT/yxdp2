@@ -1130,7 +1130,7 @@ tasks/medical-method-creator-roadmap-ledger.md
 | Phase 6 | complete | two publishable types | hybrid method supported | no blocking review issues | complete |
 | Phase 7 | complete | runtime_bundle stable | package round-trip | no blocking review issues | complete |
 | Phase 8 | complete | multiple types stable | registry-first expansion | no blocking review issues | complete |
-| Phase 9 | active | Phase 8 complete | registry/capability governance UI | Phase 9 planning review pending | Phase 9 PR1 planning |
+| Phase 9 | complete | Phase 8 complete | registry/capability governance UI | no blocking review issues | complete |
 ```
 
 规则：
