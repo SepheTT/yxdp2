@@ -28,6 +28,7 @@ import {
   approveSkillNormalizerDryrun,
   dryrunSkillNormalization,
   getSkillNormalizerDryrunAssertion,
+  listSkillNormalizerCapabilities,
   listSkillNormalizerFixtures,
   listSkillNormalizerMethodTypes,
   previewSkillNormalization,
@@ -38,6 +39,7 @@ import {
   ASSERTION_BLOCK_REASON_COPY,
   RUN_STATUS_COPY,
   type NlAllowedReviewType,
+  type SkillNormalizerCapabilityCatalogEntry,
   type SkillNormalizerDryRunResponse,
   type SkillNormalizerFixtureMeta,
   type SkillNormalizerMethodTypeRegistryEntry,
@@ -187,6 +189,7 @@ export default function NLAuthoringPage() {
   const [fixturesLoading, setFixturesLoading] = useState(false);
   const [methodTypes, setMethodTypes] = useState<SkillNormalizerMethodTypeRegistryEntry[]>([]);
   const [methodTypesLoading, setMethodTypesLoading] = useState(false);
+  const [capabilities, setCapabilities] = useState<SkillNormalizerCapabilityCatalogEntry[]>([]);
   const [selectedFixtureId, setSelectedFixtureId] = useState("");
 
   const [dryrunLoading, setDryrunLoading] = useState(false);
@@ -220,13 +223,15 @@ export default function NLAuthoringPage() {
       setFixturesLoading(true);
       setMethodTypesLoading(true);
       try {
-        const [fixtureResult, methodTypeResult] = await Promise.all([
+        const [fixtureResult, methodTypeResult, capabilityResult] = await Promise.all([
           listSkillNormalizerFixtures(),
           listSkillNormalizerMethodTypes(),
+          listSkillNormalizerCapabilities(),
         ]);
         if (!cancelled) {
           setFixtures(fixtureResult);
           setMethodTypes(methodTypeResult);
+          setCapabilities(capabilityResult);
           const firstReady = fixtureResult.find((item) => item.status === "ready");
           if (firstReady) {
             setSelectedFixtureId(firstReady.fixture_id);
@@ -695,6 +700,7 @@ export default function NLAuthoringPage() {
                   <MethodReadinessPanel
                     readiness={previewResponse.method_readiness}
                     draftId={previewResponse.draft_id}
+                    capabilities={capabilities}
                   />
                 </PageSectionCard>
 

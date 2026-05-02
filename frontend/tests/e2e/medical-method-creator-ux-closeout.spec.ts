@@ -192,6 +192,35 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
   });
 }
 
+async function mockNormalizerCapabilities(page: Page): Promise<void> {
+  await page.route(`${env.apiBaseUrl}/skill-normalize/capabilities`, async (route) => {
+    await fulfillJson(route, 200, envelope([
+      {
+        capability_id: "extract_patient_facts",
+        display_name: "抽取患者事实",
+        runtime_step: "extract_patient_facts",
+        inputs: ["parsed_text", "chunks"],
+        outputs: ["patient_facts"],
+        uses_llm: true,
+        evidence_behavior: "produces_patient_source_refs",
+        applicable_method_types: ["medication_analysis_case_review"],
+        weak_model_notes: "需要分段输入和结构化 schema。",
+      },
+      {
+        capability_id: "extract_clinical_facts_v1",
+        display_name: "整理临床事实",
+        runtime_step: "extract_clinical_facts_v1",
+        inputs: ["patient_facts"],
+        outputs: ["clinical_decision_facts"],
+        uses_llm: false,
+        evidence_behavior: "normalizes_patient_facts",
+        applicable_method_types: ["medication_analysis_case_review"],
+        weak_model_notes: "依赖患者事实抽取质量。",
+      },
+    ]));
+  });
+}
+
 async function mockNormalizerPreview(page: Page): Promise<void> {
   await page.route(`${env.apiBaseUrl}/skill-normalize/preview`, async (route) => {
     const requestBody = route.request().postDataJSON() as { nl_description?: string } | null;
@@ -224,8 +253,11 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
           {
             group_id: draftOnly ? "authoring_runtime" : "facts",
             group_label: draftOnly ? "创作运行路径" : "病例事实抽取",
-            capability_ids: [draftOnly ? "preview_draft" : "病例事实"],
+            capability_ids: draftOnly ? [] : ["extract_patient_facts", "extract_clinical_facts_v1"],
             status: draftOnly ? "planned" : "ready",
+            reason: draftOnly
+              ? "当前只开放预览层，试跑前还需要对应运行能力包。"
+              : "用药点评依赖患者事实和临床事实，避免直接从自由文本下结论。",
           },
         ],
         evidence_policy_summary: "用药点评结论需要同时覆盖病例证据和知识证据。",
@@ -375,6 +407,7 @@ async function mockCommonApi(page: Page): Promise<void> {
   await mockChartPresets(page);
   await mockNormalizerFixtures(page);
   await mockNormalizerMethodTypes(page);
+  await mockNormalizerCapabilities(page);
   await mockNormalizerPreview(page);
   await mockNormalizerDryrun(page);
   await mockReviewDetail(page);
@@ -399,6 +432,10 @@ async function expectNoDeveloperTerminology(page: Page): Promise<void> {
     "run_id",
     "authoring_dryrun",
     "queued",
+    "capability_ids",
+    "runtime_step",
+    "extract_patient_facts",
+    "extract_clinical_facts_v1",
   ]) {
     await expect(page.getByText(term)).toHaveCount(0);
   }
@@ -455,6 +492,8 @@ test.describe("medical method creator phase 1 UX closeout", () => {
 
       await expect(page.getByText("方法就绪度").first()).toBeVisible();
       await expect(page.getByText("展示当前方法的支持等级、发布门禁与下一步建议。")).toBeVisible();
+      await expect(page.getByText("用药点评依赖患者事实和临床事实")).toBeVisible();
+      await expect(page.getByText("抽取患者事实")).toBeVisible();
       await expectNoDeveloperTerminology(page);
 
       await page.getByRole("button", { name: "开始试跑" }).click();

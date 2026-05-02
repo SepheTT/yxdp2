@@ -35,6 +35,10 @@ from .registry import (
     nl_authoring_supported_review_types,
     readiness_base_for_method_type,
 )
+from .capability_catalog import (
+    recommended_capability_chain_for_method,
+    validate_capability_chain_for_method,
+)
 from .source_binder import bind as bind_source
 from .validator import validate as validate_blueprint_draft
 
@@ -356,113 +360,12 @@ def _is_publishable(draft, warnings: List[dict[str, Any]]) -> bool:
 
 
 def _capability_chain_for_method(method_type: Optional[str]) -> list[dict[str, Any]]:
-    if method_type == "chart_qc_case_review":
-        return [
-            {
-                "group_id": "case_preprocessing",
-                "group_label": "病例预处理",
-                "capability_ids": ["parse_pdf", "chunk_documents", "build_document_sections"],
-                "status": "ready",
-            },
-            {
-                "group_id": "chart_qc_assets",
-                "group_label": "质控资产构建",
-                "capability_ids": ["extract_chart_sections", "populate_chart_assets"],
-                "status": "ready",
-            },
-            {
-                "group_id": "clinical_reasoning",
-                "group_label": "质控推理",
-                "capability_ids": ["run_reasoning_units"],
-                "status": "ready",
-            },
-            {
-                "group_id": "evidence_binding",
-                "group_label": "证据绑定",
-                "capability_ids": ["retrieve_evidence", "bind_evidence"],
-                "status": "ready",
-            },
-            {
-                "group_id": "report_generation",
-                "group_label": "报告生成",
-                "capability_ids": ["generate_report"],
-                "status": "ready",
-            },
-        ]
-    if method_type == "medication_analysis_case_review":
-        # Phase 1 contract caps the user-facing capability chain at 6 groups.
-        # If future work adds a step, merge groups instead of growing this list.
-        return [
-            {
-                "group_id": "case_preprocessing",
-                "group_label": "病例预处理",
-                "capability_ids": ["parse_pdf", "chunk_documents"],
-                "status": "ready",
-            },
-            {
-                "group_id": "facts_extraction",
-                "group_label": "病例事实抽取",
-                "capability_ids": ["extract_patient_facts", "extract_clinical_facts_v1"],
-                "status": "ready",
-            },
-            {
-                "group_id": "evidence_retrieval",
-                "group_label": "知识检索",
-                "capability_ids": ["pre_retrieve_kb", "retrieve_evidence"],
-                "status": "ready",
-            },
-            {
-                "group_id": "clinical_reasoning",
-                "group_label": "临床推理",
-                "capability_ids": ["run_reasoning_units"],
-                "status": "ready",
-            },
-            {
-                "group_id": "evidence_binding",
-                "group_label": "证据绑定",
-                "capability_ids": ["bind_evidence"],
-                "status": "ready",
-            },
-            {
-                "group_id": "report_generation",
-                "group_label": "报告生成",
-                "capability_ids": ["generate_report"],
-                "status": "ready",
-            },
-        ]
-
     entry = get_method_type_entry(method_type)
-    if entry:
-        status = "missing" if entry.support_status == "candidate" else "planned"
-        return [
-            {
-                "group_id": "type_registry",
-                "group_label": "类型登记",
-                "capability_ids": [entry.capability_type],
-                "status": "ready",
-            },
-            {
-                "group_id": "authoring_runtime",
-                "group_label": "创作运行路径",
-                "capability_ids": ["preview_draft"],
-                "status": status,
-            },
-            {
-                "group_id": "publish_runtime",
-                "group_label": "试跑与发布路径",
-                "capability_ids": ["dryrun", "publish"],
-                "status": status,
-            },
-        ]
-
-    return [
-        {
-            "group_id": "type_confirmation",
-            "group_label": "方法类型确认",
-            "capability_ids": ["confirm_type"],
-            "status": "missing",
-        },
-    ]
+    return recommended_capability_chain_for_method(
+        method_type,
+        capability_type=entry.capability_type if entry else None,
+        support_status=entry.support_status if entry else None,
+    )
 
 
 def _build_method_readiness(
@@ -516,6 +419,17 @@ def _build_method_readiness(
                 "message": "当前领域变体先按通用用药点评路径运行，尚未接入专病优化包；请重点查看证据覆盖和缺信息提示。",
             }
         )
+    capability_chain = _capability_chain_for_method(method_type)
+    capability_issues = validate_capability_chain_for_method(method_type, capability_chain)
+    if capability_issues:
+        readiness_warnings.append(
+            {
+                "code": "capability_catalog_mismatch",
+                "severity": "blocking",
+                "message": "当前能力链引用了未登记或不适用于该方法类型的能力，请先补齐能力目录。",
+                "issues": capability_issues,
+            }
+        )
     if any(item.get("code") == "iterate_required" for item in warnings):
         readiness_warnings.append(
             {
@@ -540,7 +454,7 @@ def _build_method_readiness(
         "publish_blocked_reason": publish_blocked_reason,
         "facts_contract_id": facts_contract_id,
         "facts_contract_label": facts_contract_label,
-        "capability_chain": _capability_chain_for_method(method_type),
+        "capability_chain": capability_chain,
         "evidence_policy_summary": "非缺信息结论必须有病例证据",
         "weak_model": {
             "status": "warning" if any(item.get("code") == "weak_model_risk" for item in readiness_warnings) else "pass",
