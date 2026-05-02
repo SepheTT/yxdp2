@@ -12,6 +12,7 @@ from app.schemas.common import ok
 from app.services.skill_normalizer.dryrun_service import approve_dryrun, get_dryrun_assertion, run_dryrun
 from app.services.skill_normalizer.capability_catalog import list_capability_catalog_entries
 from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
+from app.services.skill_normalizer.hybrid_contract import hybrid_contract_payload_for_method
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
 from app.services.skill_normalizer.registry import list_method_type_registry_entries
@@ -175,6 +176,7 @@ def list_skill_normalizer_method_types(
             "capability_type": entry.capability_type,
             "facts_contract_id": entry.facts_contract_id,
             "facts_contract_label": entry.facts_contract_label,
+            "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
             "authoring_hint_allowed": entry.authoring_hint_allowed,
             "nl_authoring_persist_supported": entry.nl_authoring_persist_supported,
             "phase": entry.phase,

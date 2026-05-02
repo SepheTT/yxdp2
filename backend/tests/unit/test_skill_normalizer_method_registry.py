@@ -32,7 +32,6 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
         preview_only_types = {
             "personalized_medication_plan",
             "insurance_audit",
-            "insurance_appeal",
             "clinical_pathway_review",
             "custom_clinical_method",
         }
@@ -44,6 +43,19 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
                 self.assertEqual(entry.phase, "Phase 2")
                 self.assertTrue(entry.authoring_hint_allowed)
                 self.assertFalse(entry.nl_authoring_persist_supported)
+
+    def test_insurance_appeal_has_phase6_hybrid_contract_but_stays_preview_only(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["insurance_appeal"]
+
+        self.assertEqual(entry.phase, "Phase 6")
+        self.assertEqual(entry.support_status, "planned_hybrid")
+        self.assertEqual(entry.publish_gate, "never")
+        self.assertEqual(entry.publish_blocked_reason, "type_not_publishable")
+        self.assertEqual(entry.capability_type, "hybrid_method")
+        self.assertEqual(entry.hybrid_contract_id, "insurance_appeal_hybrid_v1")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertFalse(entry.nl_authoring_persist_supported)
 
     def test_followup_plan_is_phase5_publishable(self) -> None:
         entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}

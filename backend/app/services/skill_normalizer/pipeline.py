@@ -40,6 +40,10 @@ from .capability_catalog import (
     recommended_capability_chain_for_method,
     validate_capability_chain_for_method,
 )
+from .hybrid_contract import (
+    hybrid_contract_payload_for_method,
+    validate_hybrid_method_contract_for_method,
+)
 from .source_binder import bind as bind_source
 from .validator import validate as validate_blueprint_draft
 
@@ -430,6 +434,17 @@ def _build_method_readiness(
                 "issues": capability_issues,
             }
         )
+    hybrid_contract = hybrid_contract_payload_for_method(method_type)
+    hybrid_contract_issues = validate_hybrid_method_contract_for_method(method_type)
+    if hybrid_contract_issues:
+        readiness_warnings.append(
+            {
+                "code": "hybrid_contract_mismatch",
+                "severity": "blocking",
+                "message": "当前复合运行包契约缺少脚本扫描、政策依据或输出物约束，请先补齐后再进入试跑。",
+                "issues": hybrid_contract_issues,
+            }
+        )
     if any(item.get("code") == "iterate_required" for item in warnings):
         readiness_warnings.append(
             {
@@ -454,6 +469,7 @@ def _build_method_readiness(
         "publish_blocked_reason": publish_blocked_reason,
         "facts_contract_id": facts_contract_id,
         "facts_contract_label": facts_contract_label,
+        "hybrid_contract": hybrid_contract,
         "capability_chain": capability_chain,
         "evidence_policy_summary": "非缺信息结论必须有病例证据",
         "weak_model": {

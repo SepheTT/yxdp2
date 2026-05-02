@@ -29,7 +29,7 @@ Historical discussion draft:
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
-| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | task breakdown |
+| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | PR1 review pending for hybrid contract visibility | PR1 review |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
@@ -180,3 +180,10 @@ Historical discussion draft:
 - Moved the active phase to Phase 6: hybrid method support.
 - Phase 6 should start by deciding the hybrid runtime contract for `insurance_appeal` and should not begin with DB schema, runtime_bundle persistence, Portable Package, or hard runtime kill-switch work.
 - Phase 6 kickoff should also track the Phase 5 follow-ups: document `V2_RUNNER_CAPABILITY_ALLOWLIST` deployment expectations for `clinical_method`; derive frontend method-run-assertion metadata from backend registry payloads; move knowledge-evidence requirements into registry metadata; clarify legacy direct `review_types` API support for `followup_plan`; and add user-facing labels for `followup_plan` in legacy review displays.
+
+### 2026-05-02 Phase 6 PR1 hybrid contract candidate
+
+- Started Phase 6 with a contract-only `insurance_appeal` hybrid method slice rather than opening dry-run, approve, publish, DB schema, runtime_bundle persistence, or Portable Package paths.
+- Defined the first `hybrid_method_bundle` contract shape around script compatibility scanning, policy/reference dependencies, and artifact outputs for appeal letter, evidence appendix, and structured findings.
+- Kept `insurance_appeal` at `planned_hybrid` with `publish_gate=never`; the UI may explain the contract, but authors still cannot trial-run or publish it in PR1.
+- Kept Phase 6 follow-up work for later PRs: actual script sandbox execution, policy KB dependency gate, artifact persistence schema, method-run assertion for hybrid outputs, and publish gate activation.

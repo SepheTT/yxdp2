@@ -8,6 +8,7 @@ from app.skills_runtime.pipeline_contracts import get_pipeline_block_contract
 _CHART_QC = "chart_qc_case_review"
 _MEDICATION = "medication_analysis_case_review"
 _FOLLOWUP_PLAN = "followup_plan"
+_INSURANCE_APPEAL = "insurance_appeal"
 _CASE_REVIEW_METHOD_TYPES = (_CHART_QC, _MEDICATION, _FOLLOWUP_PLAN)
 
 
@@ -461,6 +462,52 @@ def recommended_capability_chain_for_method(
                 capability_ids=["generate_report"],
                 status="ready",
                 reason="把已绑定证据的随访事项生成可审计报告。",
+            ),
+        ]
+
+    if method_type == _INSURANCE_APPEAL or capability_type == "hybrid_method":
+        return [
+            _group(
+                group_id="type_registry",
+                group_label="类型登记",
+                capability_ids=[],
+                status="ready",
+                reason="医保申诉已经进入复合方法目录，可用于预览和方法选择。",
+            ),
+            _group(
+                group_id="hybrid_bundle_contract",
+                group_label="复合运行包契约",
+                capability_ids=[],
+                status="ready",
+                reason="运行包需要同时约束脚本扫描、政策依据、证据附录和申诉正文输出。",
+            ),
+            _group(
+                group_id="script_compatibility",
+                group_label="脚本兼容扫描",
+                capability_ids=[],
+                status="planned",
+                reason="脚本必须先通过兼容性扫描，避免一次性脚本旁路证据和审计门禁。",
+            ),
+            _group(
+                group_id="policy_dependency",
+                group_label="政策依据依赖",
+                capability_ids=[],
+                status="planned",
+                reason="医保申诉发布前必须绑定可审计的医保政策依据。",
+            ),
+            _group(
+                group_id="artifact_outputs",
+                group_label="申诉材料输出",
+                capability_ids=[],
+                status="planned",
+                reason="输出需要覆盖申诉正文、证据附录和结构化问题点，当前只定义契约。",
+            ),
+            _group(
+                group_id="publish_runtime",
+                group_label="试跑与发布路径",
+                capability_ids=[],
+                status="planned",
+                reason="试跑和发布尚未开放，等待复合运行包执行与门禁接入。",
             ),
         ]
 

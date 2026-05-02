@@ -404,7 +404,8 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 "publish_blocked_reason": "type_not_publishable",
                 "next_action_code": "planned_hybrid_type",
                 "message": "复合方法类型",
-                "capability_status": "planned",
+                "capability_status": "ready",
+                "hybrid_contract_id": "insurance_appeal_hybrid_v1",
             },
             {
                 "review_type": "custom_clinical_method",
@@ -446,6 +447,8 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                     self.assertEqual(readiness["publish_blocked_reason"], case["publish_blocked_reason"])
                     self.assertEqual(readiness["next_action"]["code"], case["next_action_code"])
                     self.assertEqual(readiness["capability_chain"][1]["status"], case["capability_status"])
+                    if case.get("hybrid_contract_id"):
+                        self.assertEqual(readiness["hybrid_contract"]["contract_id"], case["hybrid_contract_id"])
                     readiness_warning_codes = {item.get("code") for item in readiness["warnings"]}
                     self.assertIn("method_type_not_publishable", readiness_warning_codes)
                     self.assertIn("facts_contract_missing", readiness_warning_codes)

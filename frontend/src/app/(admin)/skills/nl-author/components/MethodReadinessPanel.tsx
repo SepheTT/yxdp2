@@ -69,6 +69,11 @@ const WARNING_COPY: Record<string, { title: string; fallback: string; variant: "
     fallback: "当前能力链引用了未登记或不适用于该方法类型的能力，请先补齐能力目录。",
     variant: "danger",
   },
+  hybrid_contract_mismatch: {
+    title: "复合运行包契约需要补齐",
+    fallback: "当前复合运行包缺少脚本扫描、政策依据或输出物约束，请先补齐后再进入试跑。",
+    variant: "danger",
+  },
 };
 
 function formatMaybeNumber(value: number | null): string {
@@ -117,6 +122,16 @@ function nextActionLabel(readiness: SkillNormalizerMethodReadiness, draftId: str
     return "等待试跑判定接入；当前先核对预览结果与就绪度";
   }
   return readiness.next_action?.label ?? "—";
+}
+
+function dependencyLabel(value: string): string {
+  if (value === "policy_kb") {
+    return "政策依据";
+  }
+  if (value === "case_evidence") {
+    return "病例证据";
+  }
+  return "参考资料";
 }
 
 function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWarning }) {
@@ -240,6 +255,57 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
           </div>
         </div>
       </div>
+
+      {readiness.hybrid_contract ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="text-sm font-medium text-foreground">复合运行包</div>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                {readiness.hybrid_contract.label} 已定义契约；脚本扫描、政策依据与输出物门禁接入后才能试跑。
+              </p>
+            </div>
+            <Badge variant="warning">契约已定义</Badge>
+          </div>
+          <div className="grid gap-3 lg:grid-cols-3">
+            <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
+              <div className="text-xs font-medium text-muted-foreground">脚本扫描</div>
+              <div className="mt-2 space-y-2">
+                {readiness.hybrid_contract.scripts.map((script) => (
+                  <div key={script.label}>
+                    <div className="text-sm font-medium text-foreground">{script.label}</div>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{script.purpose}</p>
+                    {script.compatibility_scan_required ? (
+                      <Badge className="mt-2" variant="outline">需兼容扫描</Badge>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
+              <div className="text-xs font-medium text-muted-foreground">依据依赖</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {readiness.hybrid_contract.references.map((reference) => (
+                  <Badge key={reference.label} variant={reference.required ? "warning" : "outline"}>
+                    {reference.label} · {dependencyLabel(reference.dependency_type)}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
+              <div className="text-xs font-medium text-muted-foreground">输出物</div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {readiness.hybrid_contract.artifact_schema.outputs.map((output) => (
+                  <Badge key={output.label} variant="outline">{output.label}</Badge>
+                ))}
+              </div>
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                必含：{readiness.hybrid_contract.artifact_schema.required_sections.join("、")}
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <div className="rounded-2xl border border-border bg-white p-4">

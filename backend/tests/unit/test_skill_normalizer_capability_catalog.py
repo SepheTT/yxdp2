@@ -81,6 +81,20 @@ class TestSkillNormalizerCapabilityCatalog(unittest.TestCase):
         self.assertNotIn("populate_chart_assets", ids)
         self.assertFalse(validate_capability_chain_for_method("followup_plan", chain))
 
+    def test_insurance_appeal_recommendation_exposes_hybrid_contract_groups_without_fake_capabilities(self) -> None:
+        chain = recommended_capability_chain_for_method(
+            "insurance_appeal",
+            capability_type="hybrid_method",
+            support_status="planned_hybrid",
+        )
+
+        self.assertLessEqual(len(chain), 6)
+        self.assertIn("hybrid_bundle_contract", {group["group_id"] for group in chain})
+        self.assertIn("policy_dependency", {group["group_id"] for group in chain})
+        self.assertTrue(all(group.get("reason") for group in chain))
+        self.assertTrue(all(not group.get("capability_ids") for group in chain))
+        self.assertFalse(validate_capability_chain_for_method("insurance_appeal", chain))
+
     def test_validator_rejects_unknown_and_unsuitable_capabilities(self) -> None:
         chain = [
             {

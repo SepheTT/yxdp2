@@ -20,6 +20,7 @@ class MethodTypeRegistryEntry:
     domain_variant_label: Optional[str] = None
     facts_contract_id: Optional[str] = None
     facts_contract_label: Optional[str] = None
+    hybrid_contract_id: Optional[str] = None
     authoring_hint_allowed: bool = False
     nl_authoring_persist_supported: bool = False
     phase: str = "Phase 2"
@@ -188,9 +189,11 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         publish_gate="never",
         publish_blocked_reason="type_not_publishable",
         next_action_code="planned_hybrid_type",
-        next_action_label="等待复合方法支持",
+        next_action_label="复合运行包契约已定义，等待脚本扫描和政策依据门禁接入",
         capability_type="hybrid_method",
+        hybrid_contract_id="insurance_appeal_hybrid_v1",
         authoring_hint_allowed=True,
+        phase="Phase 6",
     ),
     MethodTypeRegistryEntry(
         review_type="clinical_pathway_review",
