@@ -322,6 +322,66 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
     llm_call_count_estimated: null,
     llm_call_count_actual: 1,
     llm_attempt_count_actual: 1,
+    llm_budget_actual: {
+      budget_version: 1,
+      source: "llm_call_audit",
+      budget_exceeded: false,
+      logical_call_count: 1,
+      attempt_count: 1,
+      retry_inflation: 0,
+      prompt_tokens: 120,
+      completion_tokens: 40,
+      total_tokens: 160,
+      error_attempt_count: 0,
+      categories: [
+        {
+          category: "preprocessing",
+          label: "预处理",
+          counted_tasks: ["extract_patient_facts", "extract_segment_facts"],
+          max_logical_calls: null,
+          max_attempts: null,
+          logical_call_count: 0,
+          attempt_count: 0,
+          retry_inflation: 0,
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          total_tokens: 0,
+          error_attempt_count: 0,
+          task_names: [],
+        },
+        {
+          category: "reasoning",
+          label: "推理",
+          counted_tasks: ["run_reasoning_units"],
+          max_logical_calls: 20,
+          max_attempts: 30,
+          logical_call_count: 1,
+          attempt_count: 1,
+          retry_inflation: 0,
+          prompt_tokens: 120,
+          completion_tokens: 40,
+          total_tokens: 160,
+          error_attempt_count: 0,
+          task_names: ["run_reasoning_units"],
+        },
+        {
+          category: "reporting",
+          label: "报告",
+          counted_tasks: ["generate_report"],
+          max_logical_calls: 3,
+          max_attempts: 5,
+          logical_call_count: 0,
+          attempt_count: 0,
+          retry_inflation: 0,
+          prompt_tokens: 0,
+          completion_tokens: 0,
+          total_tokens: 0,
+          error_attempt_count: 0,
+          task_names: [],
+        },
+      ],
+      task_breakdown: [],
+    },
     budget_exceeded: false,
     derived_status_breakdown: {
       pass: status === "succeeded" ? 1 : 0,
@@ -436,6 +496,7 @@ async function expectNoDeveloperTerminology(page: Page): Promise<void> {
     "runtime_step",
     "extract_patient_facts",
     "extract_clinical_facts_v1",
+    "run_reasoning_units",
   ]) {
     await expect(page.getByText(term)).toHaveCount(0);
   }
@@ -500,6 +561,8 @@ test.describe("medical method creator phase 1 UX closeout", () => {
       await expect(page.getByText("状态：已完成")).toBeVisible();
       await expect(page.getByText("创作试跑")).toBeVisible();
       await expect(page.getByText("判定通过", { exact: true })).toBeVisible();
+      await expect(page.getByText("模型调用预算观察")).toBeVisible();
+      await expect(page.getByText("推理", { exact: true })).toBeVisible();
       await expectNoDeveloperTerminology(page);
     });
   }

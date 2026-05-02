@@ -293,6 +293,7 @@ export type SkillNormalizerMethodRunAssertion = {
   llm_call_count_estimated: number | null;
   llm_call_count_actual: number | null;
   llm_attempt_count_actual: number | null;
+  llm_budget_actual: SkillNormalizerLlmBudgetActual;
   budget_exceeded: boolean;
   derived_status_breakdown: {
     pass: number;
@@ -306,6 +307,50 @@ export type SkillNormalizerMethodRunAssertion = {
     code: "approve" | "revise" | "bind_evidence" | "reduce_complexity" | "rerun" | string;
     label: string;
   };
+};
+
+export type SkillNormalizerLlmBudgetCategory = {
+  category: string;
+  label: string;
+  counted_tasks: string[];
+  max_logical_calls: number | null;
+  max_attempts: number | null;
+  logical_call_count: number;
+  attempt_count: number;
+  retry_inflation: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  error_attempt_count: number;
+  task_names: string[];
+};
+
+export type SkillNormalizerLlmBudgetTaskBreakdown = {
+  task_name: string;
+  category: string;
+  category_label: string;
+  logical_call_count: number;
+  attempt_count: number;
+  retry_inflation: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  error_attempt_count: number;
+};
+
+export type SkillNormalizerLlmBudgetActual = {
+  budget_version: number;
+  source: "llm_call_audit" | string;
+  budget_exceeded: boolean;
+  logical_call_count: number;
+  attempt_count: number;
+  retry_inflation: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  error_attempt_count: number;
+  categories: SkillNormalizerLlmBudgetCategory[];
+  task_breakdown: SkillNormalizerLlmBudgetTaskBreakdown[];
 };
 
 export type SkillNormalizerDryRunResponse = {

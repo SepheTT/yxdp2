@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 5
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase5_task_breakdown
-- status: phase4_ready_for_task_breakdown
+- status: phase4_budget_audit_aggregation_review
 
 ## Phase Status
 
@@ -27,7 +27,7 @@ Historical discussion draft:
 | Phase 1: medication analysis MVP | complete | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | no blocking review issues | complete |
 | Phase 2: type openness view | complete | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues | complete |
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
-| Phase 4: LLM budget enforcement v1 | active | stable audit task names | budget and audit numbers reconcile | enforcement policy | task breakdown |
+| Phase 4: LLM budget enforcement v1 | active | stable audit task names | budget and audit numbers reconcile | publish soft gate pending | PR1 review |
 | Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
 | Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
@@ -145,3 +145,9 @@ Historical discussion draft:
 - Confirmed the Phase 3 capability catalog PR merged to `main` with MVP runtime capabilities cataloged, rule-based recommendations in preview readiness, and validator invariants in place.
 - Marked Phase 3 complete and moved the active phase to Phase 4: LLM budget enforcement v1.
 - Kept Phase 4 first implementation scope limited to `llm_call_audit` aggregation and observability; no hard runtime kill switch, DB schema migration, or Phase 5 second publishable type is authorized by this ledger update.
+
+### 2026-05-02 Phase 4 PR1 budget audit aggregation
+
+- Added per-run LLM budget aggregation from `llm_call_audit` using the roadmap task-name categories and the shared logical-call / attempt / retry-inflation counting rules.
+- Exposed dry-run actual budget summaries through `method_run_assertion` and kept preview estimates advisory only.
+- Kept Phase 4 open after PR1; publish gate soft blocking and any runtime enforcement remain pending, with no hard kill switch or schema migration in this PR.
