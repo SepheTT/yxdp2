@@ -1041,8 +1041,8 @@ tasks/medical-method-creator-roadmap-ledger.md
 | Phase 4 | complete | stable audit task names | budget/audit consistent | no blocking review issues | complete |
 | Phase 5 | complete | Phase 2/3 stable | second type publishable | no blocking review issues | complete |
 | Phase 6 | complete | two publishable types | hybrid method supported | no blocking review issues | complete |
-| Phase 7 | active | runtime_bundle stable | package round-trip | package schema | Phase 7 PR1 planning |
-| Phase 8 | queued | multiple types stable | registry-first expansion | domain packages | after Phase 6 |
+| Phase 7 | complete | runtime_bundle stable | package round-trip | no blocking review issues | complete |
+| Phase 8 | active | multiple types stable | registry-first expansion | domain packages | Phase 8 PR1 planning |
 ```
 
 规则：
