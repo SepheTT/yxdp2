@@ -1,6 +1,6 @@
 # Medical Method Creator Roadmap Ledger
 
-Last updated: 2026-05-01
+Last updated: 2026-05-02
 
 Authoritative roadmap:
 
@@ -13,19 +13,19 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 1
-- next_phase: Phase 2
-- last_review_date: 2026-05-01
-- owner: project_owner_to_assign_before_phase1_closeout
-- status: phase1_closing_ui_gate_review
+- active_phase: Phase 2
+- next_phase: Phase 3
+- last_review_date: 2026-05-02
+- owner: project_owner_to_assign_before_phase2_task_breakdown
+- status: phase2_ready_for_task_breakdown
 
 ## Phase Status
 
 | Phase | Status | Entry Gate | Exit Gate | Blockers | Next Review |
 |---|---|---|---|---|---|
 | Phase 0: plan convergence | complete | - | v0.2.6 publish gate and field-key mapping accepted | no blocking review issues | complete |
-| Phase 1: medication analysis MVP | closing | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | UI closeout review and merge | after closeout PR |
-| Phase 2: type openness view | pending_phase1_close | Phase 1 stable | draft-only/planned/candidate types visible | registry/readiness UI | after Phase 1 closeout |
+| Phase 1: medication analysis MVP | complete | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | no blocking review issues | complete |
+| Phase 2: type openness view | active | Phase 1 complete | draft-only/planned/candidate types visible | registry/readiness UI | task breakdown |
 | Phase 3: minimal capability catalog | queued | Phase 1 stable | MVP capabilities visible and validated | minimal manifest schema | after Phase 1 |
 | Phase 4: LLM budget enforcement v1 | queued | stable audit task names | budget and audit numbers reconcile | enforcement policy | after Phase 3 |
 | Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
@@ -112,3 +112,9 @@ Historical discussion draft:
 - Kept `chart_qc_case_review` on the legacy-compatible path, including its existing approve/publish behavior.
 - Prepared UI-1 through UI-6 closeout with Skill Studio entry clarity, NL Authoring terminology cleanup, readiness summary, dry-run assertion view, chart workbench maintenance positioning, and responsive visual checks.
 - Kept Phase 1 in closing state until the closeout PR is reviewed and merged; Phase 2 remains pending and no Phase 2 implementation starts in the closeout PR.
+
+### 2026-05-02 Phase 1 complete / Phase 2 activated
+
+- Confirmed the Phase 1 closeout PR merged to `main` with the medication analysis create→dry-run→publish vertical and UI-1 through UI-6 gates satisfied.
+- Marked Phase 1 complete and moved the active phase to Phase 2: type openness view.
+- Kept Phase 2 scope limited to task breakdown for registry/readiness-driven type openness; no Phase 3+ implementation is authorized by this ledger update.
