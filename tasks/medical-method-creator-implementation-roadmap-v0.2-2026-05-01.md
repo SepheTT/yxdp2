@@ -1066,7 +1066,7 @@ tasks/medical-method-creator-roadmap-ledger.md
 | Phase 5 | complete | Phase 2/3 stable | second type publishable | no blocking review issues | complete |
 | Phase 6 | complete | two publishable types | hybrid method supported | no blocking review issues | complete |
 | Phase 7 | complete | runtime_bundle stable | package round-trip | no blocking review issues | complete |
-| Phase 8 | active | multiple types stable | registry-first expansion | domain packages | Phase 8 PR1 planning |
+| Phase 8 | complete | multiple types stable | registry-first expansion | no blocking review issues | complete |
 ```
 
 规则：
