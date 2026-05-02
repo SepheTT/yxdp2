@@ -307,6 +307,10 @@ class BlueprintDraft(BaseModel):
             self.applicable_review_type = "chart_qc_case_review"
             self.domain_variant = None
             self.legacy_review_type = self.legacy_review_type or "chart_qc_case_review"
+        elif self.method_type in ALLOWED_METHOD_TYPES:
+            self.applicable_review_type = self.method_type
+            self.domain_variant = None
+            self.legacy_review_type = self.legacy_review_type or self.method_type
         if self.review_type_source == "candidate_pending_confirmation":
             self.needs_review_type_confirmation = True
         elif self.review_type_source in ("auto_inferred", "author_hint"):

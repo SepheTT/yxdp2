@@ -18,7 +18,7 @@ const SUPPORT_STATUS_COPY: Record<string, { label: string; variant: "success" | 
   v2_mvp_supported: { label: "当前类型已支持", variant: "info" },
   draft_only: { label: "仅草稿", variant: "secondary" },
   planned: { label: "已规划，暂未开放", variant: "warning" },
-  planned_hybrid: { label: "Hybrid 已规划", variant: "warning" },
+  planned_hybrid: { label: "复合方法已规划", variant: "warning" },
   candidate: { label: "候选类型，需确认", variant: "warning" },
 };
 
@@ -235,7 +235,9 @@ export default function MethodReadinessPanel({ readiness, draftId }: MethodReadi
               <div key={group.group_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[rgba(248,250,252,0.88)] px-3 py-2">
                 <div>
                   <div className="text-sm font-medium text-foreground">{group.group_label}</div>
-                  <div className="text-xs text-muted-foreground">{group.capability_ids.join(", ")}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {group.capability_ids.length ? `${group.capability_ids.length} 项能力` : "待配置能力"}
+                  </div>
                 </div>
                 <Badge variant={group.status === "ready" ? "success" : "warning"}>{statusLabel(group.status)}</Badge>
               </div>

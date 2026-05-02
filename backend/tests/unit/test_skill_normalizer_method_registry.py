@@ -27,7 +27,7 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             information_sources=["医嘱单", "病程记录"],
         )
 
-    def test_phase2_method_types_are_registered_but_not_opened(self) -> None:
+    def test_phase2_method_types_are_registered_for_preview_but_not_persisted(self) -> None:
         entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
         phase2_types = {
             "followup_plan",
@@ -43,10 +43,10 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             with self.subTest(review_type=review_type):
                 entry = entries[review_type]
                 self.assertEqual(entry.phase, "Phase 2")
-                self.assertFalse(entry.authoring_hint_allowed)
+                self.assertTrue(entry.authoring_hint_allowed)
                 self.assertFalse(entry.nl_authoring_persist_supported)
 
-    def test_authoring_and_persist_whitelists_remain_phase1_only(self) -> None:
+    def test_authoring_whitelist_includes_phase2_while_persist_whitelist_remains_phase1(self) -> None:
         self.assertEqual(
             authoring_hint_review_types(),
             (
@@ -56,6 +56,12 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
                 "pneumonia_medication_review",
                 "ppi_medication_review",
                 "antibiotic_medication_review",
+                "followup_plan",
+                "personalized_medication_plan",
+                "insurance_audit",
+                "insurance_appeal",
+                "clinical_pathway_review",
+                "custom_clinical_method",
             ),
         )
         self.assertEqual(
@@ -63,6 +69,12 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             (
                 "chart_qc_case_review",
                 "medication_analysis_case_review",
+                "followup_plan",
+                "personalized_medication_plan",
+                "insurance_audit",
+                "insurance_appeal",
+                "clinical_pathway_review",
+                "custom_clinical_method",
             ),
         )
         self.assertEqual(
@@ -73,12 +85,32 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             ),
         )
 
-    def test_phase2_hint_is_not_accepted_yet(self) -> None:
-        with self.assertRaisesRegex(ValueError, "applicable_review_type_not_allowed"):
-            infer_review_type(
-                self._intent("创建一个随访计划 Method"),
-                applicable_review_type_hint="followup_plan",
-            )
+    def test_phase2_hint_is_accepted_for_preview_only_routing(self) -> None:
+        routed = infer_review_type(
+            self._intent("创建一个随访计划 Method"),
+            applicable_review_type_hint="followup_plan",
+        )
+
+        self.assertEqual(routed["method_type"], "followup_plan")
+        self.assertEqual(routed["applicable_review_type"], "followup_plan")
+        self.assertEqual(routed["legacy_review_type"], "followup_plan")
+        self.assertEqual(routed["review_type_source"], "author_hint")
+
+    def test_phase2_keywords_auto_route_to_registered_method_type(self) -> None:
+        routed = infer_review_type(self._intent("创建一个医保申诉材料生成方法"))
+
+        self.assertEqual(routed["method_type"], "insurance_appeal")
+        self.assertEqual(routed["applicable_review_type"], "insurance_appeal")
+        self.assertEqual(routed["legacy_review_type"], "insurance_appeal")
+        self.assertEqual(routed["review_type_source"], "auto_inferred")
+
+    def test_medication_review_keywords_are_not_stolen_by_phase2_plan_keywords(self) -> None:
+        routed = infer_review_type(self._intent("调整用药方案的合理性审查"))
+
+        self.assertEqual(routed["method_type"], "medication_analysis_case_review")
+        self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+        self.assertIsNone(routed["domain_variant"])
+        self.assertEqual(routed["review_type_source"], "auto_inferred")
 
     def test_readiness_base_preserves_phase1_gates(self) -> None:
         chart_qc = readiness_base_for_method_type("chart_qc_case_review")

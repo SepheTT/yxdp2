@@ -29,6 +29,7 @@ import {
   dryrunSkillNormalization,
   getSkillNormalizerDryrunAssertion,
   listSkillNormalizerFixtures,
+  listSkillNormalizerMethodTypes,
   previewSkillNormalization,
   publishSkillNormalization,
   reviseSkillNormalization,
@@ -39,6 +40,7 @@ import {
   type NlAllowedReviewType,
   type SkillNormalizerDryRunResponse,
   type SkillNormalizerFixtureMeta,
+  type SkillNormalizerMethodTypeRegistryEntry,
   type SkillNormalizerMethodRunAssertion,
   type SkillNormalizerPreviewResponse,
   type SkillNormalizerPublishResponse,
@@ -69,6 +71,23 @@ function readApiErrorCode(error: unknown): string | null {
   return error.error_code || error.detail || error.message || null;
 }
 
+function describeNeverGateBlock(preview: SkillNormalizerPreviewResponse): string {
+  const status = preview.method_readiness.support_status;
+  if (status === "draft_only") {
+    return "当前方法类型仅开放草稿预览，暂不能发布";
+  }
+  if (status === "planned") {
+    return "当前方法类型已列入计划，当前版本暂未开放发布";
+  }
+  if (status === "planned_hybrid") {
+    return "当前复合方法仍在规划中，暂未开放发布";
+  }
+  if (status === "candidate") {
+    return "当前方法类型需要先确认或补充配置，暂不能发布";
+  }
+  return "当前方法类型暂未开放发布";
+}
+
 function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean, reviewTypeValue: string, assertion: SkillNormalizerMethodRunAssertion | null, approvedAt: string | null, methodVersion: string, showApprovalTokenInput: boolean, approvalTokenId: string, publishOutcome: SkillNormalizerPublishResponse | null): string | null {
   if (publishOutcome?.status === "published") {
     return "当前版本已经发布完成";
@@ -76,11 +95,14 @@ function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, re
   if (!preview) {
     return "请先生成预览";
   }
-  if (!preview.draft_id) {
-    return "当前预览尚未保存为草稿";
-  }
   if (reviewTypeDirty || ((preview.review_type_source === "candidate_pending_confirmation" || preview.review_type_source === "undetermined") && !reviewTypeValue)) {
     return "方法类型或领域路径变化后需先重新生成预览";
+  }
+  if (preview.method_readiness.publish_gate === "never") {
+    return describeNeverGateBlock(preview);
+  }
+  if (!preview.draft_id) {
+    return "当前预览尚未保存为草稿";
   }
   if (!preview.publishable) {
     return "当前预览仍有阻断项，需先修订";
@@ -125,6 +147,18 @@ function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, rev
   }
 
   const readiness = preview.method_readiness;
+  if (readiness.support_status === "draft_only") {
+    return "当前方法类型仍处于草稿模式，可以生成预览，但暂不支持试跑";
+  }
+  if (readiness.support_status === "planned") {
+    return "当前方法类型已列入计划，当前版本尚未开放试跑和发布";
+  }
+  if (readiness.support_status === "planned_hybrid") {
+    return "当前复合方法已列入计划，当前版本尚未开放试跑和发布";
+  }
+  if (readiness.support_status === "candidate") {
+    return "当前方法类型需要先确认或补充配置，暂不能试跑";
+  }
   if (readiness.publish_gate === "after_dryrun") {
     return "当前方法类型需要先生成可试跑草稿";
   }
@@ -151,6 +185,8 @@ export default function NLAuthoringPage() {
 
   const [fixtures, setFixtures] = useState<SkillNormalizerFixtureMeta[]>([]);
   const [fixturesLoading, setFixturesLoading] = useState(false);
+  const [methodTypes, setMethodTypes] = useState<SkillNormalizerMethodTypeRegistryEntry[]>([]);
+  const [methodTypesLoading, setMethodTypesLoading] = useState(false);
   const [selectedFixtureId, setSelectedFixtureId] = useState("");
 
   const [dryrunLoading, setDryrunLoading] = useState(false);
@@ -180,29 +216,35 @@ export default function NLAuthoringPage() {
 
   useEffect(() => {
     let cancelled = false;
-    async function loadFixtures() {
+    async function loadInitialData() {
       setFixturesLoading(true);
+      setMethodTypesLoading(true);
       try {
-        const result = await listSkillNormalizerFixtures();
+        const [fixtureResult, methodTypeResult] = await Promise.all([
+          listSkillNormalizerFixtures(),
+          listSkillNormalizerMethodTypes(),
+        ]);
         if (!cancelled) {
-          setFixtures(result);
-          const firstReady = result.find((item) => item.status === "ready");
+          setFixtures(fixtureResult);
+          setMethodTypes(methodTypeResult);
+          const firstReady = fixtureResult.find((item) => item.status === "ready");
           if (firstReady) {
             setSelectedFixtureId(firstReady.fixture_id);
           }
         }
       } catch (error) {
         if (!cancelled) {
-          toast.error(error instanceof Error ? error.message : "加载 fixtures 失败");
+          toast.error(error instanceof Error ? error.message : "加载创作配置失败");
         }
       } finally {
         if (!cancelled) {
           setFixturesLoading(false);
+          setMethodTypesLoading(false);
         }
       }
     }
 
-    void loadFixtures();
+    void loadInitialData();
     return () => {
       cancelled = true;
     };
@@ -664,6 +706,8 @@ export default function NLAuthoringPage() {
                     preview={previewResponse}
                     selectedValue={reviewTypeValue}
                     dirty={reviewTypeDirty}
+                    registryEntries={methodTypes}
+                    registryLoading={methodTypesLoading}
                     onChange={handleReviewTypeChange}
                   />
                 </PageSectionCard>

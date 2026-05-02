@@ -128,6 +128,19 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(payload[0]["fixture_id"], "typical_inpatient")
         self.assertEqual(payload[0]["status"], "placeholder")
 
+    def test_method_types_endpoint_returns_phase2_registry_payload(self) -> None:
+        resp = self.client.get("/api/v1/skill-normalize/method-types")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()["data"]
+        by_type = {item["review_type"]: item for item in payload}
+
+        self.assertEqual(by_type["chart_qc_case_review"]["support_status"], "existing_supported")
+        self.assertEqual(by_type["medication_analysis_case_review"]["support_status"], "v2_mvp_supported")
+        self.assertEqual(by_type["followup_plan"]["support_status"], "draft_only")
+        self.assertTrue(by_type["followup_plan"]["authoring_hint_allowed"])
+        self.assertFalse(by_type["followup_plan"]["nl_authoring_persist_supported"])
+        self.assertEqual(by_type["insurance_appeal"]["support_status"], "planned_hybrid")
+
     @patch("app.api.v1.skill_normalizer.publish_draft")
     def test_publish_endpoint_passes_explicit_current_user_and_token(self, mock_publish_draft) -> None:
         from app.services.skill_normalizer.pipeline import NormalizePublishResult

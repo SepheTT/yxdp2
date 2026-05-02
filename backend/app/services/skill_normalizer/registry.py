@@ -147,6 +147,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         next_action_code="draft_preview_only",
         next_action_label="当前仅开放草稿预览",
         capability_type="clinical_method",
+        authoring_hint_allowed=True,
     ),
     MethodTypeRegistryEntry(
         review_type="personalized_medication_plan",
@@ -159,6 +160,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         next_action_code="draft_preview_only",
         next_action_label="当前仅开放草稿预览",
         capability_type="medication_plan",
+        authoring_hint_allowed=True,
     ),
     MethodTypeRegistryEntry(
         review_type="insurance_audit",
@@ -171,6 +173,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         next_action_code="planned_type",
         next_action_label="等待后续版本开放",
         capability_type="insurance_audit",
+        authoring_hint_allowed=True,
     ),
     MethodTypeRegistryEntry(
         review_type="insurance_appeal",
@@ -181,8 +184,9 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         publish_gate="never",
         publish_blocked_reason="type_not_publishable",
         next_action_code="planned_hybrid_type",
-        next_action_label="等待 hybrid method 支持",
+        next_action_label="等待复合方法支持",
         capability_type="hybrid_method",
+        authoring_hint_allowed=True,
     ),
     MethodTypeRegistryEntry(
         review_type="clinical_pathway_review",
@@ -195,6 +199,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         next_action_code="planned_type",
         next_action_label="等待后续版本开放",
         capability_type="clinical_pathway",
+        authoring_hint_allowed=True,
     ),
     MethodTypeRegistryEntry(
         review_type="custom_clinical_method",
@@ -205,8 +210,9 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         publish_gate="never",
         publish_blocked_reason="method_type_not_confirmed",
         next_action_code="confirm_type",
-        next_action_label="先确认方法类型",
+        next_action_label="已识别为自定义方法，请补充更具体描述",
         capability_type="clinical_method",
+        authoring_hint_allowed=True,
     ),
 )
 

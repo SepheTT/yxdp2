@@ -13,6 +13,7 @@ from app.services.skill_normalizer.dryrun_service import approve_dryrun, get_dry
 from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
+from app.services.skill_normalizer.registry import list_method_type_registry_entries
 from app.services.skill_normalizer.restriction import resolve_alert
 
 router = APIRouter(prefix="/skill-normalize", tags=["skill-normalize"])
@@ -148,6 +149,37 @@ def list_skill_normalizer_fixtures(
 ):
     _ = current_user
     return ok([fixture.model_dump() for fixture in list_available_fixtures()])
+
+
+@router.get("/method-types")
+def list_skill_normalizer_method_types(
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _ = current_user
+    return ok([
+        {
+            "review_type": entry.review_type,
+            "label": entry.label,
+            "method_type": entry.method_type,
+            "method_type_label": entry.method_type_label,
+            "domain_variant": entry.domain_variant,
+            "domain_variant_label": entry.domain_variant_label,
+            "support_status": entry.support_status,
+            "publish_gate": entry.publish_gate,
+            "publish_blocked_reason": entry.publish_blocked_reason,
+            "next_action": {
+                "code": entry.next_action_code,
+                "label": entry.next_action_label,
+            },
+            "capability_type": entry.capability_type,
+            "facts_contract_id": entry.facts_contract_id,
+            "facts_contract_label": entry.facts_contract_label,
+            "authoring_hint_allowed": entry.authoring_hint_allowed,
+            "nl_authoring_persist_supported": entry.nl_authoring_persist_supported,
+            "phase": entry.phase,
+        }
+        for entry in list_method_type_registry_entries()
+    ])
 
 
 @router.post("/revise")

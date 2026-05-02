@@ -5,11 +5,23 @@ export const NL_ALLOWED_REVIEW_TYPES = [
   "pneumonia_medication_review",
   "ppi_medication_review",
   "antibiotic_medication_review",
+  "followup_plan",
+  "personalized_medication_plan",
+  "insurance_audit",
+  "insurance_appeal",
+  "clinical_pathway_review",
+  "custom_clinical_method",
 ] as const;
 
 export const NL_METHOD_TYPES = [
   "chart_qc_case_review",
   "medication_analysis_case_review",
+  "followup_plan",
+  "personalized_medication_plan",
+  "insurance_audit",
+  "insurance_appeal",
+  "clinical_pathway_review",
+  "custom_clinical_method",
 ] as const;
 
 export const NL_DOMAIN_VARIANTS = [
@@ -19,9 +31,9 @@ export const NL_DOMAIN_VARIANTS = [
   "antibiotic_medication_review",
 ] as const;
 
-// NL authoring still sends the author's selection through the legacy
-// applicable_review_type_hint request field. Phase 1 response rendering should
-// use method_type + domain_variant from method_readiness as the primary state.
+// NL authoring still sends the author's selection through the legacy request
+// field. Response rendering should use method type + domain variant from
+// method_readiness as the primary state.
 export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
   "chart_qc_case_review",
   "medication_analysis_case_review",
@@ -219,6 +231,28 @@ export type SkillNormalizerFixtureMeta = {
   status: "placeholder" | "ready";
   compliance_notice: string;
   tags: string[];
+};
+
+export type SkillNormalizerMethodTypeRegistryEntry = {
+  review_type: NlAllowedReviewType | string;
+  label: string;
+  method_type: NlMethodType | string | null;
+  method_type_label: string | null;
+  domain_variant: NlDomainVariant | string | null;
+  domain_variant_label: string | null;
+  support_status: SkillNormalizerSupportStatus;
+  publish_gate: SkillNormalizerPublishGate;
+  publish_blocked_reason: string | null;
+  next_action: {
+    code: string;
+    label: string;
+  };
+  capability_type: string;
+  facts_contract_id: string | null;
+  facts_contract_label: string | null;
+  authoring_hint_allowed: boolean;
+  nl_authoring_persist_supported: boolean;
+  phase: string;
 };
 
 export type SkillNormalizerDryRunRequest = {
