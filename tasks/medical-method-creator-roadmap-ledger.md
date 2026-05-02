@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 8
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase7_portable_package_ready
+- status: phase7_portable_package_contract_review
 
 ## Phase Status
 
@@ -30,7 +30,7 @@ Historical discussion draft:
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
-| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR1 planning pending | Phase 7 PR1 planning |
+| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR1 review pending for package contract/schema | Phase 7 PR1 review |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
 ## Rules
@@ -223,3 +223,9 @@ Historical discussion draft:
 - Closed the remaining Phase 6 review carryovers: policy doc-type alias coverage, user-facing artifact status labels, unknown hybrid gate status fallback wording, and documentation of the retained KB upload metadata schema.
 - Marked Phase 6 complete after the `insurance_appeal` hybrid path reached preview, persistence, dry-run assertion, approval, scoped policy evidence checks, active-attempt artifact checks, and publish fail-closed coverage.
 - Activated Phase 7 for Portable Package planning; Phase 7 should start with package schema / manifest contract work before import/materialize runtime behavior.
+
+### 2026-05-02 Phase 7 PR1 portable package contract candidate
+
+- Added the first Portable Package contract slice for `skill.pkg.json`, package file checksums, package hash computation, and required Medical Method package files.
+- Kept PR1 pure and schema-only: no export endpoint, import/materialize behavior, DB schema, publish gate, runtime bundle persistence changes, or Phase 8 registry expansion.
+- Established the v1 manifest/checksum validators that later Phase 7 PRs must reuse for export, import dependency checks, and round-trip validation.
