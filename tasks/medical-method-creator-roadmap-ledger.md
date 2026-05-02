@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 8
+- active_phase: none
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase8_registry_first_expansion_pr3_stroke_golden_review
+- status: phase8_registry_first_expansion_complete
 
 ## Phase Status
 
@@ -31,13 +31,13 @@ Historical discussion draft:
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
-| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR3 stroke golden regression review pending | Phase 8 PR3 review |
+| Phase 8: registry-first full expansion | complete | multiple types stable | new type added mainly through registry+preset+contract+examples | no blocking review issues | complete |
 
 ## Rules
 
 1. Every implementation PR or task must name the active phase.
 2. A phase cannot be marked complete unless its exit gate is satisfied.
-3. Completing a phase requires setting the next active phase and next review date.
+3. Completing a phase requires setting the next active phase and next review date, unless the authoritative roadmap has no further phases; in that case set both to `none` and document the closure in the Decision Log.
 4. Skipping or delaying a phase requires a written reason in this file.
 5. Phase 7 remains tracked even though Portable Package is not part of Phase 1 MVP.
 6. Changes to phase scope must update both this ledger and the authoritative roadmap.
@@ -276,3 +276,10 @@ Historical discussion draft:
 - Added regression coverage proving the golden stroke prompt routes to `method_type=medication_analysis_case_review` while persisting as `applicable_review_type=stroke_medication_review`, reusing the medication-analysis presets and assertion gates.
 - Closed the PR2 review P3 UX follow-up by giving `domain_variant_registry_pilot` a dedicated readiness warning copy and frontend warning-code type.
 - Kept Phase 8 PR3 out of DB schema, runtime bundle changes, new capability/admin UI, new method activation beyond stroke, and Phase 9 work.
+
+### 2026-05-02 Phase 8 complete / roadmap closed
+
+- Confirmed the Phase 8 stroke registry-first pilot reached the planned closeout gate: preview, persist, dry-run, approve, publish, budget soft gate, knowledge-evidence assertion, and publish-gate coverage all run through existing medication-analysis infrastructure while persisting as `stroke_medication_review`.
+- Confirmed the Phase 8 golden regression PR added a ready synthetic stroke secondary-prevention fixture and moved the skill-normalizer / Phase 8 / NL Authoring regression modules into the Case Platform regression script.
+- Marked Phase 8 complete with chart_qc, medication_analysis, followup_plan, insurance_appeal, and Portable Package paths left intact.
+- The current authoritative roadmap has no Phase 9. Remaining full-expansion ideas such as additional domain variants, capability admin UI, and type registry admin UI are future backlog and require a new roadmap/ledger activation before implementation starts.
