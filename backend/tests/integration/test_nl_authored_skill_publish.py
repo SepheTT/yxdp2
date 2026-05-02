@@ -32,7 +32,14 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             os.environ["LLM_MOCK_MODE"] = cls._orig_llm_mock_mode
         get_settings.cache_clear()
 
-    def _insert_doc(self, conn, *, title: str, kb_tier: str = "system") -> str:
+    def _insert_doc(
+        self,
+        conn,
+        *,
+        title: str,
+        kb_tier: str = "system",
+        doc_type: str = "guideline",
+    ) -> str:
         doc_id = str(uuid.uuid4())
         chunk_id = str(uuid.uuid4())
         now = utc_now_iso()
@@ -44,7 +51,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
               created_at, is_searchable, kb_tier, visibility_scope
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, TRUE, %s, %s)
             """,
-            (doc_id, title, "guideline", "done", "success", "done", now, kb_tier, "system"),
+            (doc_id, title, doc_type, "done", "success", "done", now, kb_tier, "system"),
         )
         execute(
             conn,
@@ -163,7 +170,10 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             ),
         )
         evidence_sources = [("case", "case")]
+        kb_source_id = str(uuid.uuid4())
         if include_kb_evidence:
+            if review_type == "insurance_appeal":
+                kb_source_id = self._insert_doc(conn, title="医保申诉政策规范", doc_type="policy")
             evidence_sources.append(("kb", "kb"))
         for source_scope, source_kind in evidence_sources:
             execute(
@@ -180,7 +190,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                     "证据摘录",
                     source_scope,
                     source_kind,
-                    str(uuid.uuid4()),
+                    kb_source_id if source_kind == "kb" else str(uuid.uuid4()),
                     "finding",
                     finding_id,
                     now,
@@ -206,7 +216,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                         qc_run_id,
                         artifact_kind,
                         title,
-                        "draft",
+                        "completed",
                         "{}",
                         now,
                         now,

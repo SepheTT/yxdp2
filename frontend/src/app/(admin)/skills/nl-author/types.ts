@@ -110,7 +110,7 @@ export const ASSERTION_BLOCK_REASON_COPY: Record<string, string> = {
   fallback_only: "只生成了系统兜底结果",
   patient_evidence_missing: "存在结果缺少病例证据",
   knowledge_evidence_missing: "存在用药点评结果缺少知识证据",
-  policy_evidence_missing: "存在申诉结果缺少可审计依据",
+  policy_evidence_missing: "存在申诉结果缺少医保政策依据",
   artifact_output_missing: "申诉材料输出不完整",
   hybrid_contract_mismatch: "复合运行包契约需要补齐",
   budget_exceeded: "超过模型调用预算",
