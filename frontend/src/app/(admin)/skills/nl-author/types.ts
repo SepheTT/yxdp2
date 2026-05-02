@@ -336,6 +336,7 @@ export type SkillNormalizerMethodTypeRegistryEntry = {
   authoring_hint_allowed: boolean;
   nl_authoring_persist_supported: boolean;
   method_run_assertion_required?: boolean;
+  knowledge_evidence_required?: boolean;
   phase: string;
 };
 

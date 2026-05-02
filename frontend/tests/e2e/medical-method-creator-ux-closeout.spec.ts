@@ -204,6 +204,8 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         facts_contract_label: "病历质控事实 v1",
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: true,
+        method_run_assertion_required: false,
+        knowledge_evidence_required: false,
         phase: "Phase 1",
       },
       {
@@ -222,6 +224,8 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         facts_contract_label: "通用临床事实契约",
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: true,
+        method_run_assertion_required: true,
+        knowledge_evidence_required: true,
         phase: "Phase 1",
       },
       {
@@ -241,6 +245,7 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: true,
         method_run_assertion_required: true,
+        knowledge_evidence_required: true,
         phase: "Phase 8",
       },
       {
@@ -259,6 +264,8 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         facts_contract_label: "通用临床事实契约",
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: true,
+        method_run_assertion_required: true,
+        knowledge_evidence_required: false,
         phase: "Phase 5",
       },
       {
@@ -277,6 +284,8 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         facts_contract_label: null,
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: false,
+        method_run_assertion_required: false,
+        knowledge_evidence_required: false,
         phase: "Phase 2",
       },
       {
@@ -298,6 +307,7 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: true,
         method_run_assertion_required: true,
+        knowledge_evidence_required: false,
         phase: "Phase 6",
       },
     ]));
@@ -727,8 +737,26 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expect(page.getByRole("heading", { name: "创作中心" })).toBeVisible();
     await expect(page.getByRole("link", { name: "新建临床方法" }).first()).toHaveAttribute("href", "/skills/nl-author");
     await expect(page.getByRole("link", { name: "自然语言创建" })).toHaveAttribute("href", "/skills/nl-author");
+    await expect(page.getByRole("link", { name: "类型治理" })).toHaveAttribute("href", "/skills/type-registry");
     await expect(page.getByText("用自然语言创建用药点评等证据审计方法")).toBeVisible();
     await expect(page.getByText("创建和管理病例、病历、质控、用药点评等临床技能")).toHaveCount(0);
+  });
+
+  test("type registry governance shows read-only gate and evidence metadata", async ({ page }) => {
+    await mockCommonApi(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("/skills/type-registry", { waitUntil: "networkidle" });
+
+    await expect(page.getByText("类型注册表")).toBeVisible();
+    await expect(page.getByText("门禁矩阵")).toBeVisible();
+    await expect(page.getByText("脑卒中用药点评")).toBeVisible();
+    await expect(page.getByText("stroke_medication_review")).toBeVisible();
+    await expect(page.getByText("试跑后发布").first()).toBeVisible();
+    await expect(page.getByText("知识证据").first()).toBeVisible();
+    await expect(page.getByText("复合契约")).toBeVisible();
+    await expect(page.getByText("可写 registry")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "刷新" })).toBeEnabled();
   });
 
   test("chart workbench presents itself as maintenance, not the default creator", async ({ page }) => {

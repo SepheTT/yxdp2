@@ -572,6 +572,13 @@ export default function SkillStudioPage() {
                         管理已有方法
                       </Link>
                     </Button>
+                    {isAdmin ? (
+                      <Button asChild size="sm" variant="outline">
+                        <Link href="/skills/type-registry">
+                          类型治理
+                        </Link>
+                      </Button>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>
