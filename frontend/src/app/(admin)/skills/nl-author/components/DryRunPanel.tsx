@@ -180,7 +180,7 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
         </Badge>
         {assertion.hybrid_gate_assertion ? (
           <Badge variant={assertion.findings_without_policy_evidence_count ? "warning" : "success"}>
-            政策依据缺口: {assertion.findings_without_policy_evidence_count ?? 0}
+            医保政策依据缺口: {assertion.findings_without_policy_evidence_count ?? 0}
           </Badge>
         ) : null}
         <Badge variant={assertion.fallback_only ? "warning" : "success"}>

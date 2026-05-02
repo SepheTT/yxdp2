@@ -488,7 +488,7 @@ def recommended_capability_chain_for_method(
                 group_label="复合运行包契约",
                 capability_ids=[],
                 status="ready",
-                reason="运行包需要同时约束脚本扫描、政策依据、证据附录和申诉正文输出。",
+                reason="运行包需要同时约束脚本扫描、医保政策依据、证据附录和申诉正文输出。",
             ),
             _group(
                 group_id="script_compatibility",
@@ -499,10 +499,10 @@ def recommended_capability_chain_for_method(
             ),
             _group(
                 group_id="policy_dependency",
-                group_label="政策依据依赖",
+                group_label="医保政策依据依赖",
                 capability_ids=[],
                 status="ready",
-                reason="试跑判定会要求非缺信息申诉结果绑定可审计的医保政策依据。",
+                reason="试跑判定会要求非缺信息申诉结果绑定医保政策依据。",
             ),
             _group(
                 group_id="artifact_outputs",

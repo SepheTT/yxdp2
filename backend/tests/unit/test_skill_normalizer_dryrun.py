@@ -574,15 +574,18 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
         conn,
         *,
         run_id: str,
+        case_skill_run_id: str | None = None,
         missing: set[str] | None = None,
         status: str = "completed",
     ) -> None:
-        qc_run = fetch_one(
-            conn,
-            "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
-            (run_id,),
-        ) or {}
-        qc_run_id = str(qc_run.get("qc_run_id") or "")
+        qc_run_id = case_skill_run_id or ""
+        if not qc_run_id:
+            qc_run = fetch_one(
+                conn,
+                "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
+                (run_id,),
+            ) or {}
+            qc_run_id = str(qc_run.get("qc_run_id") or "")
         now = utc_now_iso()
         for artifact_kind, title in (
             ("appeal_letter", "申诉正文"),
@@ -1303,6 +1306,80 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["blocking_reasons"], [])
             conn.rollback()
 
+    def test_method_run_assertion_accepts_policy_kb_tier_marker(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="guideline", kb_tier="policy")
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+                source_id=policy_doc_id,
+            )
+            self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_policy_evidence_count"], 0)
+            self.assertEqual(assertion["blocking_reasons"], [])
+            conn.rollback()
+
+    def test_method_run_assertion_accepts_policy_chunk_reference_fields(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        for field_name in ("kb_chunk_id", "source_chunk_id"):
+            with self.subTest(field_name=field_name):
+                with get_conn() as conn:
+                    _, _, run_id = self._seed_assertion_run(
+                        conn,
+                        review_type="insurance_appeal",
+                    )
+                    finding_id = self._insert_assertion_finding(
+                        conn,
+                        run_id=run_id,
+                        finding_type="insurance_appeal_issue",
+                    )
+                    self._insert_assertion_evidence(
+                        conn,
+                        finding_id=finding_id,
+                        source_scope="case",
+                        source_kind="case",
+                    )
+                    _, policy_chunk_id = self._insert_kb_doc(conn, doc_type="policy")
+                    self._insert_assertion_evidence(
+                        conn,
+                        finding_id=finding_id,
+                        source_scope="kb",
+                        source_kind="kb",
+                        **{field_name: policy_chunk_id},
+                    )
+                    self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+                    assertion = build_method_run_assertion(conn, run_id=run_id)
+
+                    self.assertEqual(assertion["status"], "succeeded")
+                    self.assertEqual(assertion["findings_without_policy_evidence_count"], 0)
+                    self.assertEqual(assertion["blocking_reasons"], [])
+                    conn.rollback()
+
     def test_method_run_assertion_blocks_insurance_appeal_missing_policy_evidence(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -1413,6 +1490,77 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["hybrid_gate_assertion"]["missing_artifact_kinds"], ["evidence_appendix"])
             self.assertEqual(assertion["hybrid_gate_assertion"]["missing_artifact_labels"], ["证据附录"])
             self.assertEqual(assertion["next_action"]["code"], "complete_hybrid_gate")
+            conn.rollback()
+
+    def test_method_run_assertion_ignores_inactive_insurance_appeal_artifacts(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            skill_id, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="insurance_appeal",
+            )
+            inactive_qc_run = fetch_one(
+                conn,
+                "SELECT qc_run_id FROM qc_run WHERE review_run_id = %s ORDER BY attempt_no DESC LIMIT 1",
+                (run_id,),
+            ) or {}
+            inactive_qc_run_id = str(inactive_qc_run.get("qc_run_id") or "")
+            execute(conn, "UPDATE qc_run SET is_active = FALSE WHERE qc_run_id = %s", (inactive_qc_run_id,))
+            execute(
+                conn,
+                """
+                INSERT INTO qc_run(
+                  qc_run_id, review_run_id, run_type, skill_id, capability_type,
+                  status, sequence_no, attempt_no, is_active, execution_path
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    run_id,
+                    "full",
+                    skill_id,
+                    _capability_for_review_type("insurance_appeal"),
+                    "succeeded",
+                    0,
+                    2,
+                    True,
+                    "v2_declarative",
+                ),
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="insurance_appeal_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            policy_doc_id, _ = self._insert_kb_doc(conn, doc_type="policy")
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+                source_id=policy_doc_id,
+            )
+            self._insert_hybrid_artifacts(
+                conn,
+                run_id=run_id,
+                case_skill_run_id=inactive_qc_run_id,
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertIn("artifact_output_missing", assertion["blocking_reasons"])
+            self.assertEqual(
+                assertion["hybrid_gate_assertion"]["missing_artifact_kinds"],
+                ["appeal_letter", "evidence_appendix", "structured_findings"],
+            )
             conn.rollback()
 
     def test_method_run_assertion_ignores_draft_insurance_appeal_artifacts(self) -> None:
