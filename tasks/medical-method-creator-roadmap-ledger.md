@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase8_registry_first_expansion_pr1_planning
+- status: phase8_registry_first_expansion_pr2_stroke_pilot_review
 
 ## Phase Status
 
@@ -31,7 +31,7 @@ Historical discussion draft:
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
-| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR1 planning review pending | Phase 8 PR1 review |
+| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR2 stroke pilot review pending | Phase 8 PR2 review |
 
 ## Rules
 
@@ -262,3 +262,10 @@ Historical discussion draft:
 - Planned PR2 scope: make `stroke_medication_review` persistable and publishable through existing `medication_analysis_case_review` method type, facts contract, method-run assertion, budget soft gate, and publish-gate paths.
 - Planned PR3 scope: add stroke-focused golden examples and regression coverage proving the new domain variant is enabled mostly through registry, preset, contract, examples, and tests.
 - Planned closeout scope: mark Phase 8 complete only after the registry-first pilot reaches preview → persist → dry-run → approve → publish with chart_qc, medication_analysis, followup_plan, insurance_appeal, and Portable Package regressions intact.
+
+### 2026-05-02 Phase 8 PR2 stroke registry-first pilot
+
+- Opened `stroke_medication_review` as the first registry-first domain-variant pilot: it now remains `method_type=medication_analysis_case_review` while persisting and publishing with `applicable_review_type=stroke_medication_review`.
+- Reused the existing medication-analysis facts contract, section/report presets, V2 capability chain, method-run assertion, knowledge-evidence requirement, LLM budget soft gate, approve path, and publish gate.
+- Kept `pneumonia_medication_review`, `ppi_medication_review`, and `antibiotic_medication_review` as preview-only domain variants pending later Phase 8 slices.
+- Scope intentionally excludes new DB schema, runtime bundle changes, new capability admin/type-registry UI, hard runtime kill switches, or any Phase 9 work.

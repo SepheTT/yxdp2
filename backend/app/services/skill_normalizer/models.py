@@ -10,6 +10,7 @@ from app.services.skill_normalizer.registry import (
     authoring_hint_review_types,
     canonical_method_types,
     domain_variant_review_types,
+    nl_authoring_supported_review_types,
 )
 
 ALLOWED_SECTION_NAMES = tuple(SECTION_NAME_MAP.keys())
@@ -20,6 +21,7 @@ ALLOWED_SOURCE_TYPES = ("guideline_doc", "hospital_protocol", "clinical_experien
 ALLOWED_REVIEW_TYPES = authoring_hint_review_types()
 ALLOWED_METHOD_TYPES = canonical_method_types()
 ALLOWED_DOMAIN_VARIANTS = domain_variant_review_types()
+ALLOWED_PERSIST_REVIEW_TYPES = nl_authoring_supported_review_types()
 REVIEW_TYPE_SOURCES = (
     "auto_inferred",
     "author_hint",
@@ -300,7 +302,10 @@ class BlueprintDraft(BaseModel):
         if self.method_type is None and self.applicable_review_type in ALLOWED_METHOD_TYPES:
             self.method_type = self.applicable_review_type
         if self.method_type == "medication_analysis_case_review":
-            self.applicable_review_type = "medication_analysis_case_review"
+            if self.domain_variant and self.domain_variant in ALLOWED_PERSIST_REVIEW_TYPES:
+                self.applicable_review_type = self.domain_variant
+            else:
+                self.applicable_review_type = "medication_analysis_case_review"
             if self.domain_variant and self.legacy_review_type is None:
                 self.legacy_review_type = self.domain_variant
         elif self.method_type == "chart_qc_case_review":
@@ -410,6 +415,7 @@ __all__ = [
     "ALLOWED_FACT_PATHS",
     "ALLOWED_METHOD_TYPES",
     "ALLOWED_OPS",
+    "ALLOWED_PERSIST_REVIEW_TYPES",
     "ALLOWED_REVIEW_TYPES",
     "ALLOWED_SECTION_NAMES",
     "ALLOWED_SOURCE_TYPES",

@@ -31,7 +31,7 @@ from .pipeline import (
     _materialize_reference_bindings,
     _nl_authoring_supports_review_type,
 )
-from .registry import method_run_assertion_review_types
+from .registry import knowledge_evidence_required_review_types, method_run_assertion_review_types
 
 
 @dataclass
@@ -59,7 +59,7 @@ _KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
 _POLICY_KB_DOC_TYPES = {"policy", "payer_policy", "insurance_policy", "medical_insurance_policy"}
 _POLICY_KB_TIERS = {"policy"}
 _FINAL_ARTIFACT_STATUSES = {"approved", "completed", "ready", "succeeded"}
-_KNOWLEDGE_EVIDENCE_REQUIRED_REVIEW_TYPES = {"medication_analysis_case_review"}
+_KNOWLEDGE_EVIDENCE_REQUIRED_REVIEW_TYPES = set(knowledge_evidence_required_review_types())
 _METHOD_RUN_ASSERTION_REVIEW_TYPES = set(method_run_assertion_review_types())
 
 

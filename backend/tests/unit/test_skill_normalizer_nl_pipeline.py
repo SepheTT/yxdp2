@@ -186,9 +186,8 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
 class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
     """NL authoring supports chart_qc plus publishable V2 clinical methods.
 
-    Domain variants still travel as domain_variant on the canonical
-    medication_analysis_case_review method_type, not as independently
-    persisted applicable_review_type values.
+    Phase 8 opens selected domain variants through registry opt-in while the
+    remaining variants still travel on the canonical medication method type.
     """
 
     def test_chart_qc_review_is_supported(self) -> None:
@@ -207,9 +206,12 @@ class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
         self.assertTrue(_nl_authoring_supports_review_type("insurance_appeal"))
         self.assertIn("insurance_appeal", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
 
-    def test_domain_variants_are_not_directly_supported_review_types(self) -> None:
+    def test_stroke_domain_variant_is_supported_as_phase8_pilot(self) -> None:
+        self.assertTrue(_nl_authoring_supports_review_type("stroke_medication_review"))
+        self.assertIn("stroke_medication_review", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
+
+    def test_remaining_domain_variants_are_not_directly_supported_review_types(self) -> None:
         for review_type in (
-            "stroke_medication_review",
             "pneumonia_medication_review",
             "ppi_medication_review",
             "antibiotic_medication_review",
@@ -264,9 +266,14 @@ class TestPhase1MethodRouting(unittest.TestCase):
                 self.assertEqual(routed["method_type"], "medication_analysis_case_review")
                 self.assertEqual(routed["domain_variant"], expected_variant)
                 self.assertEqual(routed["legacy_review_type"], expected_variant)
-                self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+                expected_applicable = (
+                    "stroke_medication_review"
+                    if expected_variant == "stroke_medication_review"
+                    else "medication_analysis_case_review"
+                )
+                self.assertEqual(routed["applicable_review_type"], expected_applicable)
 
-    def test_legacy_domain_hint_is_kept_as_variant_not_publishable_method_type(self) -> None:
+    def test_phase8_stroke_domain_hint_persists_as_pilot_review_type(self) -> None:
         routed = infer_review_type(
             self._intent("创建一个脑卒中用药点评 Method"),
             applicable_review_type_hint="stroke_medication_review",
@@ -275,7 +282,7 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertEqual(routed["method_type"], "medication_analysis_case_review")
         self.assertEqual(routed["domain_variant"], "stroke_medication_review")
         self.assertEqual(routed["legacy_review_type"], "stroke_medication_review")
-        self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+        self.assertEqual(routed["applicable_review_type"], "stroke_medication_review")
         self.assertEqual(routed["review_type_source"], "author_hint")
 
     def test_chart_qc_description_still_routes_to_chart_qc(self) -> None:
@@ -322,6 +329,32 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertLessEqual(len(readiness["capability_chain"]), 6)
         self.assertTrue(all(group.get("reason") for group in readiness["capability_chain"]))
         self.assertNotIn("capability_catalog_mismatch", {item["code"] for item in readiness["warnings"]})
+
+    def test_stroke_readiness_uses_medication_method_with_domain_variant_warning(self) -> None:
+        draft = type(
+            "Draft",
+            (),
+            {
+                "method_type": "medication_analysis_case_review",
+                "domain_variant": "stroke_medication_review",
+                "legacy_review_type": "stroke_medication_review",
+                "applicable_review_type": "stroke_medication_review",
+            },
+        )()
+
+        readiness = _build_method_readiness(draft=draft, warnings=[])
+
+        self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
+        self.assertEqual(readiness["domain_variant"], "stroke_medication_review")
+        self.assertEqual(readiness["domain_variant_label"], "脑卒中用药点评")
+        self.assertEqual(readiness["support_status"], "v2_mvp_supported")
+        self.assertEqual(readiness["publish_gate"], "after_dryrun")
+        self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+        self.assertEqual(readiness["facts_contract_id"], "generic_clinical_facts_contract_v1")
+        codes = {item["code"] for item in readiness["warnings"]}
+        self.assertIn("domain_variant_registry_pilot", codes)
+        self.assertNotIn("domain_variant_not_optimized", codes)
+        self.assertNotIn("method_type_not_publishable", codes)
 
     def test_followup_plan_readiness_is_publishable_after_dryrun(self) -> None:
         draft = type(

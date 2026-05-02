@@ -13,6 +13,7 @@ from app.services.skill_normalizer.registry import (
     canonical_method_types,
     capability_type_for_review_type,
     list_method_type_registry_entries,
+    knowledge_evidence_required_review_types,
     method_run_assertion_review_types,
     nl_authoring_supported_review_types,
     readiness_base_for_method_type,
@@ -72,6 +73,23 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
         self.assertTrue(entry.authoring_hint_allowed)
         self.assertTrue(entry.nl_authoring_persist_supported)
 
+    def test_stroke_medication_review_is_phase8_registry_first_pilot(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["stroke_medication_review"]
+
+        self.assertEqual(entry.phase, "Phase 8")
+        self.assertEqual(entry.method_type, "medication_analysis_case_review")
+        self.assertEqual(entry.domain_variant, "stroke_medication_review")
+        self.assertEqual(entry.support_status, "v2_mvp_supported")
+        self.assertEqual(entry.publish_gate, "after_dryrun")
+        self.assertEqual(entry.publish_blocked_reason, "awaiting_dryrun")
+        self.assertEqual(entry.facts_contract_id, "generic_clinical_facts_contract_v1")
+        self.assertEqual(entry.capability_type, "medication_analysis")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertTrue(entry.nl_authoring_persist_supported)
+        self.assertTrue(entry.method_run_assertion_required)
+        self.assertTrue(entry.knowledge_evidence_required)
+
     def test_authoring_whitelist_includes_preview_types_while_persist_whitelist_tracks_publishable_types(self) -> None:
         self.assertEqual(
             authoring_hint_review_types(),
@@ -108,6 +126,7 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             (
                 "chart_qc_case_review",
                 "medication_analysis_case_review",
+                "stroke_medication_review",
                 "followup_plan",
                 "insurance_appeal",
             ),
@@ -116,8 +135,16 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             method_run_assertion_review_types(),
             (
                 "medication_analysis_case_review",
+                "stroke_medication_review",
                 "followup_plan",
                 "insurance_appeal",
+            ),
+        )
+        self.assertEqual(
+            knowledge_evidence_required_review_types(),
+            (
+                "medication_analysis_case_review",
+                "stroke_medication_review",
             ),
         )
 

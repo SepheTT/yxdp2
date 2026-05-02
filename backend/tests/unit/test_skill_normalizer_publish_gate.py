@@ -58,7 +58,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
     ) -> None:
         capability_type = (
             "medication_analysis"
-            if review_type == "medication_analysis_case_review"
+            if review_type in {"medication_analysis_case_review", "stroke_medication_review"}
             else "clinical_method"
             if review_type == "followup_plan"
             else "hybrid_method"
@@ -442,6 +442,102 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 user_id="admin",
                 is_admin=True,
             )
+            conn.rollback()
+
+    def test_stroke_medication_review_publish_gate_accepts_required_evidence_assertion(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="stroke_medication_review",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            self._insert_assertion_run(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                run_id=run_id,
+                review_type="stroke_medication_review",
+                include_kb_evidence=True,
+            )
+
+            validate_nl_authored_publish(
+                conn,
+                skill_id,
+                version_id,
+                user_id="admin",
+                is_admin=True,
+            )
+            conn.rollback()
+
+    def test_stroke_medication_review_publish_gate_rejects_missing_knowledge_evidence(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="stroke_medication_review",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            self._insert_assertion_run(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                run_id=run_id,
+                review_type="stroke_medication_review",
+                include_kb_evidence=False,
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_nl_authored_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("knowledge_evidence_missing", str(ctx.exception))
+            conn.rollback()
+
+    def test_stroke_medication_review_publish_gate_rejects_budget_exceeded(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="stroke_medication_review",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            self._insert_assertion_run(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                run_id=run_id,
+                review_type="stroke_medication_review",
+                include_kb_evidence=True,
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_nl_authored_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("budget_exceeded", str(ctx.exception))
             conn.rollback()
 
     def test_followup_plan_publish_gate_accepts_patient_evidence_assertion(self) -> None:

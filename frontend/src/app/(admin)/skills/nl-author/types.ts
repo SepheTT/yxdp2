@@ -37,6 +37,7 @@ export const NL_DOMAIN_VARIANTS = [
 export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
   "chart_qc_case_review",
   "medication_analysis_case_review",
+  "stroke_medication_review",
   "followup_plan",
   "insurance_appeal",
 ] as const;
