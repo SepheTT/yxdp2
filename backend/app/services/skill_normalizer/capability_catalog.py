@@ -9,7 +9,7 @@ _CHART_QC = "chart_qc_case_review"
 _MEDICATION = "medication_analysis_case_review"
 _FOLLOWUP_PLAN = "followup_plan"
 _INSURANCE_APPEAL = "insurance_appeal"
-_CASE_REVIEW_METHOD_TYPES = (_CHART_QC, _MEDICATION, _FOLLOWUP_PLAN)
+_CASE_REVIEW_METHOD_TYPES = (_CHART_QC, _MEDICATION, _FOLLOWUP_PLAN, _INSURANCE_APPEAL)
 
 
 @dataclass(frozen=True)
@@ -227,6 +227,15 @@ _CATALOG: tuple[CapabilityCatalogEntry, ...] = (
         uses_llm=False,
         evidence_behavior="persists_findings_and_evidence_links",
         weak_model_notes="证据链接必须在保存前完成绑定。",
+    ),
+    _entry(
+        "persist_artifact",
+        "保存申诉材料",
+        "persist_artifact",
+        uses_llm=False,
+        evidence_behavior="persists_hybrid_artifact_outputs",
+        applicable_method_types=(_INSURANCE_APPEAL,),
+        weak_model_notes="仅用于复合方法试跑产出的平台文档。",
     ),
     _entry(
         "audit_persist",
@@ -485,29 +494,29 @@ def recommended_capability_chain_for_method(
                 group_id="script_compatibility",
                 group_label="脚本兼容扫描",
                 capability_ids=[],
-                status="planned",
-                reason="脚本必须先通过兼容性扫描，避免一次性脚本绕过证据和审计要求。",
+                status="ready",
+                reason="试跑判定会检查复合运行包已声明脚本兼容扫描要求，避免脚本绕过证据和审计约束。",
             ),
             _group(
                 group_id="policy_dependency",
                 group_label="政策依据依赖",
                 capability_ids=[],
-                status="planned",
-                reason="医保申诉发布前必须绑定可审计的医保政策依据。",
+                status="ready",
+                reason="试跑判定会要求非缺信息申诉结果绑定可审计的医保政策依据。",
             ),
             _group(
                 group_id="artifact_outputs",
                 group_label="申诉材料输出",
                 capability_ids=[],
-                status="planned",
-                reason="输出需要覆盖申诉正文、证据附录和结构化问题点，当前只定义契约。",
+                status="ready",
+                reason="试跑判定会检查申诉正文、证据附录和结构化问题点是否按契约生成。",
             ),
             _group(
                 group_id="publish_runtime",
                 group_label="试跑与发布路径",
                 capability_ids=[],
                 status="planned",
-                reason="试跑和发布尚未开放，等待复合运行包执行能力和安全校验开放。",
+                reason="复合方法试跑判定已开放；发布仍等待后续版本接入生产门禁。",
             ),
         ]
 

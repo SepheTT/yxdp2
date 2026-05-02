@@ -68,8 +68,8 @@ class TestSkillNormalizerHybridContract(unittest.TestCase):
             set(by_label),
             {"脚本兼容性扫描", "政策依据校验", "输出物完整性"},
         )
-        self.assertEqual(by_label["脚本兼容性扫描"]["status"], "pending_integration")
-        self.assertEqual(by_label["脚本兼容性扫描"]["status_label"], "待接入")
+        self.assertEqual(by_label["脚本兼容性扫描"]["status"], "contract_defined")
+        self.assertEqual(by_label["脚本兼容性扫描"]["status_label"], "契约已定义")
         self.assertTrue(by_label["脚本兼容性扫描"]["blocking_before_publish"])
         self.assertEqual(by_label["输出物完整性"]["status"], "contract_defined")
 

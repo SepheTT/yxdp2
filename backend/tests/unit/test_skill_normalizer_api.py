@@ -140,9 +140,12 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(by_type["followup_plan"]["publish_gate"], "after_dryrun")
         self.assertTrue(by_type["followup_plan"]["authoring_hint_allowed"])
         self.assertTrue(by_type["followup_plan"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["followup_plan"]["method_run_assertion_required"])
         self.assertEqual(by_type["insurance_appeal"]["support_status"], "planned_hybrid")
         self.assertEqual(by_type["insurance_appeal"]["phase"], "Phase 6")
-        self.assertFalse(by_type["insurance_appeal"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["insurance_appeal"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["insurance_appeal"]["method_run_assertion_required"])
+        self.assertEqual(by_type["insurance_appeal"]["facts_contract_id"], "generic_clinical_facts_contract_v1")
         self.assertEqual(
             by_type["insurance_appeal"]["hybrid_contract"]["contract_id"],
             "insurance_appeal_hybrid_v1",
@@ -157,7 +160,7 @@ class TestSkillNormalizerApi(unittest.TestCase):
         )
         self.assertEqual(
             by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"][0]["status_label"],
-            "待接入",
+            "契约已定义",
         )
         self.assertIsNone(by_type["followup_plan"]["hybrid_contract"])
         self.assertIsNone(by_type["followup_plan"]["hybrid_gate_readiness"])

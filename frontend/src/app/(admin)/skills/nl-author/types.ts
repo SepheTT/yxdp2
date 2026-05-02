@@ -38,11 +38,13 @@ export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
   "chart_qc_case_review",
   "medication_analysis_case_review",
   "followup_plan",
+  "insurance_appeal",
 ] as const;
 
 export const METHOD_RUN_ASSERTION_METHOD_TYPES = [
   "medication_analysis_case_review",
   "followup_plan",
+  "insurance_appeal",
 ] as const;
 
 export type NlAllowedReviewType = (typeof NL_ALLOWED_REVIEW_TYPES)[number];
@@ -108,6 +110,9 @@ export const ASSERTION_BLOCK_REASON_COPY: Record<string, string> = {
   fallback_only: "只生成了系统兜底结果",
   patient_evidence_missing: "存在结果缺少病例证据",
   knowledge_evidence_missing: "存在用药点评结果缺少知识证据",
+  policy_evidence_missing: "存在申诉结果缺少可审计依据",
+  artifact_output_missing: "申诉材料输出不完整",
+  hybrid_contract_mismatch: "复合运行包契约需要补齐",
   budget_exceeded: "超过模型调用预算",
 };
 
@@ -328,7 +333,23 @@ export type SkillNormalizerMethodTypeRegistryEntry = {
   hybrid_gate_readiness?: SkillNormalizerHybridGateReadiness | null;
   authoring_hint_allowed: boolean;
   nl_authoring_persist_supported: boolean;
+  method_run_assertion_required?: boolean;
   phase: string;
+};
+
+export type SkillNormalizerHybridGateAssertion = {
+  contract_id: string;
+  status: "succeeded" | "failed" | string;
+  checks: Array<{
+    code: string;
+    label: string;
+    status: "succeeded" | "failed" | string;
+    message: string;
+  }>;
+  present_artifact_kinds: string[];
+  missing_artifact_kinds: string[];
+  missing_artifact_labels: string[];
+  issues: string[];
 };
 
 export type SkillNormalizerDryRunRequest = {
@@ -351,6 +372,8 @@ export type SkillNormalizerMethodRunAssertion = {
   evidence_link_count: number;
   findings_without_patient_evidence_count: number;
   findings_without_required_knowledge_evidence_count: number;
+  findings_without_policy_evidence_count?: number;
+  hybrid_gate_assertion?: SkillNormalizerHybridGateAssertion | null;
   fallback_only: boolean;
   llm_call_count_estimated: number | null;
   llm_call_count_actual: number | null;

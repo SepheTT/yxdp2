@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.schemas.reviews import CreateReviewRequest, PatientContext, RuntimeOptions
 from app.services.library_access_service import resolve_readable_doc_ids
 from app.services.review_service import (
@@ -22,6 +22,7 @@ from app.services.system_settings_service import get_kb_default_pdf_parse_strate
 from app.services.upload_service import register_copied_file
 
 from .fixtures_registry import load_fixture
+from .hybrid_contract import get_hybrid_method_contract, validate_hybrid_method_contract
 from .llm_budget import aggregate_llm_budget_for_run, apply_llm_budget_soft_gate, empty_llm_budget_actual
 from .metrics import record_dryrun
 from .pipeline import (
@@ -72,8 +73,14 @@ def _empty_status_breakdown() -> dict[str, int]:
 def _next_action_for_assertion(assertion_status: str, blocking_reasons: list[str]) -> dict[str, str]:
     if assertion_status == "succeeded":
         return {"code": "approve", "label": "dry-run assertion 已通过，可以进入 approve"}
-    if "patient_evidence_missing" in blocking_reasons or "knowledge_evidence_missing" in blocking_reasons:
+    if (
+        "patient_evidence_missing" in blocking_reasons
+        or "knowledge_evidence_missing" in blocking_reasons
+        or "policy_evidence_missing" in blocking_reasons
+    ):
         return {"code": "bind_evidence", "label": "补齐结果证据后重新试跑"}
+    if "artifact_output_missing" in blocking_reasons or "hybrid_contract_mismatch" in blocking_reasons:
+        return {"code": "complete_hybrid_gate", "label": "补齐申诉材料输出后重新试跑"}
     if "budget_exceeded" in blocking_reasons:
         return {"code": "reduce_complexity", "label": "降低方法复杂度后重新试跑"}
     if "fallback_only" in blocking_reasons or "final_outcome_insufficient_info" in blocking_reasons:
@@ -128,6 +135,8 @@ def _queued_method_run_assertion(
         "evidence_link_count": 0,
         "findings_without_patient_evidence_count": 0,
         "findings_without_required_knowledge_evidence_count": 0,
+        "findings_without_policy_evidence_count": 0,
+        "hybrid_gate_assertion": None,
         "fallback_only": False,
         "llm_call_count_estimated": None,
         "llm_call_count_actual": 0,
@@ -253,10 +262,134 @@ def _fetch_evidence_counts(conn, *, run_id: str, task_archetype: str) -> dict[st
             (run_id,),
         ) or {}
         knowledge_missing_count = int(knowledge_missing.get("missing_count") or 0)
+    policy_missing_count = 0
+    contract = get_hybrid_method_contract(task_archetype)
+    policy_required = bool(
+        contract
+        and any(
+            reference.required and reference.dependency_type == "policy_kb"
+            for reference in contract.references
+        )
+    )
+    if policy_required:
+        # Phase 6 PR3 keeps this as an authoring-time approximation: without a
+        # policy-KB document marker, the best available signal is an auditable
+        # KB evidence link. PR4 must narrow this to policy-tagged KB sources
+        # before insurance_appeal publish can open.
+        policy_missing = fetch_one(
+            conn,
+            f"""
+            SELECT COUNT(*) AS missing_count
+            FROM findings f
+            WHERE f.run_id = %s
+              AND {_non_insufficient_sql()}
+              AND NOT EXISTS (
+                SELECT 1
+                FROM evidence_links ev
+                WHERE ev.finding_id = f.finding_id
+                  AND COALESCE(ev.is_cross_domain, FALSE) = FALSE
+                  AND {kb_scope_sql}
+              )
+            """,
+            (run_id,),
+        ) or {}
+        policy_missing_count = int(policy_missing.get("missing_count") or 0)
     return {
         "evidence_link_count": int(evidence_row.get("evidence_link_count") or 0),
         "findings_without_patient_evidence_count": int(patient_missing.get("missing_count") or 0),
         "findings_without_required_knowledge_evidence_count": knowledge_missing_count,
+        "findings_without_policy_evidence_count": policy_missing_count,
+    }
+
+
+def _hybrid_issue_matches(issues: list[str], *needles: str) -> bool:
+    return any(any(needle in issue for needle in needles) for issue in issues)
+
+
+def _fetch_hybrid_gate_assertion(
+    conn,
+    *,
+    run_id: str,
+    task_archetype: str,
+    evidence_counts: dict[str, int],
+) -> dict[str, Any] | None:
+    contract = get_hybrid_method_contract(task_archetype)
+    if contract is None:
+        return None
+
+    contract_issues = validate_hybrid_method_contract(contract)
+    required_outputs = {output.kind: output.label for output in contract.artifact_schema.outputs}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT artifact_kind, status
+        FROM review_artifact
+        WHERE review_run_id = %s
+        """,
+        (run_id,),
+    )
+    present = {
+        str(row.get("artifact_kind") or "").strip()
+        for row in rows
+        if str(row.get("artifact_kind") or "").strip() in required_outputs
+        and str(row.get("status") or "").strip().lower() not in {"failed", "blocked", "deleted"}
+    }
+    missing = [kind for kind in required_outputs if kind not in present]
+    policy_missing_count = int(evidence_counts.get("findings_without_policy_evidence_count") or 0)
+
+    script_failed = _hybrid_issue_matches(
+        contract_issues,
+        "scripts_missing",
+        "script_compatibility_scan_missing",
+        "publish_gate_requires_script_scan_missing",
+    )
+    policy_failed = policy_missing_count > 0 or _hybrid_issue_matches(
+        contract_issues,
+        "policy_kb_dependency_missing",
+        "publish_gate_requires_policy_kb_missing",
+    )
+    artifact_failed = bool(missing) or _hybrid_issue_matches(
+        contract_issues,
+        "artifact_output_kind",
+        "artifact_required_sections_missing",
+    )
+    checks = [
+        {
+            "code": "script_compatibility",
+            "label": "脚本兼容性扫描",
+            "status": "failed" if script_failed else "succeeded",
+            "message": "复合运行包已声明脚本兼容扫描要求。" if not script_failed else "复合运行包缺少脚本兼容扫描约束。",
+        },
+        {
+            "code": "policy_evidence",
+            "label": "政策依据校验",
+            "status": "failed" if policy_failed else "succeeded",
+            "message": (
+                "所有非缺信息申诉结果均已绑定可审计依据。"
+                if not policy_failed
+                else f"{policy_missing_count} 条非缺信息申诉结果缺少可审计依据。"
+            ),
+        },
+        {
+            "code": "artifact_outputs",
+            "label": "输出物完整性",
+            "status": "failed" if artifact_failed else "succeeded",
+            "message": (
+                "申诉正文、证据附录和结构化问题点均已生成。"
+                if not artifact_failed
+                else "申诉材料输出不完整。"
+            ),
+        },
+    ]
+    status = "failed" if any(check["status"] == "failed" for check in checks) else "succeeded"
+    return {
+        "contract_id": contract.contract_id,
+        "status": status,
+        "checks": checks,
+        "present_artifact_kinds": sorted(present),
+        "missing_artifact_kinds": missing,
+        "missing_artifact_labels": [required_outputs[kind] for kind in missing],
+        "issues": contract_issues,
     }
 
 
@@ -287,6 +420,7 @@ def _blocking_reasons(
     fallback_only: bool,
     evidence_counts: dict[str, int],
     budget_exceeded: bool,
+    hybrid_gate_assertion: dict[str, Any] | None = None,
 ) -> list[str]:
     reasons: list[str] = []
     if run_status not in _SUCCESS_RUN_STATUSES:
@@ -304,6 +438,14 @@ def _blocking_reasons(
         reasons.append("patient_evidence_missing")
     if evidence_counts["findings_without_required_knowledge_evidence_count"] > 0:
         reasons.append("knowledge_evidence_missing")
+    if evidence_counts.get("findings_without_policy_evidence_count", 0) > 0:
+        reasons.append("policy_evidence_missing")
+    if hybrid_gate_assertion:
+        issues = list(hybrid_gate_assertion.get("issues") or [])
+        if issues:
+            reasons.append("hybrid_contract_mismatch")
+        if hybrid_gate_assertion.get("missing_artifact_kinds"):
+            reasons.append("artifact_output_missing")
     if budget_exceeded:
         reasons.append("budget_exceeded")
     return reasons
@@ -333,6 +475,12 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
 
     finding_stats = _fetch_finding_stats(conn, run_id)
     evidence_counts = _fetch_evidence_counts(conn, run_id=run_id, task_archetype=task_archetype)
+    hybrid_gate_assertion = _fetch_hybrid_gate_assertion(
+        conn,
+        run_id=run_id,
+        task_archetype=task_archetype,
+        evidence_counts=evidence_counts,
+    )
     fallback_only = _fetch_fallback_only(conn, run_id)
     llm_budget_actual = apply_llm_budget_soft_gate(
         aggregate_llm_budget_for_run(conn, run_id=run_id),
@@ -345,6 +493,7 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
         fallback_only=fallback_only,
         evidence_counts=evidence_counts,
         budget_exceeded=budget_exceeded,
+        hybrid_gate_assertion=hybrid_gate_assertion,
     )
     assertion_status = "succeeded" if not reasons else "failed"
     derived_status_breakdown = {
@@ -366,6 +515,7 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
         "finding_count": int(finding_stats.get("finding_count") or 0),
         "non_insufficient_finding_count": int(finding_stats.get("non_insufficient_finding_count") or 0),
         **evidence_counts,
+        "hybrid_gate_assertion": hybrid_gate_assertion,
         "fallback_only": fallback_only,
         "llm_call_count_estimated": None,
         "llm_call_count_actual": int(llm_budget_actual.get("logical_call_count") or 0),

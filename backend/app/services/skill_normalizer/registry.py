@@ -23,6 +23,7 @@ class MethodTypeRegistryEntry:
     hybrid_contract_id: Optional[str] = None
     authoring_hint_allowed: bool = False
     nl_authoring_persist_supported: bool = False
+    method_run_assertion_required: bool = False
     phase: str = "Phase 2"
 
 
@@ -59,6 +60,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         capability_type="medication_analysis",
         authoring_hint_allowed=True,
         nl_authoring_persist_supported=True,
+        method_run_assertion_required=True,
         phase="Phase 1",
     ),
     MethodTypeRegistryEntry(
@@ -152,6 +154,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         capability_type="clinical_method",
         authoring_hint_allowed=True,
         nl_authoring_persist_supported=True,
+        method_run_assertion_required=True,
         phase="Phase 5",
     ),
     MethodTypeRegistryEntry(
@@ -188,11 +191,15 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         support_status="planned_hybrid",
         publish_gate="never",
         publish_blocked_reason="type_not_publishable",
-        next_action_code="planned_hybrid_type",
-        next_action_label="当前复合方法已列入计划，当前版本尚未开放试跑和发布。",
+        facts_contract_id="generic_clinical_facts_contract_v1",
+        facts_contract_label="通用临床事实 v1",
+        next_action_code="run_hybrid_dryrun",
+        next_action_label="完成预览后进入复合方法试跑检查",
         capability_type="hybrid_method",
         hybrid_contract_id="insurance_appeal_hybrid_v1",
         authoring_hint_allowed=True,
+        nl_authoring_persist_supported=True,
+        method_run_assertion_required=True,
         phase="Phase 6",
     ),
     MethodTypeRegistryEntry(
@@ -239,6 +246,10 @@ def get_registry_entry(review_type: Optional[str]) -> Optional[MethodTypeRegistr
     return _REGISTRY_BY_REVIEW_TYPE.get(str(review_type or "").strip())
 
 
+def get_review_type_entry(review_type: Optional[str]) -> Optional[MethodTypeRegistryEntry]:
+    return get_registry_entry(review_type)
+
+
 def get_method_type_entry(method_type: Optional[str]) -> Optional[MethodTypeRegistryEntry]:
     return _REGISTRY_BY_METHOD_TYPE.get(str(method_type or "").strip())
 
@@ -267,7 +278,7 @@ def method_run_assertion_review_types() -> tuple[str, ...]:
     return tuple(
         entry.review_type
         for entry in _REGISTRY_ENTRIES
-        if entry.nl_authoring_persist_supported and entry.publish_gate == "after_dryrun"
+        if entry.nl_authoring_persist_supported and entry.method_run_assertion_required
     )
 
 
@@ -329,6 +340,7 @@ __all__ = [
     "domain_variant_review_types",
     "get_method_type_entry",
     "get_registry_entry",
+    "get_review_type_entry",
     "is_canonical_method_type",
     "is_domain_variant",
     "list_method_type_registry_entries",

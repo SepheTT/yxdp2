@@ -61,9 +61,17 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             if review_type == "medication_analysis_case_review"
             else "clinical_method"
             if review_type == "followup_plan"
+            else "hybrid_method"
+            if review_type == "insurance_appeal"
             else "chart_qc"
         )
-        finding_type = "followup_item" if review_type == "followup_plan" else "medication_issue"
+        finding_type = (
+            "followup_item"
+            if review_type == "followup_plan"
+            else "insurance_appeal_issue"
+            if review_type == "insurance_appeal"
+            else "medication_issue"
+        )
         case_id = str(uuid.uuid4())
         qc_run_id = str(uuid.uuid4())
         finding_id = str(uuid.uuid4())
@@ -497,6 +505,30 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
 
             self.assertIn("method_run_assertion_failed", str(ctx.exception))
             self.assertIn("budget_exceeded", str(ctx.exception))
+            conn.rollback()
+
+    def test_insurance_appeal_publish_gate_stays_closed_after_dryrun_approval(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="insurance_appeal",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_nl_authored_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertIn("method_type_not_publishable", str(ctx.exception))
             conn.rollback()
 
     def test_medication_analysis_publish_gate_rejects_budget_exceeded(self) -> None:

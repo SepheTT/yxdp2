@@ -1,0 +1,49 @@
+{
+  "template_id": "insurance_appeal_v1",
+  "template_name": "医保申诉材料模板 V1",
+  "format": "markdown",
+  "output_path": "/output/insurance_appeal_report.md",
+  "header": {
+    "title": "医保申诉材料",
+    "patient_name_cli_arg": "--patient-name"
+  },
+  "metrics": [
+    {
+      "key": "finding_count",
+      "label": "申诉项数"
+    },
+    {
+      "key": "evidence_link_count",
+      "label": "证据数"
+    },
+    {
+      "key": "blocked_count",
+      "label": "阻断项",
+      "highlight": true
+    }
+  ],
+  "sections": [
+    {
+      "key": "overview",
+      "title": "一、申诉概览",
+      "kind": "summary"
+    },
+    {
+      "key": "appeal_details",
+      "title": "二、申诉问题明细",
+      "kind": "finding_tables"
+    },
+    {
+      "key": "evidence_coverage",
+      "title": "三、病例与政策依据覆盖情况",
+      "kind": "evidence_summary"
+    }
+  ],
+  "severity_order": [
+    "高风险",
+    "中风险",
+    "低风险",
+    "提示"
+  ],
+  "footer_note": "本材料由 AI 临床方法系统自动生成。医保申诉结论必须同时覆盖病例证据和政策依据，正式提交前需人工复核。"
+}

@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { loadE2EEnv } from "./test-env";
+import type { SkillNormalizerMethodRunAssertion } from "../../src/app/(admin)/skills/nl-author/types";
 
 type ApiEnvelope<T> = {
   success: boolean;
@@ -73,13 +74,13 @@ function hybridGateReadinessPayload() {
   return {
     status: "contract_defined",
     status_label: "契约已定义",
-    summary: "复合运行包门禁模型已定义；脚本扫描、政策依据校验和输出物检查接入后才能开放试跑。",
+    summary: "复合方法试跑会检查脚本扫描声明、政策依据和输出物完整性；发布仍等待后续版本开放。",
     checks: [
       {
         kind: "script_compatibility",
         label: "脚本兼容性扫描",
-        status: "pending_integration",
-        status_label: "待接入",
+        status: "contract_defined",
+        status_label: "契约已定义",
         required: true,
         blocking_before_publish: true,
         summary: "确认申诉脚本能处理当前方法输入，并且不会绕过证据约束。",
@@ -87,8 +88,8 @@ function hybridGateReadinessPayload() {
       {
         kind: "policy_dependency",
         label: "政策依据校验",
-        status: "pending_integration",
-        status_label: "待接入",
+        status: "contract_defined",
+        status_label: "契约已定义",
         required: true,
         blocking_before_publish: true,
         summary: "确认申诉材料绑定了可审计的医保政策依据。",
@@ -269,14 +270,15 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         support_status: "planned_hybrid",
         publish_gate: "never",
         publish_blocked_reason: "type_not_publishable",
-        next_action: { code: "planned_hybrid_type", label: "当前复合方法已列入计划，当前版本尚未开放试跑和发布。" },
+        next_action: { code: "run_hybrid_dryrun", label: "完成预览后进入复合方法试跑检查" },
         capability_type: "hybrid_method",
-        facts_contract_id: null,
-        facts_contract_label: null,
+        facts_contract_id: "generic_clinical_facts_contract_v1",
+        facts_contract_label: "通用临床事实契约",
         hybrid_contract: hybridContractPayload(),
         hybrid_gate_readiness: hybridGateReadinessPayload(),
         authoring_hint_allowed: true,
-        nl_authoring_persist_supported: false,
+        nl_authoring_persist_supported: true,
+        method_run_assertion_required: true,
         phase: "Phase 6",
       },
     ]));
@@ -320,10 +322,10 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
     const previewOnly = Boolean(requestBody?.nl_description?.includes("医保审核"));
     const methodType = insuranceAppeal ? "insurance_appeal" : previewOnly ? "insurance_audit" : followupPlan ? "followup_plan" : "medication_analysis_case_review";
     const methodLabel = insuranceAppeal ? "医保申诉" : previewOnly ? "医保审核" : followupPlan ? "随访计划" : "用药点评";
-    const blockedPreview = previewOnly || insuranceAppeal;
+    const blockedPreview = previewOnly;
     await fulfillJson(route, 200, envelope({
-      draft_id: blockedPreview ? null : followupPlan ? "draft-followup" : "draft-medication",
-      skill_id: blockedPreview ? null : followupPlan ? "skill-followup" : "skill-medication",
+      draft_id: blockedPreview ? null : insuranceAppeal ? "draft-insurance" : followupPlan ? "draft-followup" : "draft-medication",
+      skill_id: blockedPreview ? null : insuranceAppeal ? "skill-insurance" : followupPlan ? "skill-followup" : "skill-medication",
       preview: {
         trigger_conditions: ["住院患者存在用药医嘱"],
         judgment_points: [insuranceAppeal ? "生成医保申诉材料" : followupPlan ? "生成出院后的随访节点" : previewOnly ? "检查医保审核要点" : "检查用药是否有明确适应证"],
@@ -378,22 +380,22 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
           reporting_calls: insuranceAppeal ? 2 : 1,
         },
         next_action: {
-          code: insuranceAppeal ? "planned_hybrid_type" : previewOnly ? "planned_type" : "run_dryrun",
-          label: insuranceAppeal ? "当前复合方法已列入计划，当前版本尚未开放试跑和发布。" : previewOnly ? "等待后续版本开放" : "完成试跑验证",
+          code: insuranceAppeal ? "run_hybrid_dryrun" : previewOnly ? "planned_type" : "run_dryrun",
+          label: insuranceAppeal ? "完成预览后进入复合方法试跑检查" : previewOnly ? "等待后续版本开放" : "完成试跑验证",
         },
-        warnings: blockedPreview ? [
+        warnings: (blockedPreview || insuranceAppeal) ? [
           {
             code: "method_type_not_publishable",
             severity: "blocking",
             message: insuranceAppeal
-              ? "当前复合方法已列入计划，当前版本尚未开放试跑和发布。"
+              ? "当前复合方法已开放试跑判定，但当前版本尚未开放发布。"
               : "当前方法类型已列入路线图，但当前版本暂未开放试跑或发布。",
           },
-          {
+          ...(blockedPreview ? [{
             code: "facts_contract_missing",
             severity: "blocking",
             message: "当前方法缺少事实契约，无法稳定抽取病历事实。",
-          },
+          }] : []),
         ] : [],
       },
       mapping_coverage: {
@@ -402,7 +404,7 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
         section_roles_missing: [],
         fact_paths_missing: [],
       },
-      publishable: !blockedPreview,
+      publishable: !blockedPreview && !insuranceAppeal,
       applicable_review_type: methodType,
       review_type_source: "auto_inferred",
       candidate_review_types: [],
@@ -411,7 +413,10 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
   });
 }
 
-function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: string[]) {
+function methodRunAssertion(
+  status: "succeeded" | "failed",
+  blockingReasons: string[],
+): SkillNormalizerMethodRunAssertion {
   const budgetExceeded = blockingReasons.includes("budget_exceeded");
   const runSucceeded = status === "succeeded" || budgetExceeded;
   const reasoningAttemptCount = budgetExceeded ? 31 : 1;
@@ -440,6 +445,8 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
     evidence_link_count: runSucceeded ? 2 : 0,
     findings_without_patient_evidence_count: 0,
     findings_without_required_knowledge_evidence_count: 0,
+    findings_without_policy_evidence_count: 0,
+    hybrid_gate_assertion: null,
     fallback_only: false,
     llm_call_count_estimated: null,
     llm_call_count_actual: 1,
@@ -527,9 +534,55 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
   };
 }
 
+function insuranceAppealAssertion(status: "succeeded" | "failed", blockingReasons: string[]) {
+  const missingArtifact = blockingReasons.includes("artifact_output_missing");
+  const policyMissing = blockingReasons.includes("policy_evidence_missing");
+  const base = methodRunAssertion(status, blockingReasons);
+  return {
+    ...base,
+    skill_id: "skill-insurance",
+    skill_version_id: "version-insurance",
+    task_archetype: "insurance_appeal",
+    evidence_link_count: policyMissing ? 1 : 2,
+    findings_without_policy_evidence_count: policyMissing ? 1 : 0,
+    hybrid_gate_assertion: {
+      contract_id: "insurance_appeal_hybrid_v1",
+      status,
+      checks: [
+        {
+          code: "script_compatibility",
+          label: "脚本兼容性扫描",
+          status: "succeeded",
+          message: "复合运行包已声明脚本兼容扫描要求。",
+        },
+        {
+          code: "policy_evidence",
+          label: "政策依据校验",
+          status: policyMissing ? "failed" : "succeeded",
+          message: policyMissing ? "1 条非缺信息申诉结果缺少可审计依据。" : "所有非缺信息申诉结果均已绑定可审计依据。",
+        },
+        {
+          code: "artifact_outputs",
+          label: "输出物完整性",
+          status: missingArtifact ? "failed" : "succeeded",
+          message: missingArtifact ? "申诉材料输出不完整。" : "申诉正文、证据附录和结构化问题点均已生成。",
+        },
+      ],
+      present_artifact_kinds: missingArtifact ? ["appeal_letter", "structured_findings"] : ["appeal_letter", "evidence_appendix", "structured_findings"],
+      missing_artifact_kinds: missingArtifact ? ["evidence_appendix"] : [],
+      missing_artifact_labels: missingArtifact ? ["证据附录"] : [],
+      issues: [],
+    },
+    next_action: {
+      code: status === "succeeded" ? "approve" : policyMissing ? "bind_evidence" : "complete_hybrid_gate",
+      label: status === "succeeded" ? "确认试跑通过" : policyMissing ? "补齐结果证据后重新试跑" : "补齐申诉材料输出后重新试跑",
+    },
+  };
+}
+
 async function mockNormalizerDryrun(
   page: Page,
-  finalAssertion = methodRunAssertion("succeeded", []),
+  finalAssertion: SkillNormalizerMethodRunAssertion = methodRunAssertion("succeeded", []),
 ): Promise<void> {
   await page.route(`${env.apiBaseUrl}/skill-normalize/dryrun`, async (route) => {
     await fulfillJson(route, 200, envelope({
@@ -593,7 +646,7 @@ async function mockReviewDetail(page: Page): Promise<void> {
 
 async function mockCommonApi(
   page: Page,
-  options: { finalAssertion?: ReturnType<typeof methodRunAssertion> } = {},
+  options: { finalAssertion?: SkillNormalizerMethodRunAssertion } = {},
 ): Promise<void> {
   await mockApiCors(page);
   await mockAuthMe(page);
@@ -781,8 +834,10 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     { name: "tablet", width: 1024, height: 768 },
     { name: "mobile", width: 390, height: 844 },
   ]) {
-    test(`nl authoring explains the hybrid contract for insurance appeal without enabling trial run (${viewport.name})`, async ({ page }) => {
-      await mockCommonApi(page);
+    test(`nl authoring explains the hybrid contract for insurance appeal and keeps publish closed (${viewport.name})`, async ({ page }) => {
+      await mockCommonApi(page, {
+        finalAssertion: insuranceAppealAssertion("failed", ["artifact_output_missing"]),
+      });
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
       await page.goto("/skills/nl-author", { waitUntil: "networkidle" });
@@ -808,7 +863,14 @@ test.describe("medical method creator phase 1 UX closeout", () => {
       await expect(page.getByText("证据附录", { exact: true })).toBeVisible();
       await expect(page.getByText("结构化问题点", { exact: true })).toBeVisible();
       await expect(page.getByText("insurance_appeal_hybrid_v1")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "开始试跑" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "开始试跑" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
+      await page.getByRole("button", { name: "开始试跑" }).click();
+      await expect(page.getByText("复合方法试跑检查")).toBeVisible();
+      await expect(page.getByText("申诉材料输出不完整。")).toBeVisible();
+      await expect(page.getByText("缺少输出物：证据附录")).toBeVisible();
+      await expect(page.getByText("补齐申诉材料输出后重新试跑")).toBeVisible();
+      await expect(page.getByRole("button", { name: "确认试跑通过" })).toBeDisabled();
       await expect(page.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
       await expectNoDeveloperTerminology(page);
     });

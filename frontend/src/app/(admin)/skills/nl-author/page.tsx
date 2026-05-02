@@ -157,7 +157,7 @@ function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, rev
     return "当前方法类型已列入计划，当前版本尚未开放试跑和发布";
   }
   if (readiness.support_status === "planned_hybrid") {
-    return "当前复合方法已列入计划，当前版本尚未开放试跑和发布";
+    return "当前复合方法需要先生成可试跑草稿";
   }
   if (readiness.support_status === "candidate") {
     return "当前方法类型需要先确认或补充配置，暂不能试跑";
