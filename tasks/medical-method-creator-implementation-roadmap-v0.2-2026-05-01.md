@@ -1032,6 +1032,69 @@ Phase 8 PR 拆分原则：
 4. Closeout：
    - 只有当新增类型完成 preview → persist → dry-run → approve → publish 且回归稳定时，才能把 Phase 8 标记为 complete。
 
+### Phase 9：Registry Governance UI 与发布硬化
+
+目标：
+
+把 Phase 8 证明过的 registry-first 扩展模式变成可审计、可解释、可回归的日常治理面，而不是继续靠开发者读代码确认类型状态和能力适配。
+
+Phase 9 首个方向：
+
+- `Method Type Registry` 只读治理视图
+- `Capability Catalog` 只读治理视图
+- 选择原因：
+  - Phase 2-8 已经让 registry / readiness / capability chain 成为 Method Creator 的 source-of-truth。
+  - 后续再开放 domain variants 前，管理员需要能看清每个 method type 的支持状态、发布门禁、断言要求、证据要求、facts contract、capability chain 与 Phase 归属。
+  - 可最小化行为风险：先做 read-only governance，不引入 registry mutation、DB schema、runtime pipeline 或新 publish gate。
+
+范围：
+
+1. Type Registry admin/read-only surface：
+   - 展示 method_type、domain_variant、support_status、publish_gate、publish_blocked_reason。
+   - 展示 method_run_assertion_required、knowledge_evidence_required、facts_contract、phase、next_action。
+   - 明确 preview-only / publishable / hybrid / existing-gate 的差异，不让用户误以为所有类型都可发布。
+2. Capability Catalog governance/read-only surface：
+   - 展示 capability_id、display_name、runtime_step、applicable_method_types、grouping 与 validator issue。
+   - 普通作者仍看用户友好的 capability_chain；admin 才能看到 raw capability ids。
+3. Regression and release hardening：
+   - 把 registry / capability / readiness / NL Authoring 关键测试维持在 regression script 中。
+   - 给 governance UI 加至少 desktop/tablet/mobile 视口检查。
+   - 补齐运营文档，说明 registry 状态如何影响 preview、persist、dry-run、approve、publish。
+
+明确排除：
+
+- 不开放更多 domain variants；CAP、围手术期抗菌药、慢病随访等留给后续 roadmap。
+- 不做可写 registry admin、capability editor、schema migration、runtime_bundle mutation、sandbox execution 或 hard runtime kill switch。
+- 不改变 chart_qc、medication_analysis、followup_plan、insurance_appeal、Portable Package 的既有行为。
+
+进入条件：
+
+- Phase 8 complete。
+- `method_type` registry、capability catalog、method readiness、method_run_assertion、Portable Package regression 已在 main 稳定。
+
+退出条件：
+
+- Admin 能在 UI 中审计 method type registry 与 capability catalog 的真实状态。
+- Governance UI 与 backend registry/capability payload 一致，并有 regression / typecheck / responsive visual coverage。
+- 没有新增 runtime behavior、publish gate bypass、DB schema 或 Phase 10 work。
+
+Phase 9 PR 拆分原则：
+
+1. PR1 planning / activation：
+   - 激活 Phase 9，明确 read-only registry/capability governance 和 release hardening 为范围。
+   - 不改 runtime、frontend app behavior、backend API behavior、DB schema 或 registry 数据。
+2. PR2 Type Registry governance surface：
+   - 后端复用现有 registry payload 或增加只读 metadata 字段。
+   - 前端新增 admin 可见的 method type registry view，覆盖 support / gate / assertion / evidence / phase 状态。
+   - 保持 ordinary NL Authoring 作者体验不变。
+3. PR3 Capability Catalog governance surface：
+   - 后端暴露或复用 capability catalog validation metadata。
+   - 前端新增 admin 可见的 capability catalog view，覆盖 applicability、runtime_step、grouping、validator issue。
+   - 不允许 UI 直接修改 capability definitions。
+4. PR4 Release hardening / docs：
+   - 补 CI/regression gaps、operator docs、responsive visual checks 和 no-developer-speak guardrails。
+   - 只有 governance UI 可审计且回归稳定时，才能把 Phase 9 标记 complete。
+
 ## 6. Roadmap Ledger 防遗忘机制
 
 为了避免“只做第一期，后面忘了”，必须引入 Roadmap Ledger。
@@ -1067,6 +1130,7 @@ tasks/medical-method-creator-roadmap-ledger.md
 | Phase 6 | complete | two publishable types | hybrid method supported | no blocking review issues | complete |
 | Phase 7 | complete | runtime_bundle stable | package round-trip | no blocking review issues | complete |
 | Phase 8 | complete | multiple types stable | registry-first expansion | no blocking review issues | complete |
+| Phase 9 | active | Phase 8 complete | registry/capability governance UI | Phase 9 planning review pending | Phase 9 PR1 planning |
 ```
 
 规则：
@@ -1209,6 +1273,7 @@ Phase 1 UI/UX 最小 gate：
 | 6 | 医保申诉 hybrid | scripts/artifact bundle | 不走旁路黑箱 |
 | 7 | 离线包迁移 | package export/import | 目标环境重 dry-run |
 | 8 | 类型扩展常态化 | registry-first expansion | 弱模型可控 |
+| 9 | 管理员能审计类型与能力状态 | registry/capability governance UI | 只读治理，不改运行时 |
 
 ## 11. 给第二轮评审的明确问题
 

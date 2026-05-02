@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: none
+- active_phase: Phase 9
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase8_registry_first_expansion_complete
+- status: phase9_registry_governance_planning_review
 
 ## Phase Status
 
@@ -32,6 +32,7 @@ Historical discussion draft:
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
 | Phase 8: registry-first full expansion | complete | multiple types stable | new type added mainly through registry+preset+contract+examples | no blocking review issues | complete |
+| Phase 9: registry governance and release hardening | active | Phase 8 complete | registry/capability governance UI with regression coverage | PR1 planning review pending | Phase 9 PR1 planning |
 
 ## Rules
 
@@ -282,4 +283,11 @@ Historical discussion draft:
 - Confirmed the Phase 8 stroke registry-first pilot reached the planned closeout gate: preview, persist, dry-run, approve, publish, budget soft gate, knowledge-evidence assertion, and publish-gate coverage all run through existing medication-analysis infrastructure while persisting as `stroke_medication_review`.
 - Confirmed the Phase 8 golden regression PR added a ready synthetic stroke secondary-prevention fixture and moved the skill-normalizer / Phase 8 / NL Authoring regression modules into the Case Platform regression script.
 - Marked Phase 8 complete with chart_qc, medication_analysis, followup_plan, insurance_appeal, and Portable Package paths left intact.
-- The current authoritative roadmap has no Phase 9. Remaining full-expansion ideas such as additional domain variants, capability admin UI, and type registry admin UI are future backlog and require a new roadmap/ledger activation before implementation starts.
+- At Phase 8 closeout, the authoritative roadmap had no Phase 9. Remaining full-expansion ideas such as additional domain variants, capability admin UI, and type registry admin UI were future backlog and required a new roadmap/ledger activation before implementation could start.
+
+### 2026-05-02 Phase 9 registry governance planning candidate
+
+- Activated Phase 9 after the original Phase 0-8 roadmap completed, using a new roadmap entry rather than extending Phase 8 by stealth.
+- Selected read-only registry/capability governance and release hardening as the next phase because method type registry, capability catalog, readiness, method-run assertion, and Portable Package metadata are now central enough to need admin audit surfaces.
+- Planned Phase 9 PRs: PR1 planning/activation, PR2 Type Registry governance UI, PR3 Capability Catalog governance UI, and PR4 release hardening / docs / closeout.
+- Scope intentionally excludes mutable registry editing, new domain variant activation, DB schema changes, runtime bundle mutation, sandbox execution, hard runtime kill switches, and changes to chart_qc, medication_analysis, followup_plan, insurance_appeal, or Portable Package behavior.
