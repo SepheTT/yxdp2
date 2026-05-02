@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 8
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase7_portable_package_contract_review
+- status: phase7_portable_package_export_review
 
 ## Phase Status
 
@@ -30,7 +30,7 @@ Historical discussion draft:
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
-| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR1 review pending for package contract/schema | Phase 7 PR1 review |
+| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR2 review pending for portable package export service | Phase 7 PR2 review |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
 ## Rules
@@ -229,3 +229,9 @@ Historical discussion draft:
 - Added the first Portable Package contract slice for `skill.pkg.json`, package file checksums, package hash computation, and required Medical Method package files.
 - Kept PR1 pure and schema-only: no export endpoint, import/materialize behavior, DB schema, publish gate, runtime bundle persistence changes, or Phase 8 registry expansion.
 - Established the v1 manifest/checksum validators that later Phase 7 PRs must reuse for export, import dependency checks, and round-trip validation.
+
+### 2026-05-02 Phase 7 PR2 portable package export candidate
+
+- Added a service-layer exporter that builds a contract-valid portable Medical Method package file set and `.skill.zip` bytes from an existing skill/version.
+- Included source JSON, compiled runtime/authoring bundles, dependency manifests, generated `SKILL.md`, `skill.pkg.json`, and `checksums.json`.
+- Kept PR2 out of HTTP/API, local import/materialize, DB schema, publish gate, and Phase 8 scope; later PRs must wire this service into admin export and import flows.
