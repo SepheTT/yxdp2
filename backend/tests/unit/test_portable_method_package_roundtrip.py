@@ -13,15 +13,14 @@ from app.services.local_skill_package_service import (
 )
 from app.services.compatibility_scanner import CompatibilityReport
 from app.services.portable_method_package_export_service import export_portable_method_package
-
-from backend.tests.unit.test_portable_method_package_export_service import _skill_row, _version_row
+from tests.fixtures.portable_method_package import skill_row, version_row
 
 
 class TestPortableMethodPackageRoundTrip(unittest.TestCase):
     @patch("app.services.portable_method_package_export_service.fetch_all")
     @patch("app.services.portable_method_package_export_service.fetch_one")
     def test_export_import_materialize_keeps_target_draft_for_dryrun(self, mock_fetch_one, mock_fetch_all) -> None:
-        mock_fetch_one.side_effect = [_skill_row(), _version_row()]
+        mock_fetch_one.side_effect = [skill_row(), version_row()]
         mock_fetch_all.return_value = []
         exported = export_portable_method_package(MagicMock(), skill_id="skill-1", version_id="ver-1")
 
