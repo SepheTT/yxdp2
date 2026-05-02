@@ -7,6 +7,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.services.skill_normalizer.hybrid_contract import (
+    HybridArtifactOutputSpec,
+    HybridArtifactSchemaSpec,
+    HybridMethodContract,
+    HybridReferenceSpec,
+    HybridScriptSpec,
     get_hybrid_method_contract,
     hybrid_contract_payload_for_method,
     list_hybrid_method_contracts,
@@ -47,6 +52,54 @@ class TestSkillNormalizerHybridContract(unittest.TestCase):
     def test_no_contract_for_non_hybrid_publishable_types(self) -> None:
         self.assertIsNone(get_hybrid_method_contract("medication_analysis_case_review"))
         self.assertIsNone(hybrid_contract_payload_for_method("followup_plan"))
+
+    def test_validator_rejects_missing_script_scan_policy_kb_and_artifact_outputs(self) -> None:
+        contract = HybridMethodContract(
+            contract_id="bad_hybrid_v1",
+            method_type="insurance_appeal",
+            label="坏合约",
+            status="contract_defined",
+            scripts=(
+                HybridScriptSpec(
+                    script_id="unsafe_script",
+                    label="未扫描脚本",
+                    purpose="测试用脚本",
+                    compatibility_scan_required=False,
+                ),
+            ),
+            references=(
+                HybridReferenceSpec(
+                    reference_id="case_only",
+                    label="病例证据",
+                    dependency_type="case_evidence",
+                    required=True,
+                ),
+            ),
+            artifact_schema=HybridArtifactSchemaSpec(
+                schema_id="bad_artifact_v1",
+                label="坏输出物",
+                outputs=(
+                    HybridArtifactOutputSpec(kind="appeal_letter", label="申诉正文"),
+                    HybridArtifactOutputSpec(kind="debug_json", label="调试输出"),
+                ),
+                required_sections=(),
+            ),
+            publish_gate_requirements={
+                "script_compatibility_scan_required": False,
+                "policy_kb_dependency_required": False,
+            },
+        )
+
+        issues = set(validate_hybrid_method_contract(contract))
+
+        self.assertIn("script_compatibility_scan_missing:unsafe_script", issues)
+        self.assertIn("policy_kb_dependency_missing", issues)
+        self.assertIn("artifact_output_kind_unsupported:debug_json", issues)
+        self.assertIn("artifact_output_kind_missing:evidence_appendix", issues)
+        self.assertIn("artifact_output_kind_missing:structured_findings", issues)
+        self.assertIn("artifact_required_sections_missing", issues)
+        self.assertIn("publish_gate_requires_script_scan_missing", issues)
+        self.assertIn("publish_gate_requires_policy_kb_missing", issues)
 
     def test_contract_registry_is_single_entry_for_phase6_pr1(self) -> None:
         contracts = list_hybrid_method_contracts()

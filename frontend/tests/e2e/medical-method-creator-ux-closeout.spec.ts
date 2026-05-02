@@ -749,6 +749,7 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expect(page.getByText("申诉正文", { exact: true })).toBeVisible();
     await expect(page.getByText("证据附录", { exact: true })).toBeVisible();
     await expect(page.getByText("结构化问题点", { exact: true })).toBeVisible();
+    await expect(page.getByText("insurance_appeal_hybrid_v1")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "开始试跑" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
     await expectNoDeveloperTerminology(page);
