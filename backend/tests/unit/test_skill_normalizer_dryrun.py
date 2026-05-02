@@ -562,6 +562,31 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             ),
         )
 
+    def _insert_reasoning_budget_attempts(self, conn, *, run_id: str, attempt_count: int) -> None:
+        logical_call_id = str(uuid.uuid4())
+        for retry_index in range(attempt_count):
+            self._insert_llm_audit_attempt(
+                conn,
+                run_id=run_id,
+                logical_call_id=logical_call_id,
+                retry_index=retry_index,
+                task_name="run_reasoning_units",
+                prompt_tokens=1,
+                completion_tokens=0,
+            )
+
+    def _insert_reasoning_budget_logical_calls(self, conn, *, run_id: str, call_count: int) -> None:
+        for _ in range(call_count):
+            self._insert_llm_audit_attempt(
+                conn,
+                run_id=run_id,
+                logical_call_id=str(uuid.uuid4()),
+                retry_index=0,
+                task_name="run_reasoning_units",
+                prompt_tokens=1,
+                completion_tokens=0,
+            )
+
     def test_method_run_assertion_passes_medication_analysis_with_required_evidence(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -641,6 +666,162 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(by_category["reporting"]["attempt_count"], 1)
             self.assertEqual(assertion["blocking_reasons"], [])
             self.assertEqual(assertion["next_action"]["code"], "approve")
+            conn.rollback()
+
+    def test_method_run_assertion_allows_medication_analysis_at_budget_limit(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=30)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertFalse(assertion["budget_exceeded"])
+            self.assertNotIn("budget_exceeded", assertion["blocking_reasons"])
+            by_category = {
+                item["category"]: item
+                for item in assertion["llm_budget_actual"]["categories"]
+            }
+            self.assertFalse(by_category["reasoning"]["budget_exceeded"])
+            self.assertEqual(by_category["reasoning"]["attempt_count"], 30)
+            self.assertEqual(by_category["reasoning"]["exceeded_limits"], [])
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_medication_analysis_budget_exceeded(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertTrue(assertion["budget_exceeded"])
+            self.assertTrue(assertion["llm_budget_actual"]["budget_exceeded"])
+            self.assertIn("budget_exceeded", assertion["blocking_reasons"])
+            self.assertEqual(assertion["next_action"]["code"], "reduce_complexity")
+            by_category = {
+                item["category"]: item
+                for item in assertion["llm_budget_actual"]["categories"]
+            }
+            self.assertTrue(by_category["reasoning"]["budget_exceeded"])
+            self.assertEqual(by_category["reasoning"]["attempt_count"], 31)
+            self.assertEqual(
+                by_category["reasoning"]["exceeded_limits"][0]["code"],
+                "reasoning_attempt_count_budget_exceeded",
+            )
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_medication_analysis_logical_call_budget_exceeded(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_reasoning_budget_logical_calls(conn, run_id=run_id, call_count=21)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertTrue(assertion["budget_exceeded"])
+            self.assertIn("budget_exceeded", assertion["blocking_reasons"])
+            by_category = {
+                item["category"]: item
+                for item in assertion["llm_budget_actual"]["categories"]
+            }
+            self.assertTrue(by_category["reasoning"]["budget_exceeded"])
+            self.assertEqual(by_category["reasoning"]["logical_call_count"], 21)
+            self.assertEqual(by_category["reasoning"]["attempt_count"], 21)
+            self.assertEqual(
+                by_category["reasoning"]["exceeded_limits"][0]["code"],
+                "reasoning_logical_call_count_budget_exceeded",
+            )
+            conn.rollback()
+
+    def test_method_run_assertion_does_not_block_chart_qc_budget_observation(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="chart_qc_case_review",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="chart_qc_issue",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["task_archetype"], "chart_qc_case_review")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertFalse(assertion["budget_exceeded"])
+            self.assertFalse(assertion["llm_budget_actual"]["budget_exceeded"])
+            self.assertEqual(assertion["blocking_reasons"], [])
+            by_category = {
+                item["category"]: item
+                for item in assertion["llm_budget_actual"]["categories"]
+            }
+            self.assertEqual(by_category["reasoning"]["attempt_count"], 31)
+            self.assertFalse(by_category["reasoning"]["budget_exceeded"])
             conn.rollback()
 
     def test_method_run_assertion_counts_review_run_source_llm_audit(self) -> None:
@@ -988,6 +1169,42 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             )
             self.assertEqual(row["last_dryrun_run_id"], run_id)
             self.assertTrue(row["dryrun_approved_at"])
+            conn.rollback()
+
+    def test_approve_medication_analysis_rejects_budget_exceeded(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn,
+                    draft_version_id=draft_id,
+                    run_id=run_id,
+                    current_user_id="member-1",
+                    is_admin=False,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("budget_exceeded", str(ctx.exception))
             conn.rollback()
 
     def test_approve_medication_analysis_uses_run_review_types_when_selected_entry_omits_review_type(self) -> None:

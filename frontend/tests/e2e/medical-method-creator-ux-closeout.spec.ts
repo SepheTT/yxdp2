@@ -304,34 +304,48 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
 }
 
 function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: string[]) {
+  const budgetExceeded = blockingReasons.includes("budget_exceeded");
+  const runSucceeded = status === "succeeded" || budgetExceeded;
+  const reasoningAttemptCount = budgetExceeded ? 31 : 1;
+  const reasoningLimit = budgetExceeded
+    ? [{
+        code: "reasoning_attempt_count_budget_exceeded",
+        category: "reasoning",
+        category_label: "推理",
+        metric: "attempt_count",
+        actual: 31,
+        limit: 30,
+        message: "推理超过当前模型调用预算",
+      }]
+    : [];
   return {
     assertion_version: 1,
     run_id: "run-medication",
     skill_id: "skill-medication",
     skill_version_id: "version-medication",
     task_archetype: "medication_analysis_case_review",
-    run_status: status === "succeeded" ? "success" : "queued",
+    run_status: runSucceeded ? "success" : "queued",
     status,
-    final_outcome: status === "succeeded" ? "normal" : "blocked",
-    finding_count: status === "succeeded" ? 1 : 0,
-    non_insufficient_finding_count: status === "succeeded" ? 1 : 0,
-    evidence_link_count: status === "succeeded" ? 2 : 0,
+    final_outcome: runSucceeded ? "normal" : "blocked",
+    finding_count: runSucceeded ? 1 : 0,
+    non_insufficient_finding_count: runSucceeded ? 1 : 0,
+    evidence_link_count: runSucceeded ? 2 : 0,
     findings_without_patient_evidence_count: 0,
     findings_without_required_knowledge_evidence_count: 0,
     fallback_only: false,
     llm_call_count_estimated: null,
     llm_call_count_actual: 1,
-    llm_attempt_count_actual: 1,
+    llm_attempt_count_actual: reasoningAttemptCount,
     llm_budget_actual: {
       budget_version: 1,
       source: "llm_call_audit",
-      budget_exceeded: false,
+      budget_exceeded: budgetExceeded,
       logical_call_count: 1,
-      attempt_count: 1,
-      retry_inflation: 0,
-      prompt_tokens: 120,
+      attempt_count: reasoningAttemptCount,
+      retry_inflation: budgetExceeded ? 30 : 0,
+      prompt_tokens: budgetExceeded ? 360 : 120,
       completion_tokens: 40,
-      total_tokens: 160,
+      total_tokens: budgetExceeded ? 400 : 160,
       error_attempt_count: 0,
       categories: [
         {
@@ -340,6 +354,7 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
           counted_tasks: ["extract_patient_facts", "extract_segment_facts"],
           max_logical_calls: null,
           max_attempts: null,
+          budget_exceeded: false,
           logical_call_count: 0,
           attempt_count: 0,
           retry_inflation: 0,
@@ -348,6 +363,7 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
           total_tokens: 0,
           error_attempt_count: 0,
           task_names: [],
+          exceeded_limits: [],
         },
         {
           category: "reasoning",
@@ -355,14 +371,16 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
           counted_tasks: ["run_reasoning_units"],
           max_logical_calls: 20,
           max_attempts: 30,
+          budget_exceeded: budgetExceeded,
           logical_call_count: 1,
-          attempt_count: 1,
-          retry_inflation: 0,
-          prompt_tokens: 120,
+          attempt_count: reasoningAttemptCount,
+          retry_inflation: budgetExceeded ? 30 : 0,
+          prompt_tokens: budgetExceeded ? 360 : 120,
           completion_tokens: 40,
-          total_tokens: 160,
+          total_tokens: budgetExceeded ? 400 : 160,
           error_attempt_count: 0,
           task_names: ["run_reasoning_units"],
+          exceeded_limits: reasoningLimit,
         },
         {
           category: "reporting",
@@ -370,6 +388,7 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
           counted_tasks: ["generate_report"],
           max_logical_calls: 3,
           max_attempts: 5,
+          budget_exceeded: false,
           logical_call_count: 0,
           attempt_count: 0,
           retry_inflation: 0,
@@ -378,27 +397,32 @@ function methodRunAssertion(status: "succeeded" | "failed", blockingReasons: str
           total_tokens: 0,
           error_attempt_count: 0,
           task_names: [],
+          exceeded_limits: [],
         },
       ],
       task_breakdown: [],
+      exceeded_limits: reasoningLimit,
     },
-    budget_exceeded: false,
+    budget_exceeded: budgetExceeded,
     derived_status_breakdown: {
-      pass: status === "succeeded" ? 1 : 0,
+      pass: runSucceeded ? 1 : 0,
       warning: 0,
       failed: 0,
       insufficient_info: 0,
-      blocked: status === "succeeded" ? 0 : 1,
+      blocked: runSucceeded ? 0 : 1,
     },
     blocking_reasons: blockingReasons,
     next_action: {
-      code: status === "succeeded" ? "approve" : "rerun",
-      label: status === "succeeded" ? "确认试跑通过" : "等待试跑完成",
+      code: status === "succeeded" ? "approve" : budgetExceeded ? "reduce_complexity" : "rerun",
+      label: status === "succeeded" ? "确认试跑通过" : budgetExceeded ? "降低方法复杂度后重新试跑" : "等待试跑完成",
     },
   };
 }
 
-async function mockNormalizerDryrun(page: Page): Promise<void> {
+async function mockNormalizerDryrun(
+  page: Page,
+  finalAssertion = methodRunAssertion("succeeded", []),
+): Promise<void> {
   await page.route(`${env.apiBaseUrl}/skill-normalize/dryrun`, async (route) => {
     await fulfillJson(route, 200, envelope({
       run_id: "run-medication",
@@ -410,7 +434,7 @@ async function mockNormalizerDryrun(page: Page): Promise<void> {
   });
 
   await page.route(`${env.apiBaseUrl}/skill-normalize/dryrun-assertion`, async (route) => {
-    await fulfillJson(route, 200, envelope(methodRunAssertion("succeeded", [])));
+    await fulfillJson(route, 200, envelope(finalAssertion));
   });
 }
 
@@ -459,7 +483,10 @@ async function mockReviewDetail(page: Page): Promise<void> {
   });
 }
 
-async function mockCommonApi(page: Page): Promise<void> {
+async function mockCommonApi(
+  page: Page,
+  options: { finalAssertion?: ReturnType<typeof methodRunAssertion> } = {},
+): Promise<void> {
   await mockApiCors(page);
   await mockAuthMe(page);
   await mockSkills(page);
@@ -469,7 +496,7 @@ async function mockCommonApi(page: Page): Promise<void> {
   await mockNormalizerMethodTypes(page);
   await mockNormalizerCapabilities(page);
   await mockNormalizerPreview(page);
-  await mockNormalizerDryrun(page);
+  await mockNormalizerDryrun(page, options.finalAssertion);
   await mockReviewDetail(page);
 }
 
@@ -566,6 +593,28 @@ test.describe("medical method creator phase 1 UX closeout", () => {
       await expectNoDeveloperTerminology(page);
     });
   }
+
+  test("nl authoring explains the budget soft gate after a trial run exceeds it", async ({ page }) => {
+    await mockCommonApi(page, {
+      finalAssertion: methodRunAssertion("failed", ["budget_exceeded"]),
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("/skills/nl-author", { waitUntil: "networkidle" });
+
+    await page.locator("textarea").first().fill("创建一个用药点评方法，检查住院患者是否存在不合理用药。");
+    await page.getByRole("button", { name: "经验性草稿" }).click();
+    await page.getByRole("button", { name: "生成预览" }).click();
+    await page.getByRole("button", { name: "开始试跑" }).click();
+
+    await expect(page.getByText("判定未通过", { exact: true })).toBeVisible();
+    await expect(page.getByText("预算：已超出")).toBeVisible();
+    await expect(page.getByText("超过当前门禁")).toBeVisible();
+    await expect(page.getByText("已超过：尝试次数 31 / 门禁 30")).toBeVisible();
+    await expect(page.getByText("降低方法复杂度后重新试跑")).toBeVisible();
+    await expect(page.getByRole("button", { name: "确认试跑通过" })).toBeDisabled();
+    await expectNoDeveloperTerminology(page);
+  });
 
   test("nl authoring shows phase 2 type openness without enabling trial run or publish", async ({ page }) => {
     await mockCommonApi(page);

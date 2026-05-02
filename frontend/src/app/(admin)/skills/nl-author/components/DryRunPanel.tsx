@@ -86,6 +86,16 @@ function finalOutcomeLabel(value: string | null | undefined): string {
   return FINAL_OUTCOME_COPY[value] ?? value;
 }
 
+function budgetMetricLabel(metric: string): string {
+  if (metric === "logical_call_count") {
+    return "调用次数";
+  }
+  if (metric === "attempt_count") {
+    return "尝试次数";
+  }
+  return "预算指标";
+}
+
 function FindingsPreview({ detail }: { detail: ReviewDetail | null }) {
   if (!detail) {
     return null;
@@ -187,14 +197,38 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
             {categories
               .filter((category) => category.category !== "uncategorized" || category.attempt_count > 0)
               .map((category) => (
-                <div key={category.category} className="rounded-lg border border-border bg-white px-3 py-2">
-                  <div className="text-xs text-muted-foreground">{category.label}</div>
+                <div
+                  key={category.category}
+                  className={`rounded-lg border px-3 py-2 ${
+                    category.budget_exceeded ? "border-amber-300 bg-amber-50" : "border-border bg-white"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs text-muted-foreground">{category.label}</div>
+                    {category.budget_exceeded ? <Badge variant="warning">超过当前门禁</Badge> : null}
+                  </div>
                   <div className="mt-1 text-sm font-medium text-foreground">
                     {category.logical_call_count} 次调用 / {category.attempt_count} 次尝试
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">
                     Token：{category.total_tokens}，重试：{category.retry_inflation}
                   </div>
+                  {category.exceeded_limits.length ? (
+                    <div className="mt-1 space-y-1 text-xs text-amber-700">
+                      {category.exceeded_limits.map((limit) => (
+                        <div key={limit.code}>
+                          已超过：{budgetMetricLabel(limit.metric)} {limit.actual} / 门禁 {limit.limit}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {category.max_attempts !== null ? (
+                    <div className="mt-1 text-xs text-muted-foreground">
+                      门禁：
+                      {category.max_logical_calls !== null ? `最多 ${category.max_logical_calls} 次调用；` : ""}
+                      最多 {category.max_attempts} 次尝试
+                    </div>
+                  ) : null}
                 </div>
               ))}
           </div>

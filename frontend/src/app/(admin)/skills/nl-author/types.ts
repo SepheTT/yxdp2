@@ -98,7 +98,7 @@ export const ASSERTION_BLOCK_REASON_COPY: Record<string, string> = {
   fallback_only: "只生成了系统兜底结果",
   patient_evidence_missing: "存在结果缺少病例证据",
   knowledge_evidence_missing: "存在用药点评结果缺少知识证据",
-  budget_exceeded: "超过预算限制",
+  budget_exceeded: "超过模型调用预算",
 };
 
 export const RUN_STATUS_COPY: Record<string, string> = {
@@ -315,6 +315,7 @@ export type SkillNormalizerLlmBudgetCategory = {
   counted_tasks: string[];
   max_logical_calls: number | null;
   max_attempts: number | null;
+  budget_exceeded: boolean;
   logical_call_count: number;
   attempt_count: number;
   retry_inflation: number;
@@ -323,6 +324,7 @@ export type SkillNormalizerLlmBudgetCategory = {
   total_tokens: number;
   error_attempt_count: number;
   task_names: string[];
+  exceeded_limits: SkillNormalizerLlmBudgetLimit[];
 };
 
 export type SkillNormalizerLlmBudgetTaskBreakdown = {
@@ -338,6 +340,16 @@ export type SkillNormalizerLlmBudgetTaskBreakdown = {
   error_attempt_count: number;
 };
 
+export type SkillNormalizerLlmBudgetLimit = {
+  code: string;
+  category: string;
+  category_label: string;
+  metric: string;
+  actual: number;
+  limit: number;
+  message: string;
+};
+
 export type SkillNormalizerLlmBudgetActual = {
   budget_version: number;
   source: "llm_call_audit" | string;
@@ -351,6 +363,7 @@ export type SkillNormalizerLlmBudgetActual = {
   error_attempt_count: number;
   categories: SkillNormalizerLlmBudgetCategory[];
   task_breakdown: SkillNormalizerLlmBudgetTaskBreakdown[];
+  exceeded_limits: SkillNormalizerLlmBudgetLimit[];
 };
 
 export type SkillNormalizerDryRunResponse = {
