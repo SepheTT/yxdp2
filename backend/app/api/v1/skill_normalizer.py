@@ -10,6 +10,7 @@ from app.core.database import fetch_one
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services.skill_normalizer.dryrun_service import approve_dryrun, get_dryrun_assertion, run_dryrun
+from app.services.skill_normalizer.capability_catalog import list_capability_catalog_entries
 from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
@@ -180,6 +181,14 @@ def list_skill_normalizer_method_types(
         }
         for entry in list_method_type_registry_entries()
     ])
+
+
+@router.get("/capabilities")
+def list_skill_normalizer_capabilities(
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _ = current_user
+    return ok([entry.to_payload() for entry in list_capability_catalog_entries()])
 
 
 @router.post("/revise")

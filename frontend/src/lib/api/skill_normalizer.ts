@@ -1,5 +1,6 @@
 import { ApiRequestError, userHeaders } from "@/lib/api";
 import type {
+  SkillNormalizerCapabilityCatalogEntry,
   SkillNormalizerDryRunApproveRequest,
   SkillNormalizerDryRunApproveResponse,
   SkillNormalizerDryRunAssertionRequest,
@@ -136,6 +137,12 @@ export function listSkillNormalizerFixtures(): Promise<SkillNormalizerFixtureMet
 
 export function listSkillNormalizerMethodTypes(): Promise<SkillNormalizerMethodTypeRegistryEntry[]> {
   return requestSkillNormalizerJson<SkillNormalizerMethodTypeRegistryEntry[]>("/method-types", {
+    method: "GET",
+  });
+}
+
+export function listSkillNormalizerCapabilities(): Promise<SkillNormalizerCapabilityCatalogEntry[]> {
+  return requestSkillNormalizerJson<SkillNormalizerCapabilityCatalogEntry[]>("/capabilities", {
     method: "GET",
   });
 }

@@ -261,6 +261,25 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertIn("method_type_not_publishable", codes)
         self.assertIn("facts_contract_missing", codes)
 
+    def test_medication_readiness_explains_recommended_capabilities(self) -> None:
+        draft = type(
+            "Draft",
+            (),
+            {
+                "method_type": "medication_analysis_case_review",
+                "domain_variant": None,
+                "legacy_review_type": None,
+                "applicable_review_type": "medication_analysis_case_review",
+            },
+        )()
+
+        readiness = _build_method_readiness(draft=draft, warnings=[])
+
+        self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
+        self.assertLessEqual(len(readiness["capability_chain"]), 6)
+        self.assertTrue(all(group.get("reason") for group in readiness["capability_chain"]))
+        self.assertNotIn("capability_catalog_mismatch", {item["code"] for item in readiness["warnings"]})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, CircleDot, Info, Route, ShieldCheck } from "
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import type {
+  SkillNormalizerCapabilityCatalogEntry,
   SkillNormalizerMethodReadiness,
   SkillNormalizerReadinessWarning,
 } from "../types";
@@ -11,6 +12,7 @@ import type {
 type MethodReadinessPanelProps = {
   readiness: SkillNormalizerMethodReadiness;
   draftId: string | null;
+  capabilities: SkillNormalizerCapabilityCatalogEntry[];
 };
 
 const SUPPORT_STATUS_COPY: Record<string, { label: string; variant: "success" | "info" | "warning" | "secondary" }> = {
@@ -61,6 +63,11 @@ const WARNING_COPY: Record<string, { title: string; fallback: string; variant: "
     title: "弱模型风险较高",
     fallback: "当前方法对模型负担较高，建议收窄判断点或拆分方法。",
     variant: "warning",
+  },
+  capability_catalog_mismatch: {
+    title: "能力目录需要补齐",
+    fallback: "当前能力链引用了未登记或不适用于该方法类型的能力，请先补齐能力目录。",
+    variant: "danger",
   },
 };
 
@@ -142,7 +149,16 @@ function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWa
   );
 }
 
-export default function MethodReadinessPanel({ readiness, draftId }: MethodReadinessPanelProps) {
+function capabilityLabels(
+  capabilityIds: string[],
+  catalog: Map<string, SkillNormalizerCapabilityCatalogEntry>,
+): string[] {
+  return capabilityIds
+    .map((capabilityId) => catalog.get(capabilityId)?.display_name)
+    .filter((value): value is string => Boolean(value));
+}
+
+export default function MethodReadinessPanel({ readiness, draftId, capabilities }: MethodReadinessPanelProps) {
   const support = SUPPORT_STATUS_COPY[readiness.support_status] ?? {
     label: readiness.support_status,
     variant: "secondary" as const,
@@ -150,6 +166,7 @@ export default function MethodReadinessPanel({ readiness, draftId }: MethodReadi
   const publishBadge = publishStateBadge(readiness);
   const blockedReason = blockedReasonLabel(readiness);
   const effectiveNextActionLabel = nextActionLabel(readiness, draftId);
+  const capabilityCatalog = new Map(capabilities.map((entry) => [entry.capability_id, entry]));
 
   return (
     <div className="space-y-5 px-6 py-6">
@@ -231,17 +248,32 @@ export default function MethodReadinessPanel({ readiness, draftId }: MethodReadi
             能力链
           </div>
           <div className="grid gap-2">
-            {readiness.capability_chain.map((group) => (
-              <div key={group.group_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[rgba(248,250,252,0.88)] px-3 py-2">
-                <div>
-                  <div className="text-sm font-medium text-foreground">{group.group_label}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {group.capability_ids.length ? `${group.capability_ids.length} 项能力` : "待配置能力"}
+            {readiness.capability_chain.map((group) => {
+              const labels = capabilityLabels(group.capability_ids, capabilityCatalog);
+              return (
+                <div key={group.group_id} className="rounded-xl bg-[rgba(248,250,252,0.88)] px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-medium text-foreground">{group.group_label}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {labels.length ? `${labels.length} 项能力已登记` : "能力待开放"}
+                      </div>
+                    </div>
+                    <Badge variant={group.status === "ready" ? "success" : "warning"}>{statusLabel(group.status)}</Badge>
                   </div>
+                  {group.reason ? (
+                    <p className="mt-2 text-xs leading-5 text-muted-foreground">{group.reason}</p>
+                  ) : null}
+                  {labels.length ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {labels.map((label) => (
+                        <Badge key={label} variant="outline">{label}</Badge>
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
-                <Badge variant={group.status === "ready" ? "success" : "warning"}>{statusLabel(group.status)}</Badge>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

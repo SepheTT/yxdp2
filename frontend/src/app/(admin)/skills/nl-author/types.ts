@@ -128,6 +128,7 @@ export type SkillNormalizerReadinessWarning = {
   code: "method_type_not_publishable"
     | "domain_variant_not_optimized"
     | "facts_contract_missing"
+    | "capability_catalog_mismatch"
     | "weak_model_risk"
     | string;
   severity: "blocking" | "warning" | "info" | string;
@@ -139,6 +140,19 @@ export type SkillNormalizerCapabilityGroup = {
   group_label: string;
   capability_ids: string[];
   status: "ready" | "planned" | "missing" | string;
+  reason?: string | null;
+};
+
+export type SkillNormalizerCapabilityCatalogEntry = {
+  capability_id: string;
+  display_name: string;
+  runtime_step: string;
+  inputs: string[];
+  outputs: string[];
+  uses_llm: boolean;
+  evidence_behavior: string;
+  applicable_method_types: string[];
+  weak_model_notes: string;
 };
 
 export type SkillNormalizerMethodReadiness = {

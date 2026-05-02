@@ -141,6 +141,31 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertFalse(by_type["followup_plan"]["nl_authoring_persist_supported"])
         self.assertEqual(by_type["insurance_appeal"]["support_status"], "planned_hybrid")
 
+    def test_capabilities_endpoint_returns_minimal_catalog_payload(self) -> None:
+        resp = self.client.get("/api/v1/skill-normalize/capabilities")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()["data"]
+        by_id = {item["capability_id"]: item for item in payload}
+
+        self.assertEqual(by_id["extract_patient_facts"]["display_name"], "抽取患者事实")
+        self.assertEqual(by_id["extract_patient_facts"]["runtime_step"], "extract_patient_facts")
+        self.assertTrue(by_id["extract_patient_facts"]["uses_llm"])
+        self.assertIn("medication_analysis_case_review", by_id["extract_patient_facts"]["applicable_method_types"])
+        self.assertEqual(
+            set(by_id["extract_patient_facts"]),
+            {
+                "capability_id",
+                "display_name",
+                "runtime_step",
+                "inputs",
+                "outputs",
+                "uses_llm",
+                "evidence_behavior",
+                "applicable_method_types",
+                "weak_model_notes",
+            },
+        )
+
     @patch("app.api.v1.skill_normalizer.publish_draft")
     def test_publish_endpoint_passes_explicit_current_user_and_token(self, mock_publish_draft) -> None:
         from app.services.skill_normalizer.pipeline import NormalizePublishResult
