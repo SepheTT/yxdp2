@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MarketListing,
   SkillInstall,
@@ -27,6 +27,13 @@ const TRUST_BADGE_VARIANT: Record<string, "success" | "info" | "secondary"> = {
   community: "info",
   untrusted: "secondary",
 };
+
+function buildMarketSearchKey(keyword: string, tag: string): string {
+  return JSON.stringify({
+    keyword: keyword.trim(),
+    tag: tag.trim(),
+  });
+}
 
 function formatCardTime(value?: string | null): string {
   if (!value) return "-";
@@ -225,20 +232,35 @@ export default function MarketPage(): JSX.Element {
   const [keyword, setKeyword] = useState("");
   const [tag, setTag] = useState("");
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
+  const lastLoadedListingsKeyRef = useRef<string | null>(null);
+  const hasLoadedListingsRef = useRef(false);
 
   useEffect(() => {
     void loadListings();
     void loadInstalls();
   }, []);
 
-  async function loadListings(): Promise<void> {
+  async function loadListings(options?: { skipIfUnchanged?: boolean }): Promise<void> {
+    const normalizedKeyword = keyword.trim();
+    const normalizedTag = tag.trim();
+    const filterKey = buildMarketSearchKey(normalizedKeyword, normalizedTag);
+    if (
+      options?.skipIfUnchanged &&
+      hasLoadedListingsRef.current &&
+      lastLoadedListingsKeyRef.current === filterKey
+    ) {
+      return;
+    }
+
     setLoading(true);
     try {
       const result = await listMarketListings({
-        keyword: keyword || undefined,
-        tag: tag || undefined,
+        keyword: normalizedKeyword || undefined,
+        tag: normalizedTag || undefined,
       });
       setListings(result);
+      lastLoadedListingsKeyRef.current = filterKey;
+      hasLoadedListingsRef.current = true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载市场列表失败");
     } finally {
@@ -308,7 +330,7 @@ export default function MarketPage(): JSX.Element {
                 <ListToolbar
                   className="rounded-2xl border border-border-faint bg-secondary px-4 py-4"
                   actions={(
-                    <Button variant="outline" disabled={loading} onClick={() => void loadListings()}>
+                    <Button variant="outline" disabled={loading} onClick={() => void loadListings({ skipIfUnchanged: true })}>
                       {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}
                       搜索
                     </Button>
@@ -320,7 +342,7 @@ export default function MarketPage(): JSX.Element {
                       placeholder="搜索技能..."
                       value={keyword}
                       onChange={(e) => setKeyword(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") void loadListings(); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") void loadListings({ skipIfUnchanged: true }); }}
                     />
                   </div>
                   <div className="min-w-[180px] space-y-1.5">
@@ -329,7 +351,7 @@ export default function MarketPage(): JSX.Element {
                       placeholder="标签过滤"
                       value={tag}
                       onChange={(e) => setTag(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") void loadListings(); }}
+                      onKeyDown={(e) => { if (e.key === "Enter") void loadListings({ skipIfUnchanged: true }); }}
                     />
                   </div>
                 </ListToolbar>
