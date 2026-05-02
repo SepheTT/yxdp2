@@ -7,7 +7,8 @@ from app.skills_runtime.pipeline_contracts import get_pipeline_block_contract
 
 _CHART_QC = "chart_qc_case_review"
 _MEDICATION = "medication_analysis_case_review"
-_PHASE1_METHOD_TYPES = (_CHART_QC, _MEDICATION)
+_FOLLOWUP_PLAN = "followup_plan"
+_CASE_REVIEW_METHOD_TYPES = (_CHART_QC, _MEDICATION, _FOLLOWUP_PLAN)
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ def _entry(
     *,
     uses_llm: bool,
     evidence_behavior: str,
-    applicable_method_types: tuple[str, ...] = _PHASE1_METHOD_TYPES,
+    applicable_method_types: tuple[str, ...] = _CASE_REVIEW_METHOD_TYPES,
     weak_model_notes: str = "无额外弱模型限制。",
 ) -> CapabilityCatalogEntry:
     contract = get_pipeline_block_contract(runtime_step)
@@ -414,6 +415,52 @@ def recommended_capability_chain_for_method(
                 capability_ids=["generate_report"],
                 status="ready",
                 reason="把已绑定证据的结果生成可审计报告。",
+            ),
+        ]
+
+    if method_type == _FOLLOWUP_PLAN:
+        return [
+            _group(
+                group_id="case_preprocessing",
+                group_label="病例预处理",
+                capability_ids=["parse_pdf", "chunk_documents"],
+                status="ready",
+                reason="先把病例文档转成可检索文本和切块，后续随访节点才能引用来源。",
+            ),
+            _group(
+                group_id="facts_extraction",
+                group_label="病例事实抽取",
+                capability_ids=["extract_patient_facts", "extract_clinical_facts_v1"],
+                status="ready",
+                reason="随访计划依赖诊断、治疗过程、出院状态和用药信息，避免脱离病例生成计划。",
+            ),
+            _group(
+                group_id="evidence_retrieval",
+                group_label="证据检索",
+                capability_ids=["pre_retrieve_kb", "retrieve_evidence"],
+                status="ready",
+                reason="需要定位病例和参考资料中的随访依据，供后续证据绑定使用。",
+            ),
+            _group(
+                group_id="clinical_reasoning",
+                group_label="临床推理",
+                capability_ids=["run_reasoning_units"],
+                status="ready",
+                reason="按方法草稿中的判断单元生成随访时点、关注事项和复核建议。",
+            ),
+            _group(
+                group_id="evidence_binding",
+                group_label="证据绑定",
+                capability_ids=["bind_evidence"],
+                status="ready",
+                reason="把病例证据绑定到每条随访事项，满足证据约束。",
+            ),
+            _group(
+                group_id="report_generation",
+                group_label="报告生成",
+                capability_ids=["generate_report"],
+                status="ready",
+                reason="把已绑定证据的随访事项生成可审计报告。",
             ),
         ]
 

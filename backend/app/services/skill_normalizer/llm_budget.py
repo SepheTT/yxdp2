@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from app.core.database import fetch_all
+from app.services.skill_normalizer.registry import method_run_assertion_review_types
 
 _BUDGET_VERSION = 1
-_MEDICATION_ANALYSIS_METHOD_TYPE = "medication_analysis_case_review"
-# Phase 4 soft gates publishable canonical method/review types only. Extend
-# this allowlist when Phase 5 opens another non-chart_qc publishable type.
-_SOFT_GATE_METHOD_TYPES = {_MEDICATION_ANALYSIS_METHOD_TYPE}
+# Phase 4/5 soft gates publishable canonical method/review types that use
+# method_run_assertion. Domain variants remain aliases of their canonical type.
+_SOFT_GATE_METHOD_TYPES = set(method_run_assertion_review_types())
 
 
 @dataclass(frozen=True)
@@ -202,7 +202,7 @@ def _limit_issue(
 
 
 def apply_llm_budget_soft_gate(budget: dict[str, Any], *, method_type: Optional[str]) -> dict[str, Any]:
-    """Mark budget overruns for publishable Phase 4 soft-gated method types."""
+    """Mark budget overruns for soft-gated method types; mutates ``budget``."""
     method = str(method_type or "").strip()
     budget["budget_exceeded"] = False
     budget["exceeded_limits"] = []
@@ -268,7 +268,7 @@ def apply_llm_budget_soft_gate(budget: dict[str, Any], *, method_type: Optional[
 
 def estimate_llm_budget_for_method(method_type: Optional[str]) -> dict[str, Optional[int]]:
     method = str(method_type or "").strip()
-    if method == "medication_analysis_case_review":
+    if method in {"medication_analysis_case_review", "followup_plan"}:
         return {
             "preprocessing_calls": 1,
             "reasoning_calls": 1,

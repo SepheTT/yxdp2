@@ -27,10 +27,9 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             information_sources=["医嘱单", "病程记录"],
         )
 
-    def test_phase2_method_types_are_registered_for_preview_but_not_persisted(self) -> None:
+    def test_future_method_types_are_registered_for_preview_but_not_persisted(self) -> None:
         entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
-        phase2_types = {
-            "followup_plan",
+        preview_only_types = {
             "personalized_medication_plan",
             "insurance_audit",
             "insurance_appeal",
@@ -38,15 +37,27 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             "custom_clinical_method",
         }
 
-        self.assertTrue(phase2_types.issubset(entries))
-        for review_type in phase2_types:
+        self.assertTrue(preview_only_types.issubset(entries))
+        for review_type in preview_only_types:
             with self.subTest(review_type=review_type):
                 entry = entries[review_type]
                 self.assertEqual(entry.phase, "Phase 2")
                 self.assertTrue(entry.authoring_hint_allowed)
                 self.assertFalse(entry.nl_authoring_persist_supported)
 
-    def test_authoring_whitelist_includes_phase2_while_persist_whitelist_remains_phase1(self) -> None:
+    def test_followup_plan_is_phase5_publishable(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["followup_plan"]
+
+        self.assertEqual(entry.phase, "Phase 5")
+        self.assertEqual(entry.support_status, "v2_mvp_supported")
+        self.assertEqual(entry.publish_gate, "after_dryrun")
+        self.assertEqual(entry.publish_blocked_reason, "awaiting_dryrun")
+        self.assertEqual(entry.facts_contract_id, "generic_clinical_facts_contract_v1")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertTrue(entry.nl_authoring_persist_supported)
+
+    def test_authoring_whitelist_includes_preview_types_while_persist_whitelist_tracks_publishable_types(self) -> None:
         self.assertEqual(
             authoring_hint_review_types(),
             (
@@ -82,10 +93,11 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             (
                 "chart_qc_case_review",
                 "medication_analysis_case_review",
+                "followup_plan",
             ),
         )
 
-    def test_phase2_hint_is_accepted_for_preview_only_routing(self) -> None:
+    def test_followup_hint_is_accepted_for_author_routing(self) -> None:
         routed = infer_review_type(
             self._intent("创建一个随访计划 Method"),
             applicable_review_type_hint="followup_plan",
@@ -134,6 +146,7 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             capability_type_for_review_type("medication_analysis_case_review"),
             "medication_analysis",
         )
+        self.assertEqual(capability_type_for_review_type("followup_plan"), "clinical_method")
         self.assertEqual(capability_type_for_review_type("stroke_medication_review"), "medication_analysis")
         self.assertEqual(capability_type_for_review_type("unknown_review_type"), "medication_review")
         self.assertEqual(capability_type_for_review_type(None), "chart_qc")

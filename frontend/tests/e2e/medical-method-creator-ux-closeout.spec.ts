@@ -159,11 +159,29 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         method_type_label: "随访计划",
         domain_variant: null,
         domain_variant_label: null,
-        support_status: "draft_only",
+        support_status: "v2_mvp_supported",
+        publish_gate: "after_dryrun",
+        publish_blocked_reason: "awaiting_dryrun",
+        next_action: { code: "run_dryrun", label: "完成预览后进入试跑检查" },
+        capability_type: "clinical_method",
+        facts_contract_id: "generic_clinical_facts_contract_v1",
+        facts_contract_label: "通用临床事实契约",
+        authoring_hint_allowed: true,
+        nl_authoring_persist_supported: true,
+        phase: "Phase 5",
+      },
+      {
+        review_type: "insurance_audit",
+        label: "医保审核",
+        method_type: "insurance_audit",
+        method_type_label: "医保审核",
+        domain_variant: null,
+        domain_variant_label: null,
+        support_status: "planned",
         publish_gate: "never",
         publish_blocked_reason: "type_not_publishable",
-        next_action: { code: "draft_preview_only", label: "当前仅开放草稿预览" },
-        capability_type: "clinical_method",
+        next_action: { code: "planned_type", label: "等待后续版本开放" },
+        capability_type: "insurance_audit",
         facts_contract_id: null,
         facts_contract_label: null,
         authoring_hint_allowed: true,
@@ -203,7 +221,7 @@ async function mockNormalizerCapabilities(page: Page): Promise<void> {
         outputs: ["patient_facts"],
         uses_llm: true,
         evidence_behavior: "produces_patient_source_refs",
-        applicable_method_types: ["medication_analysis_case_review"],
+        applicable_method_types: ["medication_analysis_case_review", "followup_plan"],
         weak_model_notes: "需要分段输入和结构化 schema。",
       },
       {
@@ -224,13 +242,16 @@ async function mockNormalizerCapabilities(page: Page): Promise<void> {
 async function mockNormalizerPreview(page: Page): Promise<void> {
   await page.route(`${env.apiBaseUrl}/skill-normalize/preview`, async (route) => {
     const requestBody = route.request().postDataJSON() as { nl_description?: string } | null;
-    const draftOnly = Boolean(requestBody?.nl_description?.includes("随访计划"));
+    const followupPlan = Boolean(requestBody?.nl_description?.includes("随访计划"));
+    const previewOnly = Boolean(requestBody?.nl_description?.includes("医保审核"));
+    const methodType = previewOnly ? "insurance_audit" : followupPlan ? "followup_plan" : "medication_analysis_case_review";
+    const methodLabel = previewOnly ? "医保审核" : followupPlan ? "随访计划" : "用药点评";
     await fulfillJson(route, 200, envelope({
-      draft_id: draftOnly ? null : "draft-medication",
-      skill_id: draftOnly ? null : "skill-medication",
+      draft_id: previewOnly ? null : followupPlan ? "draft-followup" : "draft-medication",
+      skill_id: previewOnly ? null : followupPlan ? "skill-followup" : "skill-medication",
       preview: {
         trigger_conditions: ["住院患者存在用药医嘱"],
-        judgment_points: [draftOnly ? "生成出院后的随访节点" : "检查用药是否有明确适应证"],
+        judgment_points: [followupPlan ? "生成出院后的随访节点" : previewOnly ? "检查医保审核要点" : "检查用药是否有明确适应证"],
         required_sections: ["入院记录", "医嘱", "病程记录"],
         output_format: "列出问题点、触发条件、证据段落和建议动作。",
         evidence_requirement: "每条非缺信息结论必须关联病例证据和知识证据。",
@@ -238,29 +259,31 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
       },
       warnings: [],
       method_readiness: {
-        method_type: draftOnly ? "followup_plan" : "medication_analysis_case_review",
-        method_type_label: draftOnly ? "随访计划" : "用药点评",
+        method_type: methodType,
+        method_type_label: methodLabel,
         domain_variant: null,
         domain_variant_label: null,
-        legacy_review_type: draftOnly ? "followup_plan" : "medication_analysis_case_review",
-        support_status: draftOnly ? "draft_only" : "v2_mvp_supported",
-        publish_gate: draftOnly ? "never" : "after_dryrun",
+        legacy_review_type: methodType,
+        support_status: previewOnly ? "planned" : "v2_mvp_supported",
+        publish_gate: previewOnly ? "never" : "after_dryrun",
         publish_allowed_now: false,
-        publish_blocked_reason: draftOnly ? "type_not_publishable" : "awaiting_dryrun",
-        facts_contract_id: draftOnly ? null : "generic_clinical_facts_contract_v1",
-        facts_contract_label: draftOnly ? null : "通用临床事实契约",
+        publish_blocked_reason: previewOnly ? "type_not_publishable" : "awaiting_dryrun",
+        facts_contract_id: previewOnly ? null : "generic_clinical_facts_contract_v1",
+        facts_contract_label: previewOnly ? null : "通用临床事实契约",
         capability_chain: [
           {
-            group_id: draftOnly ? "authoring_runtime" : "facts",
-            group_label: draftOnly ? "创作运行路径" : "病例事实抽取",
-            capability_ids: draftOnly ? [] : ["extract_patient_facts", "extract_clinical_facts_v1"],
-            status: draftOnly ? "planned" : "ready",
-            reason: draftOnly
+            group_id: previewOnly ? "authoring_runtime" : "facts",
+            group_label: previewOnly ? "创作运行路径" : "病例事实抽取",
+            capability_ids: previewOnly ? [] : ["extract_patient_facts", "extract_clinical_facts_v1"],
+            status: previewOnly ? "planned" : "ready",
+            reason: previewOnly
               ? "当前只开放预览层，试跑前还需要对应运行能力包。"
-              : "用药点评依赖患者事实和临床事实，避免直接从自由文本下结论。",
+              : followupPlan
+                ? "随访计划依赖诊断、治疗过程、出院状态和用药信息，避免脱离病例生成计划。"
+                : "用药点评依赖患者事实和临床事实，避免直接从自由文本下结论。",
           },
         ],
-        evidence_policy_summary: "用药点评结论需要同时覆盖病例证据和知识证据。",
+        evidence_policy_summary: followupPlan ? "随访计划结论必须覆盖病例证据。" : "用药点评结论需要同时覆盖病例证据和知识证据。",
         weak_model: {
           status: "pass",
           reasons: [],
@@ -272,14 +295,14 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
           reporting_calls: 1,
         },
         next_action: {
-          code: draftOnly ? "draft_preview_only" : "run_dryrun",
-          label: draftOnly ? "当前仅开放草稿预览" : "完成试跑验证",
+          code: previewOnly ? "planned_type" : "run_dryrun",
+          label: previewOnly ? "等待后续版本开放" : "完成试跑验证",
         },
-        warnings: draftOnly ? [
+        warnings: previewOnly ? [
           {
             code: "method_type_not_publishable",
             severity: "blocking",
-            message: "当前方法类型仅开放草稿预览，可以查看生成结果，但不能进入试跑或发布。",
+            message: "当前方法类型已列入路线图，但当前版本暂未开放试跑或发布。",
           },
           {
             code: "facts_contract_missing",
@@ -294,8 +317,8 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
         section_roles_missing: [],
         fact_paths_missing: [],
       },
-      publishable: !draftOnly,
-      applicable_review_type: draftOnly ? "followup_plan" : "medication_analysis_case_review",
+      publishable: !previewOnly,
+      applicable_review_type: methodType,
       review_type_source: "auto_inferred",
       candidate_review_types: [],
       needs_review_type_confirmation: false,
@@ -616,7 +639,7 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expectNoDeveloperTerminology(page);
   });
 
-  test("nl authoring shows phase 2 type openness without enabling trial run or publish", async ({ page }) => {
+  test("nl authoring lets followup plan enter the trial-run gate", async ({ page }) => {
     await mockCommonApi(page);
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -627,12 +650,34 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await page.getByRole("button", { name: "生成预览" }).click();
 
     await expect(page.getByText("随访计划").first()).toBeVisible();
+    await expect(page.getByText("当前已支持").first()).toBeVisible();
+    await expect(page.getByText("试跑判定通过后才可发布")).toBeVisible();
+    await expect(page.getByRole("button", { name: "开始试跑" })).toBeEnabled();
+
+    await page.getByRole("button", { name: "开始试跑" }).click();
+    await expect(page.getByText("判定通过", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "确认试跑通过" })).toBeEnabled();
+    await expectNoDeveloperTerminology(page);
+  });
+
+  test("nl authoring keeps preview-only types from enabling trial run or publish", async ({ page }) => {
+    await mockCommonApi(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.goto("/skills/nl-author", { waitUntil: "networkidle" });
+
+    await page.locator("textarea").first().fill("创建一个医保审核方法，检查住院患者费用是否符合医保要求。");
+    await page.getByRole("button", { name: "经验性草稿" }).click();
+    await page.getByRole("button", { name: "生成预览" }).click();
+
+    await expect(page.getByText("医保审核").first()).toBeVisible();
     await expect(page.getByText("类型开放视图")).toBeVisible();
-    await expect(page.getByText("仅草稿预览").first()).toBeVisible();
+    await expect(page.getByText("当前已支持").first()).toBeVisible();
+    await expect(page.getByText("随访计划").first()).toBeVisible();
     await expect(page.getByText("医保申诉")).toBeVisible();
     await expect(page.getByText("复合方法已规划")).toBeVisible();
-    await expect(page.getByText("当前方法类型仍处于草稿模式，可以生成预览，但暂不支持试跑")).toBeVisible();
-    await expect(page.getByText("当前方法类型仅开放草稿预览，暂不能发布")).toBeVisible();
+    await expect(page.getByText("当前方法类型已列入计划，当前版本尚未开放试跑和发布")).toBeVisible();
+    await expect(page.getByText("当前方法类型已列入计划，当前版本暂未开放发布")).toBeVisible();
     await expect(page.getByRole("button", { name: "开始试跑" })).toBeDisabled();
     await expect(page.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
     await expectNoDeveloperTerminology(page);

@@ -45,9 +45,8 @@ from .validator import validate as validate_blueprint_draft
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 
-# Phase 2 introduces a registry, but this whitelist remains intentionally
-# narrow: only chart_qc and medication_analysis persist through NL authoring in
-# this PR. Future method types are visible in the registry but not opened here.
+# Registry-driven persist allowlist. Phase 5 opens followup_plan as the second
+# non-QC publishable type while later candidates remain preview-only.
 NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = nl_authoring_supported_review_types()
 
 

@@ -37,6 +37,12 @@ export const NL_DOMAIN_VARIANTS = [
 export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
   "chart_qc_case_review",
   "medication_analysis_case_review",
+  "followup_plan",
+] as const;
+
+export const METHOD_RUN_ASSERTION_METHOD_TYPES = [
+  "medication_analysis_case_review",
+  "followup_plan",
 ] as const;
 
 export type NlAllowedReviewType = (typeof NL_ALLOWED_REVIEW_TYPES)[number];
@@ -44,6 +50,10 @@ export type NlMethodType = (typeof NL_METHOD_TYPES)[number];
 export type NlDomainVariant = (typeof NL_DOMAIN_VARIANTS)[number];
 export type NlAuthoringSupportedReviewType =
   (typeof NL_AUTHORING_SUPPORTED_REVIEW_TYPES)[number];
+
+export function requiresMethodRunAssertion(methodType: string | null | undefined): boolean {
+  return METHOD_RUN_ASSERTION_METHOD_TYPES.includes(methodType as (typeof METHOD_RUN_ASSERTION_METHOD_TYPES)[number]);
+}
 
 export type SkillNormalizerSourceType =
   | "guideline_doc"

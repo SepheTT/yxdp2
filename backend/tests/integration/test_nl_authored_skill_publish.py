@@ -85,7 +85,17 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
         )
         return run_id
 
-    def _approve_medication_assertion_run(self, conn, *, skill_id: str, draft_id: str) -> str:
+    def _approve_assertion_run(
+        self,
+        conn,
+        *,
+        skill_id: str,
+        draft_id: str,
+        review_type: str = "medication_analysis_case_review",
+        capability_type: str = "medication_analysis",
+        finding_type: str = "medication_issue",
+        include_kb_evidence: bool = True,
+    ) -> str:
         case_id = str(uuid.uuid4())
         run_id = str(uuid.uuid4())
         qc_run_id = str(uuid.uuid4())
@@ -107,13 +117,13 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             (
                 run_id,
                 case_id,
-                '["medication_analysis_case_review"]',
+                f'["{review_type}"]',
                 f'["{skill_id}"]',
                 (
                     '[{"skill_id":"%s","skill_version_id":"%s","version_label":"v0.1",'
-                    '"capability_type":"medication_analysis","review_type":"medication_analysis_case_review",'
+                    '"capability_type":"%s","review_type":"%s",'
                     '"sequence_no":0,"attempt_no":1}]'
-                ) % (skill_id, draft_id),
+                ) % (skill_id, draft_id, capability_type, review_type),
                 "case",
                 skill_id,
                 "success",
@@ -130,7 +140,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
               status, sequence_no, attempt_no, is_active, execution_path
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
-            (qc_run_id, run_id, "full", skill_id, "medication_analysis", "succeeded", 0, 1, True, "v2_declarative"),
+            (qc_run_id, run_id, "full", skill_id, capability_type, "succeeded", 0, 1, True, "v2_declarative"),
         )
         execute(
             conn,
@@ -144,14 +154,17 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 finding_id,
                 run_id,
                 qc_run_id,
-                "medication_analysis",
-                "medication_issue",
+                capability_type,
+                finding_type,
                 "medium",
                 "{}",
                 now,
             ),
         )
-        for source_scope, source_kind in (("case", "case"), ("kb", "kb")):
+        evidence_sources = [("case", "case")]
+        if include_kb_evidence:
+            evidence_sources.append(("kb", "kb"))
+        for source_scope, source_kind in evidence_sources:
             execute(
                 conn,
                 """
@@ -376,15 +389,6 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
     def test_phase2_non_publishable_types_render_preview_without_persisting(self) -> None:
         cases = [
             {
-                "review_type": "followup_plan",
-                "description": "创建一个随访计划 Method",
-                "support_status": "draft_only",
-                "publish_blocked_reason": "type_not_publishable",
-                "next_action_code": "draft_preview_only",
-                "message": "仅开放草稿预览",
-                "capability_status": "planned",
-            },
-            {
                 "review_type": "insurance_audit",
                 "description": "创建一个医保审核 Method",
                 "support_status": "planned",
@@ -452,6 +456,86 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                     self.assertIn(case["message"], not_publishable["message"])
             conn.rollback()
 
+    def test_followup_plan_publish_succeeds_after_approved_assertion_run(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn, title="出院随访计划规范")
+            result = preview_draft(
+                conn,
+                nl_description="创建一个随访计划 Method",
+                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                applicable_review_type_hint="followup_plan",
+                updated_by="author-1",
+                owner_user_id="author-1",
+                user_id="author-1",
+                is_admin=True,
+                llm_intent_invoke=self._fake_intent("创建一个随访计划 Method"),
+                llm_ir_invoke=self._fake_ir("创建一个随访计划 Method"),
+            )
+            self.assertEqual(result.applicable_review_type, "followup_plan")
+            self.assertIsNotNone(result.skill_id)
+            self.assertIsNotNone(result.draft_id)
+            self.assertTrue(result.publishable)
+            readiness = result.method_readiness
+            self.assertEqual(readiness["method_type"], "followup_plan")
+            self.assertEqual(readiness["support_status"], "v2_mvp_supported")
+            self.assertEqual(readiness["publish_gate"], "after_dryrun")
+            self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+            self.assertEqual(readiness["facts_contract_id"], "generic_clinical_facts_contract_v1")
+            version_before = fetch_one(
+                conn,
+                """
+                SELECT facts_contract_json, report_template_json
+                  FROM skill_versions
+                 WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertIn("generic_clinical_facts_contract_v1", version_before["facts_contract_json"])
+            self.assertIn("followup_plan_v1", version_before["report_template_json"])
+
+            run_id = self._approve_assertion_run(
+                conn,
+                skill_id=result.skill_id,
+                draft_id=result.draft_id,
+                review_type="followup_plan",
+                capability_type="clinical_method",
+                finding_type="followup_item",
+                include_kb_evidence=False,
+            )
+
+            publish_result = publish_draft(
+                conn,
+                draft_id=result.draft_id,
+                method_version="1.0.0",
+                release_note="release",
+                current_user_id="author-1",
+                is_admin=True,
+            )
+
+            self.assertEqual(publish_result.status, "published")
+            skill = fetch_one(
+                conn,
+                """
+                SELECT applicable_review_type, status
+                  FROM skills WHERE skill_id = %s
+                """,
+                (result.skill_id,),
+            )
+            self.assertEqual(skill["applicable_review_type"], "followup_plan")
+            self.assertEqual(skill["status"], "published")
+            version_after = fetch_one(
+                conn,
+                """
+                SELECT is_published, method_version, last_dryrun_run_id
+                  FROM skill_versions WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertEqual(version_after["is_published"], 1)
+            self.assertEqual(version_after["method_version"], "1.0.0")
+            self.assertEqual(version_after["last_dryrun_run_id"], run_id)
+            conn.rollback()
+
     def test_medication_analysis_publish_succeeds_after_approved_assertion_run(self) -> None:
         with get_conn() as conn:
             doc_id = self._insert_doc(conn, title="合理用药指南")
@@ -471,7 +555,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             self.assertIsNotNone(result.skill_id)
             self.assertIsNotNone(result.draft_id)
 
-            run_id = self._approve_medication_assertion_run(
+            run_id = self._approve_assertion_run(
                 conn,
                 skill_id=result.skill_id,
                 draft_id=result.draft_id,

@@ -136,9 +136,10 @@ class TestSkillNormalizerApi(unittest.TestCase):
 
         self.assertEqual(by_type["chart_qc_case_review"]["support_status"], "existing_supported")
         self.assertEqual(by_type["medication_analysis_case_review"]["support_status"], "v2_mvp_supported")
-        self.assertEqual(by_type["followup_plan"]["support_status"], "draft_only")
+        self.assertEqual(by_type["followup_plan"]["support_status"], "v2_mvp_supported")
+        self.assertEqual(by_type["followup_plan"]["publish_gate"], "after_dryrun")
         self.assertTrue(by_type["followup_plan"]["authoring_hint_allowed"])
-        self.assertFalse(by_type["followup_plan"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["followup_plan"]["nl_authoring_persist_supported"])
         self.assertEqual(by_type["insurance_appeal"]["support_status"], "planned_hybrid")
 
     def test_capabilities_endpoint_returns_minimal_catalog_payload(self) -> None:
@@ -151,6 +152,7 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(by_id["extract_patient_facts"]["runtime_step"], "extract_patient_facts")
         self.assertTrue(by_id["extract_patient_facts"]["uses_llm"])
         self.assertIn("medication_analysis_case_review", by_id["extract_patient_facts"]["applicable_method_types"])
+        self.assertIn("followup_plan", by_id["extract_patient_facts"]["applicable_method_types"])
         self.assertEqual(
             set(by_id["extract_patient_facts"]),
             {
