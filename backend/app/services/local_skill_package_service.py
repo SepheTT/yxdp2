@@ -23,6 +23,11 @@ from app.services.skill_package_service import (
     get_skill_package,
     update_skill_package_materialization,
 )
+from app.services.portable_method_package_contract import (
+    PORTABLE_PACKAGE_EXPORT_KIND,
+    PORTABLE_PACKAGE_SCHEMA_VERSION,
+    validate_portable_package_files,
+)
 from app.services.skill_service import create_skill_from_markdown
 from app.skills_runtime.skillmd_parser import parse_skill_md
 from app.services.compatibility_scanner import scan_bundle
@@ -120,6 +125,32 @@ def _load_optional_manifest(file_map: dict[str, bytes]) -> dict[str, Any]:
     return parsed
 
 
+def _is_portable_method_manifest(manifest: dict[str, Any]) -> bool:
+    return (
+        manifest.get("schema_version") == PORTABLE_PACKAGE_SCHEMA_VERSION
+        and manifest.get("export_kind") == PORTABLE_PACKAGE_EXPORT_KIND
+    )
+
+
+def _portable_validation_report(file_map: dict[str, bytes]) -> dict[str, Any]:
+    issues = validate_portable_package_files(file_map)
+    blocking = [issue.to_payload() for issue in issues if issue.severity == "error"]
+    return {
+        "schema_version": "portable-package-validation-report/v1",
+        "status": "incompatible" if blocking else "compatible",
+        "blocking": blocking,
+        "warnings": [issue.to_payload() for issue in issues if issue.severity != "error"],
+    }
+
+
+def _combined_compatibility_status(scan_status: str, portable_report: dict[str, Any] | None) -> str:
+    if portable_report and portable_report.get("status") == "incompatible":
+        return "incompatible"
+    if str(scan_status or "").strip().lower() == "incompatible":
+        return "incompatible"
+    return str(scan_status or "compatible").strip() or "compatible"
+
+
 def _detect_local_pack_format(
     *,
     manifest: dict[str, Any],
@@ -199,6 +230,9 @@ def import_local_skill_package(
         script_contents=script_contents,
         **_build_scan_kwargs(parse_result.frontmatter),
     )
+    portable_report: dict[str, Any] | None = None
+    if _is_portable_method_manifest(manifest):
+        portable_report = _portable_validation_report(bundle_files)
     pack_format = _detect_local_pack_format(
         manifest=manifest,
         file_map=bundle_files,
@@ -222,13 +256,18 @@ def import_local_skill_package(
             "skill_name": parse_result.overrides.get("skill_name") or "Untitled Skill",
             "pack_format": pack_format,
             "is_bundle": bundle_info.get("is_bundle", False),
+            "portable_schema_version": manifest.get("schema_version") if portable_report else None,
+            "portable_export_kind": manifest.get("export_kind") if portable_report else None,
             "suggested_runtime_mode": compatibility_report.suggested_runtime_mode,
             "suggested_execution_protocol": compatibility_report.suggested_execution_protocol,
             "manifest_declared_pack_format": manifest.get("pack_format"),
         },
         file_manifest=_build_file_manifest(tree_entries),
-        compatibility_status=compatibility_report.status,
-        compatibility_report=asdict(compatibility_report),
+        compatibility_status=_combined_compatibility_status(compatibility_report.status, portable_report),
+        compatibility_report={
+            **asdict(compatibility_report),
+            **({"portable_package": portable_report} if portable_report else {}),
+        },
         import_status="staged",
     )
     bundle_root = _persist_bundle_files(package_id, bundle_files)
@@ -269,6 +308,86 @@ def _load_bundle_files_from_root(bundle_root: Path) -> dict[str, bytes]:
     return result
 
 
+def _load_bundle_json(bundle_files: dict[str, bytes], path: str, default: Any = None) -> Any:
+    payload = bundle_files.get(path)
+    if payload is None:
+        return default
+    try:
+        return json.loads(_decode_text(payload))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"portable package file is not valid JSON: {path}") from exc
+
+
+def _apply_portable_method_payload_to_version(
+    conn: Any,
+    *,
+    version_id: str,
+    bundle_files: dict[str, bytes],
+    manifest: dict[str, Any],
+) -> None:
+    if not _is_portable_method_manifest(manifest):
+        return
+
+    issues = validate_portable_package_files(bundle_files)
+    if issues:
+        codes = ",".join(issue.code for issue in issues)
+        raise ValueError(f"portable package validation failed: {codes}")
+
+    source_doc_ids = [
+        str(item.get("doc_id"))
+        for item in (
+            _load_bundle_json(bundle_files, "dependencies/kb_dependencies.json", {}).get("dependencies", [])
+        )
+        if isinstance(item, dict) and str(item.get("doc_id") or "").strip()
+    ]
+    source_version = manifest.get("source_version") if isinstance(manifest.get("source_version"), dict) else {}
+    method = manifest.get("method") if isinstance(manifest.get("method"), dict) else {}
+
+    execute(
+        conn,
+        """
+        UPDATE skill_versions
+        SET runtime_adapter = %s,
+            runtime_bundle_json = %s,
+            authoring_bundle_json = %s,
+            reasoning_schema_json = %s,
+            section_schema_json = %s,
+            facts_contract_json = %s,
+            report_template_json = %s,
+            authoring_meta_json = %s,
+            skill_config_json = %s,
+            launch_contract_json = %s,
+            compiled_dsl_json = %s,
+            method_source_doc_id = %s,
+            source_doc_ids_json = %s,
+            method_version = %s,
+            method_compile_hash = %s,
+            is_published = 0,
+            dryrun_approved_at = NULL,
+            last_dryrun_run_id = NULL
+        WHERE skill_version_id = %s
+        """,
+        (
+            str(method.get("runtime_adapter") or "clinical_case"),
+            dumps_json(_load_bundle_json(bundle_files, "compiled/runtime_bundle.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "compiled/authoring_bundle.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "source/reasoning_schema.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "source/section_schema.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "source/facts_contract.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "source/report_template.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "source/authoring_meta.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "source/skill_config.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "compiled/launch_contract.json", {})),
+            dumps_json(_load_bundle_json(bundle_files, "compiled/compiled_dsl.json", {})),
+            source_doc_ids[0] if source_doc_ids else None,
+            dumps_json(source_doc_ids),
+            source_version.get("method_version"),
+            source_version.get("method_compile_hash"),
+            version_id,
+        ),
+    )
+
+
 def materialize_local_skill_package(
     conn: Any,
     *,
@@ -305,6 +424,11 @@ def materialize_local_skill_package(
     skill_md = _decode_text(bundle_files["SKILL.md"])
     parse_result = parse_skill_md(skill_md)
     manifest = item.get("manifest") if isinstance(item.get("manifest"), dict) else {}
+    if _is_portable_method_manifest(manifest):
+        issues = validate_portable_package_files(bundle_files)
+        if issues:
+            codes = ",".join(issue.code for issue in issues)
+            raise ValueError(f"portable package validation failed: {codes}")
     compatibility_report = item.get("compatibility_report") if isinstance(item.get("compatibility_report"), dict) else {}
     compatibility_status = str(item.get("compatibility_status") or "").strip().lower()
 
@@ -400,6 +524,12 @@ def materialize_local_skill_package(
             bundle_status,
             version_id,
         ),
+    )
+    _apply_portable_method_payload_to_version(
+        conn,
+        version_id=version_id,
+        bundle_files=bundle_files,
+        manifest=manifest,
     )
     update_skill_package_materialization(
         conn,
