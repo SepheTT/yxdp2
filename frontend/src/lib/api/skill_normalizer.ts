@@ -2,6 +2,7 @@ import { ApiRequestError, userHeaders } from "@/lib/api";
 import type {
   SkillNormalizerDryRunApproveRequest,
   SkillNormalizerDryRunApproveResponse,
+  SkillNormalizerDryRunAssertionRequest,
   SkillNormalizerDryRunRequest,
   SkillNormalizerDryRunResponse,
   SkillNormalizerFixtureMeta,
@@ -10,6 +11,7 @@ import type {
   SkillNormalizerPublishRequest,
   SkillNormalizerPublishResponse,
   SkillNormalizerReviseRequest,
+  SkillNormalizerMethodRunAssertion,
 } from "@/app/(admin)/skills/nl-author/types";
 
 const API_BASE = (
@@ -144,6 +146,15 @@ export function approveSkillNormalizerDryrun(
   payload: SkillNormalizerDryRunApproveRequest,
 ): Promise<SkillNormalizerDryRunApproveResponse> {
   return requestSkillNormalizerJson<SkillNormalizerDryRunApproveResponse>("/dryrun-approve", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getSkillNormalizerDryrunAssertion(
+  payload: SkillNormalizerDryRunAssertionRequest,
+): Promise<SkillNormalizerMethodRunAssertion> {
+  return requestSkillNormalizerJson<SkillNormalizerMethodRunAssertion>("/dryrun-assertion", {
     method: "POST",
     body: JSON.stringify(payload),
   });

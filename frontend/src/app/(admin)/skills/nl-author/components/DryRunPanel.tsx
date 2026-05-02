@@ -8,10 +8,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type {
-  SkillNormalizerDryRunResponse,
-  SkillNormalizerFixtureMeta,
-  SkillNormalizerPublishResponse,
+import {
+  ASSERTION_BLOCK_REASON_COPY,
+  type SkillNormalizerDryRunResponse,
+  type SkillNormalizerFixtureMeta,
+  type SkillNormalizerMethodRunAssertion,
+  type SkillNormalizerPublishResponse,
+  type NlMethodType,
 } from "../types";
 
 type DryRunPanelProps = {
@@ -24,6 +27,8 @@ type DryRunPanelProps = {
   dryrunError: string | null;
   dryrunResult: SkillNormalizerDryRunResponse | null;
   dryrunDetail: ReviewDetail | null;
+  methodRunAssertion: SkillNormalizerMethodRunAssertion | null;
+  methodType: NlMethodType | null;
   approvedAt: string | null;
   approving: boolean;
   onApprove: () => void;
@@ -106,6 +111,65 @@ function FindingsPreview({ detail }: { detail: ReviewDetail | null }) {
   );
 }
 
+function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMethodRunAssertion | null }) {
+  if (!assertion) {
+    return null;
+  }
+
+  const waiting = assertion.blocking_reasons.includes("run_not_completed");
+  const passed = assertion.status === "succeeded";
+  const reasons = assertion.blocking_reasons.map((reason) => ASSERTION_BLOCK_REASON_COPY[reason] ?? reason);
+
+  return (
+    <div className="rounded-2xl border border-border bg-white p-4">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <div className="text-sm font-medium text-foreground">Method Run Assertion</div>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">
+            聚合 dry-run 状态、证据覆盖、fallback 与 LLM 调用摘要，作为 medication_analysis approve gate 的依据。
+          </p>
+        </div>
+        <Badge variant={passed ? "success" : waiting ? "info" : "warning"}>
+          {passed ? "assertion passed" : waiting ? "等待完成" : "assertion blocked"}
+        </Badge>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <Badge variant="outline">findings: {assertion.finding_count}</Badge>
+        <Badge variant="outline">evidence: {assertion.evidence_link_count}</Badge>
+        <Badge variant={assertion.findings_without_patient_evidence_count ? "warning" : "success"}>
+          病例证据缺口: {assertion.findings_without_patient_evidence_count}
+        </Badge>
+        <Badge variant={assertion.findings_without_required_knowledge_evidence_count ? "warning" : "success"}>
+          知识证据缺口: {assertion.findings_without_required_knowledge_evidence_count}
+        </Badge>
+        <Badge variant={assertion.fallback_only ? "warning" : "success"}>
+          fallback_only: {assertion.fallback_only ? "yes" : "no"}
+        </Badge>
+        <Badge variant={assertion.budget_exceeded ? "warning" : "success"}>
+          budget: {assertion.budget_exceeded ? "exceeded" : "ok"}
+        </Badge>
+        <Badge variant="outline">LLM calls: {assertion.llm_call_count_actual ?? "-"}</Badge>
+        <Badge variant="outline">attempts: {assertion.llm_attempt_count_actual ?? "-"}</Badge>
+      </div>
+
+      {reasons.length ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {reasons.map((reason) => (
+            <Badge key={reason} variant="warning">
+              {reason}
+            </Badge>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="mt-3 text-sm text-muted-foreground">
+        下一步：{assertion.next_action.label}
+      </div>
+    </div>
+  );
+}
+
 export default function DryRunPanel({
   fixtures,
   fixturesLoading,
@@ -116,6 +180,8 @@ export default function DryRunPanel({
   dryrunError,
   dryrunResult,
   dryrunDetail,
+  methodRunAssertion,
+  methodType,
   approvedAt,
   approving,
   onApprove,
@@ -242,6 +308,14 @@ export default function DryRunPanel({
         (() => {
           const effectiveStatus = dryrunDetail?.status ?? dryrunResult.status;
           const dryrunReady = dryrunDetail?.status === "success";
+          const medicationAnalysisGate = methodType === "medication_analysis_case_review";
+          const assertionPassed = methodRunAssertion?.status === "succeeded";
+          const approveBlockedByAssertion = medicationAnalysisGate && dryrunReady && !assertionPassed;
+          const approveDisabled = approving
+            || !dryrunResult.run_id
+            || Boolean(approvedAt)
+            || !dryrunReady
+            || approveBlockedByAssertion;
           const dryrunTerminal = Boolean(
             dryrunDetail
             && (dryrunDetail.status === "success"
@@ -271,12 +345,15 @@ export default function DryRunPanel({
               ) : null}
 
               <FindingsPreview detail={dryrunDetail} />
+              {medicationAnalysisGate ? (
+                <MethodRunAssertionPanel assertion={methodRunAssertion ?? dryrunResult.method_run_assertion} />
+              ) : null}
 
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
                   onClick={onApprove}
-                  disabled={approving || !dryrunResult.run_id || Boolean(approvedAt) || !dryrunReady}
+                  disabled={approveDisabled}
                 >
                   {approving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="mr-1 h-3.5 w-3.5" />}
                   Approve 试跑
@@ -287,6 +364,10 @@ export default function DryRunPanel({
                 {!dryrunReady && !approvedAt ? (
                   <span className="text-sm text-muted-foreground">
                     {dryrunTerminal ? "试跑未成功，无法 approve" : "试跑成功后才能 approve"}
+                  </span>
+                ) : approveBlockedByAssertion ? (
+                  <span className="text-sm text-muted-foreground">
+                    method_run_assertion 未通过，需先补证据或修订后重跑
                   </span>
                 ) : null}
               </div>

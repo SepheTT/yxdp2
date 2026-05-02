@@ -9,7 +9,7 @@ from app.api.deps import get_db, require_role
 from app.core.database import fetch_one
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.services.skill_normalizer.dryrun_service import approve_dryrun, run_dryrun
+from app.services.skill_normalizer.dryrun_service import approve_dryrun, get_dryrun_assertion, run_dryrun
 from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
@@ -50,6 +50,11 @@ class DryRunApproveRequest(BaseModel):
     run_id: str
 
 
+class DryRunAssertionRequest(BaseModel):
+    draft_version_id: str
+    run_id: str
+
+
 class AlertResolveRequest(BaseModel):
     action: str
     note: Optional[str] = None
@@ -79,6 +84,7 @@ def _raise_normalizer_error(exc: Exception) -> None:
         "dryrun_run_purpose_invalid",
         "dryrun_run_mismatch",
         "dryrun_run_version_mismatch",
+        "dryrun_run_review_type_mismatch",
         "dryrun_run_outcome_not_approvable",
         "dryrun_run_qc_row_missing",
         "dryrun_run_not_v2_declarative",
@@ -87,6 +93,8 @@ def _raise_normalizer_error(exc: Exception) -> None:
         "applicable_review_type_not_supported_by_nl_authoring",
         "draft_not_nl_authored",
     }:
+        raise HTTPException(status_code=409, detail=msg) from exc
+    if msg.startswith("method_run_assertion_failed"):
         raise HTTPException(status_code=409, detail=msg) from exc
     if msg == "fixture_content_not_populated":
         raise HTTPException(status_code=422, detail=msg) from exc
@@ -218,6 +226,25 @@ def dryrun_skill_normalization(
             "method_run_assertion": result.method_run_assertion,
         }
     )
+
+
+@router.post("/dryrun-assertion")
+def get_skill_normalization_dryrun_assertion(
+    payload: DryRunAssertionRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = get_dryrun_assertion(
+            conn,
+            draft_version_id=payload.draft_version_id,
+            run_id=payload.run_id,
+            current_user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    return ok(result)
 
 
 @router.post("/dryrun-approve")

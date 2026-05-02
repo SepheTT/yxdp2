@@ -81,6 +81,24 @@ class SkillAuthoringServiceTests(unittest.TestCase):
         self.assertEqual(bundle["resolved_sources"]["section_schema"], "preset")
         self.assertEqual(bundle["authoring_meta"]["compat_mode"], "legacy_chart_qc_defaults")
 
+    def test_resolve_skill_authoring_bundle_fills_medication_analysis_defaults(self) -> None:
+        bundle = resolve_skill_authoring_bundle(
+            review_type="medication_analysis_case_review",
+            capability_type="medication_analysis",
+            fill_missing=True,
+        )
+
+        self.assertEqual(bundle["section_schema"]["schema_id"], "inpatient_cn_base_v1")
+        self.assertEqual(bundle["facts_contract"]["contract_id"], "generic_clinical_facts_contract_v1")
+        self.assertEqual(bundle["facts_contract"]["outputs"], [])
+        self.assertEqual(bundle["facts_contract"]["section_result_contract"]["mode"], "generic_case_sections")
+        self.assertIn("clinical_decision_facts.medication_profile", bundle["facts_contract"]["required_facts"])
+        self.assertEqual(bundle["report_template"]["template_id"], "medication_analysis_case_review_v1")
+        self.assertEqual(
+            bundle["authoring_meta"]["preset_refs"]["facts_contract_id"],
+            "generic_clinical_facts_contract_v1",
+        )
+
     def test_explicit_empty_authoring_fields_are_not_overwritten(self) -> None:
         bundle = resolve_skill_authoring_bundle(
             review_type="chart_qc_case_review",

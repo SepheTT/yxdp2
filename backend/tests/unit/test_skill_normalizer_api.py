@@ -199,6 +199,27 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(kwargs["current_user_id"], "member-1")
         self.assertFalse(kwargs["is_admin"])
 
+    @patch("app.api.v1.skill_normalizer.get_dryrun_assertion")
+    def test_dryrun_assertion_endpoint_passes_current_user(self, mock_get_assertion) -> None:
+        mock_get_assertion.return_value = {
+            "assertion_version": 1,
+            "run_id": "run-1",
+            "status": "succeeded",
+            "blocking_reasons": [],
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun-assertion",
+            json={"draft_version_id": "draft-1", "run_id": "run-1"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["assertion_version"], 1)
+        kwargs = mock_get_assertion.call_args.kwargs
+        self.assertEqual(kwargs["current_user_id"], "member-1")
+        self.assertFalse(kwargs["is_admin"])
+
     @patch("app.api.v1.skill_normalizer.run_dryrun", side_effect=ValueError("fixture_content_not_populated"))
     def test_dryrun_endpoint_maps_placeholder_fixture_to_422(self, _mock_run_dryrun) -> None:
         resp = self.client.post(

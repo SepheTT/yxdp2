@@ -9,6 +9,7 @@ from .models import ALLOWED_REVIEW_TYPES
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 _ALLOWED_SOURCE_TYPES = {"guideline_doc", "hospital_protocol", "clinical_experience"}
+_MEDICATION_ANALYSIS_REVIEW_TYPE = "medication_analysis_case_review"
 
 
 def _load_publish_version(
@@ -21,7 +22,7 @@ def _load_publish_version(
     version = prefetched_version or fetch_one(
         conn,
         """
-        SELECT skill_id, authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
+        SELECT skill_version_id, skill_id, authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json
           FROM skill_versions
@@ -124,6 +125,20 @@ def _validate_nl_publish_context(
 
     if not version.get("last_dryrun_run_id") or not version.get("dryrun_approved_at"):
         raise ValueError("dryrun_not_approved")
+
+    if review_type == _MEDICATION_ANALYSIS_REVIEW_TYPE:
+        from .dryrun_service import build_method_run_assertion
+
+        # Recompute at publish time so finding/evidence edits after approve
+        # cannot ship on a stale dryrun_approved_at stamp.
+        assertion = build_method_run_assertion(conn, run_id=str(version.get("last_dryrun_run_id") or ""))
+        if str(assertion.get("skill_id") or "") != str(skill.get("skill_id") or ""):
+            raise ValueError("dryrun_run_mismatch")
+        if str(assertion.get("skill_version_id") or "") != str(version.get("skill_version_id") or ""):
+            raise ValueError("dryrun_run_version_mismatch")
+        if assertion.get("status") != "succeeded":
+            reasons = ",".join(str(item) for item in (assertion.get("blocking_reasons") or []))
+            raise ValueError(f"method_run_assertion_failed:{reasons or 'unknown'}")
 
     if source_type == "clinical_experience" and not allow_clinical_experience_draft_only:
         raise ValueError("clinical_experience_production_forbidden")

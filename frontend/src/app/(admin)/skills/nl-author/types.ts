@@ -24,6 +24,7 @@ export const NL_DOMAIN_VARIANTS = [
 // use method_type + domain_variant from method_readiness as the primary state.
 export const NL_AUTHORING_SUPPORTED_REVIEW_TYPES = [
   "chart_qc_case_review",
+  "medication_analysis_case_review",
 ] as const;
 
 export type NlAllowedReviewType = (typeof NL_ALLOWED_REVIEW_TYPES)[number];
@@ -76,6 +77,17 @@ export type SkillNormalizerPublishGate =
   | "existing_gate"
   | "after_dryrun"
   | "never";
+
+export const ASSERTION_BLOCK_REASON_COPY: Record<string, string> = {
+  run_not_completed: "dry-run 尚未完成",
+  run_not_succeeded: "dry-run 未成功",
+  final_outcome_blocked: "最终结果被阻断",
+  final_outcome_insufficient_info: "缺少足够信息",
+  fallback_only: "只生成了系统 fallback 结果",
+  patient_evidence_missing: "存在 finding 缺少病例证据",
+  knowledge_evidence_missing: "存在用药点评 finding 缺少知识证据",
+  budget_exceeded: "超过预算限制",
+};
 
 export type SkillNormalizerReadinessWarning = {
   code: "method_type_not_publishable"
@@ -192,11 +204,50 @@ export type SkillNormalizerDryRunRequest = {
   stream?: boolean;
 };
 
+export type SkillNormalizerMethodRunAssertion = {
+  assertion_version: 1 | number;
+  run_id: string;
+  skill_id: string | null;
+  skill_version_id: string | null;
+  task_archetype: NlMethodType | string | null;
+  run_status: "queued" | "running" | "success" | "failed" | "blocked" | "partial_failed" | "cancelled" | string;
+  status: "succeeded" | "failed";
+  final_outcome: "normal" | "insufficient_info" | "blocked" | string;
+  finding_count: number;
+  non_insufficient_finding_count: number;
+  evidence_link_count: number;
+  findings_without_patient_evidence_count: number;
+  findings_without_required_knowledge_evidence_count: number;
+  fallback_only: boolean;
+  llm_call_count_estimated: number | null;
+  llm_call_count_actual: number | null;
+  llm_attempt_count_actual: number | null;
+  budget_exceeded: boolean;
+  derived_status_breakdown: {
+    pass: number;
+    warning: number;
+    failed: number;
+    insufficient_info: number;
+    blocked: number;
+  };
+  blocking_reasons: string[];
+  next_action: {
+    code: "approve" | "revise" | "bind_evidence" | "reduce_complexity" | "rerun" | string;
+    label: string;
+  };
+};
+
 export type SkillNormalizerDryRunResponse = {
   run_id: string;
   run_purpose: "authoring_dryrun" | string;
   status: "queued" | "running" | "completed" | "failed" | string;
   findings_count: number;
+  method_run_assertion: SkillNormalizerMethodRunAssertion;
+};
+
+export type SkillNormalizerDryRunAssertionRequest = {
+  draft_version_id: string;
+  run_id: string;
 };
 
 export type SkillNormalizerDryRunApproveRequest = {

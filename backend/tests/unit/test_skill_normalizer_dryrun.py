@@ -253,7 +253,12 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertTrue(row["dryrun_approved_at"])
             conn.rollback()
 
-    def _seed_approvable_run(self, conn) -> tuple[str, str, str, str]:
+    def _seed_approvable_run(
+        self,
+        conn,
+        *,
+        review_type: str = "chart_qc_case_review",
+    ) -> tuple[str, str, str, str]:
         """Insert a skill + draft + review_run + qc_run shaped exactly like a
         real successful V2 authoring dryrun. Tests then mutate one field to
         exercise a single rejection branch in approve_dryrun."""
@@ -262,6 +267,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
         run_id = str(uuid.uuid4())
         case_id = str(uuid.uuid4())
         now = utc_now_iso()
+        capability_type = "medication_analysis" if review_type == "medication_analysis_case_review" else "chart_qc"
 
         execute(
             conn,
@@ -276,7 +282,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 "dryrun skill",
                 f"dryrun_{uuid.uuid4().hex[:8]}",
                 "record",
-                "chart_qc_case_review",
+                review_type,
                 "draft",
                 "member-1",
                 "member-1",
@@ -311,14 +317,14 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
-                run_id, case_id, '["chart_qc_case_review"]', dumps_json([skill_id]),
+                run_id, case_id, dumps_json([review_type]), dumps_json([skill_id]),
                 dumps_json([
                     {
                         "skill_id": skill_id,
                         "skill_version_id": draft_id,
                         "version_label": "v0.1",
-                        "capability_type": "chart_qc",
-                        "review_type": "chart_qc_case_review",
+                        "capability_type": capability_type,
+                        "review_type": review_type,
                         "sequence_no": 0,
                         "attempt_no": 1,
                     }
@@ -336,7 +342,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
-                qc_run_id, run_id, "full", skill_id, "chart_qc",
+                qc_run_id, run_id, "full", skill_id, capability_type,
                 "succeeded", 0, 1, True, "v2_declarative",
             ),
         )
@@ -587,6 +593,85 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["next_action"]["code"], "approve")
             conn.rollback()
 
+    def test_method_run_assertion_accepts_real_bind_evidence_source_literals(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import (
+            _CASE_SOURCE_KINDS,
+            _KB_SOURCE_KINDS,
+            build_method_run_assertion,
+        )
+        from app.tools.bind_evidence import bind_evidence
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                trigger_conditions={"target_medications": ["阿司匹林"]},
+            )
+            bound = bind_evidence(
+                {
+                    "finding_id": finding_id,
+                    "finding_type": "medication_issue",
+                    "target_medication": "阿司匹林",
+                    "trigger_conditions": {"target_medications": ["阿司匹林"]},
+                },
+                [
+                    {
+                        "chunk_id": "case-bind-1",
+                        "_evidence_source": "case",
+                        "file_id": "file-case-bind-1",
+                        "doc_title": "病历记录",
+                        "paragraph_id": "c1",
+                        "page_no": 1,
+                        "text": "入院后医嘱阿司匹林肠溶片100mg qd口服，诊疗经过记录需观察消化道出血风险。",
+                        "retrieval_score": 0.91,
+                    },
+                    {
+                        "chunk_id": "kb-bind-1",
+                        "_evidence_source": "kb",
+                        "doc_id": "doc-kb-bind-1",
+                        "doc_title": "缺血性卒中二级预防指南",
+                        "paragraph_id": "g1",
+                        "page_no": 3,
+                        "text": "指南推荐缺血性卒中二级预防使用抗血小板治疗，并需结合出血风险进行用药评估。",
+                        "retrieval_score": 0.95,
+                    },
+                ],
+            )
+            case_items = [
+                item for item in bound
+                if str(item.get("source_scope") or item.get("source_kind") or "").lower() in _CASE_SOURCE_KINDS
+            ]
+            kb_items = [
+                item for item in bound
+                if str(item.get("source_scope") or item.get("source_kind") or "").lower() in _KB_SOURCE_KINDS
+            ]
+            self.assertTrue(case_items, bound)
+            self.assertTrue(kb_items, bound)
+
+            for item in case_items[:1] + kb_items[:1]:
+                scope = str(item.get("source_scope") or "").lower()
+                kind = str(item.get("source_kind") or "").lower()
+                accepted_sources = _CASE_SOURCE_KINDS if item in case_items else _KB_SOURCE_KINDS
+                self.assertTrue(scope in accepted_sources or kind in accepted_sources, item)
+                self._insert_assertion_evidence(
+                    conn,
+                    finding_id=finding_id,
+                    source_scope=scope,
+                    source_kind=kind,
+                )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 0)
+            self.assertEqual(assertion["blocking_reasons"], [])
+            conn.rollback()
+
     def test_method_run_assertion_blocks_medication_analysis_missing_knowledge_evidence(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -664,6 +749,127 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["next_action"]["code"], "revise")
             conn.rollback()
 
+    def test_approve_medication_analysis_requires_passing_method_run_assertion(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn,
+                    draft_version_id=draft_id,
+                    run_id=run_id,
+                    current_user_id="member-1",
+                    is_admin=False,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("knowledge_evidence_missing", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_medication_analysis_marks_version_when_assertion_passes(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+
+            result = approve_dryrun(
+                conn,
+                draft_version_id=draft_id,
+                run_id=run_id,
+                current_user_id="member-1",
+                is_admin=False,
+            )
+
+            self.assertEqual(result.run_id, run_id)
+            row = fetch_one(
+                conn,
+                """
+                SELECT last_dryrun_run_id, dryrun_approved_at
+                FROM skill_versions
+                WHERE skill_version_id = %s
+                """,
+                (draft_id,),
+            )
+            self.assertEqual(row["last_dryrun_run_id"], run_id)
+            self.assertTrue(row["dryrun_approved_at"])
+            conn.rollback()
+
+    def test_approve_medication_analysis_uses_run_review_types_when_selected_entry_omits_review_type(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            skill_id, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            execute(
+                conn,
+                "UPDATE review_runs SET selected_skills_json = %s WHERE run_id = %s",
+                (
+                    dumps_json([
+                        {
+                            "skill_id": skill_id,
+                            "skill_version_id": draft_id,
+                            "version_label": "v0.1",
+                            "capability_type": "medication_analysis",
+                        }
+                    ]),
+                    run_id,
+                ),
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+
+            result = approve_dryrun(
+                conn,
+                draft_version_id=draft_id,
+                run_id=run_id,
+                current_user_id="member-1",
+                is_admin=False,
+            )
+
+            self.assertEqual(result.run_id, run_id)
+            conn.rollback()
+
     def test_approve_rejects_when_selected_skills_pins_other_version(self) -> None:
         from app.services.skill_normalizer.dryrun_service import approve_dryrun
 
@@ -683,6 +889,49 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                     current_user_id="member-1", is_admin=False,
                 )
             self.assertIn("dryrun_run_version_mismatch", str(ctx.exception))
+            conn.rollback()
+
+    def test_approve_rejects_when_run_review_type_mismatches_draft(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            skill_id, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="medication_analysis_case_review",
+            )
+            execute(
+                conn,
+                """
+                UPDATE review_runs
+                   SET review_types_json = %s,
+                       selected_skills_json = %s
+                 WHERE run_id = %s
+                """,
+                (
+                    dumps_json(["chart_qc_case_review"]),
+                    dumps_json([
+                        {
+                            "skill_id": skill_id,
+                            "skill_version_id": draft_id,
+                            "version_label": "v0.1",
+                            "capability_type": "chart_qc",
+                            "review_type": "chart_qc_case_review",
+                        }
+                    ]),
+                    run_id,
+                ),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn,
+                    draft_version_id=draft_id,
+                    run_id=run_id,
+                    current_user_id="member-1",
+                    is_admin=False,
+                )
+
+            self.assertIn("dryrun_run_review_type_mismatch", str(ctx.exception))
             conn.rollback()
 
     def test_approve_rejects_blocked_or_insufficient_outcome(self) -> None:

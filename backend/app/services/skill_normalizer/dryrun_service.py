@@ -48,10 +48,12 @@ class NormalizeDryRunApproveResult:
 
 
 _ASSERTION_VERSION = 1
+# review_runs uses "success"; older run-like surfaces may report "succeeded".
 _SUCCESS_RUN_STATUSES = {"success", "succeeded", "completed"}
 _IN_PROGRESS_RUN_STATUSES = {"queued", "running", "pending"}
 _CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section"}
 _KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
+_MEDICATION_ANALYSIS_REVIEW_TYPE = "medication_analysis_case_review"
 
 
 def _empty_status_breakdown() -> dict[str, int]:
@@ -323,11 +325,7 @@ def _blocking_reasons(
 
 
 def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
-    """Build the Phase 1 dry-run assertion contract without changing gates.
-
-    The assertion is the aggregation point future approve/UI work will consume;
-    this PR only exposes it and leaves approve_dryrun's existing checks intact.
-    """
+    """Build the Phase 1 dry-run assertion contract consumed by UI and gates."""
     run = fetch_one(
         conn,
         """
@@ -352,7 +350,7 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
     evidence_counts = _fetch_evidence_counts(conn, run_id=run_id, task_archetype=task_archetype)
     fallback_only = _fetch_fallback_only(conn, run_id)
     llm_counts = _fetch_llm_call_counts(conn, run_id)
-    budget_exceeded = False
+    budget_exceeded = False  # Phase 1: hard budget enforcement remains out of scope.
     reasons = _blocking_reasons(
         run_status=run_status,
         final_outcome=final_outcome,
@@ -388,6 +386,52 @@ def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
         "blocking_reasons": reasons,
         "next_action": _next_action_for_assertion(assertion_status, reasons),
     }
+
+
+def _load_authoring_run_for_draft(conn, *, draft: dict[str, Any], run_id: str) -> dict[str, Any]:
+    run = fetch_one(
+        conn,
+        """
+        SELECT run_id, primary_skill_id, status, run_purpose, final_outcome, review_types_json,
+               selected_skills_json
+        FROM review_runs
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not run:
+        raise ValueError("dryrun_run_not_found")
+    if str(run.get("primary_skill_id") or "") != str(draft.get("skill_id") or ""):
+        raise ValueError("dryrun_run_mismatch")
+    if str(run.get("run_purpose") or "") != "authoring_dryrun":
+        raise ValueError("dryrun_run_purpose_invalid")
+
+    selected = loads_json(run.get("selected_skills_json"), [])
+    if not isinstance(selected, list) or not any(
+        str((entry or {}).get("skill_version_id") or "") == str(draft.get("skill_version_id") or "")
+        for entry in selected
+    ):
+        raise ValueError("dryrun_run_version_mismatch")
+    selected_entry = _selected_skill_entry(run, str(draft.get("skill_id") or ""))
+    run_review_type = _review_type_from_run(run, selected_entry)
+    draft_review_type = str(draft.get("applicable_review_type") or "").strip()
+    if draft_review_type and run_review_type and draft_review_type != run_review_type:
+        raise ValueError("dryrun_run_review_type_mismatch")
+    return run
+
+
+def get_dryrun_assertion(
+    conn,
+    *,
+    draft_version_id: str,
+    run_id: str,
+    current_user_id: str,
+    is_admin: bool,
+) -> dict[str, Any]:
+    draft = _load_draft_for_dryrun(conn, draft_version_id)
+    _assert_draft_access(draft, current_user_id=current_user_id, is_admin=is_admin)
+    _load_authoring_run_for_draft(conn, draft=draft, run_id=run_id)
+    return build_method_run_assertion(conn, run_id=run_id)
 
 
 def _load_draft_for_dryrun(conn, draft_version_id: str) -> dict:
@@ -644,31 +688,11 @@ def approve_dryrun(
     # exercised. Without it a cross-draft success row could approve our draft.
     # final_outcome guards against approving a system-fallback / blocked /
     # insufficient_info run that still came back as status='success'.
-    run = fetch_one(
-        conn,
-        """
-        SELECT run_id, primary_skill_id, status, run_purpose, final_outcome,
-               selected_skills_json
-        FROM review_runs
-        WHERE run_id = %s
-        """,
-        (run_id,),
-    )
-    if not run:
-        raise ValueError("dryrun_run_not_found")
-    if str(run.get("primary_skill_id") or "") != str(draft.get("skill_id") or ""):
-        raise ValueError("dryrun_run_mismatch")
-    if str(run.get("run_purpose") or "") != "authoring_dryrun":
-        raise ValueError("dryrun_run_purpose_invalid")
+    run = _load_authoring_run_for_draft(conn, draft=draft, run_id=run_id)
     if str(run.get("status") or "") != "success":
         raise ValueError("dryrun_run_not_completed")
-
-    selected = loads_json(run.get("selected_skills_json"), [])
-    if not isinstance(selected, list) or not any(
-        str((entry or {}).get("skill_version_id") or "") == str(draft_version_id)
-        for entry in selected
-    ):
-        raise ValueError("dryrun_run_version_mismatch")
+    selected_entry = _selected_skill_entry(run, str(draft.get("skill_id") or ""))
+    review_type = str(draft.get("applicable_review_type") or "").strip() or _review_type_from_run(run, selected_entry)
 
     final_outcome = str(run.get("final_outcome") or "").strip().lower()
     if final_outcome in {"blocked", "insufficient_info"}:
@@ -698,27 +722,33 @@ def approve_dryrun(
     if str(qc_row.get("status") or "").strip() != "succeeded":
         raise ValueError("dryrun_run_qc_not_succeeded")
 
-    # Reject runs whose only finding is the system fallback row written by
-    # generate_report when no authored findings landed. trigger_conditions_json
-    # carries rule_id='system_fallback' for that path.
-    fallback_only = fetch_one(
-        conn,
-        """
-        SELECT
-          COUNT(*) AS total_findings,
-          COUNT(*) FILTER (
-            WHERE trigger_conditions_json::jsonb -> 'rule_id' = '"system_fallback"'
-               OR trigger_conditions_json::jsonb -> 'rule_type' = '"system"'
-          ) AS fallback_findings
-        FROM findings
-        WHERE run_id = %s
-        """,
-        (run_id,),
-    ) or {}
-    total = int(fallback_only.get("total_findings") or 0)
-    fallback_count = int(fallback_only.get("fallback_findings") or 0)
-    if total > 0 and fallback_count == total:
-        raise ValueError("dryrun_run_fallback_only")
+    if review_type == _MEDICATION_ANALYSIS_REVIEW_TYPE:
+        assertion = build_method_run_assertion(conn, run_id=run_id)
+        if assertion.get("status") != "succeeded":
+            reasons = ",".join(str(item) for item in (assertion.get("blocking_reasons") or []))
+            raise ValueError(f"method_run_assertion_failed:{reasons or 'unknown'}")
+    else:
+        # Reject runs whose only finding is the system fallback row written by
+        # generate_report when no authored findings landed. trigger_conditions_json
+        # carries rule_id='system_fallback' for that path.
+        fallback_only = fetch_one(
+            conn,
+            """
+            SELECT
+              COUNT(*) AS total_findings,
+              COUNT(*) FILTER (
+                WHERE trigger_conditions_json::jsonb -> 'rule_id' = '"system_fallback"'
+                   OR trigger_conditions_json::jsonb -> 'rule_type' = '"system"'
+              ) AS fallback_findings
+            FROM findings
+            WHERE run_id = %s
+            """,
+            (run_id,),
+        ) or {}
+        total = int(fallback_only.get("total_findings") or 0)
+        fallback_count = int(fallback_only.get("fallback_findings") or 0)
+        if total > 0 and fallback_count == total:
+            raise ValueError("dryrun_run_fallback_only")
 
     approved_at = utc_now_iso()
     execute(
@@ -743,5 +773,6 @@ __all__ = [
     "NormalizeDryRunResult",
     "approve_dryrun",
     "build_method_run_assertion",
+    "get_dryrun_assertion",
     "run_dryrun",
 ]

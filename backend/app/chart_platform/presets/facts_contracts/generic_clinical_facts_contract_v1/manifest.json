@@ -1,0 +1,55 @@
+{
+  "contract_id": "generic_clinical_facts_contract_v1",
+  "contract_name": "通用临床事实契约 V1",
+  "source_schema_id": "inpatient_cn_base_v1",
+  "required_facts": [
+    "patient_facts.demographics",
+    "patient_facts.diagnoses",
+    "patient_facts.medications",
+    "patient_facts.labs",
+    "clinical_decision_facts.medication_profile",
+    "document_sections_bundle"
+  ],
+  "fact_groups": [
+    {
+      "key": "case_context",
+      "label": "病例上下文",
+      "required_outputs": [
+        "patient_facts.demographics",
+        "patient_facts.diagnoses"
+      ]
+    },
+    {
+      "key": "medication_profile",
+      "label": "用药信息",
+      "required_outputs": [
+        "patient_facts.medications",
+        "clinical_decision_facts.medication_profile"
+      ]
+    },
+    {
+      "key": "clinical_evidence",
+      "label": "检验检查与证据",
+      "required_outputs": [
+        "patient_facts.labs",
+        "document_sections_bundle"
+      ]
+    }
+  ],
+  "section_result_contract": {
+    "mode": "generic_case_sections",
+    "required_keys": [
+      "section_index",
+      "instance_name",
+      "evidence"
+    ],
+    "fail_item_keys": [
+      "id",
+      "evidence",
+      "detail"
+    ],
+    "evidence_max_chars": 80,
+    "detail_max_chars": 120
+  },
+  "checklist_files": []
+}
