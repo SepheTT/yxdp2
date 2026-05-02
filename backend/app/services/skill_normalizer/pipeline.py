@@ -26,20 +26,23 @@ from .models import BoundSource, IntentTuple, MappingCoverage, PreviewDict, Sour
 from .publish_gate import _validate_nl_publish_context
 from .publish_readiness import resolve_publish_readiness
 from .preview_renderer import render as render_preview
+from .registry import (
+    capability_type_for_review_type,
+    canonical_method_types,
+    domain_variant_label,
+    method_type_label,
+    nl_authoring_supported_review_types,
+    readiness_base_for_method_type,
+)
 from .source_binder import bind as bind_source
 from .validator import validate as validate_blueprint_draft
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 
-# Phase 1 opens the first V2 MVP vertical slice beyond chart_qc:
-# medication_analysis_case_review. Domain variants continue to persist through
-# the canonical method_type (medication_analysis_case_review), with
-# domain_variant kept in authoring/readiness metadata rather than as a separate
-# applicable_review_type.
-NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = (
-    "chart_qc_case_review",
-    "medication_analysis_case_review",
-)
+# Phase 2 introduces a registry, but this whitelist remains intentionally
+# narrow: only chart_qc and medication_analysis persist through NL authoring in
+# this PR. Future method types are visible in the registry but not opened here.
+NL_AUTHORING_SUPPORTED_REVIEW_TYPES: tuple[str, ...] = nl_authoring_supported_review_types()
 
 
 def _nl_authoring_supports_review_type(review_type: Optional[str]) -> bool:
@@ -153,26 +156,7 @@ def _slug(value: str) -> str:
 
 
 def _infer_capability_type(review_type: Optional[str]) -> str:
-    if review_type == "chart_qc_case_review":
-        return "chart_qc"
-    if review_type == "medication_analysis_case_review":
-        return "medication_analysis"
-    if review_type:
-        return "medication_review"
-    return "chart_qc"
-
-
-_METHOD_TYPE_LABELS = {
-    "chart_qc_case_review": "病历质控",
-    "medication_analysis_case_review": "用药点评",
-}
-
-_DOMAIN_VARIANT_LABELS = {
-    "stroke_medication_review": "脑卒中用药点评",
-    "pneumonia_medication_review": "肺炎用药点评",
-    "ppi_medication_review": "PPI 用药点评",
-    "antibiotic_medication_review": "抗菌药用药点评",
-}
+    return capability_type_for_review_type(review_type)
 
 _PUBLISHABLE_BLOCKING_WARNING_CODES = {
     "draft_validation_failed",
@@ -190,7 +174,7 @@ def _draft_method_type(draft) -> Optional[str]:
     if method_type:
         return method_type
     review_type = str(getattr(draft, "applicable_review_type", "") or "").strip()
-    if review_type in _METHOD_TYPE_LABELS:
+    if review_type in set(canonical_method_types()):
         return review_type
     return None
 
@@ -455,27 +439,13 @@ def _build_method_readiness(
     domain_variant = _draft_domain_variant(draft)
     legacy_review_type = str(getattr(draft, "legacy_review_type", "") or "").strip() or None
 
-    if method_type == "chart_qc_case_review":
-        support_status = "existing_supported"
-        publish_gate = "existing_gate"
-        publish_blocked_reason = None
-        facts_contract_id = "chart_qc_inpatient_v1"
-        facts_contract_label = "病历质控事实 v1"
-        next_action = {"code": "run_existing_gate", "label": "按现有病历质控流程继续"}
-    elif method_type == "medication_analysis_case_review":
-        support_status = "v2_mvp_supported"
-        publish_gate = "after_dryrun"
-        publish_blocked_reason = "awaiting_dryrun"
-        facts_contract_id = "generic_clinical_facts_contract_v1"
-        facts_contract_label = "通用临床事实 v1"
-        next_action = {"code": "run_dryrun", "label": "完成预览后进入试跑检查"}
-    else:
-        support_status = "candidate"
-        publish_gate = "never"
-        publish_blocked_reason = "method_type_not_confirmed"
-        facts_contract_id = None
-        facts_contract_label = None
-        next_action = {"code": "confirm_type", "label": "先确认方法类型"}
+    readiness_base = readiness_base_for_method_type(method_type)
+    support_status = str(readiness_base["support_status"])
+    publish_gate = str(readiness_base["publish_gate"])
+    publish_blocked_reason = readiness_base["publish_blocked_reason"]
+    facts_contract_id = readiness_base["facts_contract_id"]
+    facts_contract_label = readiness_base["facts_contract_label"]
+    next_action = dict(readiness_base["next_action"])
 
     readiness_warnings: list[dict[str, Any]] = []
     if support_status == "candidate":
@@ -513,9 +483,9 @@ def _build_method_readiness(
 
     return {
         "method_type": method_type,
-        "method_type_label": _METHOD_TYPE_LABELS.get(method_type or "", "待确认"),
+        "method_type_label": method_type_label(method_type),
         "domain_variant": domain_variant,
-        "domain_variant_label": _DOMAIN_VARIANT_LABELS.get(domain_variant or "") if domain_variant else None,
+        "domain_variant_label": domain_variant_label(domain_variant) if domain_variant else None,
         "legacy_review_type": legacy_review_type,
         "support_status": support_status,
         "publish_gate": publish_gate,

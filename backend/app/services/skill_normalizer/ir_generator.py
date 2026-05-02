@@ -20,6 +20,7 @@ from .models import (
     IntentTuple,
     SourceSpec,
 )
+from .registry import get_registry_entry, is_canonical_method_type
 
 _MEDICATION_ANALYSIS_TYPE = "medication_analysis_case_review"
 _CHART_QC_TYPE = "chart_qc_case_review"
@@ -114,7 +115,7 @@ def _method_payload(
     candidate_review_types: Optional[list[str]] = None,
     needs_review_type_confirmation: bool = False,
 ) -> Dict[str, Any]:
-    applicable_review_type = method_type if method_type in {_CHART_QC_TYPE, _MEDICATION_ANALYSIS_TYPE} else None
+    applicable_review_type = method_type if is_canonical_method_type(method_type) else None
     return {
         "method_type": method_type,
         "domain_variant": domain_variant,
@@ -135,21 +136,22 @@ def infer_review_type(
         hint = str(applicable_review_type_hint).strip()
         if hint not in ALLOWED_REVIEW_TYPES:
             raise ValueError("applicable_review_type_not_allowed")
-        if hint == _CHART_QC_TYPE:
+        hint_entry = get_registry_entry(hint)
+        if hint_entry and hint_entry.review_type == _CHART_QC_TYPE:
             return _method_payload(
                 method_type=_CHART_QC_TYPE,
                 review_type_source="author_hint",
                 legacy_review_type=_CHART_QC_TYPE,
             )
-        if hint == _MEDICATION_ANALYSIS_TYPE:
+        if hint_entry and hint_entry.review_type == _MEDICATION_ANALYSIS_TYPE:
             return _method_payload(
                 method_type=_MEDICATION_ANALYSIS_TYPE,
                 review_type_source="author_hint",
             )
         return _method_payload(
-            method_type=_MEDICATION_ANALYSIS_TYPE,
-            domain_variant=hint,
-            legacy_review_type=hint,
+            method_type=hint_entry.method_type if hint_entry else _MEDICATION_ANALYSIS_TYPE,
+            domain_variant=hint_entry.domain_variant if hint_entry else hint,
+            legacy_review_type=hint_entry.review_type if hint_entry else hint,
             review_type_source="author_hint",
         )
 

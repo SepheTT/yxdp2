@@ -6,30 +6,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.blueprint.compiler import _FAIL_MODE_VALUES, _SUPPORTED_OPS, _VALUE_REQUIRED_OPS
 from app.blueprint.mappings import FACT_NAME_MAP, SECTION_NAME_MAP
+from app.services.skill_normalizer.registry import (
+    authoring_hint_review_types,
+    canonical_method_types,
+    domain_variant_review_types,
+)
 
 ALLOWED_SECTION_NAMES = tuple(SECTION_NAME_MAP.keys())
 ALLOWED_FACT_NAMES = tuple(FACT_NAME_MAP.keys())
 ALLOWED_FACT_PATHS = tuple(dict.fromkeys(FACT_NAME_MAP.values()).keys())
 ALLOWED_OPS = tuple(sorted(_SUPPORTED_OPS))
 ALLOWED_SOURCE_TYPES = ("guideline_doc", "hospital_protocol", "clinical_experience")
-ALLOWED_REVIEW_TYPES = (
-    "chart_qc_case_review",
-    "medication_analysis_case_review",
-    "stroke_medication_review",
-    "pneumonia_medication_review",
-    "ppi_medication_review",
-    "antibiotic_medication_review",
-)
-ALLOWED_METHOD_TYPES = (
-    "chart_qc_case_review",
-    "medication_analysis_case_review",
-)
-ALLOWED_DOMAIN_VARIANTS = (
-    "stroke_medication_review",
-    "pneumonia_medication_review",
-    "ppi_medication_review",
-    "antibiotic_medication_review",
-)
+ALLOWED_REVIEW_TYPES = authoring_hint_review_types()
+ALLOWED_METHOD_TYPES = canonical_method_types()
+ALLOWED_DOMAIN_VARIANTS = domain_variant_review_types()
 REVIEW_TYPE_SOURCES = (
     "auto_inferred",
     "author_hint",
