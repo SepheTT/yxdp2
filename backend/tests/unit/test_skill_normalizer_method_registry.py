@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.skill_normalizer.ir_generator import infer_review_type
+from app.services.skill_normalizer.models import IntentTuple
+from app.services.skill_normalizer.registry import (
+    authoring_hint_review_types,
+    canonical_method_types,
+    capability_type_for_review_type,
+    list_method_type_registry_entries,
+    nl_authoring_supported_review_types,
+    readiness_base_for_method_type,
+)
+
+
+class TestMethodTypeRegistrySkeleton(unittest.TestCase):
+    def _intent(self, goal: str) -> IntentTuple:
+        return IntentTuple(
+            task_goal=goal,
+            applicable_population="住院患者",
+            judgment_criteria=["判断是否存在风险"],
+            information_sources=["医嘱单", "病程记录"],
+        )
+
+    def test_phase2_method_types_are_registered_but_not_opened(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        phase2_types = {
+            "followup_plan",
+            "personalized_medication_plan",
+            "insurance_audit",
+            "insurance_appeal",
+            "clinical_pathway_review",
+            "custom_clinical_method",
+        }
+
+        self.assertTrue(phase2_types.issubset(entries))
+        for review_type in phase2_types:
+            with self.subTest(review_type=review_type):
+                entry = entries[review_type]
+                self.assertEqual(entry.phase, "Phase 2")
+                self.assertFalse(entry.authoring_hint_allowed)
+                self.assertFalse(entry.nl_authoring_persist_supported)
+
+    def test_authoring_and_persist_whitelists_remain_phase1_only(self) -> None:
+        self.assertEqual(
+            authoring_hint_review_types(),
+            (
+                "chart_qc_case_review",
+                "medication_analysis_case_review",
+                "stroke_medication_review",
+                "pneumonia_medication_review",
+                "ppi_medication_review",
+                "antibiotic_medication_review",
+            ),
+        )
+        self.assertEqual(
+            canonical_method_types(),
+            (
+                "chart_qc_case_review",
+                "medication_analysis_case_review",
+            ),
+        )
+        self.assertEqual(
+            nl_authoring_supported_review_types(),
+            (
+                "chart_qc_case_review",
+                "medication_analysis_case_review",
+            ),
+        )
+
+    def test_phase2_hint_is_not_accepted_yet(self) -> None:
+        with self.assertRaisesRegex(ValueError, "applicable_review_type_not_allowed"):
+            infer_review_type(
+                self._intent("创建一个随访计划 Method"),
+                applicable_review_type_hint="followup_plan",
+            )
+
+    def test_readiness_base_preserves_phase1_gates(self) -> None:
+        chart_qc = readiness_base_for_method_type("chart_qc_case_review")
+        self.assertEqual(chart_qc["support_status"], "existing_supported")
+        self.assertEqual(chart_qc["publish_gate"], "existing_gate")
+        self.assertIsNone(chart_qc["publish_blocked_reason"])
+
+        medication = readiness_base_for_method_type("medication_analysis_case_review")
+        self.assertEqual(medication["support_status"], "v2_mvp_supported")
+        self.assertEqual(medication["publish_gate"], "after_dryrun")
+        self.assertEqual(medication["publish_blocked_reason"], "awaiting_dryrun")
+
+        candidate = readiness_base_for_method_type(None)
+        self.assertEqual(candidate["support_status"], "candidate")
+        self.assertEqual(candidate["publish_gate"], "never")
+        self.assertEqual(candidate["publish_blocked_reason"], "method_type_not_confirmed")
+
+    def test_capability_type_mapping_preserves_existing_fallbacks(self) -> None:
+        self.assertEqual(capability_type_for_review_type("chart_qc_case_review"), "chart_qc")
+        self.assertEqual(
+            capability_type_for_review_type("medication_analysis_case_review"),
+            "medication_analysis",
+        )
+        self.assertEqual(capability_type_for_review_type("stroke_medication_review"), "medication_analysis")
+        self.assertEqual(capability_type_for_review_type("unknown_review_type"), "medication_review")
+        self.assertEqual(capability_type_for_review_type(None), "chart_qc")
+
+
+if __name__ == "__main__":
+    unittest.main()
