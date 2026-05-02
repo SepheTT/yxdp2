@@ -12,6 +12,8 @@ class BindKbRequest(BaseModel):
 
 
 class UploadKbMetadata(BaseModel):
+    # Historical metadata schema retained for compatibility; /kb/documents
+    # currently accepts these fields as multipart Form values.
     doc_type: Literal["guideline", "paper", "consensus", "policy", "other"] = "guideline"
     version_label: Optional[str] = None
     effective_date: Optional[date] = None

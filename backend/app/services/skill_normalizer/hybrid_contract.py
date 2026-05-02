@@ -22,7 +22,7 @@ def dependency_type_label(dependency_type: Optional[str]) -> str:
 
 def gate_status_label(status: Optional[str]) -> str:
     normalized = str(status or "").strip()
-    return _GATE_STATUS_LABELS.get(normalized, normalized or "待确认")
+    return _GATE_STATUS_LABELS.get(normalized, f"待确认（{normalized}）" if normalized else "待确认")
 
 
 @dataclass(frozen=True)
