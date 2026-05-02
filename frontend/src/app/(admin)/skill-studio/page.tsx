@@ -573,11 +573,18 @@ export default function SkillStudioPage() {
                       </Link>
                     </Button>
                     {isAdmin ? (
-                      <Button asChild size="sm" variant="outline">
-                        <Link href="/skills/type-registry">
-                          类型治理
-                        </Link>
-                      </Button>
+                      <>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href="/skills/type-registry">
+                            类型治理
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href="/skills/capability-catalog">
+                            能力治理
+                          </Link>
+                        </Button>
+                      </>
                     ) : null}
                   </div>
                 </CardContent>

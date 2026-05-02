@@ -171,6 +171,8 @@ export type SkillNormalizerCapabilityCatalogEntry = {
   evidence_behavior: string;
   applicable_method_types: string[];
   weak_model_notes: string;
+  validation_issues?: string[];
+  validation_status?: "ready" | "warning" | string;
 };
 
 export type SkillNormalizerHybridContract = {

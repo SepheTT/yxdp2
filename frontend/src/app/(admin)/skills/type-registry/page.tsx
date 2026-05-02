@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { ArrowRight, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -139,10 +140,18 @@ export default function TypeRegistryGovernancePage() {
             title="类型注册表"
             description="管理员只读视图；这里展示方法类型、领域变体、发布门禁与试跑断言状态。"
             action={(
-              <Button type="button" variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
-                <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
-                刷新
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/skills/capability-catalog">
+                    能力目录
+                    <ArrowRight className="size-4" />
+                  </Link>
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+                  <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
+                  刷新
+                </Button>
+              </div>
             )}
           >
             <div className="grid gap-3 px-6 py-5 sm:grid-cols-2 xl:grid-cols-4">

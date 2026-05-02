@@ -10,7 +10,7 @@ from app.core.database import fetch_one
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.services.skill_normalizer.dryrun_service import approve_dryrun, get_dryrun_assertion, run_dryrun
-from app.services.skill_normalizer.capability_catalog import list_capability_catalog_entries
+from app.services.skill_normalizer.capability_catalog import catalog_manifest_errors, list_capability_catalog_entries
 from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
 from app.services.skill_normalizer.hybrid_contract import (
     hybrid_contract_payload_for_method,
@@ -196,7 +196,20 @@ def list_skill_normalizer_capabilities(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     _ = current_user
-    return ok([entry.to_payload() for entry in list_capability_catalog_entries()])
+    issues_by_capability: dict[str, list[str]] = {}
+    for issue in catalog_manifest_errors():
+        capability_id, _, detail = issue.partition(": ")
+        if capability_id:
+            issues_by_capability.setdefault(capability_id, []).append(detail or issue)
+
+    payload = []
+    for entry in list_capability_catalog_entries():
+        validation_issues = issues_by_capability.get(entry.capability_id, [])
+        item = entry.to_payload()
+        item["validation_issues"] = validation_issues
+        item["validation_status"] = "warning" if validation_issues else "ready"
+        payload.append(item)
+    return ok(payload)
 
 
 @router.post("/revise")
