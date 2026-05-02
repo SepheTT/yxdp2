@@ -1342,6 +1342,44 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["blocking_reasons"], [])
             conn.rollback()
 
+    def test_method_run_assertion_accepts_policy_doc_type_aliases(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        for doc_type in ("payer_policy", "insurance_policy", "medical_insurance_policy"):
+            with self.subTest(doc_type=doc_type):
+                with get_conn() as conn:
+                    _, _, run_id = self._seed_assertion_run(
+                        conn,
+                        review_type="insurance_appeal",
+                    )
+                    finding_id = self._insert_assertion_finding(
+                        conn,
+                        run_id=run_id,
+                        finding_type="insurance_appeal_issue",
+                    )
+                    self._insert_assertion_evidence(
+                        conn,
+                        finding_id=finding_id,
+                        source_scope="case",
+                        source_kind="case",
+                    )
+                    policy_doc_id, _ = self._insert_kb_doc(conn, doc_type=doc_type)
+                    self._insert_assertion_evidence(
+                        conn,
+                        finding_id=finding_id,
+                        source_scope="kb",
+                        source_kind="kb",
+                        source_id=policy_doc_id,
+                    )
+                    self._insert_hybrid_artifacts(conn, run_id=run_id)
+
+                    assertion = build_method_run_assertion(conn, run_id=run_id)
+
+                    self.assertEqual(assertion["status"], "succeeded")
+                    self.assertEqual(assertion["findings_without_policy_evidence_count"], 0)
+                    self.assertEqual(assertion["blocking_reasons"], [])
+                    conn.rollback()
+
     def test_method_run_assertion_accepts_policy_chunk_reference_fields(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 

@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 6
-- next_phase: Phase 7
+- active_phase: Phase 7
+- next_phase: Phase 8
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase6_hybrid_scope_polish_review
+- status: phase7_portable_package_ready
 
 ## Phase Status
 
@@ -29,8 +29,8 @@ Historical discussion draft:
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
-| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | PR5 review pending for active-attempt artifact filtering and terminology cleanup | PR5 review |
-| Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
+| Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
+| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR1 planning pending | Phase 7 PR1 planning |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
 ## Rules
@@ -216,3 +216,10 @@ Historical discussion draft:
 - Limited hybrid artifact approval checks to artifacts from the active case-skill attempt, matching the runtime artifact read path and preventing superseded attempts from satisfying the gate.
 - Added policy-scope regression coverage for `kb_tier='policy'`, direct `kb_chunk_id`, and `source_chunk_id` evidence links.
 - Kept `insurance_appeal` publish closed while aligning admin/UI wording on 医保政策依据 and updating the stale KB upload metadata schema to allow `doc_type='policy'`.
+
+### 2026-05-02 Phase 6 closeout / Phase 7 activated
+
+- Confirmed the Phase 6 PR5 hybrid polish slice merged to `main` with regression and chart-qc CI passing.
+- Closed the remaining Phase 6 review carryovers: policy doc-type alias coverage, user-facing artifact status labels, unknown hybrid gate status fallback wording, and documentation of the retained KB upload metadata schema.
+- Marked Phase 6 complete after the `insurance_appeal` hybrid path reached preview, persistence, dry-run assertion, approval, scoped policy evidence checks, active-attempt artifact checks, and publish fail-closed coverage.
+- Activated Phase 7 for Portable Package planning; Phase 7 should start with package schema / manifest contract work before import/materialize runtime behavior.

@@ -13,6 +13,7 @@ from app.services.skill_normalizer.hybrid_contract import (
     HybridReferenceSpec,
     HybridScriptSpec,
     get_hybrid_method_contract,
+    gate_status_label,
     hybrid_contract_payload_for_method,
     hybrid_gate_readiness_payload_for_method,
     list_hybrid_method_contracts,
@@ -50,6 +51,10 @@ class TestSkillNormalizerHybridContract(unittest.TestCase):
         self.assertNotIn("reference_id", payload["references"][0])
         self.assertEqual(payload["references"][0]["dependency_label"], "医保政策依据")
         self.assertIn("申诉正文", {item["label"] for item in payload["artifact_schema"]["outputs"]})
+
+    def test_unknown_gate_status_label_stays_user_facing(self) -> None:
+        self.assertEqual(gate_status_label("runtime_ready"), "待确认（runtime_ready）")
+        self.assertEqual(gate_status_label(""), "待确认")
 
     def test_no_contract_for_non_hybrid_publishable_types(self) -> None:
         self.assertIsNone(get_hybrid_method_contract("medication_analysis_case_review"))

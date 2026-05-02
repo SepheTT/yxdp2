@@ -1034,14 +1034,14 @@ tasks/medical-method-creator-roadmap-ledger.md
 
 | Phase | Status | Entry Gate | Exit Gate | Blockers | Next Review |
 |---|---|---|---|---|---|
-| Phase 0 | active | - | Claude second review | - | 2026-05-02 |
-| Phase 1 | queued | Phase 0 approved | medication_analysis publishable | generic contract | after Phase 0 |
-| Phase 2 | queued | Phase 1 stable | draft-only types visible | registry UI | after Phase 1 |
-| Phase 3 | queued | Phase 1 stable | capability minimal UI | manifest fields | after Phase 1 |
-| Phase 4 | queued | stable audit task names | budget/audit consistent | enforcement policy | after Phase 3 |
-| Phase 5 | queued | Phase 2/3 stable | second type publishable | type choice | after Phase 4 |
-| Phase 6 | queued | two publishable types | hybrid method supported | script sandbox | after Phase 5 |
-| Phase 7 | queued | runtime_bundle stable | package round-trip | package schema | after Phase 1 or 5 |
+| Phase 0 | complete | - | Claude second review | no blocking review issues | complete |
+| Phase 1 | complete | Phase 0 approved | medication_analysis publishable | no blocking review issues | complete |
+| Phase 2 | complete | Phase 1 stable | draft-only types visible | no blocking review issues | complete |
+| Phase 3 | complete | Phase 1 stable | capability minimal UI | no blocking review issues | complete |
+| Phase 4 | complete | stable audit task names | budget/audit consistent | no blocking review issues | complete |
+| Phase 5 | complete | Phase 2/3 stable | second type publishable | no blocking review issues | complete |
+| Phase 6 | complete | two publishable types | hybrid method supported | no blocking review issues | complete |
+| Phase 7 | active | runtime_bundle stable | package round-trip | package schema | Phase 7 PR1 planning |
 | Phase 8 | queued | multiple types stable | registry-first expansion | domain packages | after Phase 6 |
 ```
 

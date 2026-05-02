@@ -1019,6 +1019,15 @@ function artifactKindLabel(value?: string | null): string {
   return value || "Artifact";
 }
 
+function artifactStatusLabel(value?: string | null): string {
+  if (value === "completed" || value === "succeeded" || value === "ready") return "已生成";
+  if (value === "approved") return "已确认";
+  if (value === "blocked") return "已阻断";
+  if (value === "failed") return "失败";
+  if (value === "draft") return "草稿";
+  return value || "未知";
+}
+
 function artifactPreviewLines(artifact: CaseReviewArtifact): string[] {
   const content = artifact.content_json;
   if (!content || typeof content !== "object" || Array.isArray(content)) {
@@ -1071,7 +1080,7 @@ function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }
                           {artifactKindLabel(artifact.artifact_kind)} · {formatDateTime(artifact.created_at)}
                         </div>
                       </div>
-                      <Badge variant="outline">{artifact.status}</Badge>
+                      <Badge variant="outline">{artifactStatusLabel(artifact.status)}</Badge>
                     </div>
                     {preview.length > 0 ? (
                       <ul className="space-y-1 text-xs leading-5 text-muted-foreground">
