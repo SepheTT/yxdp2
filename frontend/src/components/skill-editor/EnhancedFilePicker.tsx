@@ -303,10 +303,10 @@ export default function EnhancedFilePicker({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-4xl max-h-[80vh] flex flex-col p-0 gap-0">
+      <DialogContent className="!flex h-[min(86vh,760px)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[92vw] sm:!max-w-[1120px]">
         {/* Header */}
         <DialogHeader className="px-4 py-3 border-b border-border shrink-0">
-          <DialogTitle className="flex items-center justify-between">
+          <DialogTitle className="flex items-center justify-between pr-8">
             <span>选择资料文件</span>
             <Badge variant="outline" className="text-xs font-normal">
               {totalSelected}/{maxFiles}
@@ -317,7 +317,7 @@ export default function EnhancedFilePicker({
         {/* Body: sidebar + main */}
         <div className="flex flex-1 min-h-0">
           {/* Left: folder nav */}
-          <div className="w-[180px] shrink-0 border-r border-border overflow-y-auto py-1">
+          <div className="w-[220px] shrink-0 border-r border-border overflow-y-auto py-1">
             <FolderNav
               onSelect={handleFolderSelect}
               selectedFolderId={folderId}
