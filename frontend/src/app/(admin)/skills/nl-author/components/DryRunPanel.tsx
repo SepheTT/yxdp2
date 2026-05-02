@@ -10,6 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   ASSERTION_BLOCK_REASON_COPY,
+  FINAL_OUTCOME_COPY,
+  RUN_PURPOSE_COPY,
+  RUN_STATUS_COPY,
   type SkillNormalizerDryRunResponse,
   type SkillNormalizerFixtureMeta,
   type SkillNormalizerMethodRunAssertion,
@@ -47,9 +50,7 @@ type DryRunPanelProps = {
   showApprovalTokenInput: boolean;
   isClinicalExperience: boolean;
   skillId: string | null;
-  // Page-level reason why the Dry-run button must stay disabled (e.g. no
-  // persisted draft because the review_type isn't supported by NL authoring
-  // v1). null when dry-run is allowed.
+  // Page-level reason why the trial run button must stay disabled.
   dryrunDisabledReason: string | null;
 };
 
@@ -64,6 +65,27 @@ function formatTime(value: string | null): string {
   }
 }
 
+function runStatusLabel(value: string | null | undefined): string {
+  if (!value) {
+    return "未执行";
+  }
+  return RUN_STATUS_COPY[value] ?? value;
+}
+
+function runPurposeLabel(value: string | null | undefined): string {
+  if (!value) {
+    return "试跑";
+  }
+  return RUN_PURPOSE_COPY[value] ?? value;
+}
+
+function finalOutcomeLabel(value: string | null | undefined): string {
+  if (!value) {
+    return "未生成";
+  }
+  return FINAL_OUTCOME_COPY[value] ?? value;
+}
+
 function FindingsPreview({ detail }: { detail: ReviewDetail | null }) {
   if (!detail) {
     return null;
@@ -75,11 +97,11 @@ function FindingsPreview({ detail }: { detail: ReviewDetail | null }) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <Badge variant="info">run_id: {detail.run_id}</Badge>
+        <Badge variant="info">运行编号：{detail.run_id.slice(0, 8)}</Badge>
         <Badge variant={detail.final_outcome === "blocked" ? "warning" : "success"}>
-          {detail.final_outcome || detail.status}
+          {detail.final_outcome ? finalOutcomeLabel(detail.final_outcome) : runStatusLabel(detail.status)}
         </Badge>
-        <Badge variant="outline">{findings.length} 条 finding</Badge>
+        <Badge variant="outline">{findings.length} 条结果</Badge>
       </div>
 
       <div className="grid gap-3">
@@ -91,7 +113,7 @@ function FindingsPreview({ detail }: { detail: ReviewDetail | null }) {
         })) : findings.slice(0, 4).map((item) => ({
           key: item.finding_id,
           title: item.conclusion_text || item.finding_type,
-          body: item.reasoning_path || item.recommendation || "已生成 finding",
+          body: item.reasoning_path || item.recommendation || "已生成结果",
           risk: item.risk_level,
         }))).map((item) => (
           <div key={item.key} className="rounded-2xl border border-border bg-white p-4">
@@ -124,19 +146,19 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
     <div className="rounded-2xl border border-border bg-white p-4">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
         <div>
-          <div className="text-sm font-medium text-foreground">Method Run Assertion</div>
+          <div className="text-sm font-medium text-foreground">试跑判定</div>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            聚合 dry-run 状态、证据覆盖、fallback 与 LLM 调用摘要，作为 medication_analysis approve gate 的依据。
+            聚合试跑状态、证据覆盖和模型调用摘要，作为是否可以确认通过的依据。
           </p>
         </div>
         <Badge variant={passed ? "success" : waiting ? "info" : "warning"}>
-          {passed ? "assertion passed" : waiting ? "等待完成" : "assertion blocked"}
+          {passed ? "判定通过" : waiting ? "等待完成" : "判定未通过"}
         </Badge>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-        <Badge variant="outline">findings: {assertion.finding_count}</Badge>
-        <Badge variant="outline">evidence: {assertion.evidence_link_count}</Badge>
+        <Badge variant="outline">结果：{assertion.finding_count}</Badge>
+        <Badge variant="outline">证据：{assertion.evidence_link_count}</Badge>
         <Badge variant={assertion.findings_without_patient_evidence_count ? "warning" : "success"}>
           病例证据缺口: {assertion.findings_without_patient_evidence_count}
         </Badge>
@@ -144,13 +166,13 @@ function MethodRunAssertionPanel({ assertion }: { assertion: SkillNormalizerMeth
           知识证据缺口: {assertion.findings_without_required_knowledge_evidence_count}
         </Badge>
         <Badge variant={assertion.fallback_only ? "warning" : "success"}>
-          fallback_only: {assertion.fallback_only ? "yes" : "no"}
+          仅系统兜底：{assertion.fallback_only ? "是" : "否"}
         </Badge>
         <Badge variant={assertion.budget_exceeded ? "warning" : "success"}>
-          budget: {assertion.budget_exceeded ? "exceeded" : "ok"}
+          预算：{assertion.budget_exceeded ? "已超出" : "正常"}
         </Badge>
-        <Badge variant="outline">LLM calls: {assertion.llm_call_count_actual ?? "-"}</Badge>
-        <Badge variant="outline">attempts: {assertion.llm_attempt_count_actual ?? "-"}</Badge>
+        <Badge variant="outline">模型调用：{assertion.llm_call_count_actual ?? "-"}</Badge>
+        <Badge variant="outline">尝试次数：{assertion.llm_attempt_count_actual ?? "-"}</Badge>
       </div>
 
       {reasons.length ? (
@@ -208,27 +230,27 @@ export default function DryRunPanel({
     <div className="space-y-6 px-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="text-sm font-medium text-foreground">Dry-run 与发布</div>
+          <div className="text-sm font-medium text-foreground">试跑与发布</div>
           <p className="text-sm text-muted-foreground">
-            先拿 fixture 跑一遍 draft，再决定 approve、继续修订，或进入 publish。
+            先拿样例病例跑一遍草稿，再决定确认通过、继续修订，或进入发布。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {approvedAt ? (
-            <Badge variant="success">已 approve: {formatTime(approvedAt)}</Badge>
+            <Badge variant="success">已确认：{formatTime(approvedAt)}</Badge>
           ) : (
-            <Badge variant="warning">尚未 approve</Badge>
+            <Badge variant="warning">尚未确认</Badge>
           )}
-          {isClinicalExperience ? <Badge variant="danger">发布后保留 draft_only</Badge> : null}
+          {isClinicalExperience ? <Badge variant="danger">发布后仍保留草稿</Badge> : null}
         </div>
       </div>
 
       {!readyFixtures.length ? (
         <Alert className="border-amber-200 bg-amber-50">
           <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>当前还没有可执行 fixture</AlertTitle>
+          <AlertTitle>当前还没有可执行样例病例</AlertTitle>
           <AlertDescription>
-            仓库里的 fixture 目前仍是占位状态。页面会照常展示试跑位，但真正的 dry-run 需要合规填充后的 ready fixture。
+            仓库里的样例病例目前仍是占位状态。页面会照常展示试跑位，但真正的试跑需要合规填充后的可用样例病例。
           </AlertDescription>
         </Alert>
       ) : null}
@@ -237,7 +259,7 @@ export default function DryRunPanel({
         {fixturesLoading ? (
           <div className="col-span-full rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] px-4 py-12 text-center text-sm text-muted-foreground">
             <Loader2 className="mx-auto mb-3 h-4 w-4 animate-spin" />
-            正在加载 fixtures...
+            正在加载样例病例...
           </div>
         ) : fixtures.length ? (
           fixtures.map((fixture) => {
@@ -263,11 +285,11 @@ export default function DryRunPanel({
                     <div className="text-xs text-muted-foreground">{fixture.fixture_id}</div>
                   </div>
                   <Badge variant={fixture.status === "ready" ? "success" : "warning"}>
-                    {fixture.status === "ready" ? "ready" : "placeholder"}
+                    {fixture.status === "ready" ? "可用" : "占位"}
                   </Badge>
                 </div>
                 <div className="mb-2 flex flex-wrap gap-2">
-                  <Badge variant="outline">{fixture.scenario_kind}</Badge>
+                  <Badge variant="outline">{fixture.scenario_kind === "canonical_case" ? "标准样例" : "对抗样例"}</Badge>
                   <Badge variant="secondary">{fixture.category}</Badge>
                 </div>
                 <p className="text-sm leading-6 text-muted-foreground">{fixture.compliance_notice}</p>
@@ -276,7 +298,7 @@ export default function DryRunPanel({
           })
         ) : (
           <div className="col-span-full rounded-2xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-            还没有 fixture 元数据。
+            还没有样例病例元数据。
           </div>
         )}
       </div>
@@ -290,7 +312,7 @@ export default function DryRunPanel({
           {dryrunRunning ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <FlaskConical className="mr-1 h-3.5 w-3.5" />}
           开始试跑
         </Button>
-        {selectedFixtureId ? <Badge variant="info">fixture: {selectedFixtureId}</Badge> : null}
+        {selectedFixtureId ? <Badge variant="info">样例病例：{selectedFixtureId}</Badge> : null}
         {dryrunDisabledReason ? (
           <span className="text-sm text-muted-foreground">{dryrunDisabledReason}</span>
         ) : null}
@@ -299,7 +321,7 @@ export default function DryRunPanel({
       {dryrunError ? (
         <Alert variant="destructive">
           <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>Dry-run 未完成</AlertTitle>
+          <AlertTitle>试跑未完成</AlertTitle>
           <AlertDescription>{dryrunError}</AlertDescription>
         </Alert>
       ) : null}
@@ -332,9 +354,9 @@ export default function DryRunPanel({
           return (
             <div className="space-y-3 rounded-2xl border border-border bg-[rgba(248,250,252,0.72)] p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={statusBadgeVariant}>状态：{effectiveStatus}</Badge>
+                <Badge variant={statusBadgeVariant}>状态：{runStatusLabel(effectiveStatus)}</Badge>
                 <Badge variant="outline">{dryrunResult.findings_count} 条结果</Badge>
-                <Badge variant="outline">{dryrunResult.run_purpose}</Badge>
+                <Badge variant="outline">{runPurposeLabel(dryrunResult.run_purpose)}</Badge>
               </div>
 
               {!dryrunTerminal ? (
@@ -356,18 +378,18 @@ export default function DryRunPanel({
                   disabled={approveDisabled}
                 >
                   {approving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <ClipboardCheck className="mr-1 h-3.5 w-3.5" />}
-                  Approve 试跑
+                  确认试跑通过
                 </Button>
                 <Button type="button" variant="outline" onClick={onReject}>
                   返回修订
                 </Button>
                 {!dryrunReady && !approvedAt ? (
                   <span className="text-sm text-muted-foreground">
-                    {dryrunTerminal ? "试跑未成功，无法 approve" : "试跑成功后才能 approve"}
+                    {dryrunTerminal ? "试跑未成功，无法确认通过" : "试跑成功后才能确认通过"}
                   </span>
                 ) : approveBlockedByAssertion ? (
                   <span className="text-sm text-muted-foreground">
-                    method_run_assertion 未通过，需先补证据或修订后重跑
+                    试跑判定未通过，需先补证据或修订后重跑
                   </span>
                 ) : null}
               </div>
@@ -381,7 +403,7 @@ export default function DryRunPanel({
           <div>
             <div className="text-sm font-medium text-foreground">发布设置</div>
             <p className="text-sm text-muted-foreground">
-              发布前会检查 dry-run approval。`clinical_experience` 即使点击发布，也会返回成功态 `draft_only`。
+              发布前会检查试跑是否已确认通过。经验性草稿即使点击发布，也只会保留在草稿路径。
             </p>
           </div>
           {publishDisabledReason ? <Badge variant="warning">暂不可发布</Badge> : <Badge variant="success">可尝试发布</Badge>}
@@ -409,14 +431,14 @@ export default function DryRunPanel({
 
         {showApprovalTokenInput ? (
           <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-            <div className="mb-2 text-sm font-medium text-foreground">需要 approval token</div>
+            <div className="mb-2 text-sm font-medium text-foreground">需要发布授权令牌</div>
             <p className="mb-3 text-sm leading-6 text-muted-foreground">
-              当前 skill 处于 restricted 状态。请在原页面粘贴 `approval_token_id` 后重试，不需要跳去单独告警页。
+              当前方法处于受限状态。请在原页面粘贴授权令牌后重试，不需要跳去单独告警页。
             </p>
             <Input
               value={approvalTokenId}
               onChange={(event) => onApprovalTokenIdChange(event.target.value)}
-              placeholder="粘贴 approval_token_id"
+              placeholder="粘贴发布授权令牌"
             />
           </div>
         ) : null}
@@ -443,19 +465,19 @@ export default function DryRunPanel({
           <Alert className="mt-4 border-emerald-200 bg-emerald-50">
             <Sparkles className="h-4 w-4" />
             <AlertTitle>
-              {publishOutcome.status === "published" ? "已发布到生产路径" : "已保留为 draft_only"}
+              {publishOutcome.status === "published" ? "已发布到生产路径" : "已保留为草稿"}
             </AlertTitle>
             <AlertDescription>
               {publishOutcome.status === "published"
                 ? "当前方法已经成为正式已发布版本。"
-                : "当前方法已经成功完成发布动作，但仍保留为 draft，可继续试跑和修订，不会进入生产。"}
+                : "当前方法已经成功完成发布动作，但仍保留为草稿，可继续试跑和修订，不会进入生产。"}
               {skillId ? (
                 <div className="pt-2">
                   <Link
                     href={`/skill-studio/chart/${skillId}?returnTo=/admin/skills/nl-author`}
                     className="text-sm font-medium text-primary underline-offset-4 hover:underline"
                   >
-                    打开对应 skill 工作台
+                    打开对应方法工作台
                   </Link>
                 </div>
               ) : null}

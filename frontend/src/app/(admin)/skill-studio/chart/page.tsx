@@ -111,86 +111,93 @@ export default function ChartSkillListPage() {
         ]}
       />
       <Main>
-        <div className="mb-4 flex items-center justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-xl font-bold">病历工作台</h2>
             <p className="text-caption-light text-muted-foreground mt-0.5">
-              创建和管理病例型与事件触发型临床技能
+              维护已生成的病历质控、事件触发和病例型临床方法
             </p>
           </div>
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-            <DialogTrigger asChild>
-              <Button size="sm">
-                <Plus className="mr-1 h-4 w-4" />
-                新建技能
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>新建病历类技能</DialogTitle>
-                <DialogDescription>
-                  选择病例型或事件触发型临床技能，后续可在工作台中继续配置。
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-3 py-2">
-                <div className="space-y-1.5">
-                  <Label>技能模式</Label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant={clinicalMode === "clinical_case" ? "default" : "outline"}
-                      onClick={() => setClinicalMode("clinical_case")}
-                    >
-                      病例型
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={clinicalMode === "clinical_event" ? "default" : "outline"}
-                      onClick={() => setClinicalMode("clinical_event")}
-                    >
-                      事件触发型
-                    </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" asChild>
+              <Link href="/skills/nl-author">
+                新建临床方法
+              </Link>
+            </Button>
+            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" variant="outline">
+                  <Plus className="mr-1 h-4 w-4" />
+                  高级创建
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>高级创建：病历质控 / 事件触发技能</DialogTitle>
+                  <DialogDescription>
+                    普通用药点评或新的临床方法建议从“新建临床方法”开始；这里适合高级用户手工创建病历质控或事件触发技能。
+                  </DialogDescription>
+                </DialogHeader>
+                <div className="space-y-3 py-2">
+                  <div className="space-y-1.5">
+                    <Label>技能模式</Label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        type="button"
+                        variant={clinicalMode === "clinical_case" ? "default" : "outline"}
+                        onClick={() => setClinicalMode("clinical_case")}
+                      >
+                        病例型
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={clinicalMode === "clinical_event" ? "default" : "outline"}
+                        onClick={() => setClinicalMode("clinical_event")}
+                      >
+                        事件触发型
+                      </Button>
+                    </div>
+                    <p className="text-badge text-muted-foreground">
+                      {clinicalMode === "clinical_event"
+                        ? "用于实验室结果、医嘱、出院等事件触发的临床技能。"
+                        : "用于住院病历质控、病例点评等病例型临床技能。"}
+                    </p>
                   </div>
-                  <p className="text-badge text-muted-foreground">
-                    {clinicalMode === "clinical_event"
-                      ? "用于实验室结果、医嘱、出院等事件触发的临床技能。"
-                      : "用于住院病历质控、病例点评等病例型临床技能。"}
-                  </p>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="new-name">技能名称</Label>
+                    <Input
+                      id="new-name"
+                      placeholder="例：消化内科病历质控"
+                      value={newName}
+                      onChange={(e) => setNewName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="new-code">技能编码</Label>
+                    <Input
+                      id="new-code"
+                      placeholder={clinicalMode === "clinical_event" ? "例：lab-alert-review" : "例：gastro-chart-qc"}
+                      value={newCode}
+                      onChange={(e) => setNewCode(e.target.value)}
+                    />
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="new-name">技能名称</Label>
-                  <Input
-                    id="new-name"
-                    placeholder="例：消化内科病历质控"
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="new-code">技能编码</Label>
-                  <Input
-                    id="new-code"
-                    placeholder={clinicalMode === "clinical_event" ? "例：lab-alert-review" : "例：gastro-chart-qc"}
-                    value={newCode}
-                    onChange={(e) => setNewCode(e.target.value)}
-                  />
-                </div>
-              </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setDialogOpen(false)}
-                  disabled={creating}
-                >
-                  取消
-                </Button>
-                <Button onClick={handleCreate} disabled={creating}>
-                  {creating && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
-                  创建
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+                <DialogFooter>
+                  <Button
+                    variant="outline"
+                    onClick={() => setDialogOpen(false)}
+                    disabled={creating}
+                  >
+                    取消
+                  </Button>
+                  <Button onClick={handleCreate} disabled={creating}>
+                    {creating && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
+                    创建
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          </div>
         </div>
 
         {loading ? (
@@ -201,7 +208,7 @@ export default function ChartSkillListPage() {
           <div className="flex h-64 flex-col items-center justify-center text-center">
             <FileText className="h-10 w-10 text-muted-foreground/50 mb-3" />
             <p className="text-caption-light text-muted-foreground">
-              还没有病历类技能，点击"新建技能"开始
+              还没有可维护的病历类技能；普通用药点评请从“新建临床方法”开始
             </p>
           </div>
         ) : (

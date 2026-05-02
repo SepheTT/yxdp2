@@ -13,19 +13,19 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 0
-- next_phase: Phase 1
+- active_phase: Phase 1
+- next_phase: Phase 2
 - last_review_date: 2026-05-01
-- owner: project_owner_to_assign_before_phase1
-- status: v0.2.6_phase1_task_breakdown_active
+- owner: project_owner_to_assign_before_phase1_closeout
+- status: phase1_closing_ui_gate_review
 
 ## Phase Status
 
 | Phase | Status | Entry Gate | Exit Gate | Blockers | Next Review |
 |---|---|---|---|---|---|
 | Phase 0: plan convergence | complete | - | v0.2.6 publish gate and field-key mapping accepted | no blocking review issues | complete |
-| Phase 1: medication analysis MVP | active_task_breakdown | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | implementation task breakdown, Registry table-vs-YAML decision, UI task slicing, response contract implementation | after first Phase 1 task card |
-| Phase 2: type openness view | queued | Phase 1 stable | draft-only/planned/candidate types visible | registry/readiness UI | after Phase 1 |
+| Phase 1: medication analysis MVP | closing | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | UI closeout review and merge | after closeout PR |
+| Phase 2: type openness view | pending_phase1_close | Phase 1 stable | draft-only/planned/candidate types visible | registry/readiness UI | after Phase 1 closeout |
 | Phase 3: minimal capability catalog | queued | Phase 1 stable | MVP capabilities visible and validated | minimal manifest schema | after Phase 1 |
 | Phase 4: LLM budget enforcement v1 | queued | stable audit task names | budget and audit numbers reconcile | enforcement policy | after Phase 3 |
 | Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
@@ -105,3 +105,10 @@ Historical discussion draft:
 - Required `nl-author` Phase 1 UI state to key on `method_type + domain_variant`, not legacy `applicable_review_type`.
 - Required backend readiness warnings to avoid double-emitting the same 4 readiness codes in top-level `preview.warnings`.
 - Added inline visual-check filling guidance to `.github/pull_request_template.md`.
+
+### 2026-05-01 Phase 1 closeout candidate
+
+- Completed the `medication_analysis_case_review` Phase 1 vertical: preview readiness, NL routing, persisted medication draft, dry-run `method_run_assertion`, approve gate, publish gate, and assertion UI.
+- Kept `chart_qc_case_review` on the legacy-compatible path, including its existing approve/publish behavior.
+- Prepared UI-1 through UI-6 closeout with Skill Studio entry clarity, NL Authoring terminology cleanup, readiness summary, dry-run assertion view, chart workbench maintenance positioning, and responsive visual checks.
+- Kept Phase 1 in closing state until the closeout PR is reviewed and merged; Phase 2 remains pending and no Phase 2 implementation starts in the closeout PR.

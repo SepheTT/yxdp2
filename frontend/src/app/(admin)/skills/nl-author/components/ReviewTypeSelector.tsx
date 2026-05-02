@@ -49,9 +49,9 @@ export default function ReviewTypeSelector({
     <div className="space-y-4 px-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
-          <div className="text-sm font-medium text-foreground">方法类型与领域变体</div>
+          <div className="text-sm font-medium text-foreground">方法类型与领域路径</div>
           <p className="text-sm text-muted-foreground">
-            这里决定这条方法进入哪条 Method Creator 路径。改动后需要重新生成 preview，后续门禁才会按新值重算。
+            这里决定这条方法进入哪条创建路径。改动后需要重新生成预览，后续门禁才会按新值重算。
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -78,8 +78,8 @@ export default function ReviewTypeSelector({
             {needsConfirmation
               ? "系统只给出了候选值，当前预填只是建议项。请明确选择后点击“修改 NL 重新生成”，让后端用作者确认值重跑。"
               : undetermined
-                ? "当前尚未推断出可发布的方法类型。请选择一个允许值，再重新生成 preview。"
-                : "当前选择还没回写到后端 draft。重新生成后，readiness 与 publish gate 才会按新的方法类型重新判断。"}
+                ? "当前尚未推断出可发布的方法类型。请选择一个允许值，再重新生成预览。"
+                : "当前选择还没保存到草稿。重新生成后，就绪度与发布门禁才会按新的方法类型重新判断。"}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -104,12 +104,12 @@ export default function ReviewTypeSelector({
             {currentMethodLabel || "尚未确定"}
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
-            {readiness.method_type ? <Badge variant="outline">method_type: {readiness.method_type}</Badge> : null}
-            {readiness.domain_variant ? <Badge variant="outline">domain_variant: {readiness.domain_variant}</Badge> : null}
-            {preview.applicable_review_type ? <Badge variant="secondary">legacy alias: {preview.applicable_review_type}</Badge> : null}
+            {readiness.method_type ? <Badge variant="outline">已识别方法类型</Badge> : null}
+            {readiness.domain_variant ? <Badge variant="outline">已识别领域路径</Badge> : null}
+            {preview.applicable_review_type ? <Badge variant="secondary">已兼容旧版本</Badge> : null}
           </div>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            applicable_review_type 仍会随请求发送给旧接口；Phase 1 UI 主显示和主判断改用 method_type + domain_variant。
+            可选择不同的方法类型与领域；系统会自动维护与旧版本的兼容关系。
           </p>
         </div>
 
