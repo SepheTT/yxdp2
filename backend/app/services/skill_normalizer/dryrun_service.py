@@ -350,9 +350,11 @@ def _fetch_hybrid_gate_assertion(
     rows = fetch_all(
         conn,
         """
-        SELECT artifact_kind, status
-        FROM review_artifact
-        WHERE review_run_id = %s
+        SELECT ra.artifact_kind, ra.status
+        FROM review_artifact ra
+        JOIN case_skill_run csr ON csr.case_skill_run_id = ra.case_skill_run_id
+        WHERE ra.review_run_id = %s
+          AND csr.is_active = TRUE
         """,
         (run_id,),
     )
@@ -390,7 +392,7 @@ def _fetch_hybrid_gate_assertion(
         },
         {
             "code": "policy_evidence",
-            "label": "政策依据校验",
+            "label": "医保政策依据校验",
             "status": "failed" if policy_failed else "succeeded",
             "message": (
                 "所有非缺信息申诉结果均已绑定医保政策依据。"

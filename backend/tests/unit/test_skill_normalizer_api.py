@@ -156,7 +156,7 @@ class TestSkillNormalizerApi(unittest.TestCase):
         )
         self.assertEqual(
             {item["label"] for item in by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"]},
-            {"脚本兼容性扫描", "政策依据校验", "输出物完整性"},
+            {"脚本兼容性扫描", "医保政策依据校验", "输出物完整性"},
         )
         self.assertEqual(
             by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"][0]["status_label"],

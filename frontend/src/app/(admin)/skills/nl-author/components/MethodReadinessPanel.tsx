@@ -71,7 +71,7 @@ const WARNING_COPY: Record<string, { title: string; fallback: string; variant: "
   },
   hybrid_contract_mismatch: {
     title: "复合运行包契约需要补齐",
-    fallback: "当前复合运行包缺少脚本扫描、政策依据或输出物约束，请先补齐后再进入试跑。",
+    fallback: "当前复合运行包缺少脚本扫描、医保政策依据或输出物约束，请先补齐后再进入试跑。",
     variant: "danger",
   },
 };
@@ -253,7 +253,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
             <div>
               <div className="text-sm font-medium text-foreground">复合运行包</div>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                {readiness.hybrid_contract.label} 已定义契约；脚本扫描、政策依据校验与输出物检查开放后才能试跑。
+                {readiness.hybrid_contract.label} 已定义契约；脚本扫描、医保政策依据校验与输出物检查开放后才能试跑。
               </p>
             </div>
             <Badge variant="warning">契约已定义</Badge>

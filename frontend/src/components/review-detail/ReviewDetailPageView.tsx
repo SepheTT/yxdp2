@@ -1071,7 +1071,7 @@ function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }
                           {artifactKindLabel(artifact.artifact_kind)} · {formatDateTime(artifact.created_at)}
                         </div>
                       </div>
-                      <Badge variant={artifact.status === "draft" ? "secondary" : "outline"}>{artifact.status}</Badge>
+                      <Badge variant="outline">{artifact.status}</Badge>
                     </div>
                     {preview.length > 0 ? (
                       <ul className="space-y-1 text-xs leading-5 text-muted-foreground">

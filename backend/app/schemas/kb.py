@@ -12,7 +12,7 @@ class BindKbRequest(BaseModel):
 
 
 class UploadKbMetadata(BaseModel):
-    doc_type: Literal["guideline", "paper", "consensus", "other"] = "guideline"
+    doc_type: Literal["guideline", "paper", "consensus", "policy", "other"] = "guideline"
     version_label: Optional[str] = None
     effective_date: Optional[date] = None
 

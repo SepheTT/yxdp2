@@ -368,11 +368,11 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertEqual(readiness["hybrid_gate_readiness"]["status"], "contract_defined")
         self.assertEqual(
             {item["label"] for item in readiness["hybrid_gate_readiness"]["checks"]},
-            {"脚本兼容性扫描", "政策依据校验", "输出物完整性"},
+            {"脚本兼容性扫描", "医保政策依据校验", "输出物完整性"},
         )
         self.assertEqual(
             readiness["evidence_policy_summary"],
-            "医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。",
+            "医保申诉材料必须同时覆盖病例证据、医保政策依据和输出物完整性。",
         )
         self.assertEqual(
             {item["label"] for item in readiness["hybrid_contract"]["artifact_schema"]["outputs"]},

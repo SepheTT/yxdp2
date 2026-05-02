@@ -148,7 +148,7 @@ def _hybrid_artifact_reasoning_units(method_type: Optional[str]) -> list[dict[st
                 "unit_name": output.label,
                 "unit_type": "summary",
                 "task_template": (
-                    f"生成{output.label}。必须基于病例事实和可审计政策依据，"
+                    f"生成{output.label}。必须基于病例事实和医保政策依据，"
                     f"覆盖{section_hint}。"
                 ),
                 "completion_policy": {
@@ -431,7 +431,7 @@ def _evidence_policy_summary_for_method(method_type: Optional[str]) -> str:
     if normalized == "followup_plan":
         return "随访计划结论必须覆盖病例证据。"
     if normalized == "insurance_appeal":
-        return "医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。"
+        return "医保申诉材料必须同时覆盖病例证据、医保政策依据和输出物完整性。"
     return "非缺信息结论必须有病例证据。"
 
 
@@ -505,7 +505,7 @@ def _build_method_readiness(
             {
                 "code": "hybrid_contract_mismatch",
                 "severity": "blocking",
-                "message": "当前复合运行包契约缺少脚本扫描、政策依据或输出物约束，请先补齐后再进入试跑。",
+                "message": "当前复合运行包契约缺少脚本扫描、医保政策依据或输出物约束，请先补齐后再进入试跑。",
                 "issues": hybrid_contract_issues,
             }
         )

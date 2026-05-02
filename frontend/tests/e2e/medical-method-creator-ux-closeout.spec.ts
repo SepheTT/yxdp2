@@ -50,7 +50,7 @@ function hybridContractPayload() {
       },
     ],
     references: [
-      { label: "医保政策依据", dependency_type: "policy_kb", dependency_label: "政策依据", required: true },
+      { label: "医保政策依据", dependency_type: "policy_kb", dependency_label: "医保政策依据", required: true },
       { label: "病例证据附录", dependency_type: "case_evidence", dependency_label: "病例证据", required: true },
     ],
     artifact_schema: {
@@ -60,7 +60,7 @@ function hybridContractPayload() {
         { kind: "evidence_appendix", label: "证据附录" },
         { kind: "structured_findings", label: "结构化问题点" },
       ],
-      required_sections: ["申诉理由", "病例证据", "政策依据", "建议补充材料"],
+      required_sections: ["申诉理由", "病例证据", "医保政策依据", "建议补充材料"],
     },
     publish_gate_requirements: {
       script_compatibility_scan_required: true,
@@ -74,7 +74,7 @@ function hybridGateReadinessPayload() {
   return {
     status: "contract_defined",
     status_label: "契约已定义",
-    summary: "复合方法试跑会检查脚本扫描声明、政策依据和输出物完整性；发布仍等待后续版本开放。",
+    summary: "复合方法试跑会检查脚本扫描声明、医保政策依据和输出物完整性；发布仍等待后续版本开放。",
     checks: [
       {
         kind: "script_compatibility",
@@ -87,12 +87,12 @@ function hybridGateReadinessPayload() {
       },
       {
         kind: "policy_dependency",
-        label: "政策依据校验",
+        label: "医保政策依据校验",
         status: "contract_defined",
         status_label: "契约已定义",
         required: true,
         blocking_before_publish: true,
-        summary: "确认申诉材料绑定了可审计的医保政策依据。",
+        summary: "确认申诉材料绑定医保政策依据。",
       },
       {
         kind: "artifact_outputs",
@@ -356,7 +356,7 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
             capability_ids: blockedPreview ? [] : ["extract_patient_facts", "extract_clinical_facts_v1"],
             status: insuranceAppeal ? "ready" : previewOnly ? "planned" : "ready",
             reason: insuranceAppeal
-              ? "运行包需要同时约束脚本扫描、政策依据、证据附录和申诉正文输出。"
+              ? "运行包需要同时约束脚本扫描、医保政策依据、证据附录和申诉正文输出。"
               : previewOnly
               ? "当前只开放预览层，试跑前还需要对应运行能力包。"
               : followupPlan
@@ -365,7 +365,7 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
           },
         ],
         evidence_policy_summary: insuranceAppeal
-          ? "医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。"
+          ? "医保申诉材料必须同时覆盖病例证据、医保政策依据和输出物完整性。"
           : followupPlan
             ? "随访计划结论必须覆盖病例证据。"
             : "用药点评结论需要同时覆盖病例证据和知识证据。",
@@ -557,7 +557,7 @@ function insuranceAppealAssertion(status: "succeeded" | "failed", blockingReason
         },
         {
           code: "policy_evidence",
-          label: "政策依据校验",
+          label: "医保政策依据校验",
           status: policyMissing ? "failed" : "succeeded",
           message: policyMissing ? "1 条非缺信息申诉结果缺少医保政策依据。" : "所有非缺信息申诉结果均已绑定医保政策依据。",
         },
@@ -852,13 +852,13 @@ test.describe("medical method creator phase 1 UX closeout", () => {
       await expect(page.getByText("医保申诉复合运行包 V1")).toBeVisible();
       await expect(page.getByText("门禁准备度")).toBeVisible();
       await expect(page.getByText("脚本兼容性扫描", { exact: true })).toBeVisible();
-      await expect(page.getByText("政策依据校验", { exact: true })).toBeVisible();
+      await expect(page.getByText("医保政策依据校验", { exact: true })).toBeVisible();
       await expect(page.getByText("输出物完整性", { exact: true })).toBeVisible();
-      await expect(page.getByText("确认申诉材料绑定了可审计的医保政策依据。")).toBeVisible();
-      await expect(page.getByText("医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。")).toBeVisible();
+      await expect(page.getByText("确认申诉材料绑定医保政策依据。")).toBeVisible();
+      await expect(page.getByText("医保申诉材料必须同时覆盖病例证据、医保政策依据和输出物完整性。")).toBeVisible();
       await expect(page.getByText("申诉适配性扫描")).toBeVisible();
       await expect(page.getByText("需兼容扫描")).toBeVisible();
-      await expect(page.getByText("医保政策依据 · 政策依据")).toBeVisible();
+      await expect(page.getByText("医保政策依据 · 医保政策依据")).toBeVisible();
       await expect(page.getByText("申诉正文", { exact: true })).toBeVisible();
       await expect(page.getByText("证据附录", { exact: true })).toBeVisible();
       await expect(page.getByText("结构化问题点", { exact: true })).toBeVisible();

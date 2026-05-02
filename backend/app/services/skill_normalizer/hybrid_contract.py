@@ -7,7 +7,7 @@ from typing import Any, Optional
 _INSURANCE_APPEAL = "insurance_appeal"
 _ALLOWED_OUTPUT_KINDS = {"appeal_letter", "evidence_appendix", "structured_findings"}
 _DEPENDENCY_LABELS = {
-    "policy_kb": "政策依据",
+    "policy_kb": "医保政策依据",
     "case_evidence": "病例证据",
 }
 _GATE_STATUS_LABELS = {
@@ -178,7 +178,7 @@ _INSURANCE_APPEAL_CONTRACT = HybridMethodContract(
             HybridArtifactOutputSpec(kind="evidence_appendix", label="证据附录"),
             HybridArtifactOutputSpec(kind="structured_findings", label="结构化问题点"),
         ),
-        required_sections=("申诉理由", "病例证据", "政策依据", "建议补充材料"),
+        required_sections=("申诉理由", "病例证据", "医保政策依据", "建议补充材料"),
     ),
     publish_gate_requirements={
         "script_compatibility_scan_required": True,
@@ -217,7 +217,7 @@ def hybrid_gate_readiness_for_contract(contract: HybridMethodContract) -> Hybrid
     )
     return HybridGateReadinessSpec(
         status="contract_defined",
-        summary="复合方法试跑会检查脚本扫描声明、政策依据和输出物完整性；发布仍等待后续版本开放。",
+        summary="复合方法试跑会检查脚本扫描声明、医保政策依据和输出物完整性；发布仍等待后续版本开放。",
         checks=(
             HybridGateCheckSpec(
                 kind="script_compatibility",
@@ -229,11 +229,11 @@ def hybrid_gate_readiness_for_contract(contract: HybridMethodContract) -> Hybrid
             ),
             HybridGateCheckSpec(
                 kind="policy_dependency",
-                label="政策依据校验",
+                label="医保政策依据校验",
                 status="contract_defined",
                 required=policy_kb_required,
                 blocking_before_publish=policy_kb_required,
-                summary="确认申诉材料绑定了可审计的医保政策依据。",
+                summary="确认申诉材料绑定医保政策依据。",
             ),
             HybridGateCheckSpec(
                 kind="artifact_outputs",
