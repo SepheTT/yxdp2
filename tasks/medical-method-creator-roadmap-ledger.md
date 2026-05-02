@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 4
-- next_phase: Phase 5
+- active_phase: Phase 5
+- next_phase: Phase 6
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase5_task_breakdown
-- status: phase4_budget_soft_gate_review
+- status: phase5_ready_for_task_breakdown
 
 ## Phase Status
 
@@ -27,8 +27,8 @@ Historical discussion draft:
 | Phase 1: medication analysis MVP | complete | Phase 0 approved | medication analysis create→dry-run→publish + UI-1~UI-6 gates pass | no blocking review issues | complete |
 | Phase 2: type openness view | complete | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues | complete |
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
-| Phase 4: LLM budget enforcement v1 | active | stable audit task names | budget soft gate active for medication analysis | PR2 review pending | PR2 review |
-| Phase 5: second publishable type | queued | Phase 2/3 stable | second non-QC type publishable | type choice and domain extension | after Phase 4 |
+| Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
+| Phase 5: second publishable type | active | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | type choice and domain extension | task breakdown |
 | Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
@@ -157,3 +157,10 @@ Historical discussion draft:
 - Added the first Phase 4 soft gate by deriving `budget_exceeded` from the aggregated LLM budget categories for `medication_analysis_case_review`.
 - Reused `method_run_assertion` as the single approve/publish decision point so medication analysis dry-run approval and publish are blocked when the soft budget is exceeded.
 - Kept `chart_qc_case_review` on the existing gate with budget observation only, and kept hard runtime kill switch, DB schema migration, runtime_bundle changes, and Phase 5 second publishable type out of scope.
+
+### 2026-05-02 Phase 4 complete / Phase 5 activated
+
+- Confirmed the Phase 4 budget audit aggregation and budget soft gate PRs merged to `main` with CI passing and no blocking review issues.
+- Marked Phase 4 complete with budget numbers reconciled through `method_run_assertion` and medication analysis approve/publish blocked by the soft gate when budget is exceeded.
+- Kept runtime hard kill switch, DB schema migration, runtime_bundle changes, and Phase 5 second publishable type out of Phase 4.
+- Moved the active phase to Phase 5: second publishable type.
