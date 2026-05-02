@@ -7,6 +7,10 @@ Authoritative roadmap:
 - `tasks/medical-method-creator-implementation-roadmap-v0.2-2026-05-01.md`
 - `tasks/medical-method-creator-ui-ux-plan-2026-05-01.md`
 
+Post-roadmap backlog:
+
+- `tasks/medical-method-creator-post-roadmap-backlog-2026-05-03.md`
+
 Historical discussion draft:
 
 - `tasks/medical-method-creator-architecture-plan-2026-05-01.md`
@@ -15,9 +19,9 @@ Historical discussion draft:
 
 - active_phase: none
 - next_phase: none
-- last_review_date: 2026-05-02
+- last_review_date: 2026-05-03
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase9_registry_governance_complete
+- status: post_roadmap_hardening_backlog_planned
 
 ## Phase Status
 
@@ -312,3 +316,9 @@ Historical discussion draft:
 - Kept governance metadata sourced from existing backend registries and validators: `knowledge_evidence_required` for method types plus `validation_status` / `validation_issues` for capabilities.
 - Added release hardening by keeping skill-normalizer and capability catalog backend tests in the Case Platform regression script and adding desktop/tablet/mobile Playwright smoke coverage for both governance surfaces.
 - Marked Phase 9 complete with ordinary NL Authoring author flows unchanged; any future writable registry/admin work requires a new roadmap and ledger activation.
+
+### 2026-05-03 Post-roadmap hardening backlog planning
+
+- Added `tasks/medical-method-creator-post-roadmap-backlog-2026-05-03.md` to track small post-closeout hardening items without activating Phase 10 or reopening Phase 9.
+- Initial backlog items are limited to structured capability catalog validation issues, mobile horizontal-scroll hints for governance tables, raw-status fallback wording, and optional review artifact status labels.
+- Kept `active_phase` and `next_phase` as `none`; this backlog does not authorize mutable registry/capability editors, new domain variants, DB schema changes, runtime behavior changes, publish-gate changes, sandbox execution, Portable Package behavior changes, or new phase work.
