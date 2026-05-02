@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase9_registry_governance_planning_review
+- status: phase9_type_registry_governance_review
 
 ## Phase Status
 
@@ -32,7 +32,7 @@ Historical discussion draft:
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
 | Phase 8: registry-first full expansion | complete | multiple types stable | new type added mainly through registry+preset+contract+examples | no blocking review issues | complete |
-| Phase 9: registry governance and release hardening | active | Phase 8 complete | registry/capability governance UI with regression coverage | PR1 planning review pending | Phase 9 PR1 planning |
+| Phase 9: registry governance and release hardening | active | Phase 8 complete | registry/capability governance UI with regression coverage | PR2 type registry governance review pending | Phase 9 PR2 review |
 
 ## Rules
 
@@ -291,3 +291,10 @@ Historical discussion draft:
 - Selected read-only registry/capability governance and release hardening as the next phase because method type registry, capability catalog, readiness, method-run assertion, and Portable Package metadata are now central enough to need admin audit surfaces.
 - Planned Phase 9 PRs: PR1 planning/activation, PR2 Type Registry governance UI, PR3 Capability Catalog governance UI, and PR4 release hardening / docs / closeout.
 - Scope intentionally excludes mutable registry editing, new domain variant activation, DB schema changes, runtime bundle mutation, sandbox execution, hard runtime kill switches, and changes to chart_qc, medication_analysis, followup_plan, insurance_appeal, or Portable Package behavior.
+
+### 2026-05-02 Phase 9 PR2 type registry governance candidate
+
+- Added an admin-only, read-only Type Registry governance surface for auditing support status, publish gates, draft persistence, method-run assertion, knowledge-evidence requirements, facts contracts, capability type, phase, and next action.
+- Extended the existing method-types payload with `knowledge_evidence_required` as read-only metadata so the governance view can show evidence requirements without duplicating backend registry logic.
+- Kept ordinary NL Authoring author flows unchanged; raw registry identifiers are shown only on the admin governance route.
+- Scope intentionally excludes mutable registry editing, new domain variant activation, DB schema changes, runtime behavior changes, publish gate changes, capability governance, and Phase 10 work.
