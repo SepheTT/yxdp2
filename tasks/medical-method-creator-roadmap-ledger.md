@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: Phase 8
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase7_portable_package_export_review
+- status: phase7_portable_package_import_materialize_review
 
 ## Phase Status
 
@@ -30,7 +30,7 @@ Historical discussion draft:
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
-| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR2 review pending for portable package export service | Phase 7 PR2 review |
+| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR3 review pending for portable package import/materialize | Phase 7 PR3 review |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
 ## Rules
@@ -235,3 +235,9 @@ Historical discussion draft:
 - Added a service-layer exporter that builds a contract-valid portable Medical Method package file set and `.skill.zip` bytes from an existing skill/version.
 - Included source JSON, compiled runtime/authoring bundles, dependency manifests, generated `SKILL.md`, `skill.pkg.json`, and `checksums.json`.
 - Kept PR2 out of HTTP/API, local import/materialize, DB schema, publish gate, and Phase 8 scope; later PRs must wire this service into admin export and import flows.
+
+### 2026-05-02 Phase 7 PR3 portable package import/materialize candidate
+
+- Extended local package import to detect `portable-skill-package/v1` manifests and record the portable validation report in package compatibility metadata.
+- Materialized valid portable method packages back into draft skill versions with runtime bundle, authoring bundle, reasoning schema, facts/report contracts, launch/compiled artifacts, source doc ids, method version, and method compile hash restored.
+- Kept imported portable packages unpublished with dry-run approval cleared; publish still requires the existing target-environment dry-run and publish gates.
