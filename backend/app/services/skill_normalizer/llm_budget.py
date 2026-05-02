@@ -7,8 +7,9 @@ from app.core.database import fetch_all
 from app.services.skill_normalizer.registry import method_run_assertion_review_types
 
 _BUDGET_VERSION = 1
-# Phase 4+ soft gates canonical method/review types that use
-# method_run_assertion. Domain variants remain aliases of their canonical type.
+# Phase 4+ soft gates every registry review type that opts into
+# method_run_assertion. Phase 8 can open selected domain variants without
+# broadening the gate to all aliases.
 _SOFT_GATE_METHOD_TYPES = set(method_run_assertion_review_types())
 
 
@@ -268,7 +269,7 @@ def apply_llm_budget_soft_gate(budget: dict[str, Any], *, method_type: Optional[
 
 def estimate_llm_budget_for_method(method_type: Optional[str]) -> dict[str, Optional[int]]:
     method = str(method_type or "").strip()
-    if method in {"medication_analysis_case_review", "followup_plan"}:
+    if method in {"medication_analysis_case_review", "stroke_medication_review", "followup_plan"}:
         return {
             "preprocessing_calls": 1,
             "reasoning_calls": 1,

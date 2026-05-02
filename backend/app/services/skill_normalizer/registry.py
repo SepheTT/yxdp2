@@ -24,6 +24,7 @@ class MethodTypeRegistryEntry:
     authoring_hint_allowed: bool = False
     nl_authoring_persist_supported: bool = False
     method_run_assertion_required: bool = False
+    knowledge_evidence_required: bool = False
     phase: str = "Phase 2"
 
 
@@ -61,6 +62,7 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         authoring_hint_allowed=True,
         nl_authoring_persist_supported=True,
         method_run_assertion_required=True,
+        knowledge_evidence_required=True,
         phase="Phase 1",
     ),
     MethodTypeRegistryEntry(
@@ -79,8 +81,10 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         next_action_label="完成预览后进入试跑检查",
         capability_type="medication_analysis",
         authoring_hint_allowed=True,
-        nl_authoring_persist_supported=False,
-        phase="Phase 1",
+        nl_authoring_persist_supported=True,
+        method_run_assertion_required=True,
+        knowledge_evidence_required=True,
+        phase="Phase 8",
     ),
     MethodTypeRegistryEntry(
         review_type="pneumonia_medication_review",
@@ -282,6 +286,14 @@ def method_run_assertion_review_types() -> tuple[str, ...]:
     )
 
 
+def knowledge_evidence_required_review_types() -> tuple[str, ...]:
+    return tuple(
+        entry.review_type
+        for entry in _REGISTRY_ENTRIES
+        if entry.nl_authoring_persist_supported and entry.knowledge_evidence_required
+    )
+
+
 def is_canonical_method_type(value: Optional[str]) -> bool:
     return str(value or "").strip() in set(canonical_method_types())
 
@@ -343,6 +355,7 @@ __all__ = [
     "get_review_type_entry",
     "is_canonical_method_type",
     "is_domain_variant",
+    "knowledge_evidence_required_review_types",
     "list_method_type_registry_entries",
     "method_run_assertion_review_types",
     "method_type_label",

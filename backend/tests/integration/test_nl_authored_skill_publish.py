@@ -392,7 +392,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             self.assertIn("medication_analysis_case_review_v1", version["report_template_json"])
             conn.rollback()
 
-    def test_preview_readiness_for_domain_medication_variant_uses_legacy_alias(self) -> None:
+    def test_preview_readiness_for_stroke_domain_variant_persists_pilot_review_type(self) -> None:
         with get_conn() as conn:
             doc_id = self._insert_doc(conn, title="脑卒中用药点评指南")
             result = preview_draft(
@@ -409,7 +409,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
 
             self.assertIsNotNone(result.draft_id)
             self.assertTrue(result.publishable)
-            self.assertEqual(result.applicable_review_type, "medication_analysis_case_review")
+            self.assertEqual(result.applicable_review_type, "stroke_medication_review")
             readiness = result.method_readiness
             self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
             self.assertEqual(readiness["domain_variant"], "stroke_medication_review")
@@ -417,10 +417,18 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             self.assertEqual(readiness["publish_gate"], "after_dryrun")
             self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
             readiness_warning_codes = {item.get("code") for item in readiness["warnings"]}
-            self.assertIn("domain_variant_not_optimized", readiness_warning_codes)
+            self.assertIn("domain_variant_registry_pilot", readiness_warning_codes)
+            self.assertNotIn("domain_variant_not_optimized", readiness_warning_codes)
             top_level_warning_codes = {item.get("code") for item in result.warnings}
             self.assertNotIn("applicable_review_type_not_supported_by_nl_authoring", top_level_warning_codes)
             self.assertNotIn("domain_variant_not_optimized", top_level_warning_codes)
+            skill = fetch_one(
+                conn,
+                "SELECT applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
+                (result.skill_id,),
+            )
+            self.assertEqual(skill["applicable_review_type"], "stroke_medication_review")
+            self.assertEqual(skill["capability_type"], "medication_analysis")
             conn.rollback()
 
     def test_phase2_non_publishable_types_render_preview_without_persisting(self) -> None:
@@ -628,6 +636,91 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 (result.skill_id,),
             )
             self.assertEqual(skill["applicable_review_type"], "followup_plan")
+            self.assertEqual(skill["status"], "published")
+            version_after = fetch_one(
+                conn,
+                """
+                SELECT is_published, method_version, last_dryrun_run_id
+                  FROM skill_versions WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertEqual(version_after["is_published"], 1)
+            self.assertEqual(version_after["method_version"], "1.0.0")
+            self.assertEqual(version_after["last_dryrun_run_id"], run_id)
+            conn.rollback()
+
+    def test_stroke_medication_review_publish_succeeds_after_approved_assertion_run(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn, title="脑卒中用药点评指南")
+            result = preview_draft(
+                conn,
+                nl_description="创建一个脑卒中用药点评 Method",
+                source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
+                applicable_review_type_hint="stroke_medication_review",
+                updated_by="author-1",
+                owner_user_id="author-1",
+                user_id="author-1",
+                is_admin=True,
+                llm_intent_invoke=self._fake_intent("创建一个脑卒中用药点评 Method"),
+                llm_ir_invoke=self._fake_ir("创建一个脑卒中用药点评 Method"),
+            )
+            self.assertEqual(result.applicable_review_type, "stroke_medication_review")
+            self.assertIsNotNone(result.skill_id)
+            self.assertIsNotNone(result.draft_id)
+            self.assertTrue(result.publishable)
+            readiness = result.method_readiness
+            self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
+            self.assertEqual(readiness["domain_variant"], "stroke_medication_review")
+            self.assertEqual(readiness["support_status"], "v2_mvp_supported")
+            self.assertEqual(readiness["publish_gate"], "after_dryrun")
+            self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+            self.assertEqual(readiness["facts_contract_id"], "generic_clinical_facts_contract_v1")
+            readiness_warning_codes = {item["code"] for item in readiness["warnings"]}
+            self.assertIn("domain_variant_registry_pilot", readiness_warning_codes)
+            self.assertNotIn("domain_variant_not_optimized", readiness_warning_codes)
+            version_before = fetch_one(
+                conn,
+                """
+                SELECT facts_contract_json, report_template_json
+                  FROM skill_versions
+                 WHERE skill_version_id = %s
+                """,
+                (result.draft_id,),
+            )
+            self.assertIn("generic_clinical_facts_contract_v1", version_before["facts_contract_json"])
+            self.assertIn("medication_analysis_case_review_v1", version_before["report_template_json"])
+
+            run_id = self._approve_assertion_run(
+                conn,
+                skill_id=result.skill_id,
+                draft_id=result.draft_id,
+                review_type="stroke_medication_review",
+                capability_type="medication_analysis",
+                finding_type="medication_issue",
+                include_kb_evidence=True,
+            )
+
+            publish_result = publish_draft(
+                conn,
+                draft_id=result.draft_id,
+                method_version="1.0.0",
+                release_note="release",
+                current_user_id="author-1",
+                is_admin=True,
+            )
+
+            self.assertEqual(publish_result.status, "published")
+            skill = fetch_one(
+                conn,
+                """
+                SELECT applicable_review_type, capability_type, status
+                  FROM skills WHERE skill_id = %s
+                """,
+                (result.skill_id,),
+            )
+            self.assertEqual(skill["applicable_review_type"], "stroke_medication_review")
+            self.assertEqual(skill["capability_type"], "medication_analysis")
             self.assertEqual(skill["status"], "published")
             version_after = fetch_one(
                 conn,

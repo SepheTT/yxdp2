@@ -32,6 +32,7 @@ from .registry import (
     capability_type_for_review_type,
     canonical_method_types,
     get_method_type_entry,
+    get_registry_entry,
     domain_variant_label,
     method_type_label,
     nl_authoring_supported_review_types,
@@ -479,13 +480,23 @@ def _build_method_readiness(
             }
         )
     if method_type == "medication_analysis_case_review" and domain_variant:
-        readiness_warnings.append(
-            {
-                "code": "domain_variant_not_optimized",
-                "severity": "info",
-                "message": "当前领域变体先按通用用药点评路径运行，尚未接入专病优化包；请重点查看证据覆盖和缺信息提示。",
-            }
-        )
+        variant_entry = get_registry_entry(domain_variant)
+        if variant_entry and variant_entry.nl_authoring_persist_supported:
+            readiness_warnings.append(
+                {
+                    "code": "domain_variant_registry_pilot",
+                    "severity": "info",
+                    "message": "当前领域变体已作为注册表试点开放，复用用药点评通路和现有专病分支；请重点核验事实抽取与证据绑定。",
+                }
+            )
+        else:
+            readiness_warnings.append(
+                {
+                    "code": "domain_variant_not_optimized",
+                    "severity": "info",
+                    "message": "当前领域变体先按通用用药点评路径运行，尚未接入专病优化包；请重点查看证据覆盖和缺信息提示。",
+                }
+            )
     capability_chain = _capability_chain_for_method(method_type)
     capability_issues = validate_capability_chain_for_method(method_type, capability_chain)
     if capability_issues:

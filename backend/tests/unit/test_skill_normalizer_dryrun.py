@@ -17,7 +17,7 @@ from app.services.skill_normalizer.fixtures_registry import Fixture
 def _capability_for_review_type(review_type: str) -> str:
     if review_type == "chart_qc_case_review":
         return "chart_qc"
-    if review_type == "medication_analysis_case_review":
+    if review_type in {"medication_analysis_case_review", "stroke_medication_review"}:
         return "medication_analysis"
     if review_type == "followup_plan":
         return "clinical_method"
@@ -769,6 +769,37 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["next_action"]["code"], "approve")
             conn.rollback()
 
+    def test_method_run_assertion_passes_stroke_medication_review_with_required_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="stroke_medication_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="kb",
+                source_kind="kb",
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["task_archetype"], "stroke_medication_review")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 0)
+            self.assertEqual(assertion["blocking_reasons"], [])
+            conn.rollback()
+
     def test_method_run_assertion_allows_medication_analysis_at_budget_limit(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -1145,6 +1176,30 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 1)
             self.assertIn("knowledge_evidence_missing", assertion["blocking_reasons"])
             self.assertEqual(assertion["next_action"]["code"], "bind_evidence")
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_stroke_medication_review_missing_knowledge_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="stroke_medication_review",
+            )
+            finding_id = self._insert_assertion_finding(conn, run_id=run_id)
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 1)
+            self.assertIn("knowledge_evidence_missing", assertion["blocking_reasons"])
             conn.rollback()
 
     def test_method_run_assertion_does_not_require_kb_evidence_for_chart_qc(self) -> None:

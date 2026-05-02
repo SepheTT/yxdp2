@@ -20,7 +20,7 @@ from .models import (
     IntentTuple,
     SourceSpec,
 )
-from .registry import get_registry_entry, is_canonical_method_type
+from .registry import get_registry_entry, is_canonical_method_type, nl_authoring_supported_review_types
 
 _MEDICATION_ANALYSIS_TYPE = "medication_analysis_case_review"
 _CHART_QC_TYPE = "chart_qc_case_review"
@@ -133,6 +133,8 @@ def _method_payload(
     needs_review_type_confirmation: bool = False,
 ) -> Dict[str, Any]:
     applicable_review_type = method_type if is_canonical_method_type(method_type) else None
+    if domain_variant and domain_variant in set(nl_authoring_supported_review_types()):
+        applicable_review_type = domain_variant
     return {
         "method_type": method_type,
         "domain_variant": domain_variant,
