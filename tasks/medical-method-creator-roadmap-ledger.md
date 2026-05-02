@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 7
-- next_phase: Phase 8
+- active_phase: Phase 8
+- next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase7_portable_package_roundtrip_review
+- status: phase8_registry_first_expansion_ready
 
 ## Phase Status
 
@@ -30,8 +30,8 @@ Historical discussion draft:
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
-| Phase 7: portable package | active | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | PR4 review pending for export API and round-trip regression | Phase 7 PR4 review |
-| Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
+| Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
+| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR1 planning pending | Phase 8 PR1 planning |
 
 ## Rules
 
@@ -247,3 +247,10 @@ Historical discussion draft:
 - Added a portable package download endpoint for a specific skill version, guarded by the existing skill export policy and returning `.skill.zip` bytes plus the package hash header.
 - Added service-level round-trip coverage for export → local import → materialize draft, including the target-environment unpublished/dry-run-reset invariants.
 - Kept publish behavior unchanged; imported packages still depend on target-environment dry-run approval and existing publish gates before any production publish.
+
+### 2026-05-02 Phase 7 complete / Phase 8 activated
+
+- Confirmed the Phase 7 Portable Package slices cover the v1 package contract, export service, import/materialize draft path, export endpoint, and export → import → materialize regression.
+- Closed the stacked review blockers before closeout: portable export now reads the real `kb_documents` schema fields for dependency metadata, and Phase 7 portable package tests are part of the Case Platform V1/V1.5 regression module list.
+- Marked Phase 7 complete with the target-environment safety invariant intact: imported packages materialize as drafts, clear dry-run approval, and rely on existing publish gates.
+- Activated Phase 8 for registry-first expansion; Phase 8 should start with a small type-addition plan that proves new types can be added mainly through registry, presets, contracts, examples, and regression coverage.
