@@ -124,16 +124,6 @@ function nextActionLabel(readiness: SkillNormalizerMethodReadiness, draftId: str
   return readiness.next_action?.label ?? "—";
 }
 
-function dependencyLabel(value: string): string {
-  if (value === "policy_kb") {
-    return "政策依据";
-  }
-  if (value === "case_evidence") {
-    return "病例证据";
-  }
-  return "参考资料";
-}
-
 function ReadinessWarningItem({ warning }: { warning: SkillNormalizerReadinessWarning }) {
   const copy = WARNING_COPY[warning.code] ?? {
     title: "需要关注的就绪提醒",
@@ -182,6 +172,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
   const blockedReason = blockedReasonLabel(readiness);
   const effectiveNextActionLabel = nextActionLabel(readiness, draftId);
   const capabilityCatalog = new Map(capabilities.map((entry) => [entry.capability_id, entry]));
+  const hybridGateChecks = readiness.hybrid_gate_readiness?.checks ?? [];
 
   return (
     <div className="space-y-5 px-6 py-6">
@@ -262,12 +253,40 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
             <div>
               <div className="text-sm font-medium text-foreground">复合运行包</div>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                {readiness.hybrid_contract.label} 已定义契约；脚本扫描、政策依据与输出物门禁接入后才能试跑。
+                {readiness.hybrid_contract.label} 已定义契约；脚本扫描、政策依据校验与输出物检查开放后才能试跑。
               </p>
             </div>
             <Badge variant="warning">契约已定义</Badge>
           </div>
-          <div className="grid gap-3 lg:grid-cols-3">
+          {readiness.hybrid_gate_readiness ? (
+            <div className="mb-3 rounded-xl border border-amber-200 bg-white px-3 py-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <div className="text-xs font-medium text-muted-foreground">门禁准备度</div>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {readiness.hybrid_gate_readiness.summary}
+                  </p>
+                </div>
+                <Badge variant="outline">{readiness.hybrid_gate_readiness.status_label}</Badge>
+              </div>
+              {hybridGateChecks.length ? (
+                <div className="mt-3 grid gap-2 md:grid-cols-3">
+                  {hybridGateChecks.map((check) => (
+                    <div key={check.label} className="rounded-lg bg-[rgba(248,250,252,0.9)] px-3 py-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-medium text-foreground">{check.label}</div>
+                        <Badge variant={check.status === "contract_defined" ? "success" : "warning"}>
+                          {check.status_label}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground">{check.summary}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             <div className="rounded-xl border border-amber-200 bg-white px-3 py-3">
               <div className="text-xs font-medium text-muted-foreground">脚本扫描</div>
               <div className="mt-2 space-y-2">
@@ -287,7 +306,7 @@ export default function MethodReadinessPanel({ readiness, draftId, capabilities 
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {readiness.hybrid_contract.references.map((reference) => (
                   <Badge key={reference.label} variant={reference.required ? "warning" : "outline"}>
-                    {reference.label} · {dependencyLabel(reference.dependency_type)}
+                    {reference.label} · {reference.dependency_label || "参考资料"}
                   </Badge>
                 ))}
               </div>

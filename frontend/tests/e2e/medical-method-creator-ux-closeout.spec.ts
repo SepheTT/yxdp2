@@ -49,8 +49,8 @@ function hybridContractPayload() {
       },
     ],
     references: [
-      { label: "医保政策依据", dependency_type: "policy_kb", required: true },
-      { label: "病例证据附录", dependency_type: "case_evidence", required: true },
+      { label: "医保政策依据", dependency_type: "policy_kb", dependency_label: "政策依据", required: true },
+      { label: "病例证据附录", dependency_type: "case_evidence", dependency_label: "病例证据", required: true },
     ],
     artifact_schema: {
       label: "医保申诉材料",
@@ -66,6 +66,43 @@ function hybridContractPayload() {
       policy_kb_dependency_required: true,
       method_run_assertion_required: true,
     },
+  };
+}
+
+function hybridGateReadinessPayload() {
+  return {
+    status: "contract_defined",
+    status_label: "契约已定义",
+    summary: "复合运行包门禁模型已定义；脚本扫描、政策依据校验和输出物检查接入后才能开放试跑。",
+    checks: [
+      {
+        kind: "script_compatibility",
+        label: "脚本兼容性扫描",
+        status: "pending_integration",
+        status_label: "待接入",
+        required: true,
+        blocking_before_publish: true,
+        summary: "确认申诉脚本能处理当前方法输入，并且不会绕过证据约束。",
+      },
+      {
+        kind: "policy_dependency",
+        label: "政策依据校验",
+        status: "pending_integration",
+        status_label: "待接入",
+        required: true,
+        blocking_before_publish: true,
+        summary: "确认申诉材料绑定了可审计的医保政策依据。",
+      },
+      {
+        kind: "artifact_outputs",
+        label: "输出物完整性",
+        status: "contract_defined",
+        status_label: "契约已定义",
+        required: true,
+        blocking_before_publish: true,
+        summary: "确认申诉正文、证据附录和结构化问题点都按契约生成。",
+      },
+    ],
   };
 }
 
@@ -232,11 +269,12 @@ async function mockNormalizerMethodTypes(page: Page): Promise<void> {
         support_status: "planned_hybrid",
         publish_gate: "never",
         publish_blocked_reason: "type_not_publishable",
-        next_action: { code: "planned_hybrid_type", label: "复合运行包契约已定义，等待脚本扫描和政策依据门禁接入" },
+        next_action: { code: "planned_hybrid_type", label: "当前复合方法已列入计划，当前版本尚未开放试跑和发布。" },
         capability_type: "hybrid_method",
         facts_contract_id: null,
         facts_contract_label: null,
         hybrid_contract: hybridContractPayload(),
+        hybrid_gate_readiness: hybridGateReadinessPayload(),
         authoring_hint_allowed: true,
         nl_authoring_persist_supported: false,
         phase: "Phase 6",
@@ -308,6 +346,7 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
         facts_contract_id: blockedPreview ? null : "generic_clinical_facts_contract_v1",
         facts_contract_label: blockedPreview ? null : "通用临床事实契约",
         hybrid_contract: insuranceAppeal ? hybridContractPayload() : null,
+        hybrid_gate_readiness: insuranceAppeal ? hybridGateReadinessPayload() : null,
         capability_chain: [
           {
             group_id: insuranceAppeal ? "hybrid_bundle_contract" : previewOnly ? "authoring_runtime" : "facts",
@@ -323,7 +362,11 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
                 : "用药点评依赖患者事实和临床事实，避免直接从自由文本下结论。",
           },
         ],
-        evidence_policy_summary: followupPlan ? "随访计划结论必须覆盖病例证据。" : "用药点评结论需要同时覆盖病例证据和知识证据。",
+        evidence_policy_summary: insuranceAppeal
+          ? "医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。"
+          : followupPlan
+            ? "随访计划结论必须覆盖病例证据。"
+            : "用药点评结论需要同时覆盖病例证据和知识证据。",
         weak_model: {
           status: "pass",
           reasons: [],
@@ -336,14 +379,14 @@ async function mockNormalizerPreview(page: Page): Promise<void> {
         },
         next_action: {
           code: insuranceAppeal ? "planned_hybrid_type" : previewOnly ? "planned_type" : "run_dryrun",
-          label: insuranceAppeal ? "复合运行包契约已定义，等待脚本扫描和政策依据门禁接入" : previewOnly ? "等待后续版本开放" : "完成试跑验证",
+          label: insuranceAppeal ? "当前复合方法已列入计划，当前版本尚未开放试跑和发布。" : previewOnly ? "等待后续版本开放" : "完成试跑验证",
         },
         warnings: blockedPreview ? [
           {
             code: "method_type_not_publishable",
             severity: "blocking",
             message: insuranceAppeal
-              ? "当前复合方法类型已列入路线图，需等待复合运行包支持后才能试跑或发布。"
+              ? "当前复合方法已列入计划，当前版本尚未开放试跑和发布。"
               : "当前方法类型已列入路线图，但当前版本暂未开放试跑或发布。",
           },
           {
@@ -593,6 +636,10 @@ async function expectNoDeveloperTerminology(page: Page): Promise<void> {
     "artifact_schema",
     "script_id",
     "policy_kb",
+    "dependency_type",
+    "script_compatibility",
+    "pending_integration",
+    "contract_defined",
   ]) {
     await expect(page.getByText(term)).toHaveCount(0);
   }
@@ -729,29 +776,41 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expectNoDeveloperTerminology(page);
   });
 
-  test("nl authoring explains the hybrid contract for insurance appeal without enabling trial run", async ({ page }) => {
-    await mockCommonApi(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
+  for (const viewport of [
+    { name: "desktop", width: 1440, height: 900 },
+    { name: "tablet", width: 1024, height: 768 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    test(`nl authoring explains the hybrid contract for insurance appeal without enabling trial run (${viewport.name})`, async ({ page }) => {
+      await mockCommonApi(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
 
-    await page.goto("/skills/nl-author", { waitUntil: "networkidle" });
+      await page.goto("/skills/nl-author", { waitUntil: "networkidle" });
 
-    await page.locator("textarea").first().fill("创建一个医保申诉方法，生成申诉正文和证据附录。");
-    await page.getByRole("button", { name: "经验性草稿" }).click();
-    await page.getByRole("button", { name: "生成预览" }).click();
+      await page.locator("textarea").first().fill("创建一个医保申诉方法，生成申诉正文和证据附录。");
+      await page.getByRole("button", { name: "经验性草稿" }).click();
+      await page.getByRole("button", { name: "生成预览" }).click();
 
-    await expect(page.getByText("医保申诉").first()).toBeVisible();
-    await expect(page.getByText("复合方法已规划").first()).toBeVisible();
-    await expect(page.getByText("复合运行包", { exact: true })).toBeVisible();
-    await expect(page.getByText("医保申诉复合运行包 V1")).toBeVisible();
-    await expect(page.getByText("申诉适配性扫描")).toBeVisible();
-    await expect(page.getByText("需兼容扫描")).toBeVisible();
-    await expect(page.getByText("医保政策依据 · 政策依据")).toBeVisible();
-    await expect(page.getByText("申诉正文", { exact: true })).toBeVisible();
-    await expect(page.getByText("证据附录", { exact: true })).toBeVisible();
-    await expect(page.getByText("结构化问题点", { exact: true })).toBeVisible();
-    await expect(page.getByText("insurance_appeal_hybrid_v1")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "开始试跑" })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
-    await expectNoDeveloperTerminology(page);
-  });
+      await expect(page.getByText("医保申诉").first()).toBeVisible();
+      await expect(page.getByText("复合方法已规划").first()).toBeVisible();
+      await expect(page.getByText("复合运行包", { exact: true })).toBeVisible();
+      await expect(page.getByText("医保申诉复合运行包 V1")).toBeVisible();
+      await expect(page.getByText("门禁准备度")).toBeVisible();
+      await expect(page.getByText("脚本兼容性扫描", { exact: true })).toBeVisible();
+      await expect(page.getByText("政策依据校验", { exact: true })).toBeVisible();
+      await expect(page.getByText("输出物完整性", { exact: true })).toBeVisible();
+      await expect(page.getByText("确认申诉材料绑定了可审计的医保政策依据。")).toBeVisible();
+      await expect(page.getByText("医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。")).toBeVisible();
+      await expect(page.getByText("申诉适配性扫描")).toBeVisible();
+      await expect(page.getByText("需兼容扫描")).toBeVisible();
+      await expect(page.getByText("医保政策依据 · 政策依据")).toBeVisible();
+      await expect(page.getByText("申诉正文", { exact: true })).toBeVisible();
+      await expect(page.getByText("证据附录", { exact: true })).toBeVisible();
+      await expect(page.getByText("结构化问题点", { exact: true })).toBeVisible();
+      await expect(page.getByText("insurance_appeal_hybrid_v1")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "开始试跑" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "发布", exact: true })).toBeDisabled();
+      await expectNoDeveloperTerminology(page);
+    });
+  }
 });

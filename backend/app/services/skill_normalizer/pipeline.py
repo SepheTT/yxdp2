@@ -42,6 +42,7 @@ from .capability_catalog import (
 )
 from .hybrid_contract import (
     hybrid_contract_payload_for_method,
+    hybrid_gate_readiness_payload_for_method,
     validate_hybrid_method_contract_for_method,
 )
 from .source_binder import bind as bind_source
@@ -372,6 +373,17 @@ def _capability_chain_for_method(method_type: Optional[str]) -> list[dict[str, A
     )
 
 
+def _evidence_policy_summary_for_method(method_type: Optional[str]) -> str:
+    normalized = str(method_type or "").strip()
+    if normalized == "medication_analysis_case_review":
+        return "用药点评结论需要同时覆盖病例证据和知识证据。"
+    if normalized == "followup_plan":
+        return "随访计划结论必须覆盖病例证据。"
+    if normalized == "insurance_appeal":
+        return "医保申诉材料必须同时覆盖病例证据、政策依据和输出物完整性。"
+    return "非缺信息结论必须有病例证据。"
+
+
 def _build_method_readiness(
     *,
     draft,
@@ -394,7 +406,7 @@ def _build_method_readiness(
         message_by_status = {
             "draft_only": "当前方法类型仅开放草稿预览，可以查看生成结果，但不能进入试跑或发布。",
             "planned": "当前方法类型已列入路线图，但当前版本暂未开放试跑或发布。",
-            "planned_hybrid": "当前复合方法类型已列入路线图，需等待复合运行包支持后才能试跑或发布。",
+            "planned_hybrid": "当前复合方法已列入计划，当前版本尚未开放试跑和发布。",
             "candidate": "当前方法类型尚未确认或缺少配置，可以继续生成预览，但不能进入试跑或发布。",
         }
         readiness_warnings.append(
@@ -435,6 +447,7 @@ def _build_method_readiness(
             }
         )
     hybrid_contract = hybrid_contract_payload_for_method(method_type)
+    hybrid_gate_readiness = hybrid_gate_readiness_payload_for_method(method_type)
     hybrid_contract_issues = validate_hybrid_method_contract_for_method(method_type)
     if hybrid_contract_issues:
         readiness_warnings.append(
@@ -470,8 +483,9 @@ def _build_method_readiness(
         "facts_contract_id": facts_contract_id,
         "facts_contract_label": facts_contract_label,
         "hybrid_contract": hybrid_contract,
+        "hybrid_gate_readiness": hybrid_gate_readiness,
         "capability_chain": capability_chain,
-        "evidence_policy_summary": "非缺信息结论必须有病例证据",
+        "evidence_policy_summary": _evidence_policy_summary_for_method(method_type),
         "weak_model": {
             "status": "warning" if any(item.get("code") == "weak_model_risk" for item in readiness_warnings) else "pass",
             "reasons": [

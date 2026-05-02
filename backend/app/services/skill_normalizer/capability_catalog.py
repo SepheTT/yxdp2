@@ -486,7 +486,7 @@ def recommended_capability_chain_for_method(
                 group_label="脚本兼容扫描",
                 capability_ids=[],
                 status="planned",
-                reason="脚本必须先通过兼容性扫描，避免一次性脚本旁路证据和审计门禁。",
+                reason="脚本必须先通过兼容性扫描，避免一次性脚本绕过证据和审计要求。",
             ),
             _group(
                 group_id="policy_dependency",
@@ -507,7 +507,7 @@ def recommended_capability_chain_for_method(
                 group_label="试跑与发布路径",
                 capability_ids=[],
                 status="planned",
-                reason="试跑和发布尚未开放，等待复合运行包执行与门禁接入。",
+                reason="试跑和发布尚未开放，等待复合运行包执行能力和安全校验开放。",
             ),
         ]
 
