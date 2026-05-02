@@ -13,11 +13,11 @@ Historical discussion draft:
 
 ## Current Phase
 
-- active_phase: Phase 5
-- next_phase: Phase 6
+- active_phase: Phase 6
+- next_phase: Phase 7
 - last_review_date: 2026-05-02
-- owner: project_owner_to_assign_before_phase6_task_breakdown
-- status: phase5_followup_plan_publishable_review
+- owner: project_owner_to_assign_before_phase7_task_breakdown
+- status: phase6_ready_for_task_breakdown
 
 ## Phase Status
 
@@ -28,8 +28,8 @@ Historical discussion draft:
 | Phase 2: type openness view | complete | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues | complete |
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
-| Phase 5: second publishable type | active | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | PR review pending for `followup_plan` publishable vertical | PR review |
-| Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
+| Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
+| Phase 6: hybrid method support | active | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | task breakdown |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
 
@@ -171,3 +171,12 @@ Historical discussion draft:
 - Opened `followup_plan` through the existing V2 clinical-case runtime, generic clinical facts contract, `method_run_assertion`, and Phase 4 budget soft gate rather than adding a parallel runtime.
 - Kept `personalized_medication_plan`, `insurance_audit`, `insurance_appeal`, `clinical_pathway_review`, and `custom_clinical_method` in preview-only/planned/candidate states.
 - Kept DB schema, runtime_bundle persistence, hard runtime kill switch, and Phase 6 hybrid method support out of this Phase 5 PR.
+
+### 2026-05-02 Phase 5 complete / Phase 6 activated
+
+- Confirmed the Phase 5 `followup_plan` PR merged to `main` with CI passing and no blocking review issues.
+- Marked Phase 5 complete after `followup_plan` became the second non-QC publishable type with preview, persist, dry-run assertion, approve, publish, budget soft gate, and V1 fallback safety covered.
+- Kept `chart_qc_case_review` on the existing gate and kept `medication_analysis_case_review` on the Phase 4 budget soft gate with knowledge-evidence requirements unchanged.
+- Moved the active phase to Phase 6: hybrid method support.
+- Phase 6 should start by deciding the hybrid runtime contract for `insurance_appeal` and should not begin with DB schema, runtime_bundle persistence, Portable Package, or hard runtime kill-switch work.
+- Phase 6 kickoff should also track the Phase 5 follow-ups: document `V2_RUNNER_CAPABILITY_ALLOWLIST` deployment expectations for `clinical_method`; derive frontend method-run-assertion metadata from backend registry payloads; move knowledge-evidence requirements into registry metadata; clarify legacy direct `review_types` API support for `followup_plan`; and add user-facing labels for `followup_plan` in legacy review displays.
