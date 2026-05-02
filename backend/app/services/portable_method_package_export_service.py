@@ -119,7 +119,7 @@ def _kb_dependency_manifest(conn: Any, version: Mapping[str, Any]) -> dict[str, 
         rows = fetch_all(
             conn,
             """
-            SELECT doc_id, title, doc_type, version_label, kb_tier, source_scope
+            SELECT doc_id, doc_title, doc_type, version_label, kb_tier, visibility_scope
             FROM kb_documents
             WHERE doc_id = ANY(%s)
             """,
@@ -132,11 +132,11 @@ def _kb_dependency_manifest(conn: Any, version: Mapping[str, Any]) -> dict[str, 
         row = docs_by_id.get(doc_id, {})
         dependencies.append({
             "doc_id": doc_id,
-            "doc_title": str(row.get("title") or ""),
+            "doc_title": str(row.get("doc_title") or ""),
             "doc_type": str(row.get("doc_type") or ""),
             "version_label": row.get("version_label"),
             "kb_tier": row.get("kb_tier"),
-            "source_scope": str(row.get("source_scope") or ""),
+            "source_scope": str(row.get("visibility_scope") or ""),
             "required": True,
             "binding_scope": "evidence",
             "reason": "portable_method_source_dependency",

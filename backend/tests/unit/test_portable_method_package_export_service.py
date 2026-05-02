@@ -71,11 +71,11 @@ class TestPortableMethodPackageExportService(unittest.TestCase):
         mock_fetch_all.return_value = [
             {
                 "doc_id": "doc-1",
-                "title": "CAP Guideline",
+                "doc_title": "CAP Guideline",
                 "doc_type": "guideline",
                 "version_label": "2024",
                 "kb_tier": "system",
-                "source_scope": "system",
+                "visibility_scope": "system",
             }
         ]
 
@@ -91,6 +91,8 @@ class TestPortableMethodPackageExportService(unittest.TestCase):
 
         kb_deps = json.loads(result.files["dependencies/kb_dependencies.json"].decode("utf-8"))
         self.assertEqual(kb_deps["dependencies"][0]["doc_id"], "doc-1")
+        self.assertEqual(kb_deps["dependencies"][0]["doc_title"], "CAP Guideline")
+        self.assertEqual(kb_deps["dependencies"][0]["source_scope"], "system")
         runtime_bundle = json.loads(result.files["compiled/runtime_bundle.json"].decode("utf-8"))
         self.assertEqual(runtime_bundle["bundle_type"], "clinical_method_bundle")
         self.assertEqual(runtime_bundle["review_type"], "medication_analysis_case_review")
