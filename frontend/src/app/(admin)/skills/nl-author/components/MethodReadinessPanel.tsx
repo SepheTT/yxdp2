@@ -54,6 +54,11 @@ const WARNING_COPY: Record<string, { title: string; fallback: string; variant: "
     fallback: "当前专病变体尚未接入专病优化包，请重点查看证据覆盖和缺信息提示。",
     variant: "info",
   },
+  domain_variant_registry_pilot: {
+    title: "领域变体已作为注册表试点开放",
+    fallback: "已复用用药点评通路与现有专病分支；请重点核验事实抽取与证据绑定。",
+    variant: "info",
+  },
   facts_contract_missing: {
     title: "事实契约缺失",
     fallback: "当前方法缺少事实契约，无法稳定抽取病历事实。",
