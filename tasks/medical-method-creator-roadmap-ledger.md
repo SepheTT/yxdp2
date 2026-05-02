@@ -17,7 +17,7 @@ Historical discussion draft:
 - next_phase: none
 - last_review_date: 2026-05-02
 - owner: project_owner_to_assign_before_phase7_task_breakdown
-- status: phase8_registry_first_expansion_ready
+- status: phase8_registry_first_expansion_pr1_planning
 
 ## Phase Status
 
@@ -31,7 +31,7 @@ Historical discussion draft:
 | Phase 5: second publishable type | complete | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | no blocking review issues | complete |
 | Phase 6: hybrid method support | complete | two publishable types stable | insurance appeal-style hybrid method supported | no blocking review issues | complete |
 | Phase 7: portable package | complete | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | no blocking review issues | complete |
-| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR1 planning pending | Phase 8 PR1 planning |
+| Phase 8: registry-first full expansion | active | multiple types stable | new type added mainly through registry+preset+contract+examples | PR1 planning review pending | Phase 8 PR1 review |
 
 ## Rules
 
@@ -254,3 +254,11 @@ Historical discussion draft:
 - Closed the stacked review blockers before closeout: portable export now reads the real `kb_documents` schema fields for dependency metadata, and Phase 7 portable package tests are part of the Case Platform V1/V1.5 regression module list.
 - Marked Phase 7 complete with the target-environment safety invariant intact: imported packages materialize as drafts, clear dry-run approval, and rely on existing publish gates.
 - Activated Phase 8 for registry-first expansion; Phase 8 should start with a small type-addition plan that proves new types can be added mainly through registry, presets, contracts, examples, and regression coverage.
+
+### 2026-05-02 Phase 8 PR1 registry-first expansion planning
+
+- Selected `stroke_medication_review` as the first Phase 8 registry-first pilot because it already exists as a medication-analysis domain variant and can prove expansion without introducing a new runtime pipeline.
+- PR1 is planning-only: no registry behavior changes, DB schema, runtime bundle changes, publish gate changes, capability admin UI, type registry admin UI, or new Phase 8 method type activation.
+- Planned PR2 scope: make `stroke_medication_review` persistable and publishable through existing `medication_analysis_case_review` method type, facts contract, method-run assertion, budget soft gate, and publish-gate paths.
+- Planned PR3 scope: add stroke-focused golden examples and regression coverage proving the new domain variant is enabled mostly through registry, preset, contract, examples, and tests.
+- Planned closeout scope: mark Phase 8 complete only after the registry-first pilot reaches preview → persist → dry-run → approve → publish with chart_qc, medication_analysis, followup_plan, insurance_appeal, and Portable Package regressions intact.

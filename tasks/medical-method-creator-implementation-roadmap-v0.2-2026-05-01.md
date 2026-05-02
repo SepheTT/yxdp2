@@ -985,6 +985,14 @@ tasks/portable-method-package-offline-deployment-plan-2026-05-01.md
 
 从“少数 publishable 类型”逐步走向“注册类型默认可进入 Creator，符合 readiness 才能 publish”。
 
+Phase 8 首个试点类型：
+
+- `stroke_medication_review`
+- 选择原因：
+  - 已作为 `medication_analysis_case_review` 的 domain variant 存在。
+  - 可复用既有 medication analysis runtime、facts contract、method_run_assertion、budget soft gate、publish gate。
+  - 能最小化新行为面，专注验证“registry-first expansion”是否成立。
+
 范围：
 
 1. 为常见临床域增加 domain extension：
@@ -1007,6 +1015,22 @@ tasks/portable-method-package-offline-deployment-plan-2026-05-01.md
 
 - 新增一个医疗类型主要靠 registry + preset + contract + examples，而不是临场写完整流程。
 - Creator 对弱模型仍稳定。
+
+Phase 8 PR 拆分原则：
+
+1. PR1 planning / guardrail only：
+   - 明确 `stroke_medication_review` 为首个 registry-first pilot。
+   - 不改 registry 行为、不新增 DB schema、不改 runtime pipeline、不开放 capability admin UI 或 type registry admin UI。
+2. PR2 registry-first pilot activation：
+   - 让 `stroke_medication_review` 从 domain variant preview 进入 persist / dry-run / approve / publish 路径。
+   - 只复用 `medication_analysis_case_review` 的既有 method type、facts contract、assertion、budget soft gate、publish gate。
+   - 补 V1 fallback、publish gate、method_run_assertion、ReviewType schema 与 UI 状态测试。
+3. PR3 golden examples / regression：
+   - 增加 stroke-focused golden examples。
+   - 增加 regression suite，证明新类型靠 registry + preset + contract + examples 扩展。
+   - 明确 chart_qc、medication_analysis、followup_plan、insurance_appeal、Portable Package 不回归。
+4. Closeout：
+   - 只有当新增类型完成 preview → persist → dry-run → approve → publish 且回归稳定时，才能把 Phase 8 标记为 complete。
 
 ## 6. Roadmap Ledger 防遗忘机制
 
