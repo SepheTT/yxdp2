@@ -14,6 +14,16 @@ from app.core.database import dumps_json, execute, fetch_one, get_conn, init_db,
 from app.services.skill_normalizer.fixtures_registry import Fixture
 
 
+def _capability_for_review_type(review_type: str) -> str:
+    if review_type == "chart_qc_case_review":
+        return "chart_qc"
+    if review_type == "medication_analysis_case_review":
+        return "medication_analysis"
+    if review_type == "followup_plan":
+        return "clinical_method"
+    return "clinical_method"
+
+
 class TestSkillNormalizerDryrun(unittest.TestCase):
     @patch("app.services.skill_normalizer.dryrun_service._enqueue_review_workflow_job")
     @patch("app.services.skill_normalizer.dryrun_service.register_copied_file")
@@ -269,7 +279,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
         run_id = str(uuid.uuid4())
         case_id = str(uuid.uuid4())
         now = utc_now_iso()
-        capability_type = "medication_analysis" if review_type == "medication_analysis_case_review" else "chart_qc"
+        capability_type = _capability_for_review_type(review_type)
 
         execute(
             conn,
@@ -407,9 +417,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                         "skill_id": skill_id,
                         "skill_version_id": draft_id,
                         "version_label": "v0.1",
-                        "capability_type": "medication_analysis"
-                        if review_type == "medication_analysis_case_review"
-                        else "chart_qc",
+                        "capability_type": _capability_for_review_type(review_type),
                         "review_type": review_type,
                         "sequence_no": 0,
                         "attempt_no": 1,
@@ -437,7 +445,7 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                 run_id,
                 "full",
                 skill_id,
-                "medication_analysis" if review_type == "medication_analysis_case_review" else "chart_qc",
+                _capability_for_review_type(review_type),
                 "succeeded" if run_status in {"success", "succeeded", "completed"} else "queued",
                 0,
                 1,
@@ -1074,6 +1082,55 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             self.assertEqual(assertion["blocking_reasons"], [])
             conn.rollback()
 
+    def test_method_run_assertion_passes_followup_plan_with_patient_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="followup_plan",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="followup_item",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["task_archetype"], "followup_plan")
+            self.assertEqual(assertion["status"], "succeeded")
+            self.assertEqual(assertion["findings_without_patient_evidence_count"], 0)
+            self.assertEqual(assertion["findings_without_required_knowledge_evidence_count"], 0)
+            conn.rollback()
+
+    def test_method_run_assertion_blocks_followup_plan_missing_patient_evidence(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
+
+        with get_conn() as conn:
+            _, _, run_id = self._seed_assertion_run(
+                conn,
+                review_type="followup_plan",
+            )
+            self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="followup_item",
+            )
+
+            assertion = build_method_run_assertion(conn, run_id=run_id)
+
+            self.assertEqual(assertion["status"], "failed")
+            self.assertIn("patient_evidence_missing", assertion["blocking_reasons"])
+            self.assertNotIn("knowledge_evidence_missing", assertion["blocking_reasons"])
+            conn.rollback()
+
     def test_method_run_assertion_flags_fallback_only(self) -> None:
         from app.services.skill_normalizer.dryrun_service import build_method_run_assertion
 
@@ -1169,6 +1226,82 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             )
             self.assertEqual(row["last_dryrun_run_id"], run_id)
             self.assertTrue(row["dryrun_approved_at"])
+            conn.rollback()
+
+    def test_approve_followup_plan_marks_version_when_assertion_passes(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="followup_plan",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="followup_item",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+
+            result = approve_dryrun(
+                conn,
+                draft_version_id=draft_id,
+                run_id=run_id,
+                current_user_id="member-1",
+                is_admin=False,
+            )
+
+            self.assertEqual(result.run_id, run_id)
+            row = fetch_one(
+                conn,
+                """
+                SELECT last_dryrun_run_id, dryrun_approved_at
+                FROM skill_versions
+                WHERE skill_version_id = %s
+                """,
+                (draft_id,),
+            )
+            self.assertEqual(row["last_dryrun_run_id"], run_id)
+            self.assertTrue(row["dryrun_approved_at"])
+            conn.rollback()
+
+    def test_approve_followup_plan_rejects_budget_exceeded(self) -> None:
+        from app.services.skill_normalizer.dryrun_service import approve_dryrun
+
+        with get_conn() as conn:
+            _, draft_id, run_id, _ = self._seed_approvable_run(
+                conn,
+                review_type="followup_plan",
+            )
+            finding_id = self._insert_assertion_finding(
+                conn,
+                run_id=run_id,
+                finding_type="followup_item",
+            )
+            self._insert_assertion_evidence(
+                conn,
+                finding_id=finding_id,
+                source_scope="case",
+                source_kind="case",
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            with self.assertRaises(ValueError) as ctx:
+                approve_dryrun(
+                    conn,
+                    draft_version_id=draft_id,
+                    run_id=run_id,
+                    current_user_id="member-1",
+                    is_admin=False,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("budget_exceeded", str(ctx.exception))
             conn.rollback()
 
     def test_approve_medication_analysis_rejects_budget_exceeded(self) -> None:

@@ -58,7 +58,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         # state.chunks / retrieval_chunks which extract_patient_facts and
         # build_document_sections both consume. Without chunk_documents both
         # nodes silently degrade and reasoning runs against an empty case.
-        for capability in ("chart_qc", "medication_review", "medication_analysis"):
+        for capability in ("chart_qc", "medication_review", "medication_analysis", "clinical_method"):
             steps = _nl_case_review_pipeline(capability)
             parse_idx = steps.index("parse_pdf")
             self.assertEqual(steps[parse_idx + 1], "chunk_documents", capability)
@@ -67,7 +67,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         # run_reasoning_units' hydration prereqs include build_document_sections
         # for every capability — section_files / section_schema is what each
         # unit consumes.
-        for capability in ("chart_qc", "medication_review", "medication_analysis"):
+        for capability in ("chart_qc", "medication_review", "medication_analysis", "clinical_method"):
             steps = _nl_case_review_pipeline(capability)
             self.assertIn("build_document_sections", steps, capability)
 
@@ -120,6 +120,22 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
             f"plan_errors={getattr(decision.plan, 'errors', None)}",
         )
 
+    def test_clinical_method_pipeline_passes_dispatch_validation(self) -> None:
+        from app.skills_runtime.dispatch import should_use_v2_runner
+
+        pipeline = _nl_case_review_pipeline("clinical_method")
+        decision = should_use_v2_runner(
+            skill_id="sk-nl-1",
+            capability_type="clinical_method",
+            skill_version=_skill_version(pipeline, "clinical_method"),
+            settings=_settings(),
+        )
+        self.assertTrue(
+            decision.use_v2,
+            f"clinical_method NL pipeline must dispatch to V2; got reason={decision.reason}, "
+            f"plan_errors={getattr(decision.plan, 'errors', None)}",
+        )
+
     def test_chart_qc_pipeline_populates_chart_assets_after_sections(self) -> None:
         # Regression: build_report_inputs / project_compiler_shadow read
         # state.chart_assets / qc_verifier_context, and run_reasoning_units
@@ -141,7 +157,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         # populate_chart_assets has capabilities=("chart_qc",) in
         # pipeline_contracts, so emitting it for medication_* would invalidate
         # the plan. Other capabilities should NOT include it.
-        for capability in ("medication_review", "medication_analysis"):
+        for capability in ("medication_review", "medication_analysis", "clinical_method"):
             steps = _nl_case_review_pipeline(capability)
             self.assertNotIn("populate_chart_assets", steps, capability)
             self.assertNotIn("extract_chart_sections", steps, capability)
@@ -149,7 +165,7 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
 
 
 class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
-    """Phase 1 supports chart_qc plus the generic medication_analysis MVP.
+    """NL authoring supports chart_qc plus publishable V2 clinical methods.
 
     Domain variants still travel as domain_variant on the canonical
     medication_analysis_case_review method_type, not as independently
@@ -163,6 +179,10 @@ class TestNLAuthoringSupportedReviewTypes(unittest.TestCase):
     def test_medication_analysis_review_is_supported(self) -> None:
         self.assertTrue(_nl_authoring_supports_review_type("medication_analysis_case_review"))
         self.assertIn("medication_analysis_case_review", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
+
+    def test_followup_plan_review_is_supported(self) -> None:
+        self.assertTrue(_nl_authoring_supports_review_type("followup_plan"))
+        self.assertIn("followup_plan", NL_AUTHORING_SUPPORTED_REVIEW_TYPES)
 
     def test_domain_variants_are_not_directly_supported_review_types(self) -> None:
         for review_type in (
@@ -278,6 +298,29 @@ class TestPhase1MethodRouting(unittest.TestCase):
         self.assertEqual(readiness["method_type"], "medication_analysis_case_review")
         self.assertLessEqual(len(readiness["capability_chain"]), 6)
         self.assertTrue(all(group.get("reason") for group in readiness["capability_chain"]))
+        self.assertNotIn("capability_catalog_mismatch", {item["code"] for item in readiness["warnings"]})
+
+    def test_followup_plan_readiness_is_publishable_after_dryrun(self) -> None:
+        draft = type(
+            "Draft",
+            (),
+            {
+                "method_type": "followup_plan",
+                "domain_variant": None,
+                "legacy_review_type": "followup_plan",
+                "applicable_review_type": "followup_plan",
+            },
+        )()
+
+        readiness = _build_method_readiness(draft=draft, warnings=[])
+
+        self.assertEqual(readiness["method_type"], "followup_plan")
+        self.assertEqual(readiness["support_status"], "v2_mvp_supported")
+        self.assertEqual(readiness["publish_gate"], "after_dryrun")
+        self.assertEqual(readiness["publish_blocked_reason"], "awaiting_dryrun")
+        self.assertEqual(readiness["facts_contract_id"], "generic_clinical_facts_contract_v1")
+        self.assertLessEqual(len(readiness["capability_chain"]), 6)
+        self.assertNotIn("method_type_not_publishable", {item["code"] for item in readiness["warnings"]})
         self.assertNotIn("capability_catalog_mismatch", {item["code"] for item in readiness["warnings"]})
 
 

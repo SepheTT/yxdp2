@@ -11,6 +11,7 @@ class IngestCaseReviewTypesTest(unittest.TestCase):
             "medication_analysis_case_review",
             "pharma_education_case_review",
             "chart_qc_case_review",
+            "followup_plan",
         ):
             state = {
                 "run_id": "run-smoke",

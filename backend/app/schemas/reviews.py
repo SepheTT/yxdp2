@@ -14,6 +14,7 @@ ReviewType = Literal[
     "antibiotic_medication_review",
     "medication_analysis_case_review",
     "chart_qc_case_review",
+    "followup_plan",
 ]
 
 RunStatus = Literal["enqueueing", "queued", "running", "success", "failed", "blocked", "cancelled", "partial_failed"]

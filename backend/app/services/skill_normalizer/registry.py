@@ -141,13 +141,17 @@ _REGISTRY_ENTRIES: tuple[MethodTypeRegistryEntry, ...] = (
         label="随访计划",
         method_type="followup_plan",
         method_type_label="随访计划",
-        support_status="draft_only",
-        publish_gate="never",
-        publish_blocked_reason="type_not_publishable",
-        next_action_code="draft_preview_only",
-        next_action_label="当前仅开放草稿预览",
+        support_status="v2_mvp_supported",
+        publish_gate="after_dryrun",
+        publish_blocked_reason="awaiting_dryrun",
+        facts_contract_id="generic_clinical_facts_contract_v1",
+        facts_contract_label="通用临床事实 v1",
+        next_action_code="run_dryrun",
+        next_action_label="完成预览后进入试跑检查",
         capability_type="clinical_method",
         authoring_hint_allowed=True,
+        nl_authoring_persist_supported=True,
+        phase="Phase 5",
     ),
     MethodTypeRegistryEntry(
         review_type="personalized_medication_plan",
@@ -256,6 +260,14 @@ def nl_authoring_supported_review_types() -> tuple[str, ...]:
     return tuple(entry.review_type for entry in _REGISTRY_ENTRIES if entry.nl_authoring_persist_supported)
 
 
+def method_run_assertion_review_types() -> tuple[str, ...]:
+    return tuple(
+        entry.review_type
+        for entry in _REGISTRY_ENTRIES
+        if entry.nl_authoring_persist_supported and entry.publish_gate == "after_dryrun"
+    )
+
+
 def is_canonical_method_type(value: Optional[str]) -> bool:
     return str(value or "").strip() in set(canonical_method_types())
 
@@ -317,6 +329,7 @@ __all__ = [
     "is_canonical_method_type",
     "is_domain_variant",
     "list_method_type_registry_entries",
+    "method_run_assertion_review_types",
     "method_type_label",
     "nl_authoring_supported_review_types",
     "readiness_base_for_method_type",

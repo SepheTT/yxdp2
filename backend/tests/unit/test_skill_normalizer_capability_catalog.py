@@ -20,7 +20,7 @@ class TestSkillNormalizerCapabilityCatalog(unittest.TestCase):
     def test_catalog_manifest_uses_existing_runtime_steps_only(self) -> None:
         self.assertFalse(catalog_manifest_errors())
 
-    def test_phase1_mvp_capabilities_are_cataloged(self) -> None:
+    def test_publishable_mvp_capabilities_are_cataloged(self) -> None:
         entries = {entry.capability_id: entry for entry in list_capability_catalog_entries()}
         for capability_id in (
             "parse_pdf",
@@ -43,9 +43,9 @@ class TestSkillNormalizerCapabilityCatalog(unittest.TestCase):
                 self.assertTrue(entries[capability_id].runtime_step)
                 self.assertTrue(entries[capability_id].applicable_method_types)
 
-    def test_catalog_covers_phase1_pipeline_steps(self) -> None:
+    def test_catalog_covers_publishable_pipeline_steps(self) -> None:
         catalog_ids = {entry.capability_id for entry in list_capability_catalog_entries()}
-        for capability_type in ("chart_qc", "medication_analysis"):
+        for capability_type in ("chart_qc", "medication_analysis", "clinical_method"):
             with self.subTest(capability_type=capability_type):
                 self.assertTrue(set(_nl_case_review_pipeline(capability_type)).issubset(catalog_ids))
 
@@ -66,6 +66,20 @@ class TestSkillNormalizerCapabilityCatalog(unittest.TestCase):
 
         self.assertIn("populate_chart_assets", ids)
         self.assertFalse(validate_capability_chain_for_method("chart_qc_case_review", chain))
+
+    def test_followup_plan_recommendation_uses_generic_clinical_capabilities(self) -> None:
+        chain = recommended_capability_chain_for_method("followup_plan")
+        ids = {
+            capability_id
+            for group in chain
+            for capability_id in group.get("capability_ids", [])
+        }
+
+        self.assertLessEqual(len(chain), 6)
+        self.assertIn("extract_patient_facts", ids)
+        self.assertIn("run_reasoning_units", ids)
+        self.assertNotIn("populate_chart_assets", ids)
+        self.assertFalse(validate_capability_chain_for_method("followup_plan", chain))
 
     def test_validator_rejects_unknown_and_unsuitable_capabilities(self) -> None:
         chain = [

@@ -46,15 +46,24 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             (run_id, case_id, '["chart_qc_case_review"]', "success", now, "authoring_dryrun"),
         )
 
-    def _insert_medication_assertion_run(
+    def _insert_assertion_run(
         self,
         conn,
         *,
         skill_id: str,
         version_id: str,
         run_id: str,
+        review_type: str = "medication_analysis_case_review",
         include_kb_evidence: bool,
     ) -> None:
+        capability_type = (
+            "medication_analysis"
+            if review_type == "medication_analysis_case_review"
+            else "clinical_method"
+            if review_type == "followup_plan"
+            else "chart_qc"
+        )
+        finding_type = "followup_item" if review_type == "followup_plan" else "medication_issue"
         case_id = str(uuid.uuid4())
         qc_run_id = str(uuid.uuid4())
         finding_id = str(uuid.uuid4())
@@ -75,15 +84,15 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             (
                 run_id,
                 case_id,
-                dumps_json(["medication_analysis_case_review"]),
+                dumps_json([review_type]),
                 dumps_json([skill_id]),
                 dumps_json([
                     {
                         "skill_id": skill_id,
                         "skill_version_id": version_id,
                         "version_label": "draft-v1",
-                        "capability_type": "medication_analysis",
-                        "review_type": "medication_analysis_case_review",
+                        "capability_type": capability_type,
+                        "review_type": review_type,
                         "sequence_no": 0,
                         "attempt_no": 1,
                     }
@@ -104,7 +113,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
               status, sequence_no, attempt_no, is_active, execution_path
             ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
-            (qc_run_id, run_id, "full", skill_id, "medication_analysis", "succeeded", 0, 1, True, "v2_declarative"),
+            (qc_run_id, run_id, "full", skill_id, capability_type, "succeeded", 0, 1, True, "v2_declarative"),
         )
         execute(
             conn,
@@ -118,8 +127,8 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 finding_id,
                 run_id,
                 qc_run_id,
-                "medication_analysis",
-                "medication_issue",
+                capability_type,
+                finding_type,
                 "medium",
                 dumps_json({}),
                 now,
@@ -378,7 +387,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 source_doc_ids_json=dumps_json([doc_id]),
                 last_dryrun_run_id=run_id,
             )
-            self._insert_medication_assertion_run(
+            self._insert_assertion_run(
                 conn,
                 skill_id=skill_id,
                 version_id=version_id,
@@ -410,7 +419,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 source_doc_ids_json=dumps_json([doc_id]),
                 last_dryrun_run_id=run_id,
             )
-            self._insert_medication_assertion_run(
+            self._insert_assertion_run(
                 conn,
                 skill_id=skill_id,
                 version_id=version_id,
@@ -427,6 +436,69 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             )
             conn.rollback()
 
+    def test_followup_plan_publish_gate_accepts_patient_evidence_assertion(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="followup_plan",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            self._insert_assertion_run(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                run_id=run_id,
+                review_type="followup_plan",
+                include_kb_evidence=False,
+            )
+
+            validate_nl_authored_publish(
+                conn,
+                skill_id,
+                version_id,
+                user_id="admin",
+                is_admin=True,
+            )
+            conn.rollback()
+
+    def test_followup_plan_publish_gate_rejects_budget_exceeded(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                applicable_review_type="followup_plan",
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            self._insert_assertion_run(
+                conn,
+                skill_id=skill_id,
+                version_id=version_id,
+                run_id=run_id,
+                review_type="followup_plan",
+                include_kb_evidence=False,
+            )
+            self._insert_reasoning_budget_attempts(conn, run_id=run_id, attempt_count=31)
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_nl_authored_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertIn("method_run_assertion_failed", str(ctx.exception))
+            self.assertIn("budget_exceeded", str(ctx.exception))
+            conn.rollback()
+
     def test_medication_analysis_publish_gate_rejects_budget_exceeded(self) -> None:
         with get_conn() as conn:
             run_id = str(uuid.uuid4())
@@ -438,7 +510,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 source_doc_ids_json=dumps_json([doc_id]),
                 last_dryrun_run_id=run_id,
             )
-            self._insert_medication_assertion_run(
+            self._insert_assertion_run(
                 conn,
                 skill_id=skill_id,
                 version_id=version_id,

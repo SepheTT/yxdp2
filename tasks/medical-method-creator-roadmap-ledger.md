@@ -16,8 +16,8 @@ Historical discussion draft:
 - active_phase: Phase 5
 - next_phase: Phase 6
 - last_review_date: 2026-05-02
-- owner: project_owner_to_assign_before_phase5_task_breakdown
-- status: phase5_ready_for_task_breakdown
+- owner: project_owner_to_assign_before_phase6_task_breakdown
+- status: phase5_followup_plan_publishable_review
 
 ## Phase Status
 
@@ -28,7 +28,7 @@ Historical discussion draft:
 | Phase 2: type openness view | complete | Phase 1 complete | draft-only/planned/candidate types visible | no blocking review issues | complete |
 | Phase 3: minimal capability catalog | complete | Phase 2 complete | MVP capabilities cataloged with validator invariants in place | no blocking review issues | complete |
 | Phase 4: LLM budget enforcement v1 | complete | stable audit task names | budget soft gate active for medication analysis | no blocking review issues | complete |
-| Phase 5: second publishable type | active | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | type choice and domain extension | task breakdown |
+| Phase 5: second publishable type | active | Phase 2/3 stable + Phase 4 budget soft gate | second non-QC type publishable | PR review pending for `followup_plan` publishable vertical | PR review |
 | Phase 6: hybrid method support | queued | two publishable types stable | insurance appeal-style hybrid method supported | script sandbox and artifact contract | after Phase 5 |
 | Phase 7: portable package | queued | runtime_bundle stable + demand-pull trigger | export/import/materialize/dry-run round trip | package schema and dependency manifest | after Phase 1 if offline deployment is active, otherwise after Phase 5 |
 | Phase 8: registry-first full expansion | queued | multiple types stable | new type added mainly through registry+preset+contract+examples | domain packages and regression suite | after Phase 6 |
@@ -164,3 +164,10 @@ Historical discussion draft:
 - Marked Phase 4 complete with budget numbers reconciled through `method_run_assertion` and medication analysis approve/publish blocked by the soft gate when budget is exceeded.
 - Kept runtime hard kill switch, DB schema migration, runtime_bundle changes, and Phase 5 second publishable type out of Phase 4.
 - Moved the active phase to Phase 5: second publishable type.
+
+### 2026-05-02 Phase 5 followup_plan publishable candidate
+
+- Selected `followup_plan` as the second non-QC publishable type because the roadmap lists it as the first recommended Phase 5 candidate and it does not require hybrid scripts, artifact schemas, policy KB, or Portable Package support.
+- Opened `followup_plan` through the existing V2 clinical-case runtime, generic clinical facts contract, `method_run_assertion`, and Phase 4 budget soft gate rather than adding a parallel runtime.
+- Kept `personalized_medication_plan`, `insurance_audit`, `insurance_appeal`, `clinical_pathway_review`, and `custom_clinical_method` in preview-only/planned/candidate states.
+- Kept DB schema, runtime_bundle persistence, hard runtime kill switch, and Phase 6 hybrid method support out of this Phase 5 PR.

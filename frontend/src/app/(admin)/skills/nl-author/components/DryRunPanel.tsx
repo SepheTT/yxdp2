@@ -13,6 +13,7 @@ import {
   FINAL_OUTCOME_COPY,
   RUN_PURPOSE_COPY,
   RUN_STATUS_COPY,
+  requiresMethodRunAssertion,
   type SkillNormalizerDryRunResponse,
   type SkillNormalizerFixtureMeta,
   type SkillNormalizerMethodRunAssertion,
@@ -390,9 +391,9 @@ export default function DryRunPanel({
         (() => {
           const effectiveStatus = dryrunDetail?.status ?? dryrunResult.status;
           const dryrunReady = dryrunDetail?.status === "success";
-          const medicationAnalysisGate = methodType === "medication_analysis_case_review";
+          const assertionGate = requiresMethodRunAssertion(methodType);
           const assertionPassed = methodRunAssertion?.status === "succeeded";
-          const approveBlockedByAssertion = medicationAnalysisGate && dryrunReady && !assertionPassed;
+          const approveBlockedByAssertion = assertionGate && dryrunReady && !assertionPassed;
           const approveDisabled = approving
             || !dryrunResult.run_id
             || Boolean(approvedAt)
@@ -427,7 +428,7 @@ export default function DryRunPanel({
               ) : null}
 
               <FindingsPreview detail={dryrunDetail} />
-              {medicationAnalysisGate ? (
+              {assertionGate ? (
                 <MethodRunAssertionPanel assertion={methodRunAssertion ?? dryrunResult.method_run_assertion} />
               ) : null}
 

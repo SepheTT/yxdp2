@@ -99,6 +99,22 @@ class SkillAuthoringServiceTests(unittest.TestCase):
             "generic_clinical_facts_contract_v1",
         )
 
+    def test_resolve_skill_authoring_bundle_fills_followup_plan_defaults(self) -> None:
+        bundle = resolve_skill_authoring_bundle(
+            review_type="followup_plan",
+            capability_type="clinical_method",
+            fill_missing=True,
+        )
+
+        self.assertEqual(bundle["section_schema"]["schema_id"], "inpatient_cn_base_v1")
+        self.assertEqual(bundle["facts_contract"]["contract_id"], "generic_clinical_facts_contract_v1")
+        self.assertEqual(bundle["facts_contract"]["outputs"], [])
+        self.assertEqual(bundle["report_template"]["template_id"], "followup_plan_v1")
+        self.assertEqual(
+            bundle["authoring_meta"]["preset_refs"]["facts_contract_id"],
+            "generic_clinical_facts_contract_v1",
+        )
+
     def test_explicit_empty_authoring_fields_are_not_overwritten(self) -> None:
         bundle = resolve_skill_authoring_bundle(
             review_type="chart_qc_case_review",

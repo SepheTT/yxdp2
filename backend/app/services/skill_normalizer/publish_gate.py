@@ -6,10 +6,11 @@ from app.core.database import fetch_one, loads_json
 from app.services.library_access_service import check_user_can_read_doc
 
 from .models import ALLOWED_REVIEW_TYPES
+from .registry import method_run_assertion_review_types
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 _ALLOWED_SOURCE_TYPES = {"guideline_doc", "hospital_protocol", "clinical_experience"}
-_MEDICATION_ANALYSIS_REVIEW_TYPE = "medication_analysis_case_review"
+_METHOD_RUN_ASSERTION_REVIEW_TYPES = set(method_run_assertion_review_types())
 
 
 def _load_publish_version(
@@ -126,7 +127,7 @@ def _validate_nl_publish_context(
     if not version.get("last_dryrun_run_id") or not version.get("dryrun_approved_at"):
         raise ValueError("dryrun_not_approved")
 
-    if review_type == _MEDICATION_ANALYSIS_REVIEW_TYPE:
+    if review_type in _METHOD_RUN_ASSERTION_REVIEW_TYPES:
         from .dryrun_service import build_method_run_assertion
 
         # Recompute at publish time so finding/evidence edits after approve

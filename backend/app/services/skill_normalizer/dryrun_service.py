@@ -30,6 +30,7 @@ from .pipeline import (
     _materialize_reference_bindings,
     _nl_authoring_supports_review_type,
 )
+from .registry import method_run_assertion_review_types
 
 
 @dataclass
@@ -54,7 +55,8 @@ _SUCCESS_RUN_STATUSES = {"success", "succeeded", "completed"}
 _IN_PROGRESS_RUN_STATUSES = {"queued", "running", "pending"}
 _CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section"}
 _KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
-_MEDICATION_ANALYSIS_REVIEW_TYPE = "medication_analysis_case_review"
+_KNOWLEDGE_EVIDENCE_REQUIRED_REVIEW_TYPES = {"medication_analysis_case_review"}
+_METHOD_RUN_ASSERTION_REVIEW_TYPES = set(method_run_assertion_review_types())
 
 
 def _empty_status_breakdown() -> dict[str, int]:
@@ -71,7 +73,7 @@ def _next_action_for_assertion(assertion_status: str, blocking_reasons: list[str
     if assertion_status == "succeeded":
         return {"code": "approve", "label": "dry-run assertion 已通过，可以进入 approve"}
     if "patient_evidence_missing" in blocking_reasons or "knowledge_evidence_missing" in blocking_reasons:
-        return {"code": "bind_evidence", "label": "补齐 finding 的病例证据和知识证据后重新试跑"}
+        return {"code": "bind_evidence", "label": "补齐结果证据后重新试跑"}
     if "budget_exceeded" in blocking_reasons:
         return {"code": "reduce_complexity", "label": "降低方法复杂度后重新试跑"}
     if "fallback_only" in blocking_reasons or "final_outcome_insufficient_info" in blocking_reasons:
@@ -232,7 +234,7 @@ def _fetch_evidence_counts(conn, *, run_id: str, task_archetype: str) -> dict[st
         (run_id,),
     ) or {}
     knowledge_missing_count = 0
-    if task_archetype == "medication_analysis_case_review":
+    if task_archetype in _KNOWLEDGE_EVIDENCE_REQUIRED_REVIEW_TYPES:
         knowledge_missing = fetch_one(
             conn,
             f"""
@@ -308,7 +310,7 @@ def _blocking_reasons(
 
 
 def build_method_run_assertion(conn, *, run_id: str) -> dict[str, Any]:
-    """Build the Phase 1 dry-run assertion contract consumed by UI and gates."""
+    """Build the dry-run assertion contract consumed by UI and gates."""
     run = fetch_one(
         conn,
         """
@@ -710,7 +712,7 @@ def approve_dryrun(
     if str(qc_row.get("status") or "").strip() != "succeeded":
         raise ValueError("dryrun_run_qc_not_succeeded")
 
-    if review_type == _MEDICATION_ANALYSIS_REVIEW_TYPE:
+    if review_type in _METHOD_RUN_ASSERTION_REVIEW_TYPES:
         assertion = build_method_run_assertion(conn, run_id=run_id)
         if assertion.get("status") != "succeeded":
             reasons = ",".join(str(item) for item in (assertion.get("blocking_reasons") or []))

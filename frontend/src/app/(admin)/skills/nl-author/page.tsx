@@ -38,6 +38,7 @@ import {
 import {
   ASSERTION_BLOCK_REASON_COPY,
   RUN_STATUS_COPY,
+  requiresMethodRunAssertion,
   type NlAllowedReviewType,
   type SkillNormalizerCapabilityCatalogEntry,
   type SkillNormalizerDryRunResponse,
@@ -110,7 +111,7 @@ function describePublishBlock(preview: SkillNormalizerPreviewResponse | null, re
     return "当前预览仍有阻断项，需先修订";
   }
   if (!approvedAt) {
-    if (preview.method_readiness.method_type === "medication_analysis_case_review" && assertion?.status === "failed") {
+    if (requiresMethodRunAssertion(preview.method_readiness.method_type) && assertion?.status === "failed") {
       const primaryReason = assertion.blocking_reasons[0]
         ? (ASSERTION_BLOCK_REASON_COPY[assertion.blocking_reasons[0]] ?? assertion.blocking_reasons[0])
         : "未知阻断原因";
