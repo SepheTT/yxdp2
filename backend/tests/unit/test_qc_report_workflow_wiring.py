@@ -37,6 +37,22 @@ class TestQcReportWorkflowWiring(unittest.TestCase):
         self.assertIs(out, state)
         self.assertNotIn("compiled_report", state)
 
+    @patch("app.graph.nodes.compile_chart_qc_report.compile_report_from_state", return_value={"review_run_id": "rr"})
+    def test_compile_node_runs_under_new_primary(self, _mock_compile) -> None:
+        from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
+
+        state = {
+            "run_id": "rr",
+            "review_types": ["chart_qc"],
+            "skill_meta_bundle": {"chart_qc": {"capability_type": "chart_qc"}},
+            "report_inputs": {"review_run_id": "rr"},
+        }
+        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "new_primary"}, clear=False):
+            get_settings.cache_clear()
+            out = compile_chart_qc_report(state)
+        self.assertIs(out, state)
+        self.assertEqual(state["compiled_report"], {"review_run_id": "rr"})
+
     def test_finalize_does_not_read_compiled_report(self) -> None:
         from app.graph.nodes import finalize_run
 
@@ -46,4 +62,3 @@ class TestQcReportWorkflowWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -633,7 +633,7 @@ class ReviewWorkflow:
 
         if not get_settings().chart_qc_rule_gate_v2:
             return
-        if get_settings().chart_qc_compiler == "new_shadow":
+        if get_settings().chart_qc_compiler in {"new_shadow", "new_primary"}:
             return
 
         run_id = str(state.get("run_id") or "").strip()
