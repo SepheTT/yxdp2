@@ -250,6 +250,11 @@ class AggregatedFindingItem(BaseModel):
     suppressed_original_conclusion: Optional[str] = None
     suppressed_original_recommendation: Optional[str] = None
     suppressed_by_rule_gate: Optional[bool] = None
+    catalog_id_at_run: Optional[str] = None
+    catalog_version_at_run: Optional[str] = None
+    catalog_hash_at_run: Optional[str] = None
+    facts_contract_id_at_run: Optional[str] = None
+    report_template_id_at_run: Optional[str] = None
 
 
 class ExportFormat(BaseModel):

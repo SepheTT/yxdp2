@@ -1,0 +1,745 @@
+mapping_id: chart_qc_inpatient_v1_to_v2
+version: 2026Q2-initial
+source_contracts:
+- chart_qc_inpatient_v1
+- shandong_chart_qc_v1
+target_contract: chart_qc_inpatient_v2
+allowed_statuses:
+- translated_to_v2
+- merged_into
+- out_of_scope
+- legacy_only
+entries:
+- rule_ref: 指标10
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标13
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标15
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标21
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标22
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标3
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标38
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标40
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标41
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标48
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 指标9
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0001
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0002
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0003
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0004
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0005
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0006
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0007
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0008
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0009
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0010
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0011
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0012
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0013
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0014
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0015
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0016
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0017
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0018
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0019
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0020
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0021
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0022
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0023
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0024
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0025
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0026
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0027
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0028
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0029
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0030
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0031
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0032
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0033
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0034
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0035
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0036
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0037
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0038
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0039
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0040
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0041
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0042
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0043
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0044
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0045
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0046
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0047
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0048
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0049
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0050
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0051
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0052
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0053
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0054
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0055
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0056
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0057
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0058
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0059
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0060
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0061
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0062
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0063
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0064
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0065
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0066
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0067
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0068
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0069
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0070
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0071
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0072
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0073
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0074
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0075
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0076
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  - shandong_chart_qc_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0077
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0078
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0079
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0080
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0081
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0082
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0083
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0084
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0085
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0086
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0087
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0088
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0089
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0090
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0091
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0092
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0093
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0094
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0095
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0096
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0097
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0098
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0099
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.
+- rule_ref: 规则0100
+  status: legacy_only
+  source_contracts:
+  - chart_qc_inpatient_v1
+  owner: platform
+  notes: Initial inventory placeholder; translate before v2 primary execution.

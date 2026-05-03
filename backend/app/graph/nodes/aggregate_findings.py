@@ -100,6 +100,28 @@ def _is_suppressed_by_rule_gate(finding: dict[str, Any]) -> bool:
     )
 
 
+def _contract_audit_fields(state: GraphState) -> dict[str, str]:
+    facts_contract_id = str(state.get("facts_contract_id") or "").strip()
+    if not facts_contract_id:
+        return {}
+    return {
+        "catalog_id_at_run": str(state.get("catalog_id") or "").strip(),
+        "catalog_version_at_run": str(state.get("catalog_version") or "").strip(),
+        "catalog_hash_at_run": str(state.get("catalog_hash") or "").strip(),
+        "facts_contract_id_at_run": facts_contract_id,
+        "report_template_id_at_run": str(state.get("report_template_id") or "").strip(),
+    }
+
+
+def _apply_contract_audit_fields(state: GraphState, finding: dict[str, Any]) -> None:
+    audit_fields = _contract_audit_fields(state)
+    if not audit_fields:
+        return
+    for key, value in audit_fields.items():
+        if value and not str(finding.get(key) or "").strip():
+            finding[key] = value
+
+
 def _extract_primary_target_medication(finding: dict[str, Any]) -> str:
     value = str(finding.get("target_medication") or "").strip()
     if value:
@@ -618,6 +640,7 @@ def aggregate_findings(state: GraphState) -> GraphState:
 
     for bucket_name in ("issue", "needs_plan", "insufficient", "ok"):
         for finding in sections[bucket_name]:
+            _apply_contract_audit_fields(state, finding)
             sync_finding_surface_with_type(finding)
 
     state["report_sections"] = sections
