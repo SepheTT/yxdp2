@@ -8,7 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type RulePreviewItem = {
@@ -196,30 +195,56 @@ export function ChartRulePreviewButton({
           }
         }}
       >
-        <DialogContent className="max-w-5xl gap-3 p-[24px]">
-          <DialogHeader>
-            <DialogTitle>{skillName || "规则清单"}</DialogTitle>
+        <DialogContent
+          data-testid="chart-rule-preview-dialog"
+          className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(760px,86vh)] sm:w-[92vw] sm:!max-w-[1100px]"
+        >
+          <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4 pr-12">
+            <DialogTitle className="truncate">{skillName || "规则清单"}</DialogTitle>
             <DialogDescription>
               直接查看这条病历质控 skill 的规则依据、全局复核逻辑和分段检查项。
             </DialogDescription>
           </DialogHeader>
           {loading ? (
-            <div className="flex h-[420px] items-center justify-center">
+            <div className="flex min-h-0 flex-1 items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : !preview ? (
-            <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-              暂未读取到规则清单。
+            <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-4">
+              <div className="rounded-md border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                暂未读取到规则清单。
+              </div>
             </div>
           ) : (
-            <Tabs defaultValue="basis" className="gap-3">
-              <TabsList>
-                <TabsTrigger value="basis">规则依据</TabsTrigger>
-                <TabsTrigger value="checklists">规则清单</TabsTrigger>
-              </TabsList>
-              <TabsContent value="basis">
-                <ScrollArea className="h-[65vh] pr-4">
-                  <div className="grid gap-4 md:grid-cols-[1.1fr_0.9fr]">
+            <Tabs defaultValue="basis" className="flex min-h-0 flex-1 flex-col gap-0">
+              <div className="shrink-0 border-b border-border-faint px-6 py-3">
+                <TabsList>
+                  <TabsTrigger value="basis">规则依据</TabsTrigger>
+                  <TabsTrigger value="checklists">规则清单</TabsTrigger>
+                </TabsList>
+              </div>
+              <TabsContent value="basis" className="mt-0 min-h-0 flex-1 overflow-y-auto px-6 py-4 outline-none">
+                <div className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-sm border border-border bg-secondary/40 px-3 py-3">
+                      <div className="text-[12px] text-muted-foreground">结构化规则数</div>
+                      <div className="mt-1 text-lg font-semibold text-foreground">{preview.ruleCount}</div>
+                    </div>
+                    <div className="rounded-sm border border-border bg-secondary/40 px-3 py-3">
+                      <div className="text-[12px] text-muted-foreground">分段规则组</div>
+                      <div className="mt-1 text-lg font-semibold text-foreground">{preview.sections.length}</div>
+                    </div>
+                    <div className="rounded-sm border border-border bg-secondary/40 px-3 py-3">
+                      <div className="text-[12px] text-muted-foreground">全局复核规则</div>
+                      <div className="mt-1 text-lg font-semibold text-foreground">{preview.globalRules.length}</div>
+                    </div>
+                    <div className="rounded-sm border border-border bg-secondary/40 px-3 py-3">
+                      <div className="text-[12px] text-muted-foreground">严重缺陷升级规则</div>
+                      <div className="mt-1 text-lg font-semibold text-foreground">{preview.reportSeverityRulesCount}</div>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 lg:grid-cols-[1.15fr_0.85fr]">
                     <Card>
                       <CardHeader className="pb-2">
                         <CardTitle className="text-sm">规则来源</CardTitle>
@@ -229,37 +254,13 @@ export function ChartRulePreviewButton({
                           {preview.sourceTitle || "未配置规则来源"}
                         </div>
                         {preview.sourcePath ? (
-                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B]">
+                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B] break-all">
                             {preview.sourcePath}
                           </div>
                         ) : null}
                         {preview.notes ? (
                           <p className="leading-6">{preview.notes}</p>
                         ) : null}
-                      </CardContent>
-                    </Card>
-
-                    <Card>
-                      <CardHeader className="pb-2">
-                        <CardTitle className="text-sm">规则概览</CardTitle>
-                      </CardHeader>
-                      <CardContent className="grid grid-cols-2 gap-3 text-sm">
-                        <div className="rounded-sm border border-border px-3 py-3">
-                          <div className="text-[12px] text-muted-foreground">结构化规则数</div>
-                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.ruleCount}</div>
-                        </div>
-                        <div className="rounded-sm border border-border px-3 py-3">
-                          <div className="text-[12px] text-muted-foreground">分段规则组</div>
-                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.sections.length}</div>
-                        </div>
-                        <div className="rounded-sm border border-border px-3 py-3">
-                          <div className="text-[12px] text-muted-foreground">全局复核规则</div>
-                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.globalRules.length}</div>
-                        </div>
-                        <div className="rounded-sm border border-border px-3 py-3">
-                          <div className="text-[12px] text-muted-foreground">严重缺陷升级规则</div>
-                          <div className="mt-1 text-lg font-semibold text-foreground">{preview.reportSeverityRulesCount}</div>
-                        </div>
                       </CardContent>
                     </Card>
 
@@ -276,38 +277,46 @@ export function ChartRulePreviewButton({
                       </CardContent>
                     </Card>
 
-                    <Card>
+                    <Card className="lg:col-span-2">
                       <CardHeader className="pb-2">
                         <CardTitle className="text-sm">全局复核逻辑</CardTitle>
                       </CardHeader>
-                      <CardContent className="space-y-3">
-                        {preview.globalRules.length > 0 ? preview.globalRules.map((rule) => (
-                          <div key={rule.id} className="rounded-sm border border-border px-3 py-3">
-                            <div className="flex items-center justify-between gap-3">
-                              <div className="text-sm font-medium text-foreground">{rule.checkpoint}</div>
-                              {rule.severity ? <Badge variant="outline">{rule.severity}</Badge> : null}
-                            </div>
-                            {rule.condition ? (
-                              <p className="mt-2 text-[12px] leading-5 text-muted-foreground">
-                                触发条件：{rule.condition}
-                              </p>
-                            ) : null}
-                            {rule.action ? (
-                              <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
-                                输出动作：{rule.action}
-                              </p>
-                            ) : null}
+                      <CardContent>
+                        {preview.globalRules.length > 0 ? (
+                          <div className="grid gap-3 lg:grid-cols-2">
+                            {preview.globalRules.map((rule) => (
+                              <div key={rule.id} className="rounded-sm border border-border px-3 py-3">
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="text-sm font-medium text-foreground">{rule.checkpoint}</div>
+                                  {rule.severity ? <Badge variant="outline">{rule.severity}</Badge> : null}
+                                </div>
+                                {rule.condition ? (
+                                  <p className="mt-2 text-[12px] leading-5 text-muted-foreground">
+                                    触发条件：{rule.condition}
+                                  </p>
+                                ) : null}
+                                {rule.action ? (
+                                  <p className="mt-1 text-[12px] leading-5 text-muted-foreground">
+                                    输出动作：{rule.action}
+                                  </p>
+                                ) : null}
+                              </div>
+                            ))}
                           </div>
-                        )) : (
+                        ) : (
                           <p className="text-sm text-muted-foreground">暂无全局复核逻辑。</p>
                         )}
                       </CardContent>
                     </Card>
                   </div>
-                </ScrollArea>
+                </div>
               </TabsContent>
-              <TabsContent value="checklists">
-                <ScrollArea className="h-[65vh] pr-4">
+              <TabsContent value="checklists" className="mt-0 min-h-0 flex-1 overflow-y-auto px-6 py-4 outline-none">
+                {preview.sections.length === 0 ? (
+                  <div className="flex h-full items-center justify-center rounded-md border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
+                    暂未读取到分段规则清单。
+                  </div>
+                ) : (
                   <div className="space-y-4">
                     {preview.sections.map((section) => (
                       <Card key={`${section.sectionType}-${section.resultFileKey || section.title}`}>
@@ -344,7 +353,7 @@ export function ChartRulePreviewButton({
                       </Card>
                     ))}
                   </div>
-                </ScrollArea>
+                )}
               </TabsContent>
             </Tabs>
           )}

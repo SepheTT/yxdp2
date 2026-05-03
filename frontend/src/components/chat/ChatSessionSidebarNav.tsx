@@ -26,7 +26,6 @@ import {
 } from "@/lib/api";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -224,10 +223,6 @@ export function ChatSessionSidebarNav({
       <div className="border-b border-border-faint bg-secondary px-4 py-4">
         <div className="space-y-4">
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-white px-3 py-1 text-[11px] font-medium text-muted-foreground">
-              <MessageSquare className="size-3.5 text-primary" />
-              AI 对话
-            </div>
             <div className="space-y-1">
               <div className="text-base font-semibold text-foreground">会话列表</div>
               <p className="text-xs leading-5 text-muted-foreground">
@@ -253,12 +248,6 @@ export function ChatSessionSidebarNav({
             </div>
           )}
 
-          <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">会话数 {sessions.length}</Badge>
-            <Badge variant="secondary">
-              {sessions.filter((session) => session.session_type === "scheduled_notify").length} 个定时通知
-            </Badge>
-          </div>
         </div>
       </div>
 
@@ -355,27 +344,6 @@ export function ChatSessionSidebarNav({
                           <Clock3 className="size-3" />
                           {formatSessionTime(s.last_message_at || s.updated_at)}
                         </span>
-                        {s.session_type === "scheduled_notify" ? (
-                          <Badge variant="warning" className="h-5 rounded-full px-1.5 py-0 text-[10px] font-medium">
-                            定时通知
-                          </Badge>
-                        ) : s.session_type === "pinned_skill" ? (
-                          <Badge variant="info" className="h-5 rounded-full px-1.5 py-0 text-[10px] font-medium">
-                            技能会话
-                          </Badge>
-                        ) : (
-                          <Badge variant="secondary" className="h-5 rounded-full px-1.5 py-0 text-[10px] font-medium">
-                            标准会话
-                          </Badge>
-                        )}
-                        {s.model_name ? (
-                          <Badge
-                            variant="outline"
-                            className="h-5 max-w-[96px] truncate rounded-full px-1.5 py-0 text-[10px] font-medium"
-                          >
-                            {s.model_name}
-                          </Badge>
-                        ) : null}
                       </div>
                     </div>
 

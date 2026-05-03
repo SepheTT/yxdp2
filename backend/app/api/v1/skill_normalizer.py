@@ -9,10 +9,16 @@ from app.api.deps import get_db, require_role
 from app.core.database import fetch_one
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
-from app.services.skill_normalizer.dryrun_service import approve_dryrun, run_dryrun
+from app.services.skill_normalizer.dryrun_service import approve_dryrun, get_dryrun_assertion, run_dryrun
+from app.services.skill_normalizer.capability_catalog import catalog_manifest_errors, list_capability_catalog_entries
 from app.services.skill_normalizer.fixtures_registry import list_available_fixtures
+from app.services.skill_normalizer.hybrid_contract import (
+    hybrid_contract_payload_for_method,
+    hybrid_gate_readiness_payload_for_method,
+)
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
+from app.services.skill_normalizer.registry import list_method_type_registry_entries
 from app.services.skill_normalizer.restriction import resolve_alert
 
 router = APIRouter(prefix="/skill-normalize", tags=["skill-normalize"])
@@ -50,6 +56,11 @@ class DryRunApproveRequest(BaseModel):
     run_id: str
 
 
+class DryRunAssertionRequest(BaseModel):
+    draft_version_id: str
+    run_id: str
+
+
 class AlertResolveRequest(BaseModel):
     action: str
     note: Optional[str] = None
@@ -79,6 +90,7 @@ def _raise_normalizer_error(exc: Exception) -> None:
         "dryrun_run_purpose_invalid",
         "dryrun_run_mismatch",
         "dryrun_run_version_mismatch",
+        "dryrun_run_review_type_mismatch",
         "dryrun_run_outcome_not_approvable",
         "dryrun_run_qc_row_missing",
         "dryrun_run_not_v2_declarative",
@@ -87,6 +99,8 @@ def _raise_normalizer_error(exc: Exception) -> None:
         "applicable_review_type_not_supported_by_nl_authoring",
         "draft_not_nl_authored",
     }:
+        raise HTTPException(status_code=409, detail=msg) from exc
+    if msg.startswith("method_run_assertion_failed"):
         raise HTTPException(status_code=409, detail=msg) from exc
     if msg == "fixture_content_not_populated":
         raise HTTPException(status_code=422, detail=msg) from exc
@@ -97,6 +111,7 @@ def _build_response_payload(result) -> dict:
     return {
         "draft_id": result.draft_id,
         "preview": result.preview.model_dump(),
+        "method_readiness": result.method_readiness,
         "warnings": result.warnings,
         "mapping_coverage": result.mapping_coverage.model_dump(),
         "publishable": result.publishable,
@@ -139,6 +154,62 @@ def list_skill_normalizer_fixtures(
 ):
     _ = current_user
     return ok([fixture.model_dump() for fixture in list_available_fixtures()])
+
+
+@router.get("/method-types")
+def list_skill_normalizer_method_types(
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _ = current_user
+    return ok([
+        {
+            "review_type": entry.review_type,
+            "label": entry.label,
+            "method_type": entry.method_type,
+            "method_type_label": entry.method_type_label,
+            "domain_variant": entry.domain_variant,
+            "domain_variant_label": entry.domain_variant_label,
+            "support_status": entry.support_status,
+            "publish_gate": entry.publish_gate,
+            "publish_blocked_reason": entry.publish_blocked_reason,
+            "next_action": {
+                "code": entry.next_action_code,
+                "label": entry.next_action_label,
+            },
+            "capability_type": entry.capability_type,
+            "facts_contract_id": entry.facts_contract_id,
+            "facts_contract_label": entry.facts_contract_label,
+            "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
+            "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
+            "authoring_hint_allowed": entry.authoring_hint_allowed,
+            "nl_authoring_persist_supported": entry.nl_authoring_persist_supported,
+            "method_run_assertion_required": entry.method_run_assertion_required,
+            "knowledge_evidence_required": entry.knowledge_evidence_required,
+            "phase": entry.phase,
+        }
+        for entry in list_method_type_registry_entries()
+    ])
+
+
+@router.get("/capabilities")
+def list_skill_normalizer_capabilities(
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    _ = current_user
+    issues_by_capability: dict[str, list[str]] = {}
+    for issue in catalog_manifest_errors():
+        capability_id, _, detail = issue.partition(": ")
+        if capability_id:
+            issues_by_capability.setdefault(capability_id, []).append(detail or issue)
+
+    payload = []
+    for entry in list_capability_catalog_entries():
+        validation_issues = issues_by_capability.get(entry.capability_id, [])
+        item = entry.to_payload()
+        item["validation_issues"] = validation_issues
+        item["validation_status"] = "warning" if validation_issues else "ready"
+        payload.append(item)
+    return ok(payload)
 
 
 @router.post("/revise")
@@ -214,8 +285,28 @@ def dryrun_skill_normalization(
             "run_purpose": result.run_purpose,
             "status": result.status,
             "findings_count": result.findings_count,
+            "method_run_assertion": result.method_run_assertion,
         }
     )
+
+
+@router.post("/dryrun-assertion")
+def get_skill_normalization_dryrun_assertion(
+    payload: DryRunAssertionRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("member")),
+):
+    try:
+        result = get_dryrun_assertion(
+            conn,
+            draft_version_id=payload.draft_version_id,
+            run_id=payload.run_id,
+            current_user_id=current_user.user_id,
+            is_admin=current_user.is_admin,
+        )
+    except ValueError as exc:
+        _raise_normalizer_error(exc)
+    return ok(result)
 
 
 @router.post("/dryrun-approve")

@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.services.skill_normalizer.ir_generator import infer_review_type
+from app.services.skill_normalizer.models import IntentTuple
+from app.services.skill_normalizer.registry import (
+    authoring_hint_review_types,
+    canonical_method_types,
+    capability_type_for_review_type,
+    list_method_type_registry_entries,
+    knowledge_evidence_required_review_types,
+    method_run_assertion_review_types,
+    nl_authoring_supported_review_types,
+    readiness_base_for_method_type,
+)
+
+
+class TestMethodTypeRegistrySkeleton(unittest.TestCase):
+    def _intent(self, goal: str) -> IntentTuple:
+        return IntentTuple(
+            task_goal=goal,
+            applicable_population="住院患者",
+            judgment_criteria=["判断是否存在风险"],
+            information_sources=["医嘱单", "病程记录"],
+        )
+
+    def test_future_method_types_are_registered_for_preview_but_not_persisted(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        preview_only_types = {
+            "personalized_medication_plan",
+            "insurance_audit",
+            "clinical_pathway_review",
+            "custom_clinical_method",
+        }
+
+        self.assertTrue(preview_only_types.issubset(entries))
+        for review_type in preview_only_types:
+            with self.subTest(review_type=review_type):
+                entry = entries[review_type]
+                self.assertEqual(entry.phase, "Phase 2")
+                self.assertTrue(entry.authoring_hint_allowed)
+                self.assertFalse(entry.nl_authoring_persist_supported)
+
+    def test_insurance_appeal_has_phase6_hybrid_contract_and_dryrun_assertion_but_no_publish(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["insurance_appeal"]
+
+        self.assertEqual(entry.phase, "Phase 6")
+        self.assertEqual(entry.support_status, "planned_hybrid")
+        self.assertEqual(entry.publish_gate, "never")
+        self.assertEqual(entry.publish_blocked_reason, "type_not_publishable")
+        self.assertEqual(entry.capability_type, "hybrid_method")
+        self.assertEqual(entry.hybrid_contract_id, "insurance_appeal_hybrid_v1")
+        self.assertEqual(entry.facts_contract_id, "generic_clinical_facts_contract_v1")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertTrue(entry.nl_authoring_persist_supported)
+        self.assertTrue(entry.method_run_assertion_required)
+
+    def test_followup_plan_is_phase5_publishable(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["followup_plan"]
+
+        self.assertEqual(entry.phase, "Phase 5")
+        self.assertEqual(entry.support_status, "v2_mvp_supported")
+        self.assertEqual(entry.publish_gate, "after_dryrun")
+        self.assertEqual(entry.publish_blocked_reason, "awaiting_dryrun")
+        self.assertEqual(entry.facts_contract_id, "generic_clinical_facts_contract_v1")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertTrue(entry.nl_authoring_persist_supported)
+
+    def test_stroke_medication_review_is_phase8_registry_first_pilot(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["stroke_medication_review"]
+
+        self.assertEqual(entry.phase, "Phase 8")
+        self.assertEqual(entry.method_type, "medication_analysis_case_review")
+        self.assertEqual(entry.domain_variant, "stroke_medication_review")
+        self.assertEqual(entry.support_status, "v2_mvp_supported")
+        self.assertEqual(entry.publish_gate, "after_dryrun")
+        self.assertEqual(entry.publish_blocked_reason, "awaiting_dryrun")
+        self.assertEqual(entry.facts_contract_id, "generic_clinical_facts_contract_v1")
+        self.assertEqual(entry.capability_type, "medication_analysis")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertTrue(entry.nl_authoring_persist_supported)
+        self.assertTrue(entry.method_run_assertion_required)
+        self.assertTrue(entry.knowledge_evidence_required)
+
+    def test_authoring_whitelist_includes_preview_types_while_persist_whitelist_tracks_publishable_types(self) -> None:
+        self.assertEqual(
+            authoring_hint_review_types(),
+            (
+                "chart_qc_case_review",
+                "medication_analysis_case_review",
+                "stroke_medication_review",
+                "pneumonia_medication_review",
+                "ppi_medication_review",
+                "antibiotic_medication_review",
+                "followup_plan",
+                "personalized_medication_plan",
+                "insurance_audit",
+                "insurance_appeal",
+                "clinical_pathway_review",
+                "custom_clinical_method",
+            ),
+        )
+        self.assertEqual(
+            canonical_method_types(),
+            (
+                "chart_qc_case_review",
+                "medication_analysis_case_review",
+                "followup_plan",
+                "personalized_medication_plan",
+                "insurance_audit",
+                "insurance_appeal",
+                "clinical_pathway_review",
+                "custom_clinical_method",
+            ),
+        )
+        self.assertEqual(
+            nl_authoring_supported_review_types(),
+            (
+                "chart_qc_case_review",
+                "medication_analysis_case_review",
+                "stroke_medication_review",
+                "followup_plan",
+                "insurance_appeal",
+            ),
+        )
+        self.assertEqual(
+            method_run_assertion_review_types(),
+            (
+                "medication_analysis_case_review",
+                "stroke_medication_review",
+                "followup_plan",
+                "insurance_appeal",
+            ),
+        )
+        self.assertEqual(
+            knowledge_evidence_required_review_types(),
+            (
+                "medication_analysis_case_review",
+                "stroke_medication_review",
+            ),
+        )
+
+    def test_followup_hint_is_accepted_for_author_routing(self) -> None:
+        routed = infer_review_type(
+            self._intent("创建一个随访计划 Method"),
+            applicable_review_type_hint="followup_plan",
+        )
+
+        self.assertEqual(routed["method_type"], "followup_plan")
+        self.assertEqual(routed["applicable_review_type"], "followup_plan")
+        self.assertEqual(routed["legacy_review_type"], "followup_plan")
+        self.assertEqual(routed["review_type_source"], "author_hint")
+
+    def test_phase2_keywords_auto_route_to_registered_method_type(self) -> None:
+        routed = infer_review_type(self._intent("创建一个医保申诉材料生成方法"))
+
+        self.assertEqual(routed["method_type"], "insurance_appeal")
+        self.assertEqual(routed["applicable_review_type"], "insurance_appeal")
+        self.assertEqual(routed["legacy_review_type"], "insurance_appeal")
+        self.assertEqual(routed["review_type_source"], "auto_inferred")
+
+    def test_medication_review_keywords_are_not_stolen_by_phase2_plan_keywords(self) -> None:
+        routed = infer_review_type(self._intent("调整用药方案的合理性审查"))
+
+        self.assertEqual(routed["method_type"], "medication_analysis_case_review")
+        self.assertEqual(routed["applicable_review_type"], "medication_analysis_case_review")
+        self.assertIsNone(routed["domain_variant"])
+        self.assertEqual(routed["review_type_source"], "auto_inferred")
+
+    def test_readiness_base_preserves_phase1_gates(self) -> None:
+        chart_qc = readiness_base_for_method_type("chart_qc_case_review")
+        self.assertEqual(chart_qc["support_status"], "existing_supported")
+        self.assertEqual(chart_qc["publish_gate"], "existing_gate")
+        self.assertIsNone(chart_qc["publish_blocked_reason"])
+
+        medication = readiness_base_for_method_type("medication_analysis_case_review")
+        self.assertEqual(medication["support_status"], "v2_mvp_supported")
+        self.assertEqual(medication["publish_gate"], "after_dryrun")
+        self.assertEqual(medication["publish_blocked_reason"], "awaiting_dryrun")
+
+        candidate = readiness_base_for_method_type(None)
+        self.assertEqual(candidate["support_status"], "candidate")
+        self.assertEqual(candidate["publish_gate"], "never")
+        self.assertEqual(candidate["publish_blocked_reason"], "method_type_not_confirmed")
+
+    def test_capability_type_mapping_preserves_existing_fallbacks(self) -> None:
+        self.assertEqual(capability_type_for_review_type("chart_qc_case_review"), "chart_qc")
+        self.assertEqual(
+            capability_type_for_review_type("medication_analysis_case_review"),
+            "medication_analysis",
+        )
+        self.assertEqual(capability_type_for_review_type("followup_plan"), "clinical_method")
+        self.assertEqual(capability_type_for_review_type("insurance_appeal"), "hybrid_method")
+        self.assertEqual(capability_type_for_review_type("stroke_medication_review"), "medication_analysis")
+        self.assertEqual(capability_type_for_review_type("unknown_review_type"), "medication_review")
+        self.assertEqual(capability_type_for_review_type(None), "chart_qc")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -156,6 +156,65 @@ class TestChatInlineArtifactService(unittest.TestCase):
         self.assertEqual(result["output"], "执行中\n\n执行完成")
         self.assertNotIn("functions.ReadFile", result["output"])
 
+    def test_build_skill_tool_result_hides_output_file_location_lines(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        result = build_skill_tool_result(
+            "PPT Skill",
+            {
+                "run_id": "run-ppt-1",
+                "output": "已完成 PPT 生成。\n文件位置： /output/playstation-intro.pptx",
+                "runtime_mode": "deep_agent",
+                "artifacts": [
+                    {"name": "playstation-intro.pptx", "path": "playstation-intro.pptx", "size_bytes": 1024},
+                ],
+            },
+        )
+
+        self.assertEqual(result["output"], "已完成 PPT 生成。")
+        self.assertNotIn("/output/", result["output"])
+        self.assertEqual(result["artifacts"][0]["path"], "playstation-intro.pptx")
+
+    def test_build_skill_tool_result_replaces_inline_output_path_with_filename(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        result = build_skill_tool_result(
+            "PPT Skill",
+            {
+                "run_id": "run-ppt-2",
+                "output": "PPT 已生成，可下载 /output/decks/playstation-intro.pptx。",
+                "runtime_mode": "deep_agent",
+                "artifacts": [
+                    {
+                        "name": "playstation-intro.pptx",
+                        "path": "decks/playstation-intro.pptx",
+                        "size_bytes": 2048,
+                    },
+                ],
+            },
+        )
+
+        self.assertIn("playstation-intro.pptx", result["output"])
+        self.assertNotIn("/output/", result["output"])
+
+    def test_build_skill_tool_result_uses_download_hint_when_output_only_path(self):
+        from app.services.chat_inline_artifact_service import build_skill_tool_result
+
+        result = build_skill_tool_result(
+            "PPT Skill",
+            {
+                "run_id": "run-ppt-3",
+                "output": "文件位置： /output/playstation-intro.pptx",
+                "runtime_mode": "deep_agent",
+                "artifacts": [
+                    {"name": "playstation-intro.pptx", "path": "playstation-intro.pptx", "size_bytes": 1024},
+                ],
+            },
+        )
+
+        self.assertEqual(result["output"], "已生成文件，可通过下方文件按钮下载。")
+        self.assertNotIn("/output/", result["output"])
+
     def test_bridge_run_artifacts_to_session_marks_pptx_as_download_only(self):
         from app.services.chat_inline_artifact_service import bridge_run_artifacts_to_session
 

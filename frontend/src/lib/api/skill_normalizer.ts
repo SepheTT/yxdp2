@@ -1,15 +1,19 @@
 import { ApiRequestError, userHeaders } from "@/lib/api";
 import type {
+  SkillNormalizerCapabilityCatalogEntry,
   SkillNormalizerDryRunApproveRequest,
   SkillNormalizerDryRunApproveResponse,
+  SkillNormalizerDryRunAssertionRequest,
   SkillNormalizerDryRunRequest,
   SkillNormalizerDryRunResponse,
   SkillNormalizerFixtureMeta,
+  SkillNormalizerMethodTypeRegistryEntry,
   SkillNormalizerPreviewRequest,
   SkillNormalizerPreviewResponse,
   SkillNormalizerPublishRequest,
   SkillNormalizerPublishResponse,
   SkillNormalizerReviseRequest,
+  SkillNormalizerMethodRunAssertion,
 } from "@/app/(admin)/skills/nl-author/types";
 
 const API_BASE = (
@@ -131,6 +135,18 @@ export function listSkillNormalizerFixtures(): Promise<SkillNormalizerFixtureMet
   });
 }
 
+export function listSkillNormalizerMethodTypes(): Promise<SkillNormalizerMethodTypeRegistryEntry[]> {
+  return requestSkillNormalizerJson<SkillNormalizerMethodTypeRegistryEntry[]>("/method-types", {
+    method: "GET",
+  });
+}
+
+export function listSkillNormalizerCapabilities(): Promise<SkillNormalizerCapabilityCatalogEntry[]> {
+  return requestSkillNormalizerJson<SkillNormalizerCapabilityCatalogEntry[]>("/capabilities", {
+    method: "GET",
+  });
+}
+
 export function dryrunSkillNormalization(
   payload: SkillNormalizerDryRunRequest,
 ): Promise<SkillNormalizerDryRunResponse> {
@@ -144,6 +160,15 @@ export function approveSkillNormalizerDryrun(
   payload: SkillNormalizerDryRunApproveRequest,
 ): Promise<SkillNormalizerDryRunApproveResponse> {
   return requestSkillNormalizerJson<SkillNormalizerDryRunApproveResponse>("/dryrun-approve", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getSkillNormalizerDryrunAssertion(
+  payload: SkillNormalizerDryRunAssertionRequest,
+): Promise<SkillNormalizerMethodRunAssertion> {
+  return requestSkillNormalizerJson<SkillNormalizerMethodRunAssertion>("/dryrun-assertion", {
     method: "POST",
     body: JSON.stringify(payload),
   });

@@ -30,8 +30,7 @@ const STUDIO_SHORTCUTS = [
   { title: "提示词编辑器", href: "/skill-studio/prompt" },
   { title: "AI 对话创建", href: "/skill-studio/ai-create" },
   { title: "流程编辑器", href: "/skill-studio/flow?scope=user" },
-  { title: "病历工作台", href: "/skill-studio/chart" },
-  { title: "NL 临床方法", href: "/skills/nl-author" },
+  { title: "新建临床方法", href: "/skills/nl-author" },
 ] as const;
 
 const IMPORT_ACTIONS = [
@@ -553,21 +552,40 @@ export default function SkillStudioPage() {
               <Card className="h-full border-border shadow-sm">
                 <CardContent className="flex h-full flex-col gap-4 p-5">
                   <div className="space-y-2">
-                    <Badge variant="outline" className="text-[10px]">临床</Badge>
+                    <Badge variant="outline" className="text-[10px]">临床方法</Badge>
                     <div className="space-y-1">
-                      <div className="text-base font-semibold text-foreground">病历工作台</div>
+                      <div className="text-base font-semibold text-foreground">新建临床方法</div>
                       <p className="text-sm leading-6 text-muted-foreground">
-                        创建和管理病例、病历、质控、用药点评等临床技能，统一进入病历工作台继续操作。
+                        用自然语言创建用药点评等证据审计方法；已生成的方法再进入工作台维护事实、规则和试跑结果。
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-auto flex flex-wrap gap-2">
                     <Button asChild size="sm">
-                      <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
-                        进入工作台
+                      <Link href="/skills/nl-author">
+                        自然语言创建
                       </Link>
                     </Button>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={resolveStudioHref("/skill-studio/chart", "studio-start")}>
+                        管理已有方法
+                      </Link>
+                    </Button>
+                    {isAdmin ? (
+                      <>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href="/skills/type-registry">
+                            类型治理
+                          </Link>
+                        </Button>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href="/skills/capability-catalog">
+                            能力治理
+                          </Link>
+                        </Button>
+                      </>
+                    ) : null}
                   </div>
                 </CardContent>
               </Card>

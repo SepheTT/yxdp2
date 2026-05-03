@@ -494,7 +494,7 @@ def list_session_artifacts_payload(
         file_rows = fetch_all(
             conn,
             """
-            SELECT file_id, original_name, file_size_bytes
+            SELECT file_id, original_name, file_size_bytes, created_at
             FROM files
             WHERE file_id = ANY(%s)
             """,
@@ -512,7 +512,7 @@ def list_session_artifacts_payload(
                 "content_type": guessed,
                 "size_bytes": fr.get("file_size_bytes"),
                 "upload_action": "download",
-                "created_at": earliest_by_file.get(str(fid)),
+                "created_at": fr.get("created_at") or earliest_by_file.get(str(fid)),
             })
         uploads.sort(key=lambda u: u.get("created_at") or "")
     return {"artifacts": artifacts, "uploads": uploads}

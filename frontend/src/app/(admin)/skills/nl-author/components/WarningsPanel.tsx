@@ -27,12 +27,12 @@ const WARNING_COPY: Record<string, { title: string; body: string; variant: "warn
     variant: "danger",
   },
   applicable_review_type_undetermined: {
-    title: "还没有确定 review 类型",
-    body: "请先在上方选择适用的 review 类型，再重新生成 preview。",
+    title: "还没有确定方法类型",
+    body: "请先在上方选择适用的方法类型，再重新生成预览。",
     variant: "danger",
   },
   applicable_review_type_confirmation_required: {
-    title: "候选 review 类型需要人工确认",
+    title: "候选方法类型需要人工确认",
     body: "系统只给出候选项，请明确确认后重新生成，让后端按你的选择重跑。",
     variant: "warning",
   },
@@ -47,8 +47,8 @@ const WARNING_COPY: Record<string, { title: string; body: string; variant: "warn
     variant: "warning",
   },
   applicable_review_type_not_supported_by_nl_authoring: {
-    title: "当前 review 类型尚未接入 NL 编辑器",
-    body: "NL 编辑器目前只支持 chart_qc_case_review；其他 review 类型缺少病历章节 / facts 预设，dryrun 跑出来也只会得到兜底 finding。请改回 chart_qc_case_review，或等待后续版本。",
+    title: "当前方法类型尚未接入自然语言创建器",
+    body: "当前方法类型缺少稳定试跑所需的预设，无法稳定执行试跑。请确认方法类型或等待后续版本开放。",
     variant: "danger",
   },
 };
@@ -59,11 +59,11 @@ export default function WarningsPanel({ warnings, publishable }: WarningsPanelPr
       <div className="px-6 py-6">
         <Alert className="border-emerald-200 bg-emerald-50">
           <CircleOff className="h-4 w-4" />
-          <AlertTitle>没有额外 warning</AlertTitle>
+          <AlertTitle>没有额外提醒</AlertTitle>
           <AlertDescription>
             {publishable
-              ? "当前 preview 没有阻断性提醒，可以继续去 dry-run。"
-              : "当前 preview 虽然没有显示 warning，但发布条件仍以后端 publishable 判定为准。"}
+              ? "当前预览没有阻断性提醒，可以继续去试跑。"
+              : "当前预览虽然没有显示额外提醒，但仍需按发布条件继续检查。"}
           </AlertDescription>
         </Alert>
       </div>
@@ -76,7 +76,7 @@ export default function WarningsPanel({ warnings, publishable }: WarningsPanelPr
         <div className="space-y-1">
           <div className="text-sm font-medium text-foreground">医生可读提醒</div>
           <p className="text-sm text-muted-foreground">
-            这里不会直接暴露后端 warning code 的技术语义，只告诉你现在为什么需要继续修订。
+            这里展示旧版兼容提示；方法就绪度相关提醒优先看上方就绪度面板。
           </p>
         </div>
         <Badge variant={publishable ? "warning" : "danger"}>
@@ -88,7 +88,7 @@ export default function WarningsPanel({ warnings, publishable }: WarningsPanelPr
         {warnings.map((warning) => {
           const copy = WARNING_COPY[warning.code] ?? {
             title: "需要人工关注的提醒",
-            body: warning.detail || "后端返回了一条未预置的提醒，请结合 preview 与来源文档再判断。",
+            body: warning.detail || "系统返回了一条未预置的提醒，请结合预览与来源文档再判断。",
             variant: "info" as const,
           };
 

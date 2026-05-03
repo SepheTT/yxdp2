@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,60 @@ category: general
 
 Body content here.
 """
+
+
+def _portable_bundle_files() -> dict[str, bytes]:
+    from app.services.portable_method_package_contract import build_checksums_manifest, compute_package_hash, sha256_uri
+
+    files: dict[str, bytes] = {
+        "SKILL.md": _GENERAL_SKILL_MD.encode("utf-8"),
+        "compiled/runtime_bundle.json": b'{"bundle_type":"clinical_method_bundle","review_type":"medication_analysis_case_review"}',
+        "compiled/authoring_bundle.json": b'{"authoring":"bundle"}',
+        "compiled/compiled_dsl.json": b'{"source":"compiler"}',
+        "compiled/launch_contract.json": b'{"mode":"case"}',
+        "source/facts_contract.json": b'{"contract_id":"generic_clinical_facts_contract_v1"}',
+        "source/report_template.json": b'{"template_id":"medication_analysis_v1"}',
+        "source/reasoning_schema.json": b'{"reasoning_units":[{"unit_id":"u1"}]}',
+        "source/skill_config.json": b'{"pipeline":["extract_patient_facts"]}',
+        "source/section_schema.json": b'{"schema_id":"inpatient_cn_base_v1"}',
+        "source/authoring_meta.json": b'{"source":"portable"}',
+        "dependencies/capabilities.json": b'{"schema_version":"capability-dependencies/v1","capabilities":[]}',
+        "dependencies/kb_dependencies.json": b'{"schema_version":"kb-dependencies/v1","dependencies":[{"doc_id":"doc-1"}]}',
+        "dependencies/runtime_dependencies.json": b'{"schema_version":"runtime-dependencies/v1","runtime_adapter":"clinical_case"}',
+        "dependencies/package_dependency_report.json": b'{"schema_version":"package-dependency-report/v1","status":"compatible"}',
+    }
+    manifest = {
+        "schema_version": "portable-skill-package/v1",
+        "export_kind": "portable_method_package",
+        "pack_format": "clinical_method_bundle",
+        "export_mode": "portable",
+        "exported_at": "2026-05-02T00:00:00Z",
+        "source_environment": {"app": "yxdp2", "runtime_contract_version": "v1"},
+        "source_skill": {"skill_id": "source-skill", "skill_name": "Source"},
+        "source_version": {
+            "skill_version_id": "source-version",
+            "method_version": "portable-v1",
+            "method_compile_hash": "sha256:compile",
+        },
+        "method": {"method_type": "medication_analysis_case_review", "runtime_adapter": "clinical_case"},
+        "dependencies": {
+            "capabilities_file": "dependencies/capabilities.json",
+            "kb_dependencies_file": "dependencies/kb_dependencies.json",
+            "runtime_dependencies_file": "dependencies/runtime_dependencies.json",
+            "package_dependency_report_file": "dependencies/package_dependency_report.json",
+        },
+        "files": [
+            {"path": path, "sha256": sha256_uri(payload)}
+            for path, payload in sorted(files.items())
+            if path not in {"skill.pkg.json", "checksums.json"}
+        ],
+        "package_hash": "sha256:pending",
+    }
+    files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    files["checksums.json"] = json.dumps(build_checksums_manifest(files), ensure_ascii=False, sort_keys=True).encode("utf-8")
+    manifest["package_hash"] = compute_package_hash(files)
+    files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    return files
 
 
 class TestLocalSkillPackageService(unittest.TestCase):
@@ -57,6 +112,52 @@ class TestLocalSkillPackageService(unittest.TestCase):
         mock_create_package.assert_called_once()
         self.assertEqual(mock_create_package.call_args.kwargs["source_type"], "local_upload")
         self.assertEqual(mock_create_package.call_args.kwargs["import_status"], "staged")
+        mock_update_package.assert_called_once()
+
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.create_skill_package", return_value="pkg-portable")
+    def test_import_local_portable_package_records_contract_validation(
+        self,
+        mock_create_package,
+        mock_update_package,
+        mock_get_package,
+    ) -> None:
+        from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package
+
+        files = _portable_bundle_files()
+        with tempfile.TemporaryDirectory() as tmp:
+            uploads_dir = Path(tmp) / "uploads"
+            mock_get_package.return_value = {
+                "package_id": "pkg-portable",
+                "bundle_root_path": str(uploads_dir / "skill_packages" / "pkg-portable" / "bundle"),
+                "pack_format": "clinical_method_bundle",
+                "compatibility_status": "compatible",
+            }
+            with patch(
+                "app.services.local_skill_package_service.get_settings",
+                return_value=SimpleNamespace(uploads_dir=uploads_dir),
+            ):
+                result = import_local_skill_package(
+                    MagicMock(),
+                    owner_user_id="user-1",
+                    files=[
+                        LocalPackageUpload(filename=Path(path).name, relative_path=path, content=payload)
+                        for path, payload in files.items()
+                    ],
+                )
+
+        self.assertEqual(result["package_id"], "pkg-portable")
+        self.assertEqual(result["pack_format"], "clinical_method_bundle")
+        self.assertEqual(mock_create_package.call_args.kwargs["compatibility_status"], "compatible")
+        self.assertEqual(
+            mock_create_package.call_args.kwargs["manifest"]["portable_schema_version"],
+            "portable-skill-package/v1",
+        )
+        self.assertEqual(
+            mock_create_package.call_args.kwargs["compatibility_report"]["portable_package"]["status"],
+            "compatible",
+        )
         mock_update_package.assert_called_once()
 
     @patch("app.services.local_skill_package_service.update_skill_package_materialization")
@@ -125,6 +226,133 @@ class TestLocalSkillPackageService(unittest.TestCase):
             materialized_version_id="ver-1",
             import_status="materialized",
         )
+
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.execute")
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_materialize_portable_package_writes_structured_method_fields(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+        mock_execute,
+        mock_update_package,
+    ) -> None:
+        from app.services.local_skill_package_service import materialize_local_skill_package
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            files = _portable_bundle_files()
+            for path, payload in files.items():
+                target = bundle_root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
+            manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+
+            mock_get_package.side_effect = [
+                {
+                    "package_id": "pkg-portable",
+                    "bundle_root_path": str(bundle_root),
+                    "pack_format": "clinical_method_bundle",
+                    "compatibility_status": "compatible",
+                    "compatibility_report": {
+                        "suggested_runtime_mode": "default",
+                        "suggested_execution_protocol": "code_block_v1",
+                    },
+                    "manifest": manifest,
+                    "materialized_skill_id": None,
+                    "materialized_version_id": None,
+                    "source_ref": "portable.skill.zip",
+                },
+                {
+                    "package_id": "pkg-portable",
+                    "materialized_skill_id": "skill-1",
+                    "materialized_version_id": "ver-1",
+                },
+            ]
+            mock_create_from_markdown.return_value = {
+                "skill_id": "skill-1",
+                "version_id": "ver-1",
+                "skill_name": "Portable Skill",
+            }
+
+            result = materialize_local_skill_package(
+                MagicMock(),
+                package_id="pkg-portable",
+                owner_user_id="user-1",
+                is_admin=False,
+            )
+
+        self.assertEqual(result["skill_id"], "skill-1")
+        portable_update_sql = str(mock_execute.call_args_list[-1].args[1])
+        portable_update_params = mock_execute.call_args_list[-1].args[2]
+        self.assertIn("runtime_bundle_json", portable_update_sql)
+        self.assertIn("dryrun_approved_at = NULL", portable_update_sql)
+        self.assertIn("last_dryrun_run_id = NULL", portable_update_sql)
+        self.assertEqual(json.loads(portable_update_params[1])["bundle_type"], "clinical_method_bundle")
+        self.assertEqual(json.loads(portable_update_params[12]), ["doc-1"])
+        self.assertEqual(portable_update_params[13], "portable-v1")
+        self.assertEqual(portable_update_params[14], "sha256:compile")
+        mock_update_package.assert_called_once_with(
+            unittest.mock.ANY,
+            "pkg-portable",
+            materialized_skill_id="skill-1",
+            materialized_version_id="ver-1",
+            import_status="materialized",
+        )
+
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.execute")
+    @patch("app.services.local_skill_package_service.create_skill_from_markdown")
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    def test_materialize_portable_package_revalidates_bundle_files(
+        self,
+        mock_get_package,
+        mock_create_from_markdown,
+        mock_execute,
+        mock_update_package,
+    ) -> None:
+        from app.services.local_skill_package_service import materialize_local_skill_package
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_root = Path(tmp) / "bundle"
+            bundle_root.mkdir(parents=True, exist_ok=True)
+            files = _portable_bundle_files()
+            files["source/facts_contract.json"] = b'{"tampered":true}'
+            for path, payload in files.items():
+                target = bundle_root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(payload)
+            manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+
+            mock_get_package.return_value = {
+                "package_id": "pkg-portable",
+                "bundle_root_path": str(bundle_root),
+                "pack_format": "clinical_method_bundle",
+                "compatibility_status": "compatible",
+                "compatibility_report": {},
+                "manifest": manifest,
+                "materialized_skill_id": None,
+                "materialized_version_id": None,
+                "source_ref": "portable.skill.zip",
+            }
+            mock_create_from_markdown.return_value = {
+                "skill_id": "skill-1",
+                "version_id": "ver-1",
+                "skill_name": "Portable Skill",
+            }
+
+            with self.assertRaisesRegex(ValueError, "portable package validation failed"):
+                materialize_local_skill_package(
+                    MagicMock(),
+                    package_id="pkg-portable",
+                    owner_user_id="user-1",
+                    is_admin=False,
+                )
+
+        mock_update_package.assert_not_called()
+        mock_create_from_markdown.assert_not_called()
 
 
 if __name__ == "__main__":

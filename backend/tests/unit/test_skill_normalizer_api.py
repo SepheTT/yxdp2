@@ -67,6 +67,15 @@ class TestSkillNormalizerApi(unittest.TestCase):
                 output_format="输出格式",
                 evidence_requirement="证据要求",
             ),
+            method_readiness={
+                "method_type": "chart_qc_case_review",
+                "domain_variant": None,
+                "support_status": "existing_supported",
+                "publish_gate": "existing_gate",
+                "publish_allowed_now": False,
+                "publish_blocked_reason": None,
+                "warnings": [],
+            },
             warnings=[],
             mapping_coverage=MappingCoverage(),
             publishable=True,
@@ -94,6 +103,8 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(data["draft_id"], "draft-1")
         self.assertEqual(data["skill_id"], "skill-1")
         self.assertTrue(data["publishable"])
+        self.assertEqual(data["method_readiness"]["method_type"], "chart_qc_case_review")
+        self.assertEqual(data["method_readiness"]["publish_gate"], "existing_gate")
 
     @patch("app.api.v1.skill_normalizer.list_available_fixtures")
     def test_fixtures_endpoint_returns_registry_payload(self, mock_list_available_fixtures) -> None:
@@ -116,6 +127,82 @@ class TestSkillNormalizerApi(unittest.TestCase):
         payload = resp.json()["data"]
         self.assertEqual(payload[0]["fixture_id"], "typical_inpatient")
         self.assertEqual(payload[0]["status"], "placeholder")
+
+    def test_method_types_endpoint_returns_phase2_registry_payload(self) -> None:
+        resp = self.client.get("/api/v1/skill-normalize/method-types")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()["data"]
+        by_type = {item["review_type"]: item for item in payload}
+
+        self.assertEqual(by_type["chart_qc_case_review"]["support_status"], "existing_supported")
+        self.assertEqual(by_type["medication_analysis_case_review"]["support_status"], "v2_mvp_supported")
+        self.assertEqual(by_type["followup_plan"]["support_status"], "v2_mvp_supported")
+        self.assertEqual(by_type["followup_plan"]["publish_gate"], "after_dryrun")
+        self.assertTrue(by_type["followup_plan"]["authoring_hint_allowed"])
+        self.assertTrue(by_type["followup_plan"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["followup_plan"]["method_run_assertion_required"])
+        self.assertFalse(by_type["followup_plan"]["knowledge_evidence_required"])
+        self.assertEqual(by_type["stroke_medication_review"]["phase"], "Phase 8")
+        self.assertEqual(by_type["stroke_medication_review"]["method_type"], "medication_analysis_case_review")
+        self.assertEqual(by_type["stroke_medication_review"]["domain_variant"], "stroke_medication_review")
+        self.assertEqual(by_type["stroke_medication_review"]["publish_gate"], "after_dryrun")
+        self.assertTrue(by_type["stroke_medication_review"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["stroke_medication_review"]["method_run_assertion_required"])
+        self.assertTrue(by_type["stroke_medication_review"]["knowledge_evidence_required"])
+        self.assertEqual(by_type["insurance_appeal"]["support_status"], "planned_hybrid")
+        self.assertEqual(by_type["insurance_appeal"]["phase"], "Phase 6")
+        self.assertTrue(by_type["insurance_appeal"]["nl_authoring_persist_supported"])
+        self.assertTrue(by_type["insurance_appeal"]["method_run_assertion_required"])
+        self.assertFalse(by_type["insurance_appeal"]["knowledge_evidence_required"])
+        self.assertEqual(by_type["insurance_appeal"]["facts_contract_id"], "generic_clinical_facts_contract_v1")
+        self.assertEqual(
+            by_type["insurance_appeal"]["hybrid_contract"]["contract_id"],
+            "insurance_appeal_hybrid_v1",
+        )
+        self.assertEqual(
+            {item["label"] for item in by_type["insurance_appeal"]["hybrid_contract"]["artifact_schema"]["outputs"]},
+            {"申诉正文", "证据附录", "结构化问题点"},
+        )
+        self.assertEqual(
+            {item["label"] for item in by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"]},
+            {"脚本兼容性扫描", "医保政策依据校验", "输出物完整性"},
+        )
+        self.assertEqual(
+            by_type["insurance_appeal"]["hybrid_gate_readiness"]["checks"][0]["status_label"],
+            "契约已定义",
+        )
+        self.assertIsNone(by_type["followup_plan"]["hybrid_contract"])
+        self.assertIsNone(by_type["followup_plan"]["hybrid_gate_readiness"])
+
+    def test_capabilities_endpoint_returns_minimal_catalog_payload(self) -> None:
+        resp = self.client.get("/api/v1/skill-normalize/capabilities")
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()["data"]
+        by_id = {item["capability_id"]: item for item in payload}
+
+        self.assertEqual(by_id["extract_patient_facts"]["display_name"], "抽取患者事实")
+        self.assertEqual(by_id["extract_patient_facts"]["runtime_step"], "extract_patient_facts")
+        self.assertTrue(by_id["extract_patient_facts"]["uses_llm"])
+        self.assertIn("medication_analysis_case_review", by_id["extract_patient_facts"]["applicable_method_types"])
+        self.assertIn("followup_plan", by_id["extract_patient_facts"]["applicable_method_types"])
+        self.assertEqual(
+            set(by_id["extract_patient_facts"]),
+            {
+                "capability_id",
+                "display_name",
+                "runtime_step",
+                "inputs",
+                "outputs",
+                "uses_llm",
+                "evidence_behavior",
+                "applicable_method_types",
+                "weak_model_notes",
+                "validation_issues",
+                "validation_status",
+            },
+        )
+        self.assertEqual(by_id["extract_patient_facts"]["validation_issues"], [])
+        self.assertEqual(by_id["extract_patient_facts"]["validation_status"], "ready")
 
     @patch("app.api.v1.skill_normalizer.publish_draft")
     def test_publish_endpoint_passes_explicit_current_user_and_token(self, mock_publish_draft) -> None:
@@ -162,6 +249,13 @@ class TestSkillNormalizerApi(unittest.TestCase):
             run_purpose="authoring_dryrun",
             status="success",
             findings_count=2,
+            method_run_assertion={
+                "assertion_version": 1,
+                "run_id": "run-1",
+                "task_archetype": "chart_qc_case_review",
+                "status": "succeeded",
+                "blocking_reasons": [],
+            },
         )
 
         resp = self.client.post(
@@ -174,7 +268,31 @@ class TestSkillNormalizerApi(unittest.TestCase):
         )
 
         self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["method_run_assertion"]["assertion_version"], 1)
+        self.assertEqual(data["method_run_assertion"]["status"], "succeeded")
         kwargs = mock_run_dryrun.call_args.kwargs
+        self.assertEqual(kwargs["current_user_id"], "member-1")
+        self.assertFalse(kwargs["is_admin"])
+
+    @patch("app.api.v1.skill_normalizer.get_dryrun_assertion")
+    def test_dryrun_assertion_endpoint_passes_current_user(self, mock_get_assertion) -> None:
+        mock_get_assertion.return_value = {
+            "assertion_version": 1,
+            "run_id": "run-1",
+            "status": "succeeded",
+            "blocking_reasons": [],
+        }
+
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun-assertion",
+            json={"draft_version_id": "draft-1", "run_id": "run-1"},
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()["data"]
+        self.assertEqual(data["assertion_version"], 1)
+        kwargs = mock_get_assertion.call_args.kwargs
         self.assertEqual(kwargs["current_user_id"], "member-1")
         self.assertFalse(kwargs["is_admin"])
 

@@ -4,16 +4,13 @@ import React, { useEffect, useState, useRef, useCallback, useMemo, useImperative
 import { useChat, type Message } from "@ai-sdk/react";
 import {
   Bot,
-  BookOpen,
   Check,
   FileText,
-  Files,
   FolderOpen,
   FolderPlus,
   Loader2,
   MessageSquare,
   PanelRightOpen,
-  Sparkles,
   UserRound,
 } from "lucide-react";
 import { MarkdownRenderer } from "@/components/chat/MarkdownRenderer";
@@ -594,7 +591,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey) {
+      if (e.key === "Enter" && e.shiftKey) {
         e.preventDefault();
         if (submitBlockedReason) {
           toast.error(submitBlockedReason);
@@ -757,12 +754,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                   <h1 className="truncate text-sm font-semibold text-foreground md:text-base">
                     {session.title || "新对话"}
                   </h1>
-                  {session.session_type === "scheduled_notify" ? (
-                    <Badge variant="secondary">定时通知</Badge>
-                  ) : null}
-                  {session.session_type === "pinned_skill" ? (
-                    <Badge variant="info">Pinned Skill</Badge>
-                  ) : null}
                 </div>
                 <p className="mt-1 text-xs text-muted-foreground">
                   最近更新 {formatSessionMetaTime(session.last_message_at || session.updated_at)}
@@ -818,20 +809,6 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
                     <p className="mx-auto max-w-[44ch] text-sm leading-7 text-muted-foreground">
                       你可以直接提问，也可以先附加文件、引用资料库文档，或插入已发布 Skill 的提示词模板。
                     </p>
-                  </div>
-                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
-                    <Badge variant="outline" className="gap-1">
-                      <Files className="size-3" />
-                      可添加附件
-                    </Badge>
-                    <Badge variant="outline" className="gap-1">
-                      <BookOpen className="size-3" />
-                      可引用资料
-                    </Badge>
-                    <Badge variant="outline" className="gap-1">
-                      <Sparkles className="size-3" />
-                      可插入技能 Prompt
-                    </Badge>
                   </div>
                 </div>
               ) : (

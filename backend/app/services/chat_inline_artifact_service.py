@@ -18,6 +18,10 @@ _HTML_RE = re.compile(
     re.IGNORECASE,
 )
 _MARKDOWN_RE = re.compile(r"(?:^#{1,6}\s|^\*\*|^\- |^\d+\.\s|```)", re.MULTILINE)
+_OUTPUT_PATH_LABEL_RE = re.compile(
+    r"(文件位置|文件路径|保存位置|保存路径|输出位置|输出路径|输出文件|生成文件|产物位置|产物路径|文件已保存)"
+)
+_OUTPUT_PATH_ONLY_RE = re.compile(r"^(?:[-*]\s*|\d+\.\s*)?`?/?output/[^\s`]+`?\s*$")
 
 
 def _detect_output_format(text: str) -> str:
@@ -86,6 +90,56 @@ def _filter_response_artifacts(
             continue
         filtered.append(art)
     return filtered
+
+
+def _artifact_output_path_replacements(artifacts: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    replacements: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for art in artifacts:
+        rel_path = str(art.get("path") or art.get("name") or "").strip().lstrip("/")
+        if not rel_path:
+            continue
+        filename = Path(rel_path).name or rel_path
+        for variant in (f"/output/{rel_path}", f"output/{rel_path}"):
+            if variant not in seen:
+                seen.add(variant)
+                replacements.append((variant, filename))
+    return replacements
+
+
+def _replace_output_paths_with_filenames(
+    line: str,
+    replacements: list[tuple[str, str]],
+) -> str:
+    for output_path, filename in replacements:
+        line = re.sub(r"`?" + re.escape(output_path) + r"`?", filename, line)
+    return line
+
+
+def _sanitize_user_visible_output_paths(output: str, artifacts: list[dict[str, Any]]) -> str:
+    """Hide sandbox-only /output paths from chat text while keeping artifacts[] intact."""
+    if not output or not artifacts:
+        return output
+    replacements = _artifact_output_path_replacements(artifacts)
+    if not replacements:
+        return output
+
+    cleaned_lines: list[str] = []
+    removed_location_line = False
+    for line in output.splitlines():
+        mentions_artifact_path = any(path in line for path, _ in replacements)
+        if mentions_artifact_path and (
+            _OUTPUT_PATH_LABEL_RE.search(line) or _OUTPUT_PATH_ONLY_RE.match(line.strip())
+        ):
+            removed_location_line = True
+            continue
+        cleaned_lines.append(_replace_output_paths_with_filenames(line, replacements))
+
+    cleaned = "\n".join(cleaned_lines).strip()
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    if not cleaned and removed_location_line:
+        return "已生成文件，可通过下方文件按钮下载。"
+    return cleaned
 
 
 _STORED_ARTIFACT_CONFIGS: tuple[dict[str, Any], ...] = (
@@ -338,6 +392,7 @@ def build_skill_tool_result(
 ) -> dict[str, Any]:
     output = strip_internal_tool_markup(str(run_result.get("output") or ""))
     artifacts = list(run_result.get("artifacts") or [])
+    output = _sanitize_user_visible_output_paths(output, artifacts)
     warnings = list(run_result.get("warnings") or [])
     runtime_mode = run_result.get("runtime_mode", "default")
     run_id = run_result.get("run_id")

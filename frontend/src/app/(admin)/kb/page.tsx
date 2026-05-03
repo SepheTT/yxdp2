@@ -95,7 +95,7 @@ function MetricCard({
 
 export default function KbPage(): JSX.Element {
   // Upload form state
-  const [uploadDocType, setUploadDocType] = useState<"guideline" | "paper" | "consensus">("guideline");
+  const [uploadDocType, setUploadDocType] = useState<"guideline" | "paper" | "consensus" | "policy">("guideline");
   const [uploadVersionLabel, setUploadVersionLabel] = useState("");
   const [uploadEffectiveDate, setUploadEffectiveDate] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -380,7 +380,7 @@ export default function KbPage(): JSX.Element {
                 <div className="grid gap-4 md:grid-cols-3">
                   <div className="space-y-1.5">
                     <label className="text-badge text-muted-foreground">文档类型</label>
-                    <Select value={uploadDocType} onValueChange={(value) => setUploadDocType(value as "guideline" | "paper" | "consensus")}>
+                    <Select value={uploadDocType} onValueChange={(value) => setUploadDocType(value as "guideline" | "paper" | "consensus" | "policy")}>
                       <SelectTrigger className="h-10">
                         <SelectValue />
                       </SelectTrigger>
@@ -388,6 +388,7 @@ export default function KbPage(): JSX.Element {
                         <SelectItem value="guideline">指南 guideline</SelectItem>
                         <SelectItem value="paper">文献 paper</SelectItem>
                         <SelectItem value="consensus">共识 consensus</SelectItem>
+                        <SelectItem value="policy">医保政策 policy</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

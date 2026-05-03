@@ -22,6 +22,7 @@ _EXPECTED_FIXTURE_IDS = {
     "medication_timeline_conflict",
     "noisy_ocr_fragmented_chart",
     "oncology_inpatient",
+    "stroke_secondary_prevention",
     "typical_inpatient",
 }
 _READY_FIXTURE_IDS = {
@@ -29,6 +30,7 @@ _READY_FIXTURE_IDS = {
     "medication_timeline_conflict",
     "noisy_ocr_fragmented_chart",
     "oncology_inpatient",
+    "stroke_secondary_prevention",
     "typical_inpatient",
 }
 _PLACEHOLDER_FIXTURE_IDS = {
@@ -46,7 +48,7 @@ class TestNLAuthoringFixturesSchema(unittest.TestCase):
             list((_FIXTURE_ROOT / "canonical_cases").glob("*.json"))
             + list((_FIXTURE_ROOT / "adversarial_case").glob("*.json"))
         )
-        self.assertEqual(len(fixture_paths), 6)
+        self.assertEqual(len(fixture_paths), 7)
 
         for path in fixture_paths:
             with path.open("r", encoding="utf-8") as handle:
@@ -65,7 +67,7 @@ class TestNLAuthoringFixturesSchema(unittest.TestCase):
 
     def test_list_available_fixtures_returns_expected_ready_and_placeholder_meta(self) -> None:
         fixtures = list_available_fixtures()
-        self.assertEqual(len(fixtures), 6)
+        self.assertEqual(len(fixtures), 7)
         self.assertEqual({item.fixture_id for item in fixtures}, _EXPECTED_FIXTURE_IDS)
         ready_ids = {item.fixture_id for item in fixtures if item.status == "ready"}
         placeholder_ids = {item.fixture_id for item in fixtures if item.status == "placeholder"}
@@ -83,6 +85,16 @@ class TestNLAuthoringFixturesSchema(unittest.TestCase):
         self.assertEqual(fixture.status, "ready")
         self.assertTrue(fixture.patient_record_text.strip())
         self.assertEqual(fixture.scenario_kind, "adversarial_case")
+
+    def test_load_fixture_returns_stroke_phase8_golden_payload(self) -> None:
+        fixture = load_fixture("stroke_secondary_prevention")
+        self.assertEqual(fixture.status, "ready")
+        self.assertEqual(fixture.scenario_kind, "canonical_case")
+        self.assertEqual(fixture.category, "stroke_secondary_prevention")
+        self.assertIn("stroke", fixture.tags)
+        self.assertIn("Phase 8", fixture.notes or "")
+        self.assertTrue(any("antiplatelet" in item.fact_key for item in fixture.expected_facts))
+        self.assertTrue(any("脑卒中用药点评" in item for item in fixture.nl_examples))
 
     def test_load_fixture_rejects_unpopulated_placeholder(self) -> None:
         with self.assertRaises(ValueError) as ctx:

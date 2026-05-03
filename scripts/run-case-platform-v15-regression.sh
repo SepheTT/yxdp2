@@ -45,6 +45,21 @@ BACKEND_TEST_MODULES=(
   tests.unit.test_derive_skill_views
   tests.unit.test_derived_views_reasoning
   tests.unit.test_sample_skill_bootstrap
+  tests.unit.test_portable_method_package_contract
+  tests.unit.test_portable_method_package_export_service
+  tests.integration.test_portable_method_package_export_service
+  tests.unit.test_local_skill_package_service
+  tests.unit.test_portable_method_package_roundtrip
+  tests.unit.test_skills_portable_package_api
+  tests.unit.test_skill_normalizer_method_registry
+  tests.unit.test_skill_normalizer_dryrun
+  tests.unit.test_skill_normalizer_publish_gate
+  tests.unit.test_skill_normalizer_nl_pipeline
+  tests.unit.test_skill_normalizer_api
+  tests.unit.test_skill_normalizer_capability_catalog
+  tests.unit.test_phase8_stroke_golden_regression
+  tests.unit.test_nl_authoring_fixtures_schema
+  tests.integration.test_nl_authored_skill_publish
 )
 
 echo "=== Case Platform V1/V1.5 regression ==="

@@ -242,7 +242,7 @@ export function ReferencedFilePicker({
 
   return (
     <Dialog open={open} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="h-[min(86vh,760px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[1120px]">
+      <DialogContent className="!flex h-[min(86vh,760px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[1120px]">
         <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-14 text-left sm:pr-16">
           <div className="flex items-start justify-between gap-4 pr-2">
             <div className="min-w-0">
@@ -257,7 +257,7 @@ export function ReferencedFilePicker({
           </div>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside className="flex w-[250px] shrink-0 flex-col border-r border-border bg-muted/20">
             <div className="border-b border-border px-4 py-3">
               <div className="text-sm font-semibold text-foreground">资料库目录</div>
@@ -265,7 +265,7 @@ export function ReferencedFilePicker({
                 按分类和文件夹层级浏览。
               </p>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+            <div className="min-h-0 flex-1 overflow-y-scroll px-2 py-2">
               <FolderNav
                 onSelect={handleFolderSelect}
                 selectedFolderId={folderId}
@@ -275,8 +275,8 @@ export function ReferencedFilePicker({
             </div>
           </aside>
 
-          <section className="flex min-w-0 flex-1 flex-col">
-            <div className="flex shrink-0 flex-wrap gap-2 border-b border-border px-4 py-2">
+          <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="flex h-[53px] shrink-0 flex-nowrap items-center gap-2 overflow-x-auto border-b border-border px-4 py-2">
               {([
                 ["all", "全部"],
                 ["my_files", "我的文件"],
@@ -334,20 +334,20 @@ export function ReferencedFilePicker({
               <span>已引用的文件会保留禁用状态</span>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-scroll">
               {loading ? (
-                <div className="flex items-center justify-center py-16">
+                <div className="flex h-full items-center justify-center">
                   <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                 </div>
               ) : loadError ? (
-                <div className="space-y-3 px-6 py-16 text-center">
+                <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
                   <p className="text-sm text-danger-fg">{loadError}</p>
                   <Button size="sm" variant="outline" onClick={() => setReloadKey((value) => value + 1)}>
                     重试
                   </Button>
                 </div>
               ) : files.length === 0 ? (
-                <div className="px-6 py-16 text-center text-sm text-muted-foreground">
+                <div className="flex h-full items-center justify-center px-6 text-center text-sm text-muted-foreground">
                   {searchText ? "当前筛选下没有匹配文件" : "当前目录下暂无可引用文件"}
                 </div>
               ) : (
@@ -417,31 +417,29 @@ export function ReferencedFilePicker({
               )}
             </div>
 
-            {totalPages > 1 ? (
-              <div className="flex shrink-0 items-center justify-between border-t border-border px-4 py-2 text-xs text-muted-foreground">
-                <span>
-                  第 {page}/{totalPages} 页
-                </span>
-                <div className="flex items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={page <= 1}
-                    onClick={() => setPage((value) => value - 1)}
-                  >
-                    上一页
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((value) => value + 1)}
-                  >
-                    下一页
-                  </Button>
-                </div>
+            <div className="flex h-[53px] shrink-0 items-center justify-between border-t border-border px-4 py-2 text-xs text-muted-foreground">
+              <span>
+                第 {page}/{totalPages} 页
+              </span>
+              <div className="flex items-center gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={page <= 1}
+                  onClick={() => setPage((value) => value - 1)}
+                >
+                  上一页
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((value) => value + 1)}
+                >
+                  下一页
+                </Button>
               </div>
-            ) : null}
+            </div>
           </section>
         </div>
 

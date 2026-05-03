@@ -25,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ArrowLeft, Send, Paperclip, X } from "lucide-react";
+import { ArrowLeft, Loader2, Send, Paperclip, X } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
   getUserId,
@@ -113,6 +113,18 @@ function buildPromptEditorHrefWithReturn(studioReturnHref: string, skillIdValue:
   return withStudioReturnTo(baseHref, studioReturnHref);
 }
 
+function getStudioToolLabel(toolName: string): string {
+  switch (toolName) {
+    case "confirm_requirements": return "确认需求";
+    case "create_skill_from_chat": return "创建技能";
+    case "preview_skill": return "预览技能";
+    case "test_skill_prompt": return "测试提示词";
+    case "update_skill_prompt": return "更新技能";
+    case "eval_skill": return "评估技能";
+    default: return toolName;
+  }
+}
+
 // ─── Types ──────────────────────────────────────────────────────────
 
 type StudioToolInvocationPayload = {
@@ -131,6 +143,51 @@ type StudioRequestMessage = {
     | { type: "tool-invocation"; toolInvocation: StudioToolInvocationPayload }
   >;
 };
+
+function getCurrentTurnMessages(messages: Message[]): Message[] {
+  const latestUserIndex = messages.reduce(
+    (acc, message, index) => (message.role === "user" ? index : acc),
+    -1,
+  );
+  return latestUserIndex >= 0 ? messages.slice(latestUserIndex + 1) : messages;
+}
+
+function findLatestPendingStudioTool(messages: Message[]): { toolName: string; state: string } | null {
+  const turnMessages = getCurrentTurnMessages(messages);
+  for (let i = turnMessages.length - 1; i >= 0; i--) {
+    const message = turnMessages[i];
+    if (message.role !== "assistant" || !Array.isArray(message.parts)) continue;
+
+    for (let j = message.parts.length - 1; j >= 0; j--) {
+      const part = message.parts[j];
+      if (part.type !== "tool-invocation" || !("toolInvocation" in part)) continue;
+      const toolInvocation = part.toolInvocation;
+      if (toolInvocation.state !== "result" && typeof toolInvocation.toolName === "string") {
+        return { toolName: toolInvocation.toolName, state: toolInvocation.state };
+      }
+    }
+  }
+  return null;
+}
+
+function hasCurrentTurnAssistantText(messages: Message[]): boolean {
+  return getCurrentTurnMessages(messages).some((message) => {
+    if (message.role !== "assistant") return false;
+    if (typeof message.content === "string" && message.content.trim().length > 0) {
+      return true;
+    }
+    return Array.isArray(message.parts) && message.parts.some((part) => (
+      part.type === "text" &&
+      "text" in part &&
+      typeof part.text === "string" &&
+      part.text.trim().length > 0
+    ));
+  });
+}
+
+function isScrollNearBottom(el: HTMLElement, slack = 64): boolean {
+  return el.scrollTop + el.clientHeight + slack >= el.scrollHeight;
+}
 
 function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
   return messages.flatMap((message) => {
@@ -201,6 +258,7 @@ function AICreatePageInner() {
   const suppressNextPopStateRef = useRef(false);
   const allowHistoryLeaveRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [creationToken, setCreationToken] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
@@ -443,12 +501,6 @@ function AICreatePageInner() {
     }
   }, [dataLen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Auto-scroll
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages]);
-
   const isLocked = status === "submitted" || status === "streaming";
   const hasPreCreateDraft = !skillId && Boolean(
     messages.length > 0 || attachedFiles.length > 0 || pendingNote || input.trim() || isLocked,
@@ -569,6 +621,7 @@ function AICreatePageInner() {
     if (!content) return;
     setStreamError(null);
     setInput("");
+    shouldAutoScrollRef.current = true;
     try {
       await append({ role: "user", content });
     } catch {
@@ -581,6 +634,32 @@ function AICreatePageInner() {
   // After note is sent, user needs to type something to send again.
   const hasUnsent = !!pendingNote && !noteSentRef.current;
   const canSubmit = (input.trim().length > 0 || hasUnsent) && !isLocked;
+  const busyStatus = useMemo(() => {
+    if (!isLocked) return null;
+    const pendingTool = findLatestPendingStudioTool(messages);
+    if (pendingTool) {
+      return `正在执行：${getStudioToolLabel(pendingTool.toolName)}...`;
+    }
+    return "AI 处理中...";
+  }, [isLocked, messages]);
+  const hasStreamingAssistantText = useMemo(
+    () => hasCurrentTurnAssistantText(messages),
+    [messages],
+  );
+  const showBusyStatusBubble = !!busyStatus && !hasStreamingAssistantText;
+
+  useEffect(() => {
+    if (!shouldAutoScrollRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages, busyStatus, showBusyStatusBubble]);
+
+  const handleMessageListScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // Keep this handler ref-only so scroll events do not trigger React renders.
+    shouldAutoScrollRef.current = isScrollNearBottom(el);
+  }, []);
 
   const wrappedHandleSubmit = useCallback(
     (e: React.FormEvent) => {
@@ -592,7 +671,7 @@ function AICreatePageInner() {
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      if (e.key === "Enter" && !e.shiftKey && canSubmit) {
+      if (e.key === "Enter" && e.shiftKey && canSubmit) {
         e.preventDefault();
         void submitWithNote(input);
       }
@@ -620,9 +699,6 @@ function AICreatePageInner() {
               <h1 className="text-caption font-semibold text-foreground">
                 AI 对话创建
               </h1>
-              <Badge variant="secondary" className="text-badge">
-                无状态对话
-              </Badge>
               {hasUnsavedDraftChanges ? (
                 <Badge
                   variant="outline"
@@ -633,7 +709,12 @@ function AICreatePageInner() {
               ) : null}
             </div>
 
-            <div ref={scrollRef} className="flex-1 space-y-4 overflow-y-auto p-4">
+            <div
+              ref={scrollRef}
+              data-testid="ai-create-message-list"
+              className="flex-1 space-y-4 overflow-y-auto p-4"
+              onScroll={handleMessageListScroll}
+            >
               {messages.length === 0 && (
                 <div className="mt-20 text-center text-caption-light text-muted-foreground">
                   <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
@@ -651,17 +732,11 @@ function AICreatePageInner() {
                 />
               ))}
 
-              {(status === "submitted" || status === "streaming") &&
-              messages.length > 0 &&
-              !messages[messages.length - 1]?.content ? (
-                <div className="flex justify-start">
-                  <div className="flex items-center gap-2 rounded-[12px] bg-secondary px-4 py-3 text-caption-light text-muted-foreground">
-                    <span className="animate-pulse">●</span>
-                    {status === "submitted" ? "思考中..." : "生成中..."}
-                  </div>
-                </div>
-              ) : null}
+              {showBusyStatusBubble ? <BusyStatusBubble status={busyStatus} /> : null}
             </div>
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {busyStatus ?? ""}
+            </span>
 
             {(streamError || error) ? (
               <div className="flex items-center justify-between border-t border-danger-border bg-danger-bg px-4 py-2 text-badge text-danger-fg">
@@ -672,6 +747,7 @@ function AICreatePageInner() {
                   className="ml-2 h-auto shrink-0 p-0 text-badge text-danger-fg hover:text-foreground"
                   onClick={() => {
                     setStreamError(null);
+                    shouldAutoScrollRef.current = true;
                     reload();
                   }}
                 >
@@ -748,8 +824,14 @@ function AICreatePageInner() {
                   size="icon"
                   disabled={!canSubmit}
                   className="h-[44px] w-[44px] shrink-0"
+                  aria-label={isLocked ? "AI 处理中" : "发送"}
+                  title={isLocked ? "AI 处理中" : "发送"}
                 >
-                  <Send className="h-4 w-4" />
+                  {isLocked ? (
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
                 </Button>
               </form>
             </div>
@@ -889,6 +971,21 @@ function MessageBubble({
   );
 }
 
+function BusyStatusBubble({ status }: { status: string }) {
+  return (
+    <div className="flex justify-start">
+      <div
+        aria-hidden="true"
+        data-testid="ai-create-busy-status"
+        className="flex max-w-[85%] items-center gap-2 rounded-xl bg-muted px-4 py-3 text-sm leading-relaxed text-muted-foreground"
+      >
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <span>{status}</span>
+      </div>
+    </div>
+  );
+}
+
 // ─── Tool Result Card ────────────────────────────────────────────────
 
 function ToolResultCard({
@@ -923,15 +1020,7 @@ function ToolResultCard({
 
   const isSuccess = parsedResult?.ok === true;
 
-  const toolLabel = useMemo(() => {
-    switch (inv.toolName) {
-      case "create_skill_from_chat": return "创建技能";
-      case "preview_skill": return "预览技能";
-      case "test_skill_prompt": return "测试提示词";
-      case "update_skill_prompt": return "更新技能";
-      default: return inv.toolName;
-    }
-  }, [inv.toolName]);
+  const toolLabel = useMemo(() => getStudioToolLabel(inv.toolName), [inv.toolName]);
 
   const warnings = Array.isArray(parsedResult?.warnings)
     ? parsedResult.warnings.filter((w: unknown): w is string => typeof w === "string")

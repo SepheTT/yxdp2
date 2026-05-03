@@ -47,7 +47,7 @@ const SOURCE_OPTIONS: Array<{
   {
     type: "clinical_experience",
     title: "经验性草稿",
-    description: "仅用于 draft 运行与修订，v1 不会发布到生产。",
+    description: "仅用于草稿运行与修订，当前不会发布到生产。",
   },
 ] as const;
 
@@ -170,7 +170,7 @@ export default function SourceBinder({
         <div className="space-y-1">
           <div className="text-sm font-medium text-foreground">来源绑定</div>
           <p className="text-sm text-muted-foreground">
-            选择这条方法是基于正式文档还是经验性草稿。正式文档模式下，只有解析成功的 KB 文档才能进入 preview。
+            选择这条方法是基于正式文档还是经验性草稿。正式文档模式下，只有解析成功的知识库文档才能进入预览。
           </p>
         </div>
         <Button
@@ -216,11 +216,10 @@ export default function SourceBinder({
       {value.type === "clinical_experience" ? (
         <Alert className="border-rose-200 bg-rose-50 text-rose-900">
           <ShieldAlert className="h-4 w-4" />
-          <AlertTitle>经验性草稿仅保留 draft</AlertTitle>
+          <AlertTitle>经验性草稿仅保留在草稿路径</AlertTitle>
           <AlertDescription>
-            这类方法可以生成 preview、跑 dry-run、继续修订，也可以点击发布拿到
-            <span className="mx-1 rounded bg-white/80 px-1 py-0.5 font-medium">draft_only</span>
-            成功态，但不会推送到生产环境。
+            这类方法可以生成预览、试跑、继续修订，也可以点击发布拿到成功状态，
+            但不会推送到生产环境。
           </AlertDescription>
         </Alert>
       ) : (
@@ -229,7 +228,7 @@ export default function SourceBinder({
             <div>
               <div className="text-sm font-medium text-foreground">已选来源类型：{sourceTypeLabel(value.type)}</div>
               <p className="text-sm text-muted-foreground">
-                支持上传 PDF 进入 KB，或直接从现有 KB 文档中勾选。文档必须解析成功后才能参与 preview。
+                支持上传 PDF 进入知识库，或直接从现有知识库文档中勾选。文档必须解析成功后才能参与预览。
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -313,12 +312,12 @@ export default function SourceBinder({
                           <Badge variant={badge.variant}>{badge.label}</Badge>
                         </div>
                         <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                          <span className="rounded-full bg-secondary px-2 py-1">doc_type: {doc.doc_type}</span>
-                          <span className="rounded-full bg-secondary px-2 py-1">index: {doc.index_status}</span>
+                          <span className="rounded-full bg-secondary px-2 py-1">来源类型：{sourceTypeLabel(doc.doc_type as SkillNormalizerSourceType)}</span>
+                          <span className="rounded-full bg-secondary px-2 py-1">索引状态：{doc.index_status}</span>
                         </div>
                         {!ready ? (
                           <div className="text-xs text-amber-700">
-                            解析尚未完成，完成后才能作为正式来源进入 preview。
+                            解析尚未完成，完成后才能作为正式来源进入预览。
                           </div>
                         ) : null}
                       </div>

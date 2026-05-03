@@ -58,21 +58,21 @@ export default function RevisionPanel({
         <div className="space-y-1">
           <div className="text-sm font-medium text-foreground">修订区</div>
           <p className="text-sm text-muted-foreground">
-            v1 走“重写 NL 后整体重生”的路径，不做字段级 diff。这里修改后会直接重新调用 revise API。
+            当前采用“重写描述后整体重生”的路径。这里修改后会重新生成一版预览。
           </p>
         </div>
         <Button type="button" onClick={onRevise} disabled={submitting || !value.trim()}>
           {submitting ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="mr-1 h-3.5 w-3.5" />}
-          修改 NL 重新生成
+          修改描述并重新生成
         </Button>
       </div>
 
       {reviewTypeDirty ? (
         <Alert className="border-amber-200 bg-amber-50">
           <GitCompareArrows className="h-4 w-4" />
-          <AlertTitle>review 类型选择已变更</AlertTitle>
+          <AlertTitle>方法类型选择已变更</AlertTitle>
           <AlertDescription>
-            当前 preview 还没吸收新的 review 类型，请点右上角按钮重新生成，让后端按你刚选的值重跑。
+            当前预览还没吸收新的方法类型或领域路径，请点右上角按钮重新生成。
           </AlertDescription>
         </Alert>
       ) : null}
@@ -85,8 +85,8 @@ export default function RevisionPanel({
       />
 
       <div className="grid gap-4 xl:grid-cols-2">
-        <PreviewSnapshot title="上一版 preview" preview={previousPreview} />
-        <PreviewSnapshot title="当前 preview" preview={currentPreview} />
+        <PreviewSnapshot title="上一版预览" preview={previousPreview} />
+        <PreviewSnapshot title="当前预览" preview={currentPreview} />
       </div>
     </div>
   );

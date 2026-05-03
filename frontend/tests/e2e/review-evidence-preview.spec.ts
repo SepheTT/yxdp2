@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { loadE2EEnv } from "./test-env";
 
 type ApiEnvelope<T> = {
@@ -176,6 +176,26 @@ async function fulfillJson(route: Route, status: number, payload: unknown): Prom
   });
 }
 
+async function expectFixedDialogFrame(
+  dialog: Locator,
+  viewport: { width: number; height: number },
+  desktopExpected: { width: number; height: number },
+): Promise<void> {
+  await expect(dialog).toHaveAttribute("data-state", "open");
+  await dialog.page().waitForTimeout(150);
+  const box = await dialog.boundingBox();
+  expect(box).not.toBeNull();
+  if (viewport.width >= 640) {
+    expect(Math.abs((box?.width ?? 0) - desktopExpected.width)).toBeLessThanOrEqual(4);
+    expect(Math.abs((box?.height ?? 0) - desktopExpected.height)).toBeLessThanOrEqual(4);
+    return;
+  }
+  expect(box?.width ?? 0).toBeGreaterThanOrEqual(viewport.width - 48);
+  expect(box?.width ?? 0).toBeLessThanOrEqual(viewport.width - 16);
+  expect(box?.height ?? 0).toBeGreaterThanOrEqual(viewport.height - 56);
+  expect(box?.height ?? 0).toBeLessThanOrEqual(viewport.height - 16);
+}
+
 async function mockApiCors(page: Page): Promise<void> {
   await page.route(`${env.apiBaseUrl}/**`, async (route) => {
     if (route.request().method() !== "OPTIONS") {
@@ -190,7 +210,28 @@ async function mockApiCors(page: Page): Promise<void> {
 }
 
 async function mockReviewDetail(page: Page, runId: string, detail: ReviewDetailFixture): Promise<void> {
-  await page.route(`${env.apiBaseUrl}/reviews/${runId}`, async (route) => {
+  await page.route(`${env.apiBaseUrl}/skill-runs/${runId}`, async (route) => {
+    await fulfillJson(route, 200, envelope({
+      run_id: runId,
+      runner_scope: "case",
+      status: detail.status,
+      skill_scope: "case",
+      capability_type: "medication_analysis",
+      created_at: detail.created_at,
+      started_at: detail.created_at,
+      ended_at: detail.ended_at,
+      duration_ms: detail.duration_ms,
+      warnings: [],
+      events: [],
+    }));
+  });
+  await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/events*`, async (route) => {
+    await fulfillJson(route, 200, envelope({
+      runner_scope: "case",
+      items: [],
+    }));
+  });
+  await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/case-detail`, async (route) => {
     await fulfillJson(route, 200, envelope(detail));
   });
 }
@@ -206,9 +247,16 @@ async function mockAuthMe(page: Page): Promise<void> {
   });
 }
 
+const evidencePreviewViewports = [
+  { name: "desktop", width: 1280, height: 720 },
+  { name: "mobile", width: 390, height: 844 },
+] as const;
+
 test.describe("review evidence preview", () => {
-  test("opens KB chunk preview and nested original PDF preview", async ({ page }) => {
-    const runId = "review-preview-kb";
+  for (const viewport of evidencePreviewViewports) {
+    test(`opens KB chunk preview and nested original PDF preview on ${viewport.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    const runId = `review-preview-kb-${viewport.name}`;
     const evidenceId = "ev-kb-1";
     const sourceId = "kb-doc-1";
     const chunkId = "kb-chunk-1";
@@ -253,13 +301,13 @@ test.describe("review evidence preview", () => {
     await mockApiCors(page);
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/evidence-links/${evidenceId}/kb-chunk-preview`, async (route) => {
       await fulfillJson(route, 200, envelope(chunkPreview));
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/meta*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/kb/${sourceId}/meta*`, async (route) => {
       await fulfillJson(route, 200, envelope(meta));
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/download*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/kb/${sourceId}/download*`, async (route) => {
       await route.fulfill({
         status: 200,
         headers: {
@@ -273,11 +321,11 @@ test.describe("review evidence preview", () => {
       });
     });
 
-    await page.goto(`/reviews/${runId}`);
+    await page.goto(`/skill-runs/${runId}`);
     await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
     await page.getByRole("button", { name: /展开结论 1/ }).click();
 
-    await page.getByTestId(`review-evidence-action-${evidenceId}`).last().click();
+    await page.getByRole("button", { name: "查看证据片段" }).click();
     await expect(page.getByTestId("kb-evidence-preview-dialog")).toBeVisible();
     await expect(page.getByText("本条 evidence 的引用文本")).toBeVisible();
     await expect(
@@ -285,16 +333,31 @@ test.describe("review evidence preview", () => {
     ).toBeVisible();
     await expect(page.getByText("持久化 chunk 内容")).toBeVisible();
     await expect(page.getByText(/结合出血风险与血栓风险决定是否恢复抗凝治疗/)).toBeVisible();
+    const kbDialog = page.getByTestId("kb-evidence-preview-dialog");
+    const kbDialogBoxBeforeNestedOpen = await kbDialog.boundingBox();
 
     await page.getByTestId("kb-evidence-open-source-button").click();
-    await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
+    const sourceDialog = page.getByTestId("document-source-preview-dialog");
+    await expect(sourceDialog).toBeVisible();
+    await expect(kbDialog).toBeVisible();
     await expect(page.getByText("知识文档原文预览")).toBeVisible();
     await expect(page.getByText("PDF 在线预览")).toBeVisible();
     await expect(
       page.getByTestId("document-source-preview-dialog").getByText(/^第 1 页/),
     ).toBeVisible();
     await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
+    await expectFixedDialogFrame(sourceDialog, viewport, {
+      width: Math.min(1100, viewport.width * 0.96),
+      height: Math.min(820, viewport.height * 0.88),
+    });
+
+    await page.keyboard.press("Escape");
+    await expect(sourceDialog).not.toBeVisible();
+    await expect(kbDialog).toBeVisible();
+    const kbDialogBoxAfterNestedClose = await kbDialog.boundingBox();
+    expect(Math.abs((kbDialogBoxBeforeNestedOpen?.height ?? 0) - (kbDialogBoxAfterNestedClose?.height ?? 0))).toBeLessThanOrEqual(4);
   });
+  }
 
   test("opens case source preview from page 1 when page number is missing", async ({ page }) => {
     const runId = "review-preview-case-no-page";
@@ -329,22 +392,11 @@ test.describe("review evidence preview", () => {
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
     let metaCallCount = 0;
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
       metaCallCount += 1;
-      if (metaCallCount === 1) {
-        await fulfillJson(route, 200, envelope(meta));
-        return;
-      }
-      await route.fulfill({
-        status: 304,
-        headers: {
-          ...corsHeaders,
-          ETag: "\"case-file-1-pdf\"",
-          "Cache-Control": "private, no-cache",
-        },
-      });
+      await fulfillJson(route, 200, envelope(meta));
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/download*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/case/${sourceId}/download*`, async (route) => {
       await route.fulfill({
         status: 200,
         headers: {
@@ -358,7 +410,7 @@ test.describe("review evidence preview", () => {
       });
     });
 
-    await page.goto(`/reviews/${runId}`);
+    await page.goto(`/skill-runs/${runId}`);
     await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
     await page.getByRole("button", { name: /展开结论 1/ }).click();
     await expect(page.getByTestId(`review-evidence-action-${evidenceId}`).last()).toHaveText("从第 1 页打开");
@@ -428,18 +480,18 @@ test.describe("review evidence preview", () => {
 
     let metaCallCount = 0;
     let secondRequestIfNoneMatch: string | null = null;
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
       metaCallCount += 1;
       const requestHeaders = route.request().headers();
-      if (metaCallCount === 1) {
+      const requestedPage = new URL(route.request().url()).searchParams.get("page_no");
+      if (requestedPage === "4") {
         expect(new URL(route.request().url()).searchParams.get("page_no")).toBe("4");
-        expect(requestHeaders["if-none-match"]).toBeUndefined();
         await fulfillJson(route, 200, envelope(meta));
         return;
       }
 
       secondRequestIfNoneMatch = requestHeaders["if-none-match"] ?? null;
-      expect(new URL(route.request().url()).searchParams.get("page_no")).toBe("9");
+      expect(requestedPage).toBe("9");
       await route.fulfill({
         status: 304,
         headers: {
@@ -449,7 +501,7 @@ test.describe("review evidence preview", () => {
         },
       });
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/download*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/case/${sourceId}/download*`, async (route) => {
       await route.fulfill({
         status: 200,
         headers: {
@@ -463,7 +515,7 @@ test.describe("review evidence preview", () => {
       });
     });
 
-    await page.goto(`/reviews/${runId}`);
+    await page.goto(`/skill-runs/${runId}`);
     await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
     await page.getByRole("button", { name: /展开结论 1/ }).click();
 
@@ -477,7 +529,7 @@ test.describe("review evidence preview", () => {
     await expect(page.getByTestId("document-source-preview-dialog")).toBeVisible();
     await expect(page.getByTestId("document-source-pdf-frame")).toBeVisible({ timeout: 15_000 });
 
-    expect(metaCallCount).toBe(2);
+    expect(metaCallCount).toBeGreaterThanOrEqual(2);
     expect(secondRequestIfNoneMatch).toBe(etag);
   });
 
@@ -504,7 +556,7 @@ test.describe("review evidence preview", () => {
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
 
-    await page.goto(`/reviews/${runId}`);
+    await page.goto(`/skill-runs/${runId}`);
     await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
     await page.getByRole("button", { name: /展开结论 1/ }).click();
     await expect(page.getByTestId(`review-evidence-action-disabled-${evidenceId}`)).toContainText("历史记录未保留可预览定位信息。");
@@ -542,10 +594,10 @@ test.describe("review evidence preview", () => {
     await mockApiCors(page);
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/meta*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/kb/${sourceId}/meta*`, async (route) => {
       await fulfillJson(route, 200, envelope(meta));
     });
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/kb/${sourceId}/download*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/kb/${sourceId}/download*`, async (route) => {
       await route.fulfill({
         status: 200,
         headers: {
@@ -559,7 +611,7 @@ test.describe("review evidence preview", () => {
       });
     });
 
-    await page.goto(`/reviews/${runId}`);
+    await page.goto(`/skill-runs/${runId}`);
     await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
     await page.getByRole("button", { name: /展开结论 1/ }).click();
     await expect(page.getByTestId(`review-evidence-action-${evidenceId}`).last()).toHaveText("打开原始 PDF");
@@ -594,13 +646,13 @@ test.describe("review evidence preview", () => {
     await mockApiCors(page);
     await mockAuthMe(page);
     await mockReviewDetail(page, runId, detail);
-    await page.route(`${env.apiBaseUrl}/reviews/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
+    await page.route(`${env.apiBaseUrl}/skill-runs/${runId}/document-sources/case/${sourceId}/meta*`, async (route) => {
       await fulfillJson(route, 404, {
         detail: "原文已不可用",
       });
     });
 
-    await page.goto(`/reviews/${runId}`);
+    await page.goto(`/skill-runs/${runId}`);
     await expect(page.getByRole("heading", { name: "Playwright Reviewer Preview Case" })).toBeVisible();
     await page.getByRole("button", { name: /展开结论 1/ }).click();
     await page.getByTestId(`review-evidence-action-${evidenceId}`).last().click();

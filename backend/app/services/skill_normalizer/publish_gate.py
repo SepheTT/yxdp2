@@ -6,9 +6,11 @@ from app.core.database import fetch_one, loads_json
 from app.services.library_access_service import check_user_can_read_doc
 
 from .models import ALLOWED_REVIEW_TYPES
+from .registry import get_review_type_entry, method_run_assertion_review_types
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 _ALLOWED_SOURCE_TYPES = {"guideline_doc", "hospital_protocol", "clinical_experience"}
+_METHOD_RUN_ASSERTION_REVIEW_TYPES = set(method_run_assertion_review_types())
 
 
 def _load_publish_version(
@@ -21,7 +23,7 @@ def _load_publish_version(
     version = prefetched_version or fetch_one(
         conn,
         """
-        SELECT skill_id, authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
+        SELECT skill_version_id, skill_id, authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json
           FROM skill_versions
@@ -84,6 +86,9 @@ def _validate_nl_publish_context(
         raise ValueError("applicable_review_type_not_allowed")
     if review_type not in NL_AUTHORING_SUPPORTED_REVIEW_TYPES:
         raise ValueError("applicable_review_type_not_supported_by_nl_authoring")
+    registry_entry = get_review_type_entry(review_type)
+    if registry_entry and registry_entry.publish_gate == "never":
+        raise ValueError("method_type_not_publishable")
 
     if str(version.get("runtime_adapter") or "") != "clinical_case":
         raise ValueError("canonical_contract_violation: runtime_adapter must be clinical_case")
@@ -124,6 +129,20 @@ def _validate_nl_publish_context(
 
     if not version.get("last_dryrun_run_id") or not version.get("dryrun_approved_at"):
         raise ValueError("dryrun_not_approved")
+
+    if review_type in _METHOD_RUN_ASSERTION_REVIEW_TYPES:
+        from .dryrun_service import build_method_run_assertion
+
+        # Recompute at publish time so finding/evidence edits after approve
+        # cannot ship on a stale dryrun_approved_at stamp.
+        assertion = build_method_run_assertion(conn, run_id=str(version.get("last_dryrun_run_id") or ""))
+        if str(assertion.get("skill_id") or "") != str(skill.get("skill_id") or ""):
+            raise ValueError("dryrun_run_mismatch")
+        if str(assertion.get("skill_version_id") or "") != str(version.get("skill_version_id") or ""):
+            raise ValueError("dryrun_run_version_mismatch")
+        if assertion.get("status") != "succeeded":
+            reasons = ",".join(str(item) for item in (assertion.get("blocking_reasons") or []))
+            raise ValueError(f"method_run_assertion_failed:{reasons or 'unknown'}")
 
     if source_type == "clinical_experience" and not allow_clinical_experience_draft_only:
         raise ValueError("clinical_experience_production_forbidden")

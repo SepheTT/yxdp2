@@ -131,7 +131,10 @@ export default function DuplicateFileManagerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="!flex max-h-[min(88vh,780px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[1100px]">
+      <DialogContent
+        data-testid="duplicate-file-manager-dialog"
+        className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(780px,88vh)] sm:w-[92vw] sm:!max-w-[1100px]"
+      >
         <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-14 text-left sm:pr-16">
           <div className="flex flex-col gap-3 pr-2 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -182,13 +185,13 @@ export default function DuplicateFileManagerDialog({
           </div>
         </div>
 
-        <div className="min-h-0 overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-hidden">
           {loading ? (
-            <div className="flex h-48 items-center justify-center">
+            <div className="flex h-full items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : groups.length === 0 ? (
-            <div className="flex h-56 flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 <Files className="h-5 w-5" />
               </div>
@@ -200,7 +203,7 @@ export default function DuplicateFileManagerDialog({
               </div>
             </div>
           ) : (
-            <ScrollArea className="max-h-[calc(88vh-9rem)] sm:max-h-[600px]">
+            <ScrollArea className="h-full">
               <div className="space-y-4 px-5 py-4">
                 {groups.map((group) => (
                   <section

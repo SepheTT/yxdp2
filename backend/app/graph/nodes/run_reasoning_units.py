@@ -1770,6 +1770,7 @@ def _default_platform_confidence(result: str, severity: str) -> float:
 def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: int) -> dict[str, Any] | None:
     """Parse LLM response for summary/education units into a report section."""
     unit_name = unit.get("unit_name", "")
+    output_contract = unit.get("output_contract") if isinstance(unit.get("output_contract"), dict) else {}
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
@@ -1783,6 +1784,8 @@ def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: i
             "unit_type": unit.get("unit_type", "summary"),
             "review_type": review_type,
             "unit_idx": unit_idx,
+            "artifact_kind": output_contract.get("artifact_kind"),
+            "template_id": output_contract.get("template_id"),
             "output": None,
             "error": str(data["_error"]),
         }
@@ -1792,6 +1795,8 @@ def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: i
         "unit_type": unit.get("unit_type", "summary"),
         "review_type": review_type,
         "unit_idx": unit_idx,
+        "artifact_kind": output_contract.get("artifact_kind"),
+        "template_id": output_contract.get("template_id"),
         "output": data,
     }
 
