@@ -46,6 +46,12 @@ class TestLoadSkillVersionExplicitDraft(unittest.TestCase):
             "authoring_bundle_json": json.dumps({}, ensure_ascii=False),
             "clinical_intent": "intent",
             "logic_notes": "notes",
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_shandong_inpatient_v1",
+            "catalog_version": "1.0.0",
+            "catalog_hash": "sha256:catalog",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "sha256:compile",
             "bound_doc_count": 0,
         }
         mock_resolve_resources.return_value = {
@@ -70,6 +76,16 @@ class TestLoadSkillVersionExplicitDraft(unittest.TestCase):
         result = load_skill_version(state, object())
 
         self.assertEqual(result["skill_meta_bundle"]["chart_qc_case_review"]["row_source"], "explicit")
+        self.assertEqual(result["facts_contract_id"], "chart_qc_inpatient_v2")
+        self.assertEqual(result["catalog_id"], "chart_qc_shandong_inpatient_v1")
+        self.assertEqual(result["catalog_version"], "1.0.0")
+        self.assertEqual(result["catalog_hash"], "sha256:catalog")
+        self.assertEqual(result["report_template_id"], "chart_qc_inpatient_v1")
+        self.assertEqual(result["method_compile_hash"], "sha256:compile")
+        self.assertEqual(
+            result["skill_meta_bundle"]["chart_qc_case_review"]["facts_contract_id"],
+            "chart_qc_inpatient_v2",
+        )
         mock_find_selected.assert_not_called()
         mock_find_auto.assert_not_called()
 
