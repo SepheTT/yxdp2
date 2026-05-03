@@ -1,0 +1,112 @@
+catalog_id: chart_qc_shandong_inpatient_v1
+catalog_version: 1.0.0-draft
+catalog_published_at: "2026-05-03"
+production_status: draft_only
+clinical_signoff: pending
+source_docs:
+  - doc_id: shandong-qc-rules-2020
+    source_type: guideline_doc
+    version: "2020"
+    path: docs/shengli/山东省病历形式质控规则库.md
+    hash: sha256:4da06ef501a72ed138a00336a631af8ae3fad9e8e58c0132725cea49dc2f1409
+rules:
+  - rule_id: SD-0016
+    source_rule_ref: 规则0016
+    title: 入院记录完成时限
+    severity: serious_defect
+    single_reject: true
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts:
+      - timeline_events.admission_time
+      - timeline_events.admission_record_completed_at
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: pending_catalog_draft
+  - rule_id: SD-0017
+    source_rule_ref: 规则0017
+    title: 入院记录医师签名
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: signature_presence
+    required_facts:
+      - signature_facts.doctor_signature_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement:
+      - emr_structured_field
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: pending_catalog_draft
+  - rule_id: SD-0018
+    source_rule_ref: 规则0018
+    title: 入院记录一般项目完整性
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - field_atoms.field_name
+      - field_atoms.field_value
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: pending_catalog_draft
+  - rule_id: SD-0031
+    source_rule_ref: 规则0031
+    title: 首次病程记录完成时限
+    severity: serious_defect
+    single_reject: true
+    section_roles: [first_course_record]
+    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts:
+      - timeline_events.admission_time
+      - section_provenance.section_time
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: pending_catalog_draft
+  - rule_id: SD-0033
+    source_rule_ref: 规则0033
+    title: 上级医师查房记录存在性
+    severity: major_defect
+    single_reject: false
+    section_roles: [senior_physician_round]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - document_inventory.document_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: pending_catalog_draft
+  - rule_id: SD-0061
+    source_rule_ref: 规则0061
+    title: 知情同意书存在性
+    severity: serious_defect
+    single_reject: true
+    section_roles: [informed_consent]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - consent_chain.consent_signed_before_event
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: pending_catalog_draft

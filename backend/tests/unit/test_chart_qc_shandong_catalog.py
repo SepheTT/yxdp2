@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import hashlib
+import sys
+import unittest
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.qc_rules.catalog.mapping_loader import load_rule_ref_mapping
+from app.qc_rules.checkers import get_checker
+
+
+class TestChartQcShandongCatalog(unittest.TestCase):
+    def _catalog(self) -> dict:
+        path = (
+            Path(__file__).resolve().parents[2]
+            / "app"
+            / "qc_rules"
+            / "catalog"
+            / "library"
+            / "chart_qc_shandong_inpatient_v1.yaml"
+        )
+        return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+    def test_catalog_has_draft_identity_and_source_hash(self) -> None:
+        catalog = self._catalog()
+        repo_root = Path(__file__).resolve().parents[3]
+        source_doc = catalog["source_docs"][0]
+        source_path = repo_root / source_doc["path"]
+        digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+
+        self.assertEqual(catalog["catalog_id"], "chart_qc_shandong_inpatient_v1")
+        self.assertEqual(catalog["production_status"], "draft_only")
+        self.assertEqual(catalog["clinical_signoff"], "pending")
+        self.assertEqual(source_doc["hash"], f"sha256:{digest}")
+        self.assertNotIn("catalog_hash", catalog)
+
+    def test_catalog_rules_use_registered_checkers_and_mapping_refs(self) -> None:
+        catalog = self._catalog()
+        mapping = load_rule_ref_mapping()
+        mapped_refs = {entry["rule_ref"] for entry in mapping["entries"]}
+
+        self.assertGreaterEqual(len(catalog["rules"]), 5)
+        for rule in catalog["rules"]:
+            with self.subTest(rule_id=rule["rule_id"]):
+                self.assertIn(rule["source_rule_ref"], mapped_refs)
+                self.assertIsNotNone(get_checker(rule["checker_type"]))
+                self.assertIn(rule["determinability"], {"pdf_deterministic", "pdf_semantic", "pdf_suspected"})
+                self.assertIn(rule["report_bucket"], {"confirmed_issue", "suspected_issue", "needs_system_data"})
+                self.assertNotIn("catalog_hash", rule)
+                for fact_ref in rule["required_facts"]:
+                    self.assertIn(".", fact_ref)
+
+    def test_system_data_rules_do_not_enter_confirmed_issue_bucket(self) -> None:
+        catalog = self._catalog()
+        system_data_rules = [rule for rule in catalog["rules"] if rule.get("system_data_requirement")]
+
+        self.assertGreaterEqual(len(system_data_rules), 1)
+        for rule in system_data_rules:
+            self.assertEqual(rule["report_bucket"], "needs_system_data")
+            self.assertEqual(rule["fallback_status"], "needs_system_data")
+
+
+if __name__ == "__main__":
+    unittest.main()
