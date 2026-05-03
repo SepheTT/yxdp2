@@ -249,9 +249,12 @@ export function LibraryFilePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[min(96vw,1200px)] max-w-[min(96vw,1200px)] sm:max-w-[min(96vw,1200px)] p-0">
-        <div className="flex max-h-[88vh] flex-col">
-          <DialogHeader className="border-b border-border-faint px-6 py-4 pr-12">
+      <DialogContent
+        data-testid="library-file-preview-dialog"
+        className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1200px]"
+      >
+        <div className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4 pr-12">
             <DialogTitle className="flex items-center gap-2">
               {previewKind === "image" ? (
                 <FileImage className="size-4 text-muted-foreground" />
@@ -263,7 +266,7 @@ export function LibraryFilePreviewDialog({
             <DialogDescription>资料库文件预览</DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-faint px-6 py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border-faint px-6 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">{previewKind === "unsupported" ? "下载查看" : "在线预览"}</Badge>
               <Badge variant="outline">{formatBytes(file?.file_size_bytes)}</Badge>
@@ -330,52 +333,56 @@ export function LibraryFilePreviewDialog({
             </div>
           </div>
 
-          <div ref={viewportRef} className="flex-1 px-6 py-4">
+          <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden px-6 py-4">
             {state === "loading" || state === "idle" ? (
-              <div className="space-y-4">
+              <div className="h-full space-y-4">
                 <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-[520px] w-full rounded-xl" />
+                <Skeleton className="h-[calc(100%-2.25rem)] min-h-[360px] w-full rounded-xl" />
               </div>
             ) : null}
 
             {state === "ready" && previewKind === "pdf" && binaryUrl ? (
-              <Suspense
-                fallback={
-                  <div className="flex h-[520px] items-center justify-center text-sm text-muted-foreground">
-                    正在加载 PDF 组件…
-                  </div>
-                }
-              >
-                <PdfPageViewer
-                  url={binaryUrl}
-                  headers={{}}
-                  pageNumber={pageNumber}
-                  pageWidth={pageWidth}
-                  title={title}
-                  onDocumentLoadSuccess={handlePdfLoadSuccess}
-                  onDocumentLoadError={handlePdfLoadError}
-                />
-              </Suspense>
+              <div className="h-full overflow-auto rounded-lg border border-border-faint bg-secondary/30">
+                <div className="flex justify-center px-3 py-4">
+                  <Suspense
+                    fallback={
+                      <div className="flex h-full min-h-[360px] items-center justify-center text-sm text-muted-foreground">
+                        正在加载 PDF 组件…
+                      </div>
+                    }
+                  >
+                    <PdfPageViewer
+                      url={binaryUrl}
+                      headers={{}}
+                      pageNumber={pageNumber}
+                      pageWidth={pageWidth}
+                      title={title}
+                      onDocumentLoadSuccess={handlePdfLoadSuccess}
+                      onDocumentLoadError={handlePdfLoadError}
+                    />
+                  </Suspense>
+                </div>
+              </div>
             ) : null}
 
             {state === "ready" && previewKind === "image" && binaryUrl ? (
-              <div className="flex min-h-[520px] items-center justify-center overflow-auto rounded-lg bg-slate-50 p-4">
+              <div className="flex h-full items-center justify-center overflow-auto rounded-lg bg-slate-50 p-4">
                 <img
                   src={binaryUrl}
                   alt={title}
-                  className="max-h-[68vh] max-w-full rounded-md object-contain shadow-sm"
+                  className="max-h-full max-w-full rounded-md object-contain shadow-sm"
                 />
               </div>
             ) : null}
 
             {state === "ready" && previewKind === "text" && textPreview ? (
-              <div className="overflow-hidden rounded-lg border border-border-faint bg-white">
+              <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-border-faint bg-white">
                 {textPreview.truncated ? (
-                  <div className="border-b border-border-faint bg-slate-50 px-4 py-2 text-xs text-muted-foreground">
+                  <div className="shrink-0 border-b border-border-faint bg-slate-50 px-4 py-2 text-xs text-muted-foreground">
                     文本较长，当前仅显示前 200 KB。
                   </div>
                 ) : null}
-                <div className="max-h-[68vh] overflow-auto p-4">
+                <div className="min-h-0 flex-1 overflow-auto p-4">
                   {isMarkdown ? (
                     <MarkdownRenderer
                       content={textPreview.content}

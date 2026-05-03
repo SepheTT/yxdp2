@@ -157,6 +157,108 @@ async function mockSkills(page: Page): Promise<void> {
   });
 }
 
+async function mockChartSkillVersions(page: Page): Promise<void> {
+  await page.route(`${env.apiBaseUrl}/skills/chart-qc-skill/versions`, async (route) => {
+    await fulfillJson(route, 200, envelope([
+      {
+        skill_version_id: "chart-qc-skill-version",
+        skill_id: "chart-qc-skill",
+        version_label: "v1.0",
+        skill_scope: "case",
+        capability_type: "chart_qc",
+        input_schema: {},
+        output_schema: {},
+        facts_contract: {
+          outputs: [
+            {
+              section_type: "admission_record",
+              checklist_category: "入院记录",
+              result_file_key: "admission",
+              checklist: {
+                items: [
+                  {
+                    id: "admission-chief-complaint",
+                    group: "病历完整性",
+                    field: "主诉",
+                    check: "主诉应体现主要症状、持续时间和就诊原因。",
+                    suggestion: "补充主诉关键时间线和主要症状。",
+                    rule_ref: "A-01",
+                    single_reject: false,
+                  },
+                  {
+                    id: "admission-history",
+                    group: "病历完整性",
+                    field: "现病史",
+                    check: "现病史应覆盖发病过程、诊疗经过和重要阴性症状。",
+                    suggestion: "补充诊疗经过和鉴别诊断相关阴性症状。",
+                    rule_ref: "A-02",
+	                    single_reject: false,
+	                  },
+	                  ...Array.from({ length: 32 }, (_, index) => ({
+	                    id: `admission-extra-${index + 1}`,
+	                    group: "病历完整性",
+	                    field: `补充检查项 ${index + 1}`,
+	                    check: `用于验证规则清单长内容滚动的补充检查项 ${index + 1}。`,
+	                    suggestion: "保持规则清单内容在 tab 内部滚动，不撑高弹窗外框。",
+	                    rule_ref: `A-${String(index + 3).padStart(2, "0")}`,
+	                    single_reject: false,
+	                  })),
+	                ],
+	              },
+	            },
+            {
+              section_type: "discharge_record",
+              checklist_category: "出院记录",
+              result_file_key: "discharge",
+              checklist: {
+                items: [
+                  {
+                    id: "discharge-diagnosis",
+                    group: "诊断一致性",
+                    field: "出院诊断",
+                    check: "出院诊断应与住院期间检查、治疗和病程记录保持一致。",
+                    suggestion: "核对诊断依据并补充必要说明。",
+                    rule_ref: "D-01",
+                    single_reject: true,
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        report_template: {
+          severity_rules: [
+            { rule_ref: "D-01", severity: "critical" },
+          ],
+        },
+        authoring_meta: {
+          source_document_title: "住院病历质量控制标准",
+          source_document_path: "/mock/standards/chart-qc-inpatient-v1.md",
+          local_policy_notes: "用于验证规则依据与规则清单弹窗布局。",
+          rule_count: 3,
+          single_reject_rules: ["D-01"],
+        },
+        rule_templates: [],
+        risk_mapping_rules: [],
+        compiled_dsl: {
+          rules: [
+            {
+              rule_id: "global-diagnosis-consistency",
+              checkpoint: "诊断与病程一致性",
+              condition: "出院诊断与主要病程记录存在明显冲突。",
+              action: "升级为需复核问题。",
+              severity: "major",
+            },
+          ],
+        },
+        validation_messages: [],
+        is_published: true,
+        created_at: "2026-05-01T10:00:00Z",
+      },
+    ]));
+  });
+}
+
 async function mockKbDocuments(page: Page): Promise<void> {
   await page.route(`${env.apiBaseUrl}/kb/documents*`, async (route) => {
     await fulfillJson(route, 200, envelope([]));
@@ -687,6 +789,7 @@ async function mockCommonApi(
   await mockApiCors(page);
   await mockAuthMe(page, options.role ?? "admin");
   await mockSkills(page);
+  await mockChartSkillVersions(page);
   await mockKbDocuments(page);
   await mockChartPresets(page);
   await mockNormalizerFixtures(page);
@@ -836,6 +939,38 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await expect(page.getByText("这里不创建 V2 用药点评")).toBeVisible();
     await expect(page.getByText("新建病历类技能")).toHaveCount(0);
   });
+
+  for (const viewport of [
+    { name: "desktop", width: 1440, height: 900 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    test(`chart rule preview keeps a stable dialog frame across tabs on ${viewport.name}`, async ({ page }) => {
+      await mockCommonApi(page);
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+
+      await page.goto("/skill-studio/chart", { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: "规则依据/清单" }).click();
+
+      const dialog = page.getByTestId("chart-rule-preview-dialog");
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveAttribute("data-state", "open");
+      await expect(dialog.locator(".animate-spin")).toHaveCount(0);
+      await expect(dialog.getByText("住院病历质量控制标准")).toBeVisible();
+
+      const basisBox = await dialog.boundingBox();
+      await page.getByRole("tab", { name: "规则清单" }).click();
+	      await expect(dialog.getByText("入院记录")).toBeVisible();
+	      await expect(dialog.getByText("出院记录")).toBeVisible();
+	      const checklistBox = await dialog.boundingBox();
+	      const checklistPanelScrollable = await dialog
+	        .locator('[role="tabpanel"][data-state="active"]')
+	        .evaluate((element) => element.scrollHeight > element.clientHeight);
+
+	      expect(Math.abs((basisBox?.height ?? 0) - (checklistBox?.height ?? 0))).toBeLessThanOrEqual(4);
+	      expect(Math.abs((basisBox?.width ?? 0) - (checklistBox?.width ?? 0))).toBeLessThanOrEqual(4);
+	      expect(checklistPanelScrollable).toBe(true);
+	    });
+  }
 
   test("chart advanced creation preserves selected clinical event mode", async ({ page }) => {
     await mockCommonApi(page);

@@ -184,9 +184,12 @@ export function DocumentSourcePreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="document-source-preview-dialog" className="max-w-[min(96vw,1100px)] p-0">
-        <div className="flex max-h-[88vh] flex-col">
-          <DialogHeader className="border-b border-border-faint px-6 py-4">
+      <DialogContent
+        data-testid="document-source-preview-dialog"
+        className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(820px,88vh)] sm:w-[96vw] sm:!max-w-[1100px]"
+      >
+        <div className="flex min-h-0 flex-1 flex-col">
+          <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4">
             <DialogTitle className="flex items-center gap-2">
               <FileText className="size-4 text-muted-foreground" />
               <span className="truncate">{meta?.original_name || docTitle || "原文预览"}</span>
@@ -196,7 +199,7 @@ export function DocumentSourcePreviewDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="flex flex-col gap-3 border-b border-border-faint px-6 py-3">
+          <div className="flex shrink-0 flex-col gap-3 border-b border-border-faint px-6 py-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={sourceKind === "case" ? "success" : "info"}>
                 {sourceKind === "case" ? "病例原文" : "知识文档原文"}
@@ -276,11 +279,11 @@ export function DocumentSourcePreviewDialog({
             </div>
           </div>
 
-          <div ref={viewportRef} className="flex-1 px-6 py-4">
+          <div ref={viewportRef} className="min-h-0 flex-1 overflow-hidden px-6 py-4">
             {state === "loading" || state === "idle" ? (
-              <div className="space-y-4">
+              <div className="h-full space-y-4">
                 <Skeleton className="h-5 w-48" />
-                <Skeleton className="h-[520px] w-full rounded-lg" />
+                <Skeleton className="h-[calc(100%-2.25rem)] min-h-[360px] w-full rounded-lg" />
               </div>
             ) : null}
 
@@ -321,7 +324,7 @@ export function DocumentSourcePreviewDialog({
             ) : null}
 
             {state === "ready" && meta?.preview_supported === "pdf" ? (
-              <ScrollArea className="h-[calc(88vh-180px)] rounded-lg border border-border-faint bg-secondary/30">
+              <ScrollArea className="h-full rounded-lg border border-border-faint bg-secondary/30">
                 <div className="flex justify-center px-3 py-4">
                   <PdfPageViewer
                     key={`${sourceKind ?? "source"}-${sourceId ?? "id"}-${meta?.etag ?? "preview"}`}

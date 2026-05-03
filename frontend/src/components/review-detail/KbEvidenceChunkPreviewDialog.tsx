@@ -20,7 +20,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Separator } from "@/components/ui/separator";
 
@@ -124,9 +123,12 @@ export function KbEvidenceChunkPreviewDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent data-testid="kb-evidence-preview-dialog" className="max-w-[min(92vw,900px)] p-0">
-          <div className="flex max-h-[85vh] flex-col">
-            <DialogHeader className="border-b border-border-faint px-6 py-4">
+        <DialogContent
+          data-testid="kb-evidence-preview-dialog"
+          className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(720px,85vh)] sm:w-[92vw] sm:!max-w-[900px]"
+        >
+          <div className="flex min-h-0 flex-1 flex-col">
+            <DialogHeader className="shrink-0 border-b border-border-faint px-6 py-4">
               <DialogTitle className="flex items-center gap-2">
                 <BookText className="size-4 text-muted-foreground" />
                 <span className="truncate">{title}</span>
@@ -134,7 +136,7 @@ export function KbEvidenceChunkPreviewDialog({
               <DialogDescription>查看本次 review 真正引用到的持久化知识库片段。</DialogDescription>
             </DialogHeader>
 
-            <div className="flex flex-col gap-3 border-b border-border-faint px-6 py-3">
+            <div className="flex shrink-0 flex-col gap-3 border-b border-border-faint px-6 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="info">知识库证据</Badge>
                 <span className="text-xs text-muted-foreground">{previewMetaLine(preview)}</span>
@@ -172,12 +174,12 @@ export function KbEvidenceChunkPreviewDialog({
               </div>
             </div>
 
-            <div className="flex-1 px-6 py-4">
+            <div className="min-h-0 flex-1 overflow-hidden px-6 py-4">
               {state === "loading" || state === "idle" ? (
-                <div className="space-y-4">
+                <div className="h-full space-y-4">
                   <Skeleton className="h-5 w-40" />
                   <Skeleton className="h-24 w-full rounded-lg" />
-                  <Skeleton className="h-[360px] w-full rounded-lg" />
+                  <Skeleton className="h-[calc(100%-8rem)] min-h-[240px] w-full rounded-lg" />
                 </div>
               ) : null}
 
@@ -198,7 +200,7 @@ export function KbEvidenceChunkPreviewDialog({
               ) : null}
 
               {state === "ready" && preview ? (
-                <div className="space-y-4">
+                <div className="flex h-full min-h-0 flex-col gap-4">
                   <div className="rounded-lg border border-info-border bg-info-bg px-4 py-3 text-sm leading-6 text-info-fg">
                     上方是本条 finding 实际展示给 reviewer 的引用文本；下方是系统持久化保存的完整 chunk，用来帮助你核对该引用是否来自正确的知识库段落。
                   </div>
@@ -234,16 +236,16 @@ export function KbEvidenceChunkPreviewDialog({
 
                   <Separator />
 
-                  <div className="space-y-2">
+                  <div className="flex min-h-0 flex-1 flex-col gap-2">
                     <div className="flex items-center gap-2">
                       <div className="text-sm font-medium text-foreground">持久化 chunk 内容</div>
                       <Badge variant="outline">chunk</Badge>
                     </div>
-                    <ScrollArea className="h-[360px] rounded-lg border border-border-faint bg-secondary/20">
+                    <div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border-faint bg-secondary/20">
                       <div className="px-4 py-4 text-sm leading-7 text-foreground whitespace-pre-wrap break-words">
                         {preview.chunk_text}
                       </div>
-                    </ScrollArea>
+                    </div>
                   </div>
                 </div>
               ) : null}

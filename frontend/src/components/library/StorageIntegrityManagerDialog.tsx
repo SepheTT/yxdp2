@@ -208,7 +208,10 @@ export function StorageIntegrityManagerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="!flex max-h-[min(84vh,760px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[92vw] sm:max-w-[980px]">
+      <DialogContent
+        data-testid="storage-integrity-manager-dialog"
+        className="!flex h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] !max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:h-[min(760px,84vh)] sm:w-[92vw] sm:!max-w-[980px]"
+      >
         <DialogHeader className="shrink-0 border-b border-border px-5 py-3.5 pr-14 text-left sm:pr-16">
           <div className="flex flex-col gap-3 pr-2 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
@@ -281,13 +284,13 @@ export function StorageIntegrityManagerDialog({
           </div>
         </div>
 
-        <div className="min-h-0 overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-hidden">
           {loading && !overview ? (
-            <div className="flex h-48 items-center justify-center">
+            <div className="flex h-full items-center justify-center">
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             </div>
           ) : (
-            <ScrollArea className="max-h-[calc(84vh-9rem)] sm:max-h-[560px]">
+            <ScrollArea className="h-full">
               <div className="space-y-5 px-5 py-4">
                 <div className="grid gap-3 md:grid-cols-4">
                   {summaryCards.map((card) => {
