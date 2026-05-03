@@ -18,7 +18,12 @@ from app.services.skill_normalizer.hybrid_contract import (
 )
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
-from app.services.skill_normalizer.registry import list_method_type_registry_entries
+from app.services.skill_normalizer.registry import (
+    available_catalogs_for_review_type,
+    available_facts_contracts_for_review_type,
+    default_facts_contract_for_review_type,
+    list_method_type_registry_entries,
+)
 from app.services.skill_normalizer.restriction import resolve_alert
 
 router = APIRouter(prefix="/skill-normalize", tags=["skill-normalize"])
@@ -158,9 +163,10 @@ def list_skill_normalizer_fixtures(
 
 @router.get("/method-types")
 def list_skill_normalizer_method_types(
+    include_legacy: bool = False,
     current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _ = current_user
+    include_legacy_options = bool(include_legacy and current_user.is_admin)
     return ok([
         {
             "review_type": entry.review_type,
@@ -179,6 +185,13 @@ def list_skill_normalizer_method_types(
             "capability_type": entry.capability_type,
             "facts_contract_id": entry.facts_contract_id,
             "facts_contract_label": entry.facts_contract_label,
+            "available_catalogs": list(
+                available_catalogs_for_review_type(entry.review_type, include_legacy=include_legacy_options)
+            ),
+            "available_facts_contracts": list(
+                available_facts_contracts_for_review_type(entry.review_type, include_legacy=include_legacy_options)
+            ),
+            "default_facts_contract": default_facts_contract_for_review_type(entry.review_type),
             "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
             "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
             "authoring_hint_allowed": entry.authoring_hint_allowed,
