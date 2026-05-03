@@ -1,0 +1,26 @@
+{
+  "contract_id": "chart_qc_inpatient_v2",
+  "contract_name": "Chart QC inpatient deterministic facts V2",
+  "contract_version": "1.0.0",
+  "source_schema_id": "inpatient_cn_base_v1",
+  "fact_groups_file": "fact_groups.json",
+  "runtime_mode": "deterministic_facts_with_semantic_micro_units",
+  "required_fact_groups": [
+    "document_inventory",
+    "section_provenance",
+    "field_atoms",
+    "timeline_events",
+    "signature_facts",
+    "diagnosis_procedure_alignment",
+    "consent_chain",
+    "ocr_quality_flags"
+  ],
+  "provenance_required_keys": [
+    "page_no",
+    "section_id",
+    "source_anchor",
+    "char_range_start",
+    "char_range_end",
+    "source_file_id"
+  ]
+}
