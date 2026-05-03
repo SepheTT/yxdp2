@@ -52,6 +52,27 @@ class TestSkillNormalizerApi(unittest.TestCase):
     def tearDown(self) -> None:
         self.app.dependency_overrides.clear()
 
+    @patch("app.services.skill_normalizer.pipeline.fetch_one")
+    def test_hash_echo_validator_rejects_changed_method_hash(self, mock_fetch_one) -> None:
+        from app.services.skill_normalizer.pipeline import validate_hash_echo
+
+        mock_fetch_one.return_value = {
+            "skill_version_id": "draft-1",
+            "skill_id": "skill-1",
+            "catalog_hash": "new-catalog-hash",
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "new-method-hash",
+            "is_published": 0,
+            "owner_user_id": "member-1",
+        }
+        with self.assertRaisesRegex(ValueError, "preview_hash_stale:method_compile_hash"):
+            validate_hash_echo(
+                self.mock_conn,
+                draft_id="draft-1",
+                method_compile_hash_at_preview="old-method-hash",
+            )
+
     @patch("app.api.v1.skill_normalizer.preview_draft")
     def test_preview_endpoint_returns_expected_payload(self, mock_preview_draft) -> None:
         from app.services.skill_normalizer.models import MappingCoverage, PreviewDict
@@ -96,6 +117,9 @@ class TestSkillNormalizerApi(unittest.TestCase):
                 "source": {"type": "guideline_doc", "doc_ids": ["doc-1"]},
                 "skill_scope_hint": "case",
                 "applicable_review_type_hint": "chart_qc_case_review",
+                "catalog_id_hint": "chart_qc_shandong_inpatient_v1",
+                "facts_contract_id_hint": "chart_qc_inpatient_v2",
+                "report_template_id_hint": "chart_qc_inpatient_v1",
             },
         )
         self.assertEqual(resp.status_code, 200)
@@ -105,6 +129,10 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertTrue(data["publishable"])
         self.assertEqual(data["method_readiness"]["method_type"], "chart_qc_case_review")
         self.assertEqual(data["method_readiness"]["publish_gate"], "existing_gate")
+        kwargs = mock_preview_draft.call_args.kwargs
+        self.assertEqual(kwargs["catalog_id_hint"], "chart_qc_shandong_inpatient_v1")
+        self.assertEqual(kwargs["facts_contract_id_hint"], "chart_qc_inpatient_v2")
+        self.assertEqual(kwargs["report_template_id_hint"], "chart_qc_inpatient_v1")
 
     @patch("app.api.v1.skill_normalizer.list_available_fixtures")
     def test_fixtures_endpoint_returns_registry_payload(self, mock_list_available_fixtures) -> None:
@@ -225,6 +253,10 @@ class TestSkillNormalizerApi(unittest.TestCase):
                 "method_version": "1.0.0",
                 "release_note": "release",
                 "approval_token_id": "token-1",
+                "catalog_hash_at_preview": "hash-1",
+                "facts_contract_id_at_preview": "chart_qc_inpatient_v2",
+                "report_template_id_at_preview": "chart_qc_inpatient_v1",
+                "method_compile_hash_at_preview": "method-hash-1",
             },
         )
 
@@ -233,6 +265,10 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(kwargs["current_user_id"], "member-1")
         self.assertFalse(kwargs["is_admin"])
         self.assertEqual(kwargs["approval_token_id"], "token-1")
+        self.assertEqual(kwargs["catalog_hash_at_preview"], "hash-1")
+        self.assertEqual(kwargs["facts_contract_id_at_preview"], "chart_qc_inpatient_v2")
+        self.assertEqual(kwargs["report_template_id_at_preview"], "chart_qc_inpatient_v1")
+        self.assertEqual(kwargs["method_compile_hash_at_preview"], "method-hash-1")
         self.assertIsNotNone(kwargs["current_user_id"])
 
     @patch("app.api.v1.skill_normalizer.publish_draft", side_effect=ValueError("publish_restricted_requires_approval_token"))
@@ -242,6 +278,18 @@ class TestSkillNormalizerApi(unittest.TestCase):
             json={"draft_id": "draft-1", "method_version": "1.0.0"},
         )
         self.assertEqual(resp.status_code, 403)
+
+    @patch("app.api.v1.skill_normalizer.validate_hash_echo", side_effect=ValueError("preview_hash_stale:catalog_hash"))
+    def test_dryrun_endpoint_rejects_stale_preview_hash(self, _mock_validate_hash_echo) -> None:
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun",
+            json={
+                "draft_version_id": "draft-1",
+                "fixture_id": "fixture-1",
+                "catalog_hash_at_preview": "old-hash",
+            },
+        )
+        self.assertEqual(resp.status_code, 422)
 
     @patch("app.api.v1.skill_normalizer.run_dryrun")
     def test_dryrun_endpoint_passes_current_user(self, mock_run_dryrun) -> None:

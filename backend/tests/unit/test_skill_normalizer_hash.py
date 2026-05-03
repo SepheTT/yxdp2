@@ -13,6 +13,7 @@ from app.services.skill_normalizer.hash import (
     compute_method_compile_hash_v2,
     get_mappings_snapshot_hash,
 )
+from app.services.skill_authoring_service import load_facts_contract_preset
 
 
 class TestSkillNormalizerHash(unittest.TestCase):
@@ -158,6 +159,16 @@ class TestSkillNormalizerHash(unittest.TestCase):
         self.assertIn("timeline_events.admission_record_completed_at", sub_fields)
         self.assertIn("signature_facts.doctor_signature_present", sub_fields)
         self.assertIn("consent_chain.consent_signed_before_event", sub_fields)
+
+    def test_chart_qc_v2_authoring_bundle_loads_fact_groups_file(self) -> None:
+        contract = load_facts_contract_preset("chart_qc_inpatient_v2")
+
+        self.assertEqual(contract["contract_id"], "chart_qc_inpatient_v2")
+        self.assertEqual(
+            set(contract["required_fact_groups"]),
+            {group["key"] for group in contract["fact_groups"]},
+        )
+        self.assertIn("page_no", contract["provenance_schema"]["required"])
 
 
 if __name__ == "__main__":

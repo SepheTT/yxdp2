@@ -17,7 +17,7 @@ from app.services.skill_normalizer.hybrid_contract import (
     hybrid_gate_readiness_payload_for_method,
 )
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
-from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
+from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft, validate_hash_echo
 from app.services.skill_normalizer.registry import (
     available_catalogs_for_review_type,
     available_facts_contracts_for_review_type,
@@ -34,6 +34,9 @@ class PreviewRequest(BaseModel):
     source: SourceSpec
     skill_scope_hint: str = "case"
     applicable_review_type_hint: Optional[str] = None
+    catalog_id_hint: Optional[str] = None
+    facts_contract_id_hint: Optional[str] = None
+    report_template_id_hint: Optional[str] = None
 
 
 class ReviseRequest(BaseModel):
@@ -48,12 +51,20 @@ class PublishRequest(BaseModel):
     method_version: str
     release_note: Optional[str] = None
     approval_token_id: Optional[str] = None
+    catalog_hash_at_preview: Optional[str] = None
+    facts_contract_id_at_preview: Optional[str] = None
+    report_template_id_at_preview: Optional[str] = None
+    method_compile_hash_at_preview: Optional[str] = None
 
 
 class DryRunRequest(BaseModel):
     draft_version_id: str
     fixture_id: str
     stream: bool = False
+    catalog_hash_at_preview: Optional[str] = None
+    facts_contract_id_at_preview: Optional[str] = None
+    report_template_id_at_preview: Optional[str] = None
+    method_compile_hash_at_preview: Optional[str] = None
 
 
 class DryRunApproveRequest(BaseModel):
@@ -125,6 +136,8 @@ def _build_response_payload(result) -> dict:
         "candidate_review_types": result.candidate_review_types,
         "needs_review_type_confirmation": result.needs_review_type_confirmation,
         "skill_id": result.skill_id,
+        "catalog_selection": result.catalog_selection or {},
+        "hash_echo": result.hash_echo or {},
     }
 
 
@@ -141,6 +154,9 @@ def preview_skill_normalization(
             source=payload.source,
             skill_scope_hint=payload.skill_scope_hint,
             applicable_review_type_hint=payload.applicable_review_type_hint,
+            catalog_id_hint=payload.catalog_id_hint,
+            facts_contract_id_hint=payload.facts_contract_id_hint,
+            report_template_id_hint=payload.report_template_id_hint,
             updated_by=current_user.user_id,
             owner_user_id=current_user.user_id,
             visibility_scope="user",
@@ -261,6 +277,10 @@ def publish_skill_normalization(
             current_user_id=current_user.user_id,
             is_admin=current_user.is_admin,
             approval_token_id=payload.approval_token_id,
+            catalog_hash_at_preview=payload.catalog_hash_at_preview,
+            facts_contract_id_at_preview=payload.facts_contract_id_at_preview,
+            report_template_id_at_preview=payload.report_template_id_at_preview,
+            method_compile_hash_at_preview=payload.method_compile_hash_at_preview,
         )
     except ValueError as exc:
         _raise_normalizer_error(exc)
@@ -283,6 +303,14 @@ def dryrun_skill_normalization(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
+        validate_hash_echo(
+            conn,
+            draft_id=payload.draft_version_id,
+            catalog_hash_at_preview=payload.catalog_hash_at_preview,
+            facts_contract_id_at_preview=payload.facts_contract_id_at_preview,
+            report_template_id_at_preview=payload.report_template_id_at_preview,
+            method_compile_hash_at_preview=payload.method_compile_hash_at_preview,
+        )
         result = run_dryrun(
             conn,
             draft_version_id=payload.draft_version_id,
