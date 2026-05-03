@@ -1323,6 +1323,64 @@ sandbox_runs = Table(
     Index("idx_sandbox_runs_skill_version_id", "skill_version_id"),
 )
 
+method_dryrun_runs = Table(
+    "method_dryrun_runs",
+    metadata,
+    Column("run_id", String, ForeignKey("review_runs.run_id", ondelete="CASCADE"), primary_key=True),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
+    Column("catalog_id", String),
+    Column("catalog_version", String),
+    Column("catalog_hash", String),
+    Column("facts_contract_id", String),
+    Column("report_template_id", String),
+    Column("method_compile_hash", String),
+    Column("fixture_set_hash", String),
+    Column("provider_id", String),
+    Column("model_id", String),
+    Column("llm_seed_support", String),
+    Column("dryrun_status", String, nullable=False, server_default="pending"),
+    Column("blocking_reasons_json", Text),
+    Column("assertion_payload_json", Text),
+    Column("approved_at", DateTime(timezone=True)),
+    Column("approved_by", String, ForeignKey("users.user_id")),
+    Column("approval_reason", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("idx_method_dryrun_runs_skill_version", "skill_version_id"),
+    Index("idx_method_dryrun_runs_status", "dryrun_status", "approved_at"),
+)
+
+publish_attempt_audit = Table(
+    "publish_attempt_audit",
+    metadata,
+    Column("attempt_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("caller", Text, nullable=False),
+    Column("authoring_source", Text),
+    Column("decision", Text, nullable=False),
+    Column("contract_id_source", Text),
+    Column("contract_id", Text),
+    Column("reject_reason", Text),
+    Column("attempted_by", String, ForeignKey("users.user_id")),
+    Column("ts", DateTime(timezone=True), nullable=False),
+    Index("idx_publish_attempt_audit_skill_ts", "skill_id", "ts"),
+    Index("idx_publish_attempt_audit_decision_ts", "decision", "ts"),
+)
+
+permission_grant_audit = Table(
+    "permission_grant_audit",
+    metadata,
+    Column("grant_audit_id", String, primary_key=True),
+    Column("user_id", String, ForeignKey("users.user_id"), nullable=False),
+    Column("capability", Text, nullable=False),
+    Column("granted_by", String, ForeignKey("users.user_id")),
+    Column("granted", Boolean, nullable=False),
+    Column("reason", Text),
+    Column("ts", DateTime(timezone=True), nullable=False),
+    Index("idx_permission_grant_audit_user_ts", "user_id", "ts"),
+)
+
 
 # ─── PR1: New Tables ─────────────────────────────────────────────────
 
@@ -1545,6 +1603,7 @@ users = Table(
     Column("role", String, nullable=False, server_default="member"),
     Column("access_profile", String, nullable=False, server_default="standard"),
     Column("department", String),
+    Column("is_clinical_reviewer", Boolean, nullable=False, server_default="false"),
     Column("is_active", Boolean, nullable=False, server_default="true"),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
@@ -1891,6 +1950,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS domain_profile_json TEXT",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS default_launch_contract_json TEXT",
         "ALTER TABLE skills ADD COLUMN IF NOT EXISTS publish_restricted BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_clinical_reviewer BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS pack_format VARCHAR DEFAULT 'native_json'",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_path TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS skill_md_file_id VARCHAR REFERENCES files(file_id)",

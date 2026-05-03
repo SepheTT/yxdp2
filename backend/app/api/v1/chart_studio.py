@@ -901,44 +901,6 @@ def publish_chart_skill(
                     raise HTTPException(422, f"发布失败：检查点 ID 重复 — {cpid}")
                 cp_ids.add(cpid)
 
-    # Create auto-pass sandbox record so publish_version's sandbox check passes.
-    # Auto-pass rows intentionally do not point at a source file. Downstream
-    # queries that join sandbox_runs -> files must therefore use LEFT JOIN.
-    latest_sandbox = fetch_one(
-        conn,
-        "SELECT sandbox_run_id, passed FROM sandbox_runs WHERE skill_version_id = %s ORDER BY created_at DESC LIMIT 1",
-        (version_id,),
-    )
-    if not latest_sandbox or int(latest_sandbox.get("passed") or 0) != 1:
-        now = utc_now_iso()
-        response_payload = {
-            "source": "chart_studio_auto_pass",
-            "actor": current_user.user_id,
-            "matched_rules": [],
-            "generated_findings": [],
-            "evidence_hits": [],
-            "warnings": ["chart_studio_auto_sandbox_bypass"],
-            "hard_blockers": [],
-        }
-        execute(
-            conn,
-            """
-            INSERT INTO sandbox_runs(
-              sandbox_run_id, skill_version_id, test_file_id,
-              run_mode, passed, response_json, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                str(uuid.uuid4()),
-                version_id,
-                None,
-                "quick",
-                1,
-                dumps_json(response_payload),
-                now,
-            ),
-        )
-
     try:
         warnings = publish_version(conn, skill_id, version_id, "chart_studio_publish")
     except ValueError as exc:

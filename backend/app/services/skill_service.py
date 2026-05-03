@@ -2228,7 +2228,7 @@ def publish_version(
     approval_token_id: Optional[str] = None,
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
-    from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish
+    from app.services.skill_normalizer.publish_gate import validate_skill_publish
     from app.services.skill_normalizer.publish_readiness import resolve_publish_readiness
     from app.services.skill_normalizer.restriction import consume_approval_token
 
@@ -2267,10 +2267,11 @@ def publish_version(
     _assert_can_transition_to_published(skill_row)
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
 
-    validate_nl_authored_publish(
+    validate_skill_publish(
         conn,
         skill_id,
         version_id,
+        caller="publish_version_internal",
         user_id=user_id or "system",
         is_admin=is_admin,
         prefetched_version=version,
@@ -2361,6 +2362,8 @@ def publish_version(
             raise ValueError("latest sandbox run must pass before publish")
     elif readiness.kind == "dryrun_required" and not readiness.approved:
         raise ValueError("dryrun_not_approved")
+    elif not readiness.approved:
+        raise ValueError(readiness.reason or "publish_readiness_not_approved")
 
     if (
         not is_general
@@ -2624,10 +2627,15 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
 
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at, applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
+    if (
+        str((skill_row or {}).get("applicable_review_type") or "").strip() == "chart_qc_case_review"
+        or str((skill_row or {}).get("capability_type") or "").strip() == "chart_qc"
+    ):
+        raise ValueError("chart_qc_listing_publish_forbidden")
 
     now = utc_now_iso()
 
