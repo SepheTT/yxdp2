@@ -1,0 +1,143 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+from pydantic import BaseModel
+
+_BACKEND_DIR = Path(__file__).resolve().parent.parent.parent
+if str(_BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(_BACKEND_DIR))
+
+
+class _SentinelModel(BaseModel):
+    ok: bool = False
+
+
+class _FakeResponse:
+    status_code = 200
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict:
+        return {
+            "choices": [{"message": {"content": '{"ok": true}'}}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+        }
+
+
+class _FakeHttp:
+    def __init__(self) -> None:
+        self.payload: dict | None = None
+
+    def post(self, *args, **kwargs):
+        self.payload = kwargs.get("json")
+        return _FakeResponse()
+
+
+def _settings() -> SimpleNamespace:
+    return SimpleNamespace(
+        llm_temperature=0.7,
+        llm_top_p=0.8,
+        llm_model_name="settings-model",
+        llm_api_base="https://example.test/v1",
+        llm_api_key="sk-test",
+        llm_max_tokens=321,
+        llm_retry_attempts=0,
+        llm_retry_backoff_seconds=0.2,
+        llm_enable_thinking=False,
+        llm_reasoning_split=False,
+        model_registry_enabled="false",
+    )
+
+
+class TestLLMClientDeterminism(unittest.TestCase):
+    def test_remote_payload_uses_deterministic_controls(self) -> None:
+        from app.llm.client import LLMClient, _generation_controls
+
+        fake_http = _FakeHttp()
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = fake_http
+
+        parsed, _, _ = client._remote_response(
+            task_name="extract_patient_facts",
+            context={"facts_contract_id": "chart_qc_inpatient_v2"},
+            system_prompt="system",
+            task_prompt="task",
+            template_prompt="template",
+            allowed_tools=[],
+            source_context={"source_kind": "review_run", "run_id": "run-1"},
+            generation_controls=_generation_controls(client.settings, deterministic=True),
+        )
+
+        self.assertEqual(parsed, {"ok": True})
+        self.assertIsNotNone(fake_http.payload)
+        assert fake_http.payload is not None
+        self.assertEqual(fake_http.payload["temperature"], 0.0)
+        self.assertEqual(fake_http.payload["top_p"], 1.0)
+        self.assertEqual(fake_http.payload["seed"], 0)
+
+    def test_remote_payload_can_use_per_call_overrides_without_deterministic_mode(self) -> None:
+        from app.llm.client import LLMClient, _generation_controls
+
+        fake_http = _FakeHttp()
+        client = LLMClient.__new__(LLMClient)
+        client.settings = _settings()
+        client._http = fake_http
+
+        client._remote_response(
+            task_name="extract_patient_facts",
+            context={},
+            system_prompt="system",
+            task_prompt="task",
+            template_prompt="template",
+            allowed_tools=[],
+            generation_controls=_generation_controls(
+                client.settings,
+                temperature=0.2,
+                top_p=0.95,
+                seed=123,
+            ),
+        )
+
+        self.assertIsNotNone(fake_http.payload)
+        assert fake_http.payload is not None
+        self.assertEqual(fake_http.payload["temperature"], 0.2)
+        self.assertEqual(fake_http.payload["top_p"], 0.95)
+        self.assertEqual(fake_http.payload["seed"], 123)
+
+    def test_generation_controls_fall_back_to_settings(self) -> None:
+        from app.llm.client import _generation_controls
+
+        controls = _generation_controls(_settings())
+
+        self.assertFalse(controls["deterministic"])
+        self.assertEqual(controls["temperature"], 0.7)
+        self.assertEqual(controls["top_p"], 0.8)
+        self.assertIsNone(controls["seed"])
+
+    def test_deterministic_controls_ignore_relaxing_overrides(self) -> None:
+        from app.llm.client import _generation_controls
+
+        controls = _generation_controls(_settings(), deterministic=True, temperature=0.4, top_p=0.7, seed=99)
+
+        self.assertTrue(controls["deterministic"])
+        self.assertEqual(controls["temperature"], 0.0)
+        self.assertEqual(controls["top_p"], 1.0)
+        self.assertEqual(controls["seed"], 0)
+
+    def test_chart_qc_v2_context_enables_deterministic_integration(self) -> None:
+        from app.llm.integration import _deterministic_for_context
+
+        self.assertTrue(_deterministic_for_context({"facts_contract_id": "chart_qc_inpatient_v2"}))
+        self.assertTrue(_deterministic_for_context({"facts_contract": {"contract_id": "chart_qc_inpatient_v2"}}))
+        self.assertTrue(_deterministic_for_context({"method_bundle": {"facts_contract_id": "chart_qc_inpatient_v2"}}))
+        self.assertFalse(_deterministic_for_context({"facts_contract_id": "chart_qc_inpatient_v1"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

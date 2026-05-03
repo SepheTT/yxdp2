@@ -28,6 +28,10 @@ from app.services.llm_registry_service import (
     resolve_provider_for_task,
 )
 
+DETERMINISTIC_TEMPERATURE = 0.0
+DETERMINISTIC_TOP_P = 1.0
+DETERMINISTIC_SEED = 0
+
 
 def _chat_completions_url(base: str) -> str:
     normalized = base.rstrip("/")
@@ -76,6 +80,29 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
     return max(200, min(default_value, cap))
 
 
+def _generation_controls(
+    settings: Any,
+    *,
+    deterministic: bool = False,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    if deterministic:
+        return {
+            "temperature": DETERMINISTIC_TEMPERATURE,
+            "top_p": DETERMINISTIC_TOP_P,
+            "seed": DETERMINISTIC_SEED,
+            "deterministic": True,
+        }
+    return {
+        "temperature": settings.llm_temperature if temperature is None else temperature,
+        "top_p": settings.llm_top_p if top_p is None else top_p,
+        "seed": seed,
+        "deterministic": False,
+    }
+
+
 class LLMClient:
     def __init__(self) -> None:
         self.settings = get_settings()
@@ -92,6 +119,10 @@ class LLMClient:
         output_model: Type[BaseModel],
         allowed_tools: Optional[List[str]] = None,
         model_override: Optional[str] = None,
+        temperature: float | None = None,
+        seed: int | None = None,
+        top_p: float | None = None,
+        deterministic: bool = False,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         allowed_tools = allowed_tools or []
         system_prompt = load_prompt("system", "base")
@@ -164,6 +195,14 @@ class LLMClient:
         if registry_mode == "true" and registry_resolved is not None:
             effective_model_name = registry_resolved.model_name
 
+        generation_controls = _generation_controls(
+            self.settings,
+            deterministic=deterministic,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+        )
+
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
         reasoning_details: List[str] = []
@@ -190,6 +229,7 @@ class LLMClient:
                     model_override=model_override,
                     resolved=registry_resolved if registry_mode == "true" else None,
                     source_context=source_context,
+                    generation_controls=generation_controls,
                 )
                 llm_mode = "remote"
             except AuditWriteFailed:
@@ -235,6 +275,13 @@ class LLMClient:
             "allowed_tools": allowed_tools,
             "reasoning_details": reasoning_details,
             "llm_mode": llm_mode,
+            "llm_generation_params": {
+                "temperature": generation_controls["temperature"],
+                "top_p": generation_controls["top_p"],
+                "seed": generation_controls["seed"],
+                "deterministic": generation_controls["deterministic"],
+            },
+            "llm_seed_support": "unknown" if generation_controls["seed"] is not None else "not_requested",
         }
         if remote_error:
             meta["remote_error"] = remote_error
@@ -254,6 +301,7 @@ class LLMClient:
         model_override: Optional[str] = None,
         resolved: ResolvedProvider | None = None,
         source_context: dict[str, Any] | None = None,
+        generation_controls: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -267,6 +315,7 @@ class LLMClient:
             for tool in allowed_tools
         ]
 
+        controls = generation_controls or _generation_controls(self.settings)
         payload: Dict[str, Any] = {
             "model": resolved.model_name if resolved else (model_override or self.settings.llm_model_name),
             "messages": [
@@ -276,11 +325,13 @@ class LLMClient:
                 },
                 {"role": "user", "content": json.dumps({"task": task_name, "context": context}, ensure_ascii=False)},
             ],
-            "temperature": self.settings.llm_temperature,
-            "top_p": self.settings.llm_top_p,
+            "temperature": controls["temperature"],
+            "top_p": controls["top_p"],
             "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
             "response_format": {"type": "json_object"},
         }
+        if controls.get("seed") is not None:
+            payload["seed"] = controls["seed"]
         if getattr(self.settings, "llm_enable_thinking", False):
             payload["enable_thinking"] = True
         if self.settings.llm_reasoning_split:
