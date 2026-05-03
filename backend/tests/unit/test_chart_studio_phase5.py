@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -207,11 +207,8 @@ class ChartStudioPhase5Tests(unittest.TestCase):
 
         response = publish_chart_skill("skill-1", conn=object(), current_user=_admin_user())
         self.assertEqual(response["data"]["version_id"], "ver-1")
-        mock_publish_version.assert_called_once()
-        sql_calls = mock_execute.call_args_list
-        self.assertEqual(len(sql_calls), 1)
-        self.assertIn("INSERT INTO sandbox_runs", sql_calls[0].args[1])
-        self.assertIsNone(sql_calls[0].args[2][2])
+        mock_publish_version.assert_called_once_with(ANY, "skill-1", "ver-1", "chart_studio_publish")
+        self.assertFalse(mock_execute.called)
 
     @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-event")
     @patch("app.api.v1.chart_studio.create_skill", return_value="skill-event")
@@ -244,6 +241,25 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertIn("input_schema", version_payload)
         self.assertEqual(version_payload["runtime_bundle"]["clinical_mode"], "clinical_event")
         self.assertEqual(version_payload["runtime_bundle"]["event_trigger"]["trigger_type"], "manual_event")
+
+    def test_create_chart_qc_skill_is_migrated_to_nl_authoring(self) -> None:
+        from fastapi import HTTPException
+
+        from app.api.v1.chart_studio import create_chart_skill
+        from app.schemas.chart_studio import CreateChartSkillRequest
+
+        with self.assertRaises(HTTPException) as ctx:
+            create_chart_skill(
+                CreateChartSkillRequest(
+                    skill_name="Chart QC Skill",
+                    skill_code="chart-qc-skill",
+                    clinical_mode="clinical_case",
+                ),
+                conn=object(),
+                current_user=_admin_user(),
+            )
+        self.assertEqual(ctx.exception.status_code, 410)
+        self.assertEqual(ctx.exception.detail["error"], "chart_qc_create_migrated_to_nl_authoring")
 
     @patch("app.api.v1.chart_studio._check_skill_write_access")
     @patch("app.api.v1.chart_studio.fetch_one")

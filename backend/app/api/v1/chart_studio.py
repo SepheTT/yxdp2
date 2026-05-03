@@ -232,6 +232,14 @@ def create_chart_skill(
     """Create a chart-type skill with optional preset bundle."""
     clinical_mode = _normalize_clinical_mode(payload.clinical_mode)
     is_clinical_event = clinical_mode == CLINICAL_EVENT_RUNTIME_ADAPTER
+    if not is_clinical_event:
+        raise HTTPException(
+            status_code=410,
+            detail={
+                "error": "chart_qc_create_migrated_to_nl_authoring",
+                "message": "chart_qc 新建入口已迁移到 /skills/nl-author",
+            },
+        )
     review_type = (
         str(payload.applicable_review_type or "").strip()
         or ("clinical_event_review" if is_clinical_event else "chart_qc_case_review")
@@ -801,9 +809,8 @@ def publish_chart_skill(
 ):
     """Publish the latest version of a chart skill.
 
-    Chart Studio skills bypass the sandbox requirement because their
-    authoring data is validated via the /validate endpoint instead.
-    This endpoint creates an auto-pass sandbox record, then publishes.
+    Legacy Chart Studio publish now delegates to the unified publish gate.
+    It no longer synthesizes sandbox runs or auto-pass readiness records.
     """
     import uuid
 
