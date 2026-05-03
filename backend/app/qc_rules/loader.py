@@ -7,6 +7,8 @@ from typing import Any, TypedDict
 
 import yaml
 
+from app.qc_rules.checkers import get_checker
+
 
 class RuleEntry(TypedDict, total=False):
     rule_code: str
@@ -22,6 +24,16 @@ class RuleEntry(TypedDict, total=False):
     na_is_suppressed: bool
     na_suppressed_reason: str
     evidence_policy: str
+    determinability: str
+    required_facts: list[str]
+    case_evidence_requirement: str
+    standard_evidence_requirement: str
+    system_data_requirement: list[str]
+    single_reject: bool
+    checker_type: str
+    fallback_status: str
+    report_bucket: str
+    section_roles: list[str]
     confidence_threshold: float
     negative_signals: list[str]
     required_documents: list[str]
@@ -36,6 +48,25 @@ class CatalogBundle(TypedDict):
 
 _CATALOG_DIR = Path(__file__).parent / "catalog"
 _VALID_QC_TYPES = {"form_qc", "content_qc", "cross_document_qc"}
+_VALID_SEVERITIES = {"minor", "major", "critical", "serious_defect", "major_defect", "minor_defect"}
+_VALID_DETERMINABILITY = {"pdf_deterministic", "pdf_semantic", "pdf_suspected"}
+_VALID_CASE_EVIDENCE_REQUIREMENTS = {
+    "section_quote",
+    "time_anchor",
+    "section_quote_or_time_anchor",
+    "semantic_anchor",
+    "none",
+}
+_VALID_STANDARD_EVIDENCE_REQUIREMENTS = {"rule_catalog_entry", "source_doc_anchor", "kb_doc_anchor", "none"}
+_VALID_SYSTEM_DATA_REQUIREMENTS = {
+    "his_order",
+    "emr_structured_field",
+    "lab_system",
+    "coding_system",
+    "billing_system",
+}
+_VALID_FALLBACK_STATUSES = {"insufficient_info", "needs_system_data", "suspected_issue", "not_applicable"}
+_VALID_REPORT_BUCKETS = {"confirmed_issue", "suspected_issue", "needs_system_data", "insufficient_info", "passed"}
 _VALID_APPLICABILITY_SCOPES = {"listed_subtypes", "all_subtypes", "section_only", "unscoped"}
 _VALID_EVIDENCE_POLICIES = {"required", "optional"}
 _REQUIRED_FIELDS = (
@@ -79,6 +110,9 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
     if not rule_code:
         raise ValueError(f"{source_file} has blank rule_code")
     capability_type = str(rule.get("capability_type") or "chart_qc").strip() or "chart_qc"
+    severity = str(rule.get("severity") or "").strip()
+    if severity not in _VALID_SEVERITIES:
+        raise ValueError(f"{source_file}:{rule_code} invalid severity: {severity}")
     payload = rule.get("payload")
     if payload is not None and not isinstance(payload, dict):
         raise ValueError(f"{source_file}:{rule_code} payload must be a mapping")
@@ -113,6 +147,84 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
             raise ValueError(f"{source_file}:{rule_code} invalid evidence_policy: {evidence_policy}")
     else:
         evidence_policy_text = ""
+
+    determinability = rule.get("determinability")
+    determinability_text = ""
+    if determinability is not None:
+        determinability_text = str(determinability or "").strip()
+        if determinability_text not in _VALID_DETERMINABILITY:
+            raise ValueError(f"{source_file}:{rule_code} invalid determinability: {determinability}")
+
+    case_evidence_requirement = rule.get("case_evidence_requirement")
+    case_evidence_requirement_text = ""
+    if case_evidence_requirement is not None:
+        case_evidence_requirement_text = str(case_evidence_requirement or "").strip()
+        if case_evidence_requirement_text not in _VALID_CASE_EVIDENCE_REQUIREMENTS:
+            raise ValueError(
+                f"{source_file}:{rule_code} invalid case_evidence_requirement: {case_evidence_requirement}"
+            )
+
+    standard_evidence_requirement = rule.get("standard_evidence_requirement")
+    standard_evidence_requirement_text = ""
+    if standard_evidence_requirement is not None:
+        standard_evidence_requirement_text = str(standard_evidence_requirement or "").strip()
+        if standard_evidence_requirement_text not in _VALID_STANDARD_EVIDENCE_REQUIREMENTS:
+            raise ValueError(
+                f"{source_file}:{rule_code} invalid standard_evidence_requirement: {standard_evidence_requirement}"
+            )
+
+    fallback_status = rule.get("fallback_status")
+    fallback_status_text = ""
+    if fallback_status is not None:
+        fallback_status_text = str(fallback_status or "").strip()
+        if fallback_status_text not in _VALID_FALLBACK_STATUSES:
+            raise ValueError(f"{source_file}:{rule_code} invalid fallback_status: {fallback_status}")
+
+    report_bucket = rule.get("report_bucket")
+    report_bucket_text = ""
+    if report_bucket is not None:
+        report_bucket_text = str(report_bucket or "").strip()
+        if report_bucket_text not in _VALID_REPORT_BUCKETS:
+            raise ValueError(f"{source_file}:{rule_code} invalid report_bucket: {report_bucket}")
+
+    checker_type = rule.get("checker_type")
+    checker_type_text = ""
+    if checker_type is not None:
+        checker_type_text = str(checker_type or "").strip()
+        if not checker_type_text or get_checker(checker_type_text) is None:
+            raise ValueError(f"{source_file}:{rule_code} unregistered checker_type: {checker_type}")
+
+    required_facts = rule.get("required_facts")
+    normalized_required_facts: list[str] | None = None
+    if required_facts is not None:
+        if not isinstance(required_facts, list):
+            raise ValueError(f"{source_file}:{rule_code} required_facts must be a list")
+        normalized_required_facts = [str(item or "").strip() for item in required_facts]
+        if not normalized_required_facts or any("." not in item for item in normalized_required_facts):
+            raise ValueError(f"{source_file}:{rule_code} required_facts must contain group.sub_field refs")
+
+    system_data_requirement = rule.get("system_data_requirement")
+    normalized_system_data_requirement: list[str] | None = None
+    if system_data_requirement is not None:
+        if not isinstance(system_data_requirement, list):
+            raise ValueError(f"{source_file}:{rule_code} system_data_requirement must be a list")
+        normalized_system_data_requirement = [str(item or "").strip() for item in system_data_requirement]
+        if any(not item for item in normalized_system_data_requirement):
+            raise ValueError(f"{source_file}:{rule_code} system_data_requirement must contain non-empty strings")
+        unknown_system_reqs = [
+            item for item in normalized_system_data_requirement if item not in _VALID_SYSTEM_DATA_REQUIREMENTS
+        ]
+        if unknown_system_reqs:
+            raise ValueError(f"{source_file}:{rule_code} invalid system_data_requirement: {unknown_system_reqs[0]}")
+
+    section_roles = rule.get("section_roles")
+    normalized_section_roles: list[str] | None = None
+    if section_roles is not None:
+        if not isinstance(section_roles, list):
+            raise ValueError(f"{source_file}:{rule_code} section_roles must be a list")
+        normalized_section_roles = [str(item or "").strip() for item in section_roles]
+        if not normalized_section_roles or any(not item for item in normalized_section_roles):
+            raise ValueError(f"{source_file}:{rule_code} section_roles must contain non-empty strings")
 
     confidence_threshold = rule.get("confidence_threshold")
     normalized_confidence_threshold: float | None = None
@@ -162,6 +274,7 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
     entry["rule_code"] = rule_code
     entry["capability_type"] = capability_type
     entry["qc_type"] = qc_type
+    entry["severity"] = severity
     entry["is_active"] = is_active
     entry["clinical_reviewer"] = clinical_reviewer
     entry["source_file"] = source_file
@@ -170,6 +283,26 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
         entry["na_suppressed_reason"] = na_suppressed_reason
     if evidence_policy_text:
         entry["evidence_policy"] = evidence_policy_text
+    if determinability_text:
+        entry["determinability"] = determinability_text
+    if case_evidence_requirement_text:
+        entry["case_evidence_requirement"] = case_evidence_requirement_text
+    if standard_evidence_requirement_text:
+        entry["standard_evidence_requirement"] = standard_evidence_requirement_text
+    if fallback_status_text:
+        entry["fallback_status"] = fallback_status_text
+    if report_bucket_text:
+        entry["report_bucket"] = report_bucket_text
+    if checker_type_text:
+        entry["checker_type"] = checker_type_text
+    if "single_reject" in rule:
+        entry["single_reject"] = bool(rule.get("single_reject"))
+    if normalized_required_facts is not None:
+        entry["required_facts"] = normalized_required_facts
+    if normalized_system_data_requirement is not None:
+        entry["system_data_requirement"] = normalized_system_data_requirement
+    if normalized_section_roles is not None:
+        entry["section_roles"] = normalized_section_roles
     if normalized_confidence_threshold is not None:
         entry["confidence_threshold"] = normalized_confidence_threshold
     if normalized_negative_signals is not None:

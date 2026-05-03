@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.qc_rules import loader
+from app.qc_rules.checkers import get_checker, list_checker_types
 
 
 def _rule_yaml(
@@ -127,6 +128,71 @@ class TestQcRulesLoader(unittest.TestCase):
             with patch.object(loader, "_CATALOG_DIR", root):
                 with self.assertRaises(ValueError):
                     loader.load_active_catalog()
+
+    def test_extended_chart_qc_rule_fields_are_normalized(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(
+                    extra="""    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts: [timeline_events.admission_time, timeline_events.admission_record_completed_at]
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order]
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    section_roles: [admission_record]
+    single_reject: true
+"""
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                catalog = loader.load_active_catalog()
+
+        rule = catalog["active_rules"][0]
+        self.assertEqual(rule["determinability"], "pdf_deterministic")
+        self.assertEqual(rule["checker_type"], "timeline_delta")
+        self.assertEqual(rule["required_facts"], ["timeline_events.admission_time", "timeline_events.admission_record_completed_at"])
+        self.assertEqual(rule["case_evidence_requirement"], "section_quote_or_time_anchor")
+        self.assertEqual(rule["standard_evidence_requirement"], "rule_catalog_entry")
+        self.assertEqual(rule["system_data_requirement"], ["his_order"])
+        self.assertEqual(rule["fallback_status"], "insufficient_info")
+        self.assertEqual(rule["report_bucket"], "confirmed_issue")
+        self.assertEqual(rule["section_roles"], ["admission_record"])
+        self.assertTrue(rule["single_reject"])
+
+    def test_invalid_extended_catalog_enum_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    determinability: maybe_pdf\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaisesRegex(ValueError, "invalid determinability"):
+                    loader.load_active_catalog()
+
+    def test_unregistered_checker_type_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    checker_type: missing_checker\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaisesRegex(ValueError, "unregistered checker_type"):
+                    loader.load_active_catalog()
+
+    def test_required_facts_must_reference_group_subfield(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    required_facts: [admission_time]\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaisesRegex(ValueError, "group.sub_field"):
+                    loader.load_active_catalog()
+
+    def test_checker_registry_exposes_timeline_delta(self) -> None:
+        self.assertIn("timeline_delta", list_checker_types())
+        checker = get_checker("timeline_delta")
+        self.assertIsNotNone(checker)
+        assert checker is not None
+        self.assertIn("timeline_events.admission_time", checker.supported_fact_refs)
 
     def test_duplicate_active_rule_code_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
