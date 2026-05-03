@@ -5,6 +5,7 @@ import uuid
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_one, loads_json
+from app.services.chart_qc_cache_service import load_valid_consistency_gate
 from app.services.library_access_service import check_user_can_read_doc
 
 from .models import ALLOWED_REVIEW_TYPES
@@ -32,7 +33,8 @@ def _load_publish_version(
         SELECT skill_version_id, skill_id, authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json,
-               report_template_json
+               report_template_json, facts_contract_id, catalog_id, catalog_version, catalog_hash,
+               report_template_id
           FROM skill_versions
          WHERE skill_version_id = %s AND skill_id = %s
         """,
@@ -156,6 +158,9 @@ def _validate_nl_publish_context(
 
 
 def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tuple[str | None, str]:
+    column_value = str(version.get("facts_contract_id") or "").strip()
+    if column_value:
+        return column_value, "column"
     raw = version.get("facts_contract_json")
     if raw:
         try:
@@ -170,6 +175,52 @@ def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tupl
     if default_contract:
         return str(default_contract), "registry_default"
     return None, "unknown"
+
+
+def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, contract_id: str | None) -> None:
+    if contract_id != _CHART_QC_V2_CONTRACT:
+        return
+    run_id = str(version.get("last_dryrun_run_id") or "").strip()
+    if not run_id:
+        raise ValueError("rejected_consistency_gate_missing")
+    dryrun = fetch_one(
+        conn,
+        """
+        SELECT run_id, skill_version_id, catalog_hash, facts_contract_id, report_template_id,
+               method_compile_hash, fixture_set_hash, llm_seed_support, dryrun_status, approved_at
+          FROM method_dryrun_runs
+         WHERE run_id = %s
+           AND dryrun_status = 'approved'
+           AND approved_at IS NOT NULL
+        """,
+        (run_id,),
+    )
+    if not dryrun:
+        raise ValueError("rejected_consistency_gate_missing")
+    if str(dryrun.get("skill_version_id") or "") != str(version.get("skill_version_id") or ""):
+        raise ValueError("rejected_dryrun_hash_mismatch")
+    expected_pairs = (
+        ("catalog_hash", version.get("catalog_hash")),
+        ("facts_contract_id", contract_id),
+        ("report_template_id", version.get("report_template_id")),
+        ("method_compile_hash", version.get("method_compile_hash")),
+    )
+    for key, expected in expected_pairs:
+        if str(expected or "").strip() and str(dryrun.get(key) or "").strip() != str(expected or "").strip():
+            raise ValueError("rejected_dryrun_hash_mismatch")
+    if str(dryrun.get("llm_seed_support") or "").strip() == "supported":
+        return
+    fixture_hash = str(dryrun.get("fixture_set_hash") or "").strip()
+    if not fixture_hash:
+        raise ValueError("rejected_consistency_gate_missing")
+    gate = load_valid_consistency_gate(
+        conn,
+        skill_version_id=str(version.get("skill_version_id") or ""),
+        catalog_hash=str(version.get("catalog_hash") or "").strip() or None,
+        fixture_set_hash_value=fixture_hash,
+    )
+    if not gate:
+        raise ValueError("rejected_consistency_gate_missing")
 
 
 def _is_chart_qc(skill: dict[str, Any]) -> bool:
@@ -255,6 +306,8 @@ def validate_skill_publish(
                 is_admin=is_admin,
                 allow_clinical_experience_draft_only=False,
             )
+            if _is_chart_qc(skill):
+                _validate_chart_qc_v2_consistency_gate(conn, version, contract_id=contract_id)
         elif authoring_source == _FUTURE_AUTHORING_SOURCE:
             raise ValueError("rejected_authoring_source_not_implemented")
         elif authoring_source == "manual":

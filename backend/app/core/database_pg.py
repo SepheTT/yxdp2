@@ -1375,6 +1375,50 @@ publish_attempt_audit = Table(
     Index("idx_publish_attempt_audit_decision_ts", "decision", "ts"),
 )
 
+chart_qc_consistency_gate_runs = Table(
+    "chart_qc_consistency_gate_runs",
+    metadata,
+    Column("gate_run_id", String, primary_key=True),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id"), nullable=False),
+    Column("catalog_hash", String),
+    Column("facts_contract_hash", String),
+    Column("fixture_set_hash", String, nullable=False),
+    Column("n_runs", Integer, nullable=False),
+    Column("case_count", Integer, nullable=False),
+    Column("case_results_json", Text, nullable=False),
+    Column("diff_zero", Boolean, nullable=False, server_default="false"),
+    Column("run_started_at", DateTime(timezone=True), nullable=False),
+    Column("run_completed_at", DateTime(timezone=True), nullable=False),
+    Column("ran_by", String, ForeignKey("users.user_id")),
+    Column("fixture_quality", Text),
+    Column("cutover_deadline_at", DateTime(timezone=True)),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("idx_chart_qc_consistency_skill", "skill_version_id", "run_completed_at"),
+    Index("idx_chart_qc_consistency_match", "skill_version_id", "catalog_hash", "fixture_set_hash", "diff_zero"),
+)
+
+chart_qc_finding_cache = Table(
+    "chart_qc_finding_cache",
+    metadata,
+    Column("cache_key_hash", String, primary_key=True),
+    Column("cache_namespace", String, nullable=False),
+    Column("cache_key_material_json", Text, nullable=False),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("case_version", String),
+    Column("method_version", String),
+    Column("file_sha256", String),
+    Column("method_compile_hash", String, nullable=False),
+    Column("catalog_id", String),
+    Column("catalog_version", String),
+    Column("catalog_hash", String),
+    Column("finding_payload_json", Text, nullable=False),
+    Column("report_payload_json", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("idx_chart_qc_finding_cache_version", "skill_version_id", "method_compile_hash", "catalog_hash"),
+    Index("idx_chart_qc_finding_cache_case", "case_version", "file_sha256"),
+)
+
 permission_grant_audit = Table(
     "permission_grant_audit",
     metadata,
