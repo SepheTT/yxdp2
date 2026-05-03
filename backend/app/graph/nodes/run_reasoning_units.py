@@ -22,6 +22,7 @@ import logging
 import time
 from typing import Any
 
+from app.graph.nodes._unit_lineage import record_unit_lineage
 from app.graph.state import GraphState
 from app.llm.model_router import resolve_task_model
 from app.services.clinical_method_bundle_service import (
@@ -388,6 +389,7 @@ def _build_platform_finding(
     unit_idx: int,
     selected_section_ids: list[str] | None = None,
     qc_verifier_context: dict[str, Any] | None = None,
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     if result in ("pass", "na"):
         return None
@@ -431,12 +433,11 @@ def _build_platform_finding(
         "rule_ref": cp_rule_ref,
         "reference": cp_reference,
         "source": cp_source,
-        "_source_unit": unit_name,
-        "_source_unit_idx": unit_idx,
         "_checkpoint_id": cp_id,
         "_checkpoint_severity": cp_severity,
         "_checkpoint_evidence": "",
     }
+    record_unit_lineage(state, finding, str(unit_name), unit_idx)
     finding.update(join_keys)
     return finding
 
@@ -487,6 +488,7 @@ def _resolve_deterministic_checkpoint_results(
     unit_idx: int,
     qc_verifier_context: dict[str, Any] | None = None,
     deterministic_hint_policy: dict[str, Any] | None = None,
+    state: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
     normalized_results: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
@@ -542,6 +544,7 @@ def _resolve_deterministic_checkpoint_results(
             unit_idx=unit_idx,
             selected_section_ids=selected_section_ids,
             qc_verifier_context=qc_verifier_context,
+            state=state,
         )
         if finding is not None:
             findings.append(finding)
@@ -716,6 +719,7 @@ def execute_review_unit_standalone(
                 unit_idx=unit_idx,
                 qc_verifier_context=qc_verifier_context,
                 deterministic_hint_policy=deterministic_policy,
+                state=state,
             )
         )
         if deterministic_results:
@@ -766,6 +770,7 @@ def execute_review_unit_standalone(
             checkpoints=batch_cps,
             selected_section_ids=section_ids,
             qc_verifier_context=qc_verifier_context,
+            state=state,
         )
         if not parsed.get("parsed_ok", True):
             llm_event["parse_ok"] = False
@@ -975,7 +980,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     except Exception as exc:
                         logger.error("Unit %d execution failed: %s", idx, exc)
                         _failed_unit = units[idx] if idx < len(units) else {}
-                        all_findings.extend(_make_unit_failure_findings(_failed_unit, review_type, idx, str(exc)))
+                        all_findings.extend(_make_unit_failure_findings(_failed_unit, review_type, idx, str(exc), state))
                         # Emit error outcomes for all checkpoints in failed unit
                         for cp in (_failed_unit.get("checkpoints") or []):
                             all_checkpoint_outcomes.append(emit_outcome(
@@ -998,7 +1003,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         report_sections.append(doc_output)
                 except Exception as exc:
                     logger.error("Unit %d execution failed: %s", idx, exc)
-                    all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc)))
+                    all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc), state))
                     for cp in (unit.get("checkpoints") or []):
                         all_checkpoint_outcomes.append(emit_outcome(
                             unit=unit, checkpoint=cp,
@@ -1627,6 +1632,7 @@ def _parse_review_response(
     *,
     selected_section_ids: list[str] | None = None,
     qc_verifier_context: dict[str, Any] | None = None,
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
     unit_name = unit.get("unit_name", "")
@@ -1643,28 +1649,40 @@ def _parse_review_response(
         return {
             "parsed_ok": False,
             "results": [],
-            "findings": [{
-                "finding_type": "issue",
-                "risk_level": "high",
-                "title": f"[{unit_name}] LLM 输出解析失败",
-                "reasoning_path": f"LLM 返回内容无法解析: {raw[:200]}",
-                "review_type": review_type,
-                "_source_unit": unit_name,
-            }],
+            "findings": [
+                record_unit_lineage(
+                    state,
+                    {
+                        "finding_type": "issue",
+                        "risk_level": "high",
+                        "title": f"[{unit_name}] LLM 输出解析失败",
+                        "reasoning_path": f"LLM 返回内容无法解析: {raw[:200]}",
+                        "review_type": review_type,
+                    },
+                    str(unit_name),
+                    unit_idx,
+                )
+            ],
         }
 
     if isinstance(data, dict) and "_error" in data:
         return {
             "parsed_ok": False,
             "results": [],
-            "findings": [{
-                "finding_type": "issue",
-                "risk_level": "high",
-                "title": f"[{unit_name}] LLM 调用失败",
-                "reasoning_path": str(data["_error"]),
-                "review_type": review_type,
-                "_source_unit": unit_name,
-            }],
+            "findings": [
+                record_unit_lineage(
+                    state,
+                    {
+                        "finding_type": "issue",
+                        "risk_level": "high",
+                        "title": f"[{unit_name}] LLM 调用失败",
+                        "reasoning_path": str(data["_error"]),
+                        "review_type": review_type,
+                    },
+                    str(unit_name),
+                    unit_idx,
+                )
+            ],
         }
 
     # Extract results array from JSON object
@@ -1734,6 +1752,7 @@ def _parse_review_response(
             unit_idx=unit_idx,
             selected_section_ids=selected_section_ids,
             qc_verifier_context=qc_verifier_context,
+            state=state,
         )
         if finding is not None:
             findings.append(finding)
@@ -1964,6 +1983,7 @@ def _validate_completion(
                 rule_ref=str(cp.get("rule_ref") or ""),
                 reference=str(cp.get("reference") or ""),
                 source=str(cp.get("source") or "inline"),
+                state=state,
             )
             if not policy.get("allow_insufficient_info", True):
                 missing_finding["blocked"] = True
@@ -1994,6 +2014,7 @@ def _validate_completion(
                     rule_ref=str(_cp_meta.get("rule_ref") or ""),
                     reference=str(_cp_meta.get("reference") or ""),
                     source=str(_cp_meta.get("source") or "inline"),
+                    state=state,
                 )
                 findings.append(finding)
                 findings_by_cp[cp_id] = finding
@@ -2048,6 +2069,7 @@ def _validate_completion(
                 rule_ref=str(_cp_meta2.get("rule_ref") or ""),
                 reference=str(_cp_meta2.get("reference") or ""),
                 source=str(_cp_meta2.get("source") or "inline"),
+                state=state,
             )
             findings.append(finding)
             findings_by_cp[cp_id] = finding
@@ -2086,9 +2108,10 @@ def _make_completion_finding(
     rule_ref: str = "",
     reference: str = "",
     source: str = "inline",
+    state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     detail = checkpoint_text or "检查点执行不完整"
-    return {
+    finding = {
         "finding_type": finding_type,
         "risk_level": _severity_to_risk(severity),
         "title": f"[{unit_name}] {checkpoint_id}: {detail}",
@@ -2102,12 +2125,11 @@ def _make_completion_finding(
         "rule_ref": rule_ref,
         "reference": reference,
         "source": source,
-        "_source_unit": unit_name,
-        "_source_unit_idx": unit_idx,
         "_checkpoint_id": checkpoint_id,
         "_checkpoint_severity": severity,
         "_checkpoint_evidence": "",
     }
+    return record_unit_lineage(state, finding, str(unit_name), unit_idx)
 
 
 def _make_unit_failure_findings(
@@ -2115,6 +2137,7 @@ def _make_unit_failure_findings(
     review_type: str,
     unit_idx: int,
     error_text: str,
+    state: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Convert a unit execution failure into explicit insufficient findings.
 
@@ -2140,20 +2163,24 @@ def _make_unit_failure_findings(
                     rule_ref=str(cp.get("rule_ref") or ""),
                     reference=str(cp.get("reference") or ""),
                     source=str(cp.get("source") or "inline"),
+                    state=state,
                 )
             )
         return findings
 
     return [
-        {
-            "finding_type": "insufficient_info",
-            "risk_level": "low",
-            "title": f"[{unit_name}] 推理单元执行失败",
-            "reasoning_path": f"推理单元执行失败：{error_text[:200]}",
-            "review_type": review_type,
-            "_source_unit": unit_name,
-            "_source_unit_idx": unit_idx,
-        }
+        record_unit_lineage(
+            state,
+            {
+                "finding_type": "insufficient_info",
+                "risk_level": "low",
+                "title": f"[{unit_name}] 推理单元执行失败",
+                "reasoning_path": f"推理单元执行失败：{error_text[:200]}",
+                "review_type": review_type,
+            },
+            unit_name,
+            unit_idx,
+        )
     ]
 
 
