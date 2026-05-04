@@ -114,6 +114,66 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertEqual(data["reasoning_schema"]["reasoning_units"][0]["unit_id"], "bundle-unit")
         self.assertEqual(data["required_case_views"], ["timeline"])
 
+    @patch("app.services.skill_normalizer.chart_qc_catalog_library.load_catalog_detail")
+    @patch("app.api.v1.chart_studio.fetch_all", return_value=[])
+    @patch("app.api.v1.chart_studio.resolve_latest_for_authoring")
+    @patch("app.api.v1.chart_studio._check_skill_visibility")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_get_authoring_exposes_chart_qc_catalog_binding(
+        self,
+        mock_fetch_one,
+        mock_check_visibility,
+        mock_resolve_latest,
+        mock_fetch_all,
+        mock_load_catalog_detail,
+    ) -> None:
+        from app.api.v1.chart_studio import get_authoring
+
+        runtime_bundle = self._runtime_bundle()
+        mock_check_visibility.return_value = None
+        mock_fetch_one.return_value = self._skill_row()
+        mock_load_catalog_detail.return_value = {
+            "catalog_id": "chart_qc_generic_inpatient_v1",
+            "catalog_version": "1.0.0-dev",
+            "catalog_hash": "hash-48",
+            "production_status": "published",
+            "clinical_signoff": "signed",
+            "rule_count": 48,
+            "rules": [{"rule_id": "GEN-001"}, {"rule_id": "GEN-048"}],
+        }
+        mock_resolve_latest.return_value = {
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "is_published": 1,
+            "clinical_intent": "legacy intent",
+            "logic_notes": "legacy notes",
+            "validation_result": "pass",
+            "validation_messages_json": json.dumps([], ensure_ascii=False),
+            "compiled_dsl_json": json.dumps({"rules": []}, ensure_ascii=False),
+            "runtime_bundle_json": json.dumps(runtime_bundle, ensure_ascii=False),
+            "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"], ensure_ascii=False),
+            "section_schema_json": json.dumps({"schema_id": "legacy-schema", "sections": []}, ensure_ascii=False),
+            "facts_contract_json": json.dumps({"contract_id": "chart_qc_inpatient_v2"}, ensure_ascii=False),
+            "report_template_json": json.dumps({"template_id": "chart_qc_inpatient_v1"}, ensure_ascii=False),
+            "authoring_meta_json": json.dumps({}, ensure_ascii=False),
+            "reasoning_schema_json": json.dumps({"reasoning_units": [{"unit_id": "legacy-unit"}]}, ensure_ascii=False),
+            "skill_config_json": json.dumps({}, ensure_ascii=False),
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_generic_inpatient_v1",
+            "catalog_version": "1.0.0-dev",
+            "catalog_hash": "hash-48",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "method-hash",
+        }
+
+        response = get_authoring("skill-1", conn=object(), current_user=_admin_user())
+        data = response["data"]
+        self.assertEqual(data["version"]["rule_count"], 48)
+        self.assertEqual(data["version"]["catalog_id"], "chart_qc_generic_inpatient_v1")
+        self.assertEqual(data["version"]["catalog_hash"], "hash-48")
+        self.assertEqual(data["version"]["method_compile_hash"], "method-hash")
+        self.assertEqual(data["version"]["chart_qc_catalog"]["rules"][-1]["rule_id"], "GEN-048")
+
     @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-new")
     @patch("app.api.v1.chart_studio._check_skill_write_access")
     @patch("app.api.v1.chart_studio.fetch_one")

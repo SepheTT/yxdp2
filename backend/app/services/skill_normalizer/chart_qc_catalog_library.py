@@ -102,8 +102,19 @@ def load_catalog_metadata(catalog_id: str) -> ChartQcCatalogMetadata:
     )
 
 
+def load_catalog_detail(catalog_id: str) -> dict[str, Any]:
+    catalog = _load_catalog_file(catalog_id)
+    metadata = load_catalog_metadata(catalog_id)
+    rules = [rule for rule in (catalog.get("rules") or []) if isinstance(rule, dict)]
+    return {
+        **metadata.summary,
+        "source_docs": [doc for doc in (catalog.get("source_docs") or []) if isinstance(doc, dict)],
+        "rules": rules,
+    }
+
+
 def stable_payload_hash(value: Any) -> str:
     return _sha256_json(value)
 
 
-__all__ = ["ChartQcCatalogMetadata", "load_catalog_metadata", "stable_payload_hash"]
+__all__ = ["ChartQcCatalogMetadata", "load_catalog_detail", "load_catalog_metadata", "stable_payload_hash"]

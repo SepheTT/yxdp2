@@ -1,0 +1,65 @@
+{
+  "fixture_id": "generic_chart_qc_complete",
+  "title": "Generic chart QC complete synthetic inpatient record",
+  "scenario_kind": "canonical_case",
+  "category": "chart_qc",
+  "status": "ready",
+  "compliance_notice": "PHI-free synthetic chart record for local chart QC authoring dry-run only.",
+  "tags": [
+    "chart_qc",
+    "generic_inpatient",
+    "phi_free_synthetic"
+  ],
+  "patient_record_text": "【资料来源】合成测试病历；仅用于开发环境病历质控 dry-run，不含真实患者、医院、医师或联系方式。\n\n【入院记录】\n姓名：合成患者A；性别：男；年龄：58岁；科室：呼吸内科；床号：模拟12床；住院号：SYN-CHART-QC-001。\n入院时间：2026-05-01 09:00。\n主诉：咳嗽、咳黄痰伴发热3天。\n现病史：患者3天前受凉后出现咳嗽、咳黄痰，体温最高38.6℃，伴乏力。门诊胸片提示右下肺炎性渗出，收入院进一步治疗。\n既往史：2型糖尿病8年，高血压6年。否认慢性肾病史。\n过敏史：青霉素皮疹史。\n体格检查：T 37.9℃，P 88次/分，R 20次/分，BP 138/82mmHg，右下肺可闻及湿啰音。\n初步诊断：1. 社区获得性肺炎；2. 2型糖尿病；3. 高血压病。\n诊疗计划：完善血常规、CRP、肝肾功能检查，给予抗感染、退热、补液及血糖监测。\n完成时间：2026-05-01 13:30。\n医师签名：合成医师甲。\n\n【首次病程记录】\n记录时间：2026-05-01 15:20。\n病例特点：中年男性，咳嗽咳痰伴发热3天，影像提示右下肺渗出，考虑社区获得性肺炎。入院后已核对病史、过敏史、体格检查和辅助检查结果。\n诊断依据：发热、咳黄痰、肺部湿啰音及影像学改变。鉴别诊断包括急性支气管炎和肺结核，需结合后续检查排除。\n诊疗计划：继续抗感染治疗，监测体温、血糖及炎症指标，评估药物不良反应，必要时复查胸部影像。\n医师签名：合成医师乙。\n\n【日常病程记录】\n2026-05-02 09:30：患者体温降至37.2℃，咳嗽较前减轻，痰量减少，精神食欲改善。查体右下肺湿啰音较前减少，血糖监测平稳。继续当前抗感染治疗方案，维持低盐低糖饮食，观察体温曲线和咳痰变化。\n2026-05-03 09:20：患者无寒战高热，夜间睡眠可，活动后轻咳。复查炎症指标较前下降，继续当前治疗并计划出院前复查胸部影像。该段落已持续记录症状变化、查体变化、检查复查计划和治疗调整依据，并补充了抗感染疗效观察、血糖监测和出院前评估安排，便于质控系统识别该文书独立存在。\n\n【上级医师查房记录】\n2026-05-02 10:00：合成上级医师查房。认为目前社区获得性肺炎诊断明确，抗感染治疗方向合理。要求继续动态复查血常规和胸部影像，关注糖尿病背景下感染控制情况，出院前需交代复诊、用药和血糖监测计划。\n医师签名：合成上级医师。\n\n【知情同意书】\n患者及家属已阅读抗感染治疗及相关检查知情同意内容，了解药物不良反应、检查风险及替代方案，同意继续治疗。医师已说明可能出现胃肠道反应、皮疹、肝肾功能异常等风险，并说明如病情变化需调整方案。\n签署时间：2026-05-01 16:00。\n患者签名：合成患者A。\n医师签名：合成医师乙。\n\n【医嘱单】\n2026-05-01：血常规、CRP、肝肾功能；抗感染治疗；血糖监测；低盐低糖饮食。\n\n【出院记录】\n出院日期：2026-05-05。\n入院诊断：社区获得性肺炎；2型糖尿病；高血压病。\n出院诊断：社区获得性肺炎好转；2型糖尿病；高血压病。\n住院经过：经抗感染、退热及对症治疗后，患者体温正常，咳嗽咳痰明显缓解，炎症指标下降。住院期间未出现明显药物不良反应，血糖血压监测基本平稳。\n出院医嘱：继续门诊随访，按医嘱完成疗程，复查胸部影像，监测血糖血压，如再次发热、气促或咳痰加重及时就诊。\n医师签名：合成医师甲。\n",
+  "expected_sections": [
+    {
+      "section_key": "admission_record",
+      "description": "入院记录存在且含一般项目、完成时间和签名。"
+    },
+    {
+      "section_key": "initial_progress_note",
+      "description": "首次病程记录存在。"
+    },
+    {
+      "section_key": "daily_progress_note",
+      "description": "病程记录存在。"
+    },
+    {
+      "section_key": "attending_round_note",
+      "description": "上级医师查房记录存在。"
+    },
+    {
+      "section_key": "consent_form",
+      "description": "知情同意书存在。"
+    },
+    {
+      "section_key": "discharge_summary",
+      "description": "出院记录存在。"
+    }
+  ],
+  "expected_facts": [
+    {
+      "fact_key": "timeline_events.admission_time",
+      "description": "入院时间为 2026-05-01 09:00。"
+    },
+    {
+      "fact_key": "timeline_events.admission_record_completed_at",
+      "description": "记录完成时间为 2026-05-01 13:30。"
+    },
+    {
+      "fact_key": "signature_facts.doctor_signature_present",
+      "description": "关键记录中存在医师签名。"
+    }
+  ],
+  "expert_baseline_findings": [
+    {
+      "finding_key": "generic_chart_qc_complete_expected_pass",
+      "rationale": "合成病历包含通用病历质控所需核心文书，预期 dry-run 不应触发系统兜底。",
+      "severity_hint": "low"
+    }
+  ],
+  "nl_examples": [
+    "创建一个通用病历质控方法，检查住院病历 PDF 的文书完整性、关键时限、医师签名和知情同意。"
+  ],
+  "notes": "This fixture intentionally uses generic synthetic names and identifiers and must not be treated as real PHI."
+}

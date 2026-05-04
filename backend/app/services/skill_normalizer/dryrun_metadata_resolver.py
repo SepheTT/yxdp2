@@ -61,7 +61,9 @@ def resolve_method_dryrun_metadata(
     patient_record_text: str,
 ) -> dict[str, Any]:
     review_type = str(skill.get("applicable_review_type") or "").strip()
-    contract_id = _contract_id_from_payload(draft.get("facts_contract_json"))
+    contract_id = str(draft.get("facts_contract_id") or "").strip() or _contract_id_from_payload(
+        draft.get("facts_contract_json")
+    )
     if not contract_id:
         entry = get_review_type_entry(review_type)
         contract_id = str(getattr(entry, "facts_contract_id", "") or "").strip() or None
@@ -69,7 +71,9 @@ def resolve_method_dryrun_metadata(
         contract_id = UNKNOWN_LEGACY_CONTRACT
 
     catalog_meta = _catalog_metadata_from_authoring(draft.get("authoring_meta_json"))
-    catalog_id = catalog_meta["catalog_id"]
+    catalog_id = str(draft.get("catalog_id") or "").strip() or catalog_meta["catalog_id"]
+    catalog_version = str(draft.get("catalog_version") or "").strip() or catalog_meta["catalog_version"]
+    catalog_hash = str(draft.get("catalog_hash") or "").strip() or catalog_meta["catalog_hash"]
     if not catalog_id and review_type == "chart_qc_case_review" and contract_id != "chart_qc_inpatient_v2":
         catalog_id = LEGACY_NO_CATALOG
 
@@ -81,10 +85,11 @@ def resolve_method_dryrun_metadata(
 
     return {
         "catalog_id": catalog_id,
-        "catalog_version": catalog_meta["catalog_version"],
-        "catalog_hash": catalog_meta["catalog_hash"],
+        "catalog_version": catalog_version,
+        "catalog_hash": catalog_hash,
         "facts_contract_id": contract_id,
-        "report_template_id": _report_template_id_from_payload(draft.get("report_template_json")),
+        "report_template_id": str(draft.get("report_template_id") or "").strip()
+        or _report_template_id_from_payload(draft.get("report_template_json")),
         "method_compile_hash": str(draft.get("method_compile_hash") or "").strip() or None,
         "fixture_set_hash": _fixture_set_hash(
             fixture_id=fixture_id,

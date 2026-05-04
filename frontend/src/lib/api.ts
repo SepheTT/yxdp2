@@ -628,6 +628,12 @@ export type SkillVersion = {
   section_schema?: Record<string, unknown> | null;
   facts_contract?: Record<string, unknown> | null;
   report_template?: Record<string, unknown> | null;
+  facts_contract_id?: string | null;
+  catalog_id?: string | null;
+  catalog_version?: string | null;
+  catalog_hash?: string | null;
+  report_template_id?: string | null;
+  chart_qc_catalog?: Record<string, unknown> | null;
   authoring_meta?: Record<string, unknown> | null;
   rule_templates: Record<string, unknown>[];
   risk_mapping_rules: Record<string, unknown>[];
@@ -5424,6 +5430,13 @@ export type ChartAuthoringVersion = {
   validation_messages: Array<Record<string, unknown>>;
   rule_count: number;
   runtime_adapter?: string | null;
+  facts_contract_id?: string | null;
+  catalog_id?: string | null;
+  catalog_version?: string | null;
+  catalog_hash?: string | null;
+  report_template_id?: string | null;
+  method_compile_hash?: string | null;
+  chart_qc_catalog?: Record<string, unknown> | null;
 };
 
 export type ChartAuthoringBundle = {

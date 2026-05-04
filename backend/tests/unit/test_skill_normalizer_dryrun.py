@@ -66,6 +66,12 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             "source_doc_ids_json": '["doc-1"]',
             "owner_user_id": "member-1",
             "updated_by": "member-1",
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_generic_inpatient_v1",
+            "catalog_version": "1.0.0-dev",
+            "catalog_hash": "catalog-hash-1",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "method-hash-1",
         }
         mock_fetch_one.return_value = {
             "skill_id": "skill-1",
@@ -135,6 +141,12 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             if "INSERT INTO method_dryrun_runs" in call.args[1]
         )
         self.assertIn("dryrun_status", method_insert.args[1])
+        self.assertIn("chart_qc_generic_inpatient_v1", method_insert.args[2])
+        self.assertIn("1.0.0-dev", method_insert.args[2])
+        self.assertIn("catalog-hash-1", method_insert.args[2])
+        self.assertIn("chart_qc_inpatient_v2", method_insert.args[2])
+        self.assertIn("chart_qc_inpatient_v1", method_insert.args[2])
+        self.assertIn("method-hash-1", method_insert.args[2])
         self.assertIn("pending", method_insert.args[2])
         mock_materialize_bindings.assert_called_once_with(conn, skill_id="skill-1", doc_ids=["doc-1"])
         mock_assert_access.assert_called_once()

@@ -41,6 +41,9 @@ type RulePreviewData = {
   sourcePath: string;
   notes: string;
   ruleCount: number;
+  catalogId?: string;
+  catalogVersion?: string;
+  catalogHash?: string;
   singleRejectRules: string[];
   sections: RulePreviewSection[];
   globalRules: GlobalRulePreview[];
@@ -68,9 +71,104 @@ function asStringArray(value: unknown): string[] {
     : [];
 }
 
+function compactText(items: Array<unknown>, separator = "；"): string {
+  return items
+    .map((item) => String(item || "").trim())
+    .filter(Boolean)
+    .join(separator);
+}
+
+function buildCatalogRulePreview(version: SkillVersion, catalog: Record<string, unknown>): RulePreviewData | null {
+  const rules = Array.isArray(catalog.rules)
+    ? catalog.rules.map(asRecord).filter((item): item is Record<string, unknown> => Boolean(item))
+    : [];
+  if (rules.length === 0) {
+    return null;
+  }
+
+  const sourceDocs = Array.isArray(catalog.source_docs)
+    ? catalog.source_docs.map(asRecord).filter((item): item is Record<string, unknown> => Boolean(item))
+    : [];
+  const sourceTitle = sourceDocs.length > 0
+    ? sourceDocs.map((doc) => String(doc.doc_id || doc.path || "规则来源")).join(" / ")
+    : "Chart QC Catalog";
+  const sourcePath = sourceDocs.map((doc) => String(doc.path || doc.hash || "")).filter(Boolean).join("\n");
+
+  const grouped = new Map<string, RulePreviewSection>();
+  for (const rule of rules) {
+    const sectionRoles = asStringArray(rule.section_roles);
+    const category = String(rule.category || sectionRoles.join(" / ") || "通用规则").trim();
+    const sectionType = sectionRoles.join(", ") || category;
+    const requiredFacts = asStringArray(rule.required_facts);
+    const systemData = asStringArray(rule.system_data_requirement);
+    const parameters = asRecord(rule.parameters);
+    const parameterText = parameters
+      ? Object.entries(parameters)
+          .map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(", ") : String(value)}`)
+          .join("；")
+      : "";
+    const item: RulePreviewItem = {
+      id: String(rule.rule_id || rule.rule_code || rule.source_rule_ref || ""),
+      group: category,
+      field: String(rule.title || rule.rule_name || rule.rule_summary || "未命名规则"),
+      check: compactText([
+        rule.determinability ? `判定方式：${rule.determinability}` : "",
+        rule.checker_type ? `检查器：${rule.checker_type}` : "",
+        requiredFacts.length ? `所需事实：${requiredFacts.join(", ")}` : "",
+        systemData.length ? `需系统数据：${systemData.join(", ")}` : "",
+        parameterText ? `参数：${parameterText}` : "",
+      ]),
+      suggestion: compactText([
+        rule.case_evidence_requirement ? `病历证据：${rule.case_evidence_requirement}` : "",
+        rule.standard_evidence_requirement ? `标准依据：${rule.standard_evidence_requirement}` : "",
+        rule.fallback_status ? `无法判定时：${rule.fallback_status}` : "",
+        rule.report_bucket ? `报告分组：${rule.report_bucket}` : "",
+      ]),
+      ruleRef: compactText([rule.rule_id || rule.rule_code, rule.source_rule_ref], " · "),
+      singleReject: Boolean(rule.single_reject),
+    };
+    const existing = grouped.get(category) ?? {
+      title: category,
+      sectionType,
+      resultFileKey: "",
+      itemCount: 0,
+      items: [],
+    };
+    existing.items.push(item);
+    existing.itemCount = existing.items.length;
+    grouped.set(category, existing);
+  }
+
+  return {
+    sourceTitle,
+    sourcePath,
+    notes: String(catalog.production_status || "") && String(catalog.clinical_signoff || "")
+      ? `状态：${String(catalog.production_status)}；签核：${String(catalog.clinical_signoff)}`
+      : "",
+    ruleCount: typeof catalog.rule_count === "number" ? catalog.rule_count : rules.length,
+    catalogId: String(catalog.catalog_id || version.catalog_id || ""),
+    catalogVersion: String(catalog.catalog_version || version.catalog_version || ""),
+    catalogHash: String(catalog.catalog_hash || version.catalog_hash || ""),
+    singleRejectRules: rules
+      .filter((rule) => Boolean(rule.single_reject))
+      .map((rule) => compactText([rule.rule_id || rule.rule_code, rule.title || rule.rule_name], " · ")),
+    sections: Array.from(grouped.values()),
+    globalRules: [],
+    reportSeverityRulesCount: 0,
+  };
+}
+
 function buildRulePreview(version: SkillVersion | null): RulePreviewData | null {
   if (!version) {
     return null;
+  }
+
+  const chartQcCatalog = asRecord(version.chart_qc_catalog);
+  if (chartQcCatalog) {
+    const catalogPreview = buildCatalogRulePreview(version, chartQcCatalog);
+    if (catalogPreview) {
+      return catalogPreview;
+    }
   }
 
   const authoringMeta = asRecord(version.authoring_meta) ?? {};
@@ -253,6 +351,17 @@ export function ChartRulePreviewButton({
                         <div className="font-medium text-foreground">
                           {preview.sourceTitle || "未配置规则来源"}
                         </div>
+                        {preview.catalogId ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Badge variant="outline">{preview.catalogId}</Badge>
+                            {preview.catalogVersion ? <Badge variant="secondary">{preview.catalogVersion}</Badge> : null}
+                          </div>
+                        ) : null}
+                        {preview.catalogHash ? (
+                          <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B] break-all">
+                            catalog_hash: {preview.catalogHash}
+                          </div>
+                        ) : null}
                         {preview.sourcePath ? (
                           <div className="rounded-sm bg-secondary px-3 py-2 font-mono text-[12px] text-[#64748B] break-all">
                             {preview.sourcePath}

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronDown, ChevronRight, Loader2, Upload, AlertTriangle } from "lucide-react";
+import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Loader2, Upload, AlertTriangle } from "lucide-react";
 import {
   chartStudioGetAuthoring,
   chartStudioUpdateAuthoring,
@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 
 // Unit-first components
 import { ReasoningUnitList, UnitNavigator, createEmptySchema, normalizeReasoningSchema } from "@/components/reasoning-unit";
@@ -42,6 +42,12 @@ type Props = {
   skillId: string;
   backHref?: string;
 };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
 
 export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const router = useRouter();
@@ -258,7 +264,11 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       if (unit.unit_type === "review" && unit.checkpoints.length === 0) {
         issues.push({ level: "blocker", unit_id: unit.unit_id, message: `「${unit.unit_name}」没有检查点` });
       }
-      if (unit.section_selectors.length === 0 && unit.fact_selectors.length === 0) {
+      if (
+        unit.unit_type === "review" &&
+        unit.section_selectors.length === 0 &&
+        unit.fact_selectors.length === 0
+      ) {
         issues.push({ level: "blocker", unit_id: unit.unit_id, message: `「${unit.unit_name}」没有数据依赖` });
       }
       if (unit.unit_type === "review" && unit.evidence_plan.intents.length === 0) {
@@ -288,6 +298,11 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       </div>
     );
   }
+
+  const chartCatalog = asRecord(authoring.version.chart_qc_catalog);
+  const catalogId = String(chartCatalog?.catalog_id || authoring.version.catalog_id || "").trim();
+  const catalogRuleCount =
+    typeof chartCatalog?.rule_count === "number" ? chartCatalog.rule_count : authoring.version.rule_count;
 
   return (
     <div className="flex h-full flex-col">
@@ -439,6 +454,19 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           {/* ━━━ Section 2: 审查单元区 ━━━ */}
           <div>
             <h2 className="text-sm font-semibold text-muted-foreground mb-3 px-1">审查单元</h2>
+            {catalogId ? (
+              <Alert className="mb-3 bg-secondary/40">
+                <BookOpenText className="h-4 w-4" />
+                <AlertTitle>规则库驱动的质控 skill</AlertTitle>
+                <AlertDescription>
+                  <p>
+                    当前绑定 <span className="font-mono text-foreground">{catalogId}</span>
+                    {catalogRuleCount ? `，共 ${catalogRuleCount} 条结构化规则` : ""}。审查单元只负责把规则按临床工作流组织执行；
+                    完整规则请通过「规则依据/清单」查看，不需要、也不应该为每一条规则单独创建审查单元。
+                  </p>
+                </AlertDescription>
+              </Alert>
+            ) : null}
             <ReasoningUnitList
               schema={reasoningSchema}
               issues={unitIssues}

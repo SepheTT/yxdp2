@@ -419,9 +419,26 @@ def get_authoring(
         ],
     }
 
+    chart_qc_catalog = None
+    catalog_id = str(version.get("catalog_id") or "").strip()
+    if catalog_id and not catalog_id.startswith("__"):
+        try:
+            from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
+
+            chart_qc_catalog = load_catalog_detail(catalog_id)
+        except Exception as exc:
+            chart_qc_catalog = {
+                "catalog_id": catalog_id,
+                "error": str(exc),
+                "rules": [],
+            }
+
     # Validation status
     dsl = loads_json(version.get("compiled_dsl_json"), None)
-    rule_count = len((dsl or {}).get("rules") or []) if isinstance(dsl, dict) else 0
+    if isinstance(chart_qc_catalog, dict) and isinstance(chart_qc_catalog.get("rule_count"), int):
+        rule_count = int(chart_qc_catalog.get("rule_count") or 0)
+    else:
+        rule_count = len((dsl or {}).get("rules") or []) if isinstance(dsl, dict) else 0
     validation_messages = loads_json(version.get("validation_messages_json"), [])
 
     # KB bindings
@@ -478,6 +495,13 @@ def get_authoring(
             "validation_result": str(version.get("validation_result") or ""),
             "validation_messages": validation_messages if isinstance(validation_messages, list) else [],
             "rule_count": rule_count,
+            "facts_contract_id": str(version.get("facts_contract_id") or ""),
+            "catalog_id": catalog_id,
+            "catalog_version": str(version.get("catalog_version") or ""),
+            "catalog_hash": str(version.get("catalog_hash") or ""),
+            "report_template_id": str(version.get("report_template_id") or ""),
+            "method_compile_hash": str(version.get("method_compile_hash") or ""),
+            "chart_qc_catalog": chart_qc_catalog,
         },
         "authoring": authoring_bundle,
         "section_summary": section_summary,
@@ -764,7 +788,7 @@ def validate_authoring(
                 if cpid in checkpoint_ids:
                     blockers.append({"code": "duplicate_checkpoint", "message": f"检查点 ID 重复: {cpid}"})
                 checkpoint_ids.add(cpid)
-            if not unit.get("section_selectors") and not unit.get("fact_selectors"):
+            if utype == "review" and not unit.get("section_selectors") and not unit.get("fact_selectors"):
                 warnings.append({"code": "no_data_deps", "message": f"审查单元「{uname}」没有数据依赖"})
 
     # Check report_template
