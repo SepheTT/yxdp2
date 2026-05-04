@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 from pathlib import Path
 from typing import Any, TypedDict
+import unicodedata
 
 import yaml
 
@@ -78,6 +80,7 @@ _REQUIRED_FIELDS = (
     "is_active",
     "clinical_reviewer",
 )
+_CATALOG_HASH_EXCLUDED_KEYS = {"catalog_hash", "catalog_published_at"}
 
 
 def _catalog_paths(catalog_dir: Path | None = None) -> list[Path]:
@@ -86,16 +89,33 @@ def _catalog_paths(catalog_dir: Path | None = None) -> list[Path]:
 
 
 def _compute_catalog_hash(paths: list[Path]) -> str:
-    return hashlib.sha256(
-        b"".join(
-            path.name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0"
-            for path in paths
-        )
-    ).hexdigest()[:16]
+    normalized = [
+        {
+            "file_name": path.name,
+            "catalog": normalize_catalog_for_hash(_load_yaml_file(path)),
+        }
+        for path in paths
+    ]
+    canonical = json.dumps(normalized, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def normalize_catalog_for_hash(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            str(key): normalize_catalog_for_hash(item)
+            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
+            if str(key) not in _CATALOG_HASH_EXCLUDED_KEYS
+        }
+    if isinstance(value, list):
+        return [normalize_catalog_for_hash(item) for item in value]
+    if isinstance(value, str):
+        return unicodedata.normalize("NFC", value)
+    return value
 
 
 def _load_yaml_file(path: Path) -> dict[str, Any]:
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    raw = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader) or {}
     if not isinstance(raw, dict):
         raise ValueError(f"{path.name} must contain a YAML mapping")
     return raw

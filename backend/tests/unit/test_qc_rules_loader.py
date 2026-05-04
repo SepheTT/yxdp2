@@ -40,7 +40,7 @@ class TestQcRulesLoader(unittest.TestCase):
         catalog = loader.load_active_catalog(include_inactive=True)
 
         self.assertEqual(catalog["version"], "chart_qc_rules_v1")
-        self.assertRegex(catalog["catalog_hash"], r"^[0-9a-f]{16}$")
+        self.assertRegex(catalog["catalog_hash"], r"^[0-9a-f]{64}$")
         self.assertGreaterEqual(len(catalog["active_rules"]), 1)
         self.assertGreaterEqual(len(catalog["inactive_rules"]), 1)
 
@@ -57,12 +57,14 @@ class TestQcRulesLoader(unittest.TestCase):
         self.assertEqual(paths, sorted(paths, key=lambda path: path.name))
         self.assertEqual(paths[0].parent, Path(loader.__file__).parent / "catalog")
 
-    def test_catalog_hash_is_deterministic_and_changes_with_file_bytes(self) -> None:
+    def test_catalog_hash_is_deterministic_and_changes_with_semantic_content(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "a.yaml"
             path.write_text(_rule_yaml(), encoding="utf-8")
             first = loader._compute_catalog_hash([path])  # noqa: SLF001
+            self.assertEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
+            path.write_text(_rule_yaml().replace("rule_name: temp", "rule_name:  temp"), encoding="utf-8")
             self.assertEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
             path.write_text(_rule_yaml(rule_code="ER-TEMP-2"), encoding="utf-8")
             self.assertNotEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
@@ -193,6 +195,24 @@ class TestQcRulesLoader(unittest.TestCase):
         self.assertIsNotNone(checker)
         assert checker is not None
         self.assertIn("timeline_events.admission_time", checker.supported_fact_refs)
+
+    def test_timeline_delta_checker_evaluates_delta(self) -> None:
+        checker = get_checker("timeline_delta")
+        assert checker is not None
+        result = checker.function(
+            {
+                "facts": {
+                    "timeline_events": {
+                        "admission_time": "2026-05-04T08:00:00",
+                        "admission_record_completed_at": "2026-05-04T10:30:00",
+                    }
+                },
+                "parameters": {"max_delta_minutes": 120},
+            }
+        )
+
+        self.assertEqual(result["status"], "fail")
+        self.assertGreater(result["delta_minutes"], 120)
 
     def test_duplicate_active_rule_code_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Callable
 
 CHECKER_REGISTRY_VERSION = "chart_qc_checkers_v1"
@@ -19,11 +20,65 @@ class CheckerSpec:
 
 
 def _timeline_delta(payload: dict[str, Any]) -> dict[str, Any]:
+    facts = payload.get("facts") if isinstance(payload.get("facts"), dict) else payload
+    timeline_events = facts.get("timeline_events") if isinstance(facts.get("timeline_events"), dict) else {}
+    admission_time = facts.get("timeline_events.admission_time") or timeline_events.get("admission_time")
+    completed_at = (
+        facts.get("timeline_events.admission_record_completed_at")
+        or timeline_events.get("admission_record_completed_at")
+    )
+    max_delta = (
+        payload.get("max_delta_minutes")
+        or (payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}).get("max_delta_minutes")
+    )
+    if not admission_time or not completed_at or max_delta is None:
+        return {
+            "checker_type": "timeline_delta",
+            "status": "insufficient_info",
+            "detail": "timeline_delta requires admission_time, admission_record_completed_at and max_delta_minutes",
+            "evidence_refs": [],
+        }
+    try:
+        start = _parse_datetime(str(admission_time))
+        end = _parse_datetime(str(completed_at))
+        limit = float(max_delta)
+    except (TypeError, ValueError) as exc:
+        return {
+            "checker_type": "timeline_delta",
+            "status": "insufficient_info",
+            "detail": f"timeline_delta input parse failed: {exc}",
+            "evidence_refs": [],
+        }
+    delta_minutes = abs((end - start).total_seconds()) / 60.0
+    status = "pass" if delta_minutes <= limit else "fail"
     return {
         "checker_type": "timeline_delta",
-        "status": "not_evaluated",
-        "payload": payload,
+        "status": status,
+        "detail": f"delta_minutes={delta_minutes:.1f}, max_delta_minutes={limit:.1f}",
+        "delta_minutes": delta_minutes,
+        "max_delta_minutes": limit,
+        "evidence_refs": [
+            "timeline_events.admission_time",
+            "timeline_events.admission_record_completed_at",
+        ],
     }
+
+
+def _parse_datetime(value: str) -> datetime:
+    text = value.strip()
+    if not text:
+        raise ValueError("blank datetime")
+    normalized = text.replace("Z", "+00:00")
+    try:
+        return datetime.fromisoformat(normalized)
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M"):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    raise ValueError(f"unsupported datetime format: {value}")
 
 
 def _presence_check(payload: dict[str, Any]) -> dict[str, Any]:
