@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, get_conn, init_db, utc_now_iso
-from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish
+from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish, validate_skill_publish
 
 
 class TestSkillNormalizerPublishGate(unittest.TestCase):
@@ -312,6 +312,37 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 user_id="admin",
                 is_admin=True,
             )
+            conn.rollback()
+
+    def test_manual_chart_qc_publish_requires_legacy_allowlist_even_for_v1(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                authoring_source="manual",
+                method_source_doc_id=None,
+                source_doc_ids_json=None,
+                dryrun_approved=False,
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                SET facts_contract_json = %s
+                WHERE skill_version_id = %s
+                """,
+                (dumps_json({"contract_id": "chart_qc_inpatient_v1"}), version_id),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "rejected_chart_qc_manual_requires_legacy_allowlist")
             conn.rollback()
 
     def test_clinical_experience_direct_publish_is_forbidden(self) -> None:
