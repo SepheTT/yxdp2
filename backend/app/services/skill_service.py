@@ -799,6 +799,18 @@ def _hydrate_version(row: dict) -> dict:
         item,
         launch_contract=item["launch_contract"],
     )
+    catalog_id = str(item.get("catalog_id") or "").strip()
+    if catalog_id and not catalog_id.startswith("__"):
+        try:
+            from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
+
+            item["chart_qc_catalog"] = load_catalog_detail(catalog_id)
+        except Exception as exc:
+            item["chart_qc_catalog"] = {
+                "catalog_id": catalog_id,
+                "error": str(exc),
+                "rules": [],
+            }
     return item
 
 

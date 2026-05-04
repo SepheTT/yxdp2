@@ -2,6 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import type { ChartAuthoringResponse, ChartValidationResult } from "@/lib/api";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +26,17 @@ const CASE_VIEW_OPTIONS = [
   { value: "missing_critical_info", label: "自动检查关键信息缺失" },
 ] as const;
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function shortenHash(value?: string | null): string {
+  const text = String(value || "").trim();
+  return text.length > 16 ? `${text.slice(0, 12)}...${text.slice(-6)}` : text;
+}
+
 export function DraftPipelineSidebar({
   authoring,
   validation,
@@ -37,6 +49,12 @@ export function DraftPipelineSidebar({
 }: Props) {
   const version = authoring.version;
   const sources = authoring.resolved_sources;
+  const chartCatalog = asRecord(version.chart_qc_catalog);
+  const catalogId = String(chartCatalog?.catalog_id || version.catalog_id || "").trim();
+  const catalogStatus = String(chartCatalog?.production_status || "").trim();
+  const clinicalSignoff = String(chartCatalog?.clinical_signoff || "").trim();
+  const catalogRuleCount =
+    typeof chartCatalog?.rule_count === "number" ? chartCatalog.rule_count : version.rule_count;
 
   return (
     <aside className="w-72 shrink-0 border-l bg-secondary overflow-y-auto">
@@ -53,7 +71,7 @@ export function DraftPipelineSidebar({
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">规则数</span>
-              <span>{version.rule_count}</span>
+              <span>{catalogRuleCount}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">校验</span>
@@ -61,6 +79,30 @@ export function DraftPipelineSidebar({
             </div>
           </CardContent>
         </Card>
+
+        {catalogId ? (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm">规则库绑定</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs">
+              <div className="break-all font-mono text-[11px] leading-5 text-foreground">{catalogId}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {version.catalog_version ? <Badge variant="secondary">{version.catalog_version}</Badge> : null}
+                {catalogStatus ? <Badge variant="outline">{catalogStatus}</Badge> : null}
+                {clinicalSignoff ? <Badge variant="outline">{clinicalSignoff}</Badge> : null}
+              </div>
+              {version.catalog_hash ? (
+                <div className="break-all rounded-sm bg-background px-2 py-1 font-mono text-[10px] text-muted-foreground">
+                  {shortenHash(version.catalog_hash)}
+                </div>
+              ) : null}
+              <p className="leading-5 text-muted-foreground">
+                规则来自 catalog，当前页面只编辑执行分组与补充说明；不要把完整规则逐条复制进审查单元。
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
 
         {/* Data sources */}
         <Card>

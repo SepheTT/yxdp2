@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.services.skill_normalizer.ir_generator import infer_review_type
+from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
 from app.services.skill_normalizer.models import IntentTuple
 from app.services.skill_normalizer.registry import (
     LEGACY_NO_CATALOG,
@@ -258,6 +259,27 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
                 report_template_id="chart_qc_inpatient_v1",
                 include_legacy=True,
             )
+        )
+
+    def test_generic_chart_qc_catalog_exposes_full_2025_rule_set(self) -> None:
+        detail = load_catalog_detail("chart_qc_generic_inpatient_v1")
+
+        rules = detail["rules"]
+        self.assertEqual(detail["rule_count"], 48)
+        self.assertEqual(len(rules), 48)
+        self.assertEqual(rules[0]["rule_id"], "GEN-001")
+        self.assertEqual(rules[-1]["rule_id"], "GEN-048")
+        self.assertEqual(
+            {rule["source_rule_ref"] for rule in rules},
+            {f"指标名称 {index}" for index in range(1, 49)},
+        )
+        self.assertIn(
+            "病历书写与管理制度",
+            {rule.get("category") for rule in rules},
+        )
+        self.assertGreaterEqual(
+            len([rule for rule in rules if rule.get("single_reject")]),
+            8,
         )
 
     def test_normalize_catalog_id_maps_null_to_legacy_and_rejects_unknown_contract(self) -> None:
