@@ -2,14 +2,23 @@ from __future__ import annotations
 
 import json
 import uuid
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_one, loads_json
 from app.services.chart_qc_cache_service import load_valid_consistency_gate
 from app.services.library_access_service import check_user_can_read_doc
 
+from .chart_qc_catalog_library import load_catalog_metadata
 from .models import ALLOWED_REVIEW_TYPES
-from .registry import get_review_type_entry, method_run_assertion_review_types
+from .registry import (
+    LEGACY_NO_CATALOG,
+    default_facts_contract_for_review_type,
+    get_review_type_entry,
+    is_chart_qc_compatible,
+    method_run_assertion_review_types,
+)
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 _ALLOWED_SOURCE_TYPES = {"guideline_doc", "hospital_protocol", "clinical_experience"}
@@ -53,7 +62,7 @@ def _load_publish_skill(
     skill = prefetched_skill or fetch_one(
         conn,
         """
-        SELECT skill_id, applicable_review_type, capability_type
+        SELECT skill_id, skill_code, applicable_review_type, capability_type
           FROM skills
          WHERE skill_id = %s
         """,
@@ -157,19 +166,36 @@ def _validate_nl_publish_context(
         raise ValueError("clinical_experience_production_forbidden")
 
 
+def _json_mapping(value: Any) -> dict[str, Any]:
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
 def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tuple[str | None, str]:
     column_value = str(version.get("facts_contract_id") or "").strip()
     if column_value:
         return column_value, "column"
+
     raw = version.get("facts_contract_json")
-    if raw:
-        try:
-            parsed = json.loads(raw) if isinstance(raw, str) else raw
-            if isinstance(parsed, dict) and parsed.get("contract_id"):
-                return str(parsed["contract_id"]), "json_fallback"
-        except (TypeError, ValueError, json.JSONDecodeError):
-            pass
+    parsed = _json_mapping(raw)
+    if parsed.get("contract_id"):
+        return str(parsed["contract_id"]), "json_fallback"
+
     review_type = str(skill.get("applicable_review_type") or "").strip()
+    catalog_id = str(version.get("catalog_id") or "").strip()
+    if catalog_id and catalog_id != LEGACY_NO_CATALOG:
+        default_contract = default_facts_contract_for_review_type(review_type)
+        if default_contract:
+            return str(default_contract), "compatibility_default"
     entry = get_review_type_entry(review_type)
     default_contract = getattr(entry, "facts_contract_id", None)
     if default_contract:
@@ -180,6 +206,8 @@ def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tupl
 def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, contract_id: str | None) -> None:
     if contract_id != _CHART_QC_V2_CONTRACT:
         return
+    if not str(version.get("catalog_hash") or "").strip():
+        raise ValueError("rejected_v2_requires_catalog_hash")
     run_id = str(version.get("last_dryrun_run_id") or "").strip()
     if not run_id:
         raise ValueError("rejected_consistency_gate_missing")
@@ -223,11 +251,89 @@ def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, con
         raise ValueError("rejected_consistency_gate_missing")
 
 
+def _resolve_catalog_id(version: dict[str, Any], contract_id: str | None) -> str | None:
+    catalog_id = str(version.get("catalog_id") or "").strip()
+    if catalog_id:
+        return catalog_id
+    if contract_id in {"chart_qc_inpatient_v1", "shandong_chart_qc_v1"}:
+        return LEGACY_NO_CATALOG
+    return None
+
+
+def _resolve_report_template_id(version: dict[str, Any], skill: dict[str, Any], contract_id: str | None) -> str | None:
+    column_value = str(version.get("report_template_id") or "").strip()
+    if column_value:
+        return column_value
+    parsed = _json_mapping(version.get("report_template_json"))
+    for key in ("template_id", "report_template_id"):
+        if parsed.get(key):
+            return str(parsed[key])
+    if _is_chart_qc(skill):
+        if contract_id == "shandong_chart_qc_v1":
+            return "shandong_chart_qc_v1"
+        return "chart_qc_inpatient_v1"
+    return None
+
+
+def _validate_chart_qc_compatibility(version: dict[str, Any], skill: dict[str, Any], contract_id: str | None) -> None:
+    review_type = str(skill.get("applicable_review_type") or "").strip()
+    catalog_id = _resolve_catalog_id(version, contract_id)
+    report_template_id = _resolve_report_template_id(version, skill, contract_id)
+    if not contract_id or not report_template_id:
+        raise ValueError("rejected_compatibility_matrix_violation")
+    if not is_chart_qc_compatible(
+        review_type=review_type,
+        catalog_id=catalog_id,
+        facts_contract_id=contract_id,
+        report_template_id=report_template_id,
+        include_legacy=True,
+    ):
+        raise ValueError("rejected_compatibility_matrix_violation")
+    if contract_id == _CHART_QC_V2_CONTRACT and catalog_id and catalog_id != LEGACY_NO_CATALOG:
+        metadata = load_catalog_metadata(catalog_id)
+        production_status = str(metadata.summary.get("production_status") or "").strip()
+        clinical_signoff = str(metadata.summary.get("clinical_signoff") or "").strip()
+        if production_status != "published" or clinical_signoff not in {"signed", "approved"}:
+            raise ValueError("rejected_catalog_not_production_ready")
+
+
 def _is_chart_qc(skill: dict[str, Any]) -> bool:
     return (
         str(skill.get("applicable_review_type") or "").strip() == _CHART_QC_REVIEW_TYPE
         or str(skill.get("capability_type") or "").strip() == _CHART_QC_CAPABILITY
     )
+
+
+@lru_cache(maxsize=1)
+def _legacy_chart_qc_allowlist() -> list[dict[str, Any]]:
+    path = Path(__file__).with_name("legacy_chart_qc_publish_allowlist.yaml")
+    if not path.exists():
+        return []
+    try:
+        import yaml
+
+        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    return [entry for entry in entries or [] if isinstance(entry, dict)]
+
+
+def _legacy_chart_qc_allowed(skill: dict[str, Any], contract_id: str | None) -> bool:
+    skill_id = str(skill.get("skill_id") or "").strip()
+    skill_code = str(skill.get("skill_code") or "").strip()
+    contract_key = f"contract:{contract_id}" if contract_id else ""
+    for entry in _legacy_chart_qc_allowlist():
+        key = str(entry.get("skill_code_or_id") or "").strip()
+        if key not in {skill_id, skill_code, contract_key}:
+            continue
+        entry_contract = str(entry.get("contract_id") or "").strip()
+        if entry_contract and contract_id and entry_contract != contract_id:
+            continue
+        if "legacy_republish_only" not in set(entry.get("allowed_bypass") or []):
+            continue
+        return True
+    return False
 
 
 def record_publish_attempt(
@@ -293,9 +399,12 @@ def validate_skill_publish(
     decision = "allowed"
     reject_reason: str | None = None
     try:
-        if caller == "publish_listing" and _is_chart_qc(skill):
+        chart_qc = _is_chart_qc(skill)
+        if chart_qc:
+            _validate_chart_qc_compatibility(version, skill, contract_id)
+        if caller == "publish_listing" and chart_qc:
             raise ValueError("rejected_chart_qc_listing_forbidden")
-        if caller in {"rollback_skill", "alert_promote_to_published"}:
+        if caller in {"rollback_skill", "alert_promote_to_published"} and chart_qc:
             raise ValueError("internal_transition_requires_explicit_review")
         if authoring_source == _NL_AUTHORING_SOURCE:
             _validate_nl_publish_context(
@@ -311,12 +420,14 @@ def validate_skill_publish(
         elif authoring_source == _FUTURE_AUTHORING_SOURCE:
             raise ValueError("rejected_authoring_source_not_implemented")
         elif authoring_source == "manual":
-            if _is_chart_qc(skill) and contract_id == _CHART_QC_V2_CONTRACT:
+            if chart_qc and contract_id == _CHART_QC_V2_CONTRACT:
                 raise ValueError("rejected_v2_requires_nl_authoring")
+            if chart_qc and not _legacy_chart_qc_allowed(skill, contract_id):
+                raise ValueError("rejected_chart_qc_manual_requires_legacy_allowlist")
         else:
             raise ValueError("rejected_authoring_source_unknown")
     except ValueError as exc:
-        decision = str(exc)
+        decision = "rejected"
         reject_reason = str(exc)
         raise
     finally:
@@ -344,6 +455,15 @@ def validate_nl_authored_publish(
     prefetched_version: Optional[dict[str, Any]] = None,
     prefetched_skill: Optional[dict[str, Any]] = None,
 ) -> None:
+    version = _load_publish_version(
+        conn,
+        skill_id,
+        version_id,
+        prefetched_version=prefetched_version,
+    )
+    authoring_source = str(version.get("authoring_source") or "manual").strip() or "manual"
+    if authoring_source != _NL_AUTHORING_SOURCE:
+        raise ValueError("authoring_source_not_nl")
     validate_skill_publish(
         conn,
         skill_id,
@@ -351,7 +471,7 @@ def validate_nl_authored_publish(
         caller="publish_version_internal",
         user_id=user_id,
         is_admin=is_admin,
-        prefetched_version=prefetched_version,
+        prefetched_version=version,
         prefetched_skill=prefetched_skill,
     )
 

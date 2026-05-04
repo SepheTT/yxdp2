@@ -24,6 +24,20 @@ def _member_user():
     )
 
 
+def _clinical_reviewer_user():
+    from app.schemas.auth import CurrentUser
+
+    return CurrentUser(
+        user_id="clinical-1",
+        role="member",
+        display_name="Clinical Reviewer",
+        auth_method="test",
+        department="pharmacy",
+        is_department_head=False,
+        is_clinical_reviewer=True,
+    )
+
+
 def _other_member_user():
     from app.schemas.auth import CurrentUser
 
@@ -53,6 +67,23 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.app.dependency_overrides.clear()
 
     @patch("app.services.skill_normalizer.pipeline.fetch_one")
+    def test_hash_echo_validator_requires_all_hashes_for_chart_qc_v2(self, mock_fetch_one) -> None:
+        from app.services.skill_normalizer.pipeline import validate_hash_echo
+
+        mock_fetch_one.return_value = {
+            "skill_version_id": "draft-1",
+            "skill_id": "skill-1",
+            "catalog_hash": "new-catalog-hash",
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "new-method-hash",
+            "is_published": 0,
+            "owner_user_id": "member-1",
+        }
+        with self.assertRaisesRegex(ValueError, "preview_hash_echo_missing:catalog_hash"):
+            validate_hash_echo(self.mock_conn, draft_id="draft-1")
+
+    @patch("app.services.skill_normalizer.pipeline.fetch_one")
     def test_hash_echo_validator_rejects_changed_method_hash(self, mock_fetch_one) -> None:
         from app.services.skill_normalizer.pipeline import validate_hash_echo
 
@@ -70,6 +101,9 @@ class TestSkillNormalizerApi(unittest.TestCase):
             validate_hash_echo(
                 self.mock_conn,
                 draft_id="draft-1",
+                catalog_hash_at_preview="new-catalog-hash",
+                facts_contract_id_at_preview="chart_qc_inpatient_v2",
+                report_template_id_at_preview="chart_qc_inpatient_v1",
                 method_compile_hash_at_preview="old-method-hash",
             )
 
@@ -163,6 +197,7 @@ class TestSkillNormalizerApi(unittest.TestCase):
         by_type = {item["review_type"]: item for item in payload}
 
         self.assertEqual(by_type["chart_qc_case_review"]["support_status"], "existing_supported")
+        self.assertEqual(by_type["chart_qc_case_review"]["facts_contract_id"], "chart_qc_inpatient_v2")
         self.assertEqual(by_type["chart_qc_case_review"]["available_catalogs"], ["chart_qc_shandong_inpatient_v1"])
         self.assertEqual(by_type["chart_qc_case_review"]["available_facts_contracts"], ["chart_qc_inpatient_v2"])
         self.assertEqual(by_type["chart_qc_case_review"]["default_facts_contract"], "chart_qc_inpatient_v2")
@@ -291,8 +326,9 @@ class TestSkillNormalizerApi(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 422)
 
+    @patch("app.api.v1.skill_normalizer.validate_hash_echo")
     @patch("app.api.v1.skill_normalizer.run_dryrun")
-    def test_dryrun_endpoint_passes_current_user(self, mock_run_dryrun) -> None:
+    def test_dryrun_endpoint_passes_current_user(self, mock_run_dryrun, _mock_validate_hash_echo) -> None:
         from app.services.skill_normalizer.dryrun_service import NormalizeDryRunResult
 
         mock_run_dryrun.return_value = NormalizeDryRunResult(
@@ -347,8 +383,13 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.assertEqual(kwargs["current_user_id"], "member-1")
         self.assertFalse(kwargs["is_admin"])
 
+    @patch("app.api.v1.skill_normalizer.validate_hash_echo")
     @patch("app.api.v1.skill_normalizer.run_dryrun", side_effect=ValueError("fixture_content_not_populated"))
-    def test_dryrun_endpoint_maps_placeholder_fixture_to_422(self, _mock_run_dryrun) -> None:
+    def test_dryrun_endpoint_maps_placeholder_fixture_to_422(
+        self,
+        _mock_run_dryrun,
+        _mock_validate_hash_echo,
+    ) -> None:
         resp = self.client.post(
             "/api/v1/skill-normalize/dryrun",
             json={"draft_version_id": "draft-1", "fixture_id": "fixture-1"},
@@ -358,6 +399,9 @@ class TestSkillNormalizerApi(unittest.TestCase):
     @patch("app.api.v1.skill_normalizer.approve_dryrun")
     def test_dryrun_approve_endpoint_passes_current_user(self, mock_approve_dryrun) -> None:
         from app.services.skill_normalizer.dryrun_service import NormalizeDryRunApproveResult
+        from app.api.deps import get_current_user
+
+        self.app.dependency_overrides[get_current_user] = _clinical_reviewer_user
 
         mock_approve_dryrun.return_value = NormalizeDryRunApproveResult(
             draft_id="draft-1",
@@ -372,8 +416,18 @@ class TestSkillNormalizerApi(unittest.TestCase):
 
         self.assertEqual(resp.status_code, 200)
         kwargs = mock_approve_dryrun.call_args.kwargs
-        self.assertEqual(kwargs["current_user_id"], "member-1")
+        self.assertEqual(kwargs["current_user_id"], "clinical-1")
         self.assertFalse(kwargs["is_admin"])
+
+    @patch("app.api.v1.skill_normalizer.approve_dryrun")
+    def test_dryrun_approve_endpoint_requires_clinical_reviewer(self, mock_approve_dryrun) -> None:
+        resp = self.client.post(
+            "/api/v1/skill-normalize/dryrun-approve",
+            json={"draft_version_id": "draft-1", "run_id": "run-1"},
+        )
+
+        self.assertEqual(resp.status_code, 403)
+        mock_approve_dryrun.assert_not_called()
 
     @patch("app.api.v1.skill_normalizer.resolve_alert")
     @patch("app.api.v1.skill_normalizer.fetch_one")

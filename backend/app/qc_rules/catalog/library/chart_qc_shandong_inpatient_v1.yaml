@@ -66,7 +66,7 @@ rules:
     title: 首次病程记录完成时限
     severity: serious_defect
     single_reject: true
-    section_roles: [first_course_record]
+    section_roles: [initial_progress_note]
     determinability: pdf_deterministic
     checker_type: timeline_delta
     required_facts:
@@ -83,7 +83,7 @@ rules:
     title: 上级医师查房记录存在性
     severity: major_defect
     single_reject: false
-    section_roles: [senior_physician_round]
+    section_roles: [attending_round_note]
     determinability: pdf_deterministic
     checker_type: presence_check
     required_facts:
@@ -99,7 +99,7 @@ rules:
     title: 知情同意书存在性
     severity: serious_defect
     single_reject: true
-    section_roles: [informed_consent]
+    section_roles: [consent_form]
     determinability: pdf_deterministic
     checker_type: presence_check
     required_facts:

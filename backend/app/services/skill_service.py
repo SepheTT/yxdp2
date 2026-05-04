@@ -2427,9 +2427,11 @@ def publish_version(
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:
+    from app.services.skill_normalizer.publish_gate import validate_skill_publish
+
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at, applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
@@ -2440,6 +2442,15 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     )
     if not row:
         raise ValueError("target version not found")
+    validate_skill_publish(
+        conn,
+        skill_id,
+        str(row["skill_version_id"]),
+        caller="rollback_skill",
+        user_id="system",
+        is_admin=True,
+        prefetched_skill=skill_row,
+    )
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s", (row["skill_version_id"],))

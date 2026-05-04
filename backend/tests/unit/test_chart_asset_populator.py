@@ -240,6 +240,55 @@ class TestPlatformFindingJoinKeys(unittest.TestCase):
         self.assertNotIn("_chart_document_id", finding)
         self.assertNotIn("_source_file_id", finding)
 
+    def test_v2_platform_finding_carries_direct_case_and_rule_evidence(self) -> None:
+        from app.graph.nodes.aggregate_findings import aggregate_findings
+        from app.graph.nodes.bind_evidence import bind_evidence_node
+        from app.graph.nodes.run_reasoning_units import _build_platform_finding
+
+        finding = _build_platform_finding(
+            cp_id="SD-0016",
+            result="fail",
+            reasoning="结构化字段提示已可直接判定入院记录时间超过要求。",
+            recommendation="请复核入院记录完成时间。",
+            kb_query_hints=[],
+            cp_info={
+                "check": "入院记录应在规定时限内完成",
+                "severity": "低",
+                "rule_ref": "规则0016",
+                "reference": "山东病历质控规则：入院记录完成时限要求",
+                "source": "chart_qc_shandong_inpatient_v1",
+            },
+            review_type="chart_qc_case_review",
+            unit_name="timeline_events",
+            unit_idx=0,
+            selected_section_ids=["admission_record#0"],
+            qc_verifier_context={
+                "chart_section_id_by_section_id": {"admission_record#0": "csec-admission"},
+            },
+            state={"facts_contract_id": "chart_qc_inpatient_v2"},
+            case_evidence_quote="入院记录完成时间：2026-03-02 12:00。",
+        )
+
+        assert finding is not None
+        self.assertNotIn("_source_unit", finding)
+        self.assertEqual(len(finding.get("_evidence_candidates") or []), 2)
+
+        state = bind_evidence_node(
+            {
+                "flags": {},
+                "findings": [finding],
+                "retrieval_trace": [],
+                "runtime_options": {"strict_mode": True, "allow_case_only": False},
+            }
+        )
+        bound = state["findings"][0]
+        self.assertTrue(any(item.get("source_scope") == "case" for item in bound["evidence"]))
+        self.assertTrue(any(item.get("source_scope") == "kb" for item in bound["evidence"]))
+
+        aggregated = aggregate_findings({"findings": [bound], "gating_missing_info": [], "runtime_options": {}})
+        self.assertEqual(len(aggregated["report_sections"]["issue"]), 1)
+        self.assertEqual(aggregated["report_sections"]["insufficient"], [])
+
 
 class TestChartAssetWorkflowWiring(unittest.TestCase):
     def test_populator_runs_after_document_sections_and_before_extension_facts(self) -> None:
