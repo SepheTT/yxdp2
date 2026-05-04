@@ -80,9 +80,11 @@ export default function ChartSkillListPage() {
                 新建临床方法
               </Link>
             </Button>
-            <Button size="sm" variant="outline" disabled title="已迁移到新建临床方法">
-              <MoreHorizontal className="mr-1 h-4 w-4" />
-              高级新建已迁移
+            <Button size="sm" variant="outline" asChild title="已迁移到新建临床方法">
+              <Link href="/skills/nl-author">
+                <MoreHorizontal className="mr-1 h-4 w-4" />
+                高级新建已迁移
+              </Link>
             </Button>
           </div>
         </div>
