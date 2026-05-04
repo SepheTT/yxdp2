@@ -2268,7 +2268,12 @@ def publish_version(
     # General flexible skills skip sandbox requirement
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at, execution_profile, visibility_scope, owner_user_id, updated_by, publish_restricted, applicable_review_type FROM skills WHERE skill_id = %s",
+        """
+        SELECT skill_id, skill_code, status, archived_at, execution_profile, visibility_scope,
+               owner_user_id, updated_by, publish_restricted, applicable_review_type, capability_type
+          FROM skills
+         WHERE skill_id = %s
+        """,
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
