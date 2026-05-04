@@ -1261,6 +1261,7 @@ def publish_draft(
         user_id=current_user_id,
         is_admin=is_admin,
         approval_token_id=approval_token_id,
+        caller="nl_authoring_publish",
     )
     _materialize_reference_bindings(conn, skill_id=skill_id, doc_ids=source_doc_ids)
     return NormalizePublishResult(

@@ -504,7 +504,7 @@ def save_and_publish_version(skill_id: str, payload: CreateSkillVersionRequest, 
     """Atomic create + publish for InlineSkillEditor."""
     try:
         version_id = create_skill_version(conn, skill_id, payload.model_dump(exclude_unset=True))
-        warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存")
+        warnings = publish_version(conn, skill_id, version_id, release_note="编辑器保存", caller="skills_save_and_publish")
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"version_id": version_id, "warnings": warnings})
@@ -544,6 +544,7 @@ def publish_skill_version(
             user_id=current_user.user_id,
             is_admin=current_user.role == "admin",
             approval_token_id=payload.approval_token_id,
+            caller="skills_publish",
         )
     except ValueError as exc:
         _raise_for_value_error(exc)
