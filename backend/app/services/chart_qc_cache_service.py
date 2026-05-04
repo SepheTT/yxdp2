@@ -7,8 +7,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.core.database import dumps_json, execute, fetch_one
+from app.services.review_access_policy import check_review_read_access
+from app.services.review_evidence_preview_service import record_review_document_access
 
 _CONSISTENCY_GATE_MAX_AGE_DAYS = 7
+_CONSISTENCY_GATE_MIN_RUNS_PER_CASE = 5
 
 
 def canonical_json(value: Any) -> str:
@@ -106,7 +109,32 @@ def upsert_finding_cache(
     return key_hash
 
 
-def load_finding_cache(conn, *, cache_namespace: str, cache_key_material: dict[str, Any]) -> dict[str, Any] | None:
+def load_finding_cache(
+    conn,
+    *,
+    cache_namespace: str,
+    cache_key_material: dict[str, Any],
+    run_id: str,
+    user_id: str,
+    role: str,
+    department: str | None = None,
+    is_department_head: bool = False,
+    im_subject: str | None = None,
+    client_ip: str | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any] | None:
+    acl_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=user_id,
+        role=role,
+        department=department,
+        is_department_head=is_department_head,
+        im_subject=im_subject,
+    )
+    if acl_error:
+        raise PermissionError(f"review_access_denied:{acl_error}")
+
     key_hash = cache_key_hash(cache_namespace, cache_key_material)
     row = fetch_one(
         conn,
@@ -119,12 +147,103 @@ def load_finding_cache(conn, *, cache_namespace: str, cache_key_material: dict[s
     )
     if not row:
         return None
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=user_id,
+        source_kind="chart_qc_finding_cache",
+        source_id=row["cache_key_hash"],
+        access_type="finding_cache_hit",
+        client_ip=client_ip,
+        user_agent=user_agent,
+    )
     return {
         "cache_key_hash": row["cache_key_hash"],
         "cache_key_material": json.loads(row.get("cache_key_material_json") or "{}"),
         "finding_payload": json.loads(row.get("finding_payload_json") or "null"),
         "report_payload": json.loads(row["report_payload_json"]) if row.get("report_payload_json") else None,
     }
+
+
+def _normalize_consistency_case_results(
+    fixtures: list[dict[str, str]],
+    case_results: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    fixture_ids = [str(fixture.get("fixture_id") or "").strip() for fixture in fixtures]
+    expected = {fixture_id for fixture_id in fixture_ids if fixture_id}
+    if len(expected) != len(fixture_ids):
+        raise ValueError("consistency_gate_requires_unique_fixture_ids")
+    if len(expected) < 3:
+        raise ValueError("consistency_gate_requires_at_least_three_cases")
+    if not isinstance(case_results, list):
+        raise ValueError("consistency_gate_case_results_must_be_list")
+
+    seen: set[str] = set()
+    normalized: list[dict[str, Any]] = []
+    for result in case_results:
+        if not isinstance(result, dict):
+            raise ValueError("consistency_gate_case_result_must_be_mapping")
+        fixture_id = str(result.get("fixture_id") or "").strip()
+        if fixture_id not in expected:
+            raise ValueError("consistency_gate_case_result_unknown_fixture")
+        if fixture_id in seen:
+            raise ValueError("consistency_gate_case_result_duplicate_fixture")
+        try:
+            n_runs = int(result.get("n_runs") or 0)
+        except (TypeError, ValueError):
+            n_runs = 0
+        if n_runs < _CONSISTENCY_GATE_MIN_RUNS_PER_CASE:
+            raise ValueError("consistency_gate_requires_five_runs_per_case")
+        if result.get("diff_zero") is not True:
+            raise ValueError("consistency_gate_requires_diff_zero_per_case")
+        run_ids = result.get("run_ids") or []
+        if not isinstance(run_ids, list) or len(run_ids) < n_runs:
+            raise ValueError("consistency_gate_requires_run_ids_per_case")
+        seen.add(fixture_id)
+        normalized.append(
+            {
+                **result,
+                "fixture_id": fixture_id,
+                "n_runs": n_runs,
+                "diff_zero": True,
+                "run_ids": [str(run_id) for run_id in run_ids],
+            }
+        )
+
+    missing = expected - seen
+    if missing:
+        raise ValueError("consistency_gate_case_results_missing_fixture")
+    return sorted(normalized, key=lambda item: item["fixture_id"])
+
+
+def _case_results_pass(case_results: Any) -> bool:
+    if isinstance(case_results, str):
+        try:
+            case_results = json.loads(case_results)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            return False
+    if not isinstance(case_results, list) or len(case_results) < 3:
+        return False
+    seen: set[str] = set()
+    for result in case_results:
+        if not isinstance(result, dict):
+            return False
+        fixture_id = str(result.get("fixture_id") or "").strip()
+        if not fixture_id or fixture_id in seen:
+            return False
+        seen.add(fixture_id)
+        try:
+            n_runs = int(result.get("n_runs") or 0)
+        except (TypeError, ValueError):
+            return False
+        if n_runs < _CONSISTENCY_GATE_MIN_RUNS_PER_CASE:
+            return False
+        if result.get("diff_zero") is not True:
+            return False
+        run_ids = result.get("run_ids") or []
+        if not isinstance(run_ids, list) or len(run_ids) < n_runs:
+            return False
+    return True
 
 
 def record_consistency_gate_run(
@@ -143,10 +262,11 @@ def record_consistency_gate_run(
     run_started_at: datetime | None = None,
     run_completed_at: datetime | None = None,
 ) -> str:
-    if n_runs < 3:
-        raise ValueError("consistency_gate_requires_at_least_three_runs")
+    if n_runs < _CONSISTENCY_GATE_MIN_RUNS_PER_CASE:
+        raise ValueError("consistency_gate_requires_five_runs_per_case")
     if len(fixtures) < 3:
         raise ValueError("consistency_gate_requires_at_least_three_cases")
+    normalized_case_results = _normalize_consistency_case_results(fixtures, case_results)
     gate_run_id = f"cqcg_{uuid.uuid4().hex}"
     now = datetime.now(timezone.utc)
     started = run_started_at or now
@@ -168,8 +288,8 @@ def record_consistency_gate_run(
             fixture_set_hash(fixtures),
             n_runs,
             len(fixtures),
-            dumps_json(case_results),
-            bool(diff_zero),
+            dumps_json(normalized_case_results),
+            bool(diff_zero) and _case_results_pass(normalized_case_results),
             started,
             completed,
             ran_by,
@@ -212,7 +332,7 @@ def load_valid_consistency_gate(
            AND COALESCE(catalog_hash, '') = COALESCE(%s, '')
            AND fixture_set_hash = %s
            AND diff_zero = TRUE
-           AND n_runs >= 3
+           AND n_runs >= 5
            AND case_count >= 3
            AND run_completed_at >= %s
          ORDER BY run_completed_at DESC
@@ -221,6 +341,8 @@ def load_valid_consistency_gate(
         (skill_version_id, catalog_hash, fixture_set_hash_value, min_completed),
     )
     if not row:
+        return None
+    if not _case_results_pass(row.get("case_results_json")):
         return None
     deadline = _as_datetime(row.get("cutover_deadline_at"))
     if (

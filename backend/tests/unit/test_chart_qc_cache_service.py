@@ -89,6 +89,17 @@ class TestChartQcCacheService(unittest.TestCase):
         )
         return skill_id, version_id, run_id
 
+    def _passing_case_results(self, fixtures: list[dict[str, str]]) -> list[dict[str, object]]:
+        return [
+            {
+                "fixture_id": fixture["fixture_id"],
+                "n_runs": 5,
+                "diff_zero": True,
+                "run_ids": [f"{fixture['fixture_id']}-run-{index}" for index in range(5)],
+            }
+            for fixture in fixtures
+        ]
+
     def test_fixture_set_hash_is_order_stable(self) -> None:
         fixtures = [
             {"fixture_id": "b", "fixture_content_hash": "sha256:b"},
@@ -105,6 +116,7 @@ class TestChartQcCacheService(unittest.TestCase):
             catalog_hash="catalog-hash",
         )
         with get_conn() as conn:
+            _skill_id, _version_id, run_id = self._insert_skill_version_and_run(conn)
             cache_key = upsert_finding_cache(
                 conn,
                 cache_namespace="chart_qc:l5",
@@ -120,7 +132,14 @@ class TestChartQcCacheService(unittest.TestCase):
                 finding_payload=[{"finding_id": "f1"}],
             )
             conn.commit()
-            cached = load_finding_cache(conn, cache_namespace="chart_qc:l5", cache_key_material=material)
+            cached = load_finding_cache(
+                conn,
+                cache_namespace="chart_qc:l5",
+                cache_key_material=material,
+                run_id=run_id,
+                user_id="admin",
+                role="admin",
+            )
         self.assertIsNotNone(cached)
         self.assertEqual(cached["cache_key_hash"], cache_key)
         self.assertEqual(cached["finding_payload"], [{"finding_id": "f1"}])
@@ -160,7 +179,7 @@ class TestChartQcCacheService(unittest.TestCase):
                 facts_contract_hash="facts-hash",
                 fixtures=fixtures,
                 n_runs=5,
-                case_results=[{"fixture_id": "full", "diff_zero": True}],
+                case_results=self._passing_case_results(fixtures),
                 diff_zero=True,
                 ran_by=None,
             )
@@ -199,7 +218,7 @@ class TestChartQcCacheService(unittest.TestCase):
                 facts_contract_hash="facts-hash",
                 fixtures=fixtures,
                 n_runs=5,
-                case_results=[{"fixture_id": "ocr", "diff_zero": True}],
+                case_results=self._passing_case_results(fixtures),
                 diff_zero=True,
                 ran_by=None,
                 fixture_quality="synthetic_ocr_degraded_proxy",
@@ -213,6 +232,32 @@ class TestChartQcCacheService(unittest.TestCase):
                 fixture_set_hash_value=fixture_set_hash(fixtures),
             )
         self.assertIsNone(valid)
+
+    def test_consistency_gate_requires_each_case_to_pass_five_runs(self) -> None:
+        fixtures = [
+            {"fixture_id": "full", "fixture_content_hash": "sha256:1"},
+            {"fixture_id": "surgery", "fixture_content_hash": "sha256:2"},
+            {"fixture_id": "ocr", "fixture_content_hash": "sha256:3"},
+        ]
+        case_results = self._passing_case_results(fixtures)
+        case_results[0]["n_runs"] = 1
+        case_results[0]["run_ids"] = ["full-run-0"]
+
+        with get_conn() as conn:
+            _skill_id, version_id, _run_id = self._insert_skill_version_and_run(conn)
+            with self.assertRaises(ValueError) as ctx:
+                record_consistency_gate_run(
+                    conn,
+                    skill_version_id=version_id,
+                    catalog_hash="catalog-hash",
+                    facts_contract_hash="facts-hash",
+                    fixtures=fixtures,
+                    n_runs=5,
+                    case_results=case_results,
+                    diff_zero=True,
+                    ran_by=None,
+                )
+        self.assertEqual(str(ctx.exception), "consistency_gate_requires_five_runs_per_case")
 
 
 if __name__ == "__main__":

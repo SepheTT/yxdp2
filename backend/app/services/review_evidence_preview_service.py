@@ -383,6 +383,7 @@ def record_review_document_access(
         "structured_facts_full",
         "case_chunk_inspect",
         "audit_trace_download",
+        "finding_cache_hit",
     ],
     client_ip: Optional[str] = None,
     user_agent: Optional[str] = None,
