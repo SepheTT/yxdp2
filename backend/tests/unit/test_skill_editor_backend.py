@@ -6,6 +6,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -101,6 +102,101 @@ class TestBuildSystemPrompt(unittest.TestCase):
 
 class TestPublishVersionGeneralFlexible(unittest.TestCase):
     """Test that general_flexible skills skip sandbox requirement in publish_version."""
+
+    @patch("app.services.skill_normalizer.publish_readiness.resolve_publish_readiness")
+    @patch("app.services.skill_normalizer.publish_gate.validate_skill_publish")
+    @patch("app.services.skill_service.utc_now_iso", return_value="2026-01-01T00:00:00Z")
+    @patch("app.services.skill_service.execute")
+    @patch("app.services.skill_service.fetch_one")
+    def test_publish_prefetch_contains_chart_qc_gate_metadata(
+        self,
+        mock_fetch_one,
+        _mock_execute,
+        _mock_now,
+        mock_validate_publish,
+        mock_readiness,
+    ):
+        """Regression: publish_version must not hand publish_gate a truncated
+        prefetched row; chart_qc v2 gate needs catalog/template/hash fields and
+        capability-only legacy skills need capability_type.
+        """
+        from app.services.skill_service import publish_version
+
+        version_row = {
+            "skill_version_id": "v-1",
+            "validation_result": "ok",
+            "clinical_intent": "test",
+            "rule_templates_json": "[]",
+            "input_schema_json": "{}",
+            "runtime_mode": "default",
+            "agent_policy_json": None,
+            "origin_listing_id": None,
+            "compiled_dsl_json": None,
+            "authoring_source": "nl_clinical_method_authoring_v1",
+            "source_type": "guideline_doc",
+            "method_source_doc_id": "doc-1",
+            "source_doc_ids_json": '["doc-1"]',
+            "method_version": "1.0.0",
+            "method_compile_hash": "method-hash",
+            "last_dryrun_run_id": "run-1",
+            "dryrun_approved_at": "2026-01-01T00:00:00Z",
+            "runtime_adapter": "clinical_case",
+            "section_schema_json": "{}",
+            "facts_contract_json": "{}",
+            "report_template_json": "{}",
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_shandong_inpatient_v1",
+            "catalog_version": "1.0.0",
+            "catalog_hash": "a" * 64,
+            "report_template_id": "chart_qc_inpatient_v1",
+        }
+        skill_row = {
+            "skill_id": "skill-1",
+            "skill_code": "chart-qc",
+            "status": "draft",
+            "archived_at": None,
+            "execution_profile": "general_flexible",
+            "visibility_scope": "private",
+            "owner_user_id": "author-1",
+            "updated_by": "author-1",
+            "publish_restricted": 0,
+            "applicable_review_type": "case_review",
+            "capability_type": "chart_qc",
+        }
+
+        def side_effect(_conn, sql, _params=()):
+            sql_lower = sql.lower()
+            if "from skill_versions" in sql_lower:
+                return version_row
+            if "from skills" in sql_lower:
+                return skill_row
+            return None
+
+        mock_fetch_one.side_effect = side_effect
+        mock_readiness.return_value = SimpleNamespace(
+            kind="sandbox_required",
+            approved=True,
+            source_run_id="sandbox-1",
+            reason=None,
+        )
+        mock_conn = MagicMock()
+
+        publish_version(mock_conn, "skill-1", "v-1", "release note", user_id="author-1")
+
+        kwargs = mock_validate_publish.call_args.kwargs
+        prefetched_version = kwargs["prefetched_version"]
+        prefetched_skill = kwargs["prefetched_skill"]
+        for key in (
+            "report_template_json",
+            "facts_contract_id",
+            "catalog_id",
+            "catalog_version",
+            "catalog_hash",
+            "report_template_id",
+        ):
+            self.assertIn(key, prefetched_version)
+        self.assertEqual(prefetched_skill["skill_code"], "chart-qc")
+        self.assertEqual(prefetched_skill["capability_type"], "chart_qc")
 
     @patch("app.services.skill_service.utc_now_iso", return_value="2026-01-01T00:00:00Z")
     @patch("app.services.skill_service.execute")

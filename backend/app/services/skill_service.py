@@ -2246,7 +2246,8 @@ def publish_version(
                runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json,
                authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
-               runtime_adapter, section_schema_json, facts_contract_json
+               runtime_adapter, section_schema_json, facts_contract_json, report_template_json,
+               facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
