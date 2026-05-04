@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.api.deps import get_db, require_role
+from app.api.deps import get_db, require_clinical_reviewer, require_role
 from app.core.database import fetch_one
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
@@ -17,8 +17,10 @@ from app.services.skill_normalizer.hybrid_contract import (
     hybrid_gate_readiness_payload_for_method,
 )
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
-from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
-from app.services.skill_normalizer.registry import list_method_type_registry_entries
+from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft, validate_hash_echo
+from app.services.skill_normalizer.registry import (
+    list_method_type_registry_entries,
+)
 from app.services.skill_normalizer.restriction import resolve_alert
 
 router = APIRouter(prefix="/skill-normalize", tags=["skill-normalize"])
@@ -29,6 +31,9 @@ class PreviewRequest(BaseModel):
     source: SourceSpec
     skill_scope_hint: str = "case"
     applicable_review_type_hint: Optional[str] = None
+    catalog_id_hint: Optional[str] = None
+    facts_contract_id_hint: Optional[str] = None
+    report_template_id_hint: Optional[str] = None
 
 
 class ReviseRequest(BaseModel):
@@ -43,12 +48,20 @@ class PublishRequest(BaseModel):
     method_version: str
     release_note: Optional[str] = None
     approval_token_id: Optional[str] = None
+    catalog_hash_at_preview: Optional[str] = None
+    facts_contract_id_at_preview: Optional[str] = None
+    report_template_id_at_preview: Optional[str] = None
+    method_compile_hash_at_preview: Optional[str] = None
 
 
 class DryRunRequest(BaseModel):
     draft_version_id: str
     fixture_id: str
     stream: bool = False
+    catalog_hash_at_preview: Optional[str] = None
+    facts_contract_id_at_preview: Optional[str] = None
+    report_template_id_at_preview: Optional[str] = None
+    method_compile_hash_at_preview: Optional[str] = None
 
 
 class DryRunApproveRequest(BaseModel):
@@ -120,6 +133,8 @@ def _build_response_payload(result) -> dict:
         "candidate_review_types": result.candidate_review_types,
         "needs_review_type_confirmation": result.needs_review_type_confirmation,
         "skill_id": result.skill_id,
+        "catalog_selection": result.catalog_selection or {},
+        "hash_echo": result.hash_echo or {},
     }
 
 
@@ -136,6 +151,9 @@ def preview_skill_normalization(
             source=payload.source,
             skill_scope_hint=payload.skill_scope_hint,
             applicable_review_type_hint=payload.applicable_review_type_hint,
+            catalog_id_hint=payload.catalog_id_hint,
+            facts_contract_id_hint=payload.facts_contract_id_hint,
+            report_template_id_hint=payload.report_template_id_hint,
             updated_by=current_user.user_id,
             owner_user_id=current_user.user_id,
             visibility_scope="user",
@@ -158,37 +176,21 @@ def list_skill_normalizer_fixtures(
 
 @router.get("/method-types")
 def list_skill_normalizer_method_types(
+    include_legacy: bool = False,
     current_user: CurrentUser = Depends(require_role("member")),
 ):
-    _ = current_user
-    return ok([
-        {
-            "review_type": entry.review_type,
-            "label": entry.label,
-            "method_type": entry.method_type,
-            "method_type_label": entry.method_type_label,
-            "domain_variant": entry.domain_variant,
-            "domain_variant_label": entry.domain_variant_label,
-            "support_status": entry.support_status,
-            "publish_gate": entry.publish_gate,
-            "publish_blocked_reason": entry.publish_blocked_reason,
-            "next_action": {
-                "code": entry.next_action_code,
-                "label": entry.next_action_label,
-            },
-            "capability_type": entry.capability_type,
-            "facts_contract_id": entry.facts_contract_id,
-            "facts_contract_label": entry.facts_contract_label,
-            "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
-            "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
-            "authoring_hint_allowed": entry.authoring_hint_allowed,
-            "nl_authoring_persist_supported": entry.nl_authoring_persist_supported,
-            "method_run_assertion_required": entry.method_run_assertion_required,
-            "knowledge_evidence_required": entry.knowledge_evidence_required,
-            "phase": entry.phase,
-        }
-        for entry in list_method_type_registry_entries()
-    ])
+    include_legacy_options = bool(include_legacy and current_user.is_admin)
+    payload = []
+    for entry in list_method_type_registry_entries():
+        item = entry.payload(include_legacy_options=include_legacy_options)
+        item.update(
+            {
+                "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
+                "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
+            }
+        )
+        payload.append(item)
+    return ok(payload)
 
 
 @router.get("/capabilities")
@@ -248,6 +250,10 @@ def publish_skill_normalization(
             current_user_id=current_user.user_id,
             is_admin=current_user.is_admin,
             approval_token_id=payload.approval_token_id,
+            catalog_hash_at_preview=payload.catalog_hash_at_preview,
+            facts_contract_id_at_preview=payload.facts_contract_id_at_preview,
+            report_template_id_at_preview=payload.report_template_id_at_preview,
+            method_compile_hash_at_preview=payload.method_compile_hash_at_preview,
         )
     except ValueError as exc:
         _raise_normalizer_error(exc)
@@ -270,6 +276,14 @@ def dryrun_skill_normalization(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     try:
+        validate_hash_echo(
+            conn,
+            draft_id=payload.draft_version_id,
+            catalog_hash_at_preview=payload.catalog_hash_at_preview,
+            facts_contract_id_at_preview=payload.facts_contract_id_at_preview,
+            report_template_id_at_preview=payload.report_template_id_at_preview,
+            method_compile_hash_at_preview=payload.method_compile_hash_at_preview,
+        )
         result = run_dryrun(
             conn,
             draft_version_id=payload.draft_version_id,
@@ -313,7 +327,7 @@ def get_skill_normalization_dryrun_assertion(
 def approve_skill_normalization_dryrun(
     payload: DryRunApproveRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_clinical_reviewer),
 ):
     try:
         result = approve_dryrun(

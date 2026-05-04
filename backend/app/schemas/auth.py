@@ -21,6 +21,7 @@ class CurrentUser:
     access_profile: str = "standard"
     department: Optional[str] = None
     is_department_head: bool = False
+    is_clinical_reviewer: bool = False
 
     @property
     def is_admin(self) -> bool:

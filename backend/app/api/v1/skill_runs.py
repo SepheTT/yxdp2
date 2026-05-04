@@ -47,6 +47,10 @@ from app.services.case_processing_inspector_service import (
     get_case_processing_structured_facts,
     get_case_processing_summary,
 )
+from app.services.finding_evidence_anchor_service import (
+    FindingEvidenceAnchorError,
+    get_finding_evidence_anchor,
+)
 
 router = APIRouter(prefix="/skill-runs", tags=["skill-runs"])
 
@@ -92,6 +96,10 @@ def _raise_preview_http_error(exc: ReviewEvidencePreviewError) -> None:
 
 
 def _raise_case_processing_http_error(exc: CaseProcessingInspectorError) -> None:
+    raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+
+def _raise_finding_anchor_http_error(exc: FindingEvidenceAnchorError) -> None:
     raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
@@ -383,6 +391,41 @@ def get_case_processing_evidence_endpoint(
         )
     except CaseProcessingInspectorError as exc:
         _raise_case_processing_http_error(exc)
+    return ok(result)
+
+
+@router.get("/{run_id}/findings/{finding_id}/evidence-anchor")
+def get_finding_evidence_anchor_endpoint(
+    run_id: str,
+    finding_id: str,
+    request: Request,
+    evidence_id: Optional[str] = Query(default=None),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    access_error = check_review_read_access(
+        conn,
+        run_id=run_id,
+        user_id=current_user.user_id,
+        role=current_user.role,
+        department=current_user.department,
+        is_department_head=current_user.is_department_head,
+        im_subject=current_user.im_subject,
+    )
+    if access_error:
+        raise HTTPException(status_code=404 if access_error == "run_not_found" else 403, detail={"error": access_error})
+    try:
+        result = get_finding_evidence_anchor(
+            conn,
+            run_id=run_id,
+            finding_id=finding_id,
+            evidence_id=evidence_id,
+            user_id=current_user.user_id,
+            client_ip=request.client.host if request.client else None,
+            user_agent=request.headers.get("User-Agent"),
+        )
+    except FindingEvidenceAnchorError as exc:
+        _raise_finding_anchor_http_error(exc)
     return ok(result)
 
 

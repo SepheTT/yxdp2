@@ -12,7 +12,12 @@ import httpx
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_conn
-from app.llm.client import _chat_completions_url
+from app.llm.client import (
+    DETERMINISTIC_SEED,
+    DETERMINISTIC_TEMPERATURE,
+    DETERMINISTIC_TOP_P,
+    _chat_completions_url,
+)
 from app.services.llm_registry_service import (
     AuditWriteFailed,
     ProviderNotConfigured,
@@ -28,6 +33,7 @@ from app.services.llm_registry_service import (
 )
 
 logger = logging.getLogger(__name__)
+_CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
 
 @dataclass(frozen=True)
 class ChatCompletionTarget:
@@ -51,6 +57,30 @@ def new_logical_call_id() -> str:
 
 def request_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _context_requests_chart_qc_v2_determinism(source_context: dict[str, Any] | None) -> bool:
+    context = source_context if isinstance(source_context, dict) else {}
+    candidates: list[Any] = [
+        context,
+        context.get("facts_contract"),
+        context.get("method_bundle"),
+        context.get("authoring_bundle"),
+        context.get("runtime_context"),
+    ]
+    runtime_context = context.get("runtime_context")
+    if isinstance(runtime_context, dict):
+        candidates.extend(
+            [
+                runtime_context.get("facts_contract"),
+                runtime_context.get("method_bundle"),
+                runtime_context.get("authoring_bundle"),
+            ]
+        )
+    for candidate in candidates:
+        if isinstance(candidate, dict) and candidate.get("facts_contract_id") == _CHART_QC_INPATIENT_V2:
+            return True
+    return False
 
 
 def resolve_chat_completion_target(
@@ -141,6 +171,8 @@ def record_chat_completion_attempt(
     elapsed_ms: int,
     usage: dict[str, Any] | None = None,
     error: Exception | None = None,
+    generation_params: dict[str, Any] | None = None,
+    llm_seed_support: str | None = None,
 ) -> None:
     if target.registry_mode != "true" or target.resolved is None:
         return
@@ -170,6 +202,8 @@ def record_chat_completion_attempt(
                 model_name=target.model_name,
                 config_version=resolved.config_version,
                 request_hash=request_hash_value,
+                generation_params=generation_params,
+                llm_seed_support=llm_seed_support,
                 status_code=status_code,
                 elapsed_ms=elapsed_ms,
                 prompt_tokens=(usage or {}).get("prompt_tokens"),
@@ -202,6 +236,7 @@ def post_chat_completion(
         model_override=model_override,
         source_context=source_context,
     )
+    deterministic = _context_requests_chart_qc_v2_determinism(target.source_context)
     return post_chat_completion_to_target(
         target,
         messages=messages,
@@ -210,6 +245,7 @@ def post_chat_completion(
         response_format=response_format,
         extra_payload=extra_payload,
         timeout=timeout,
+        deterministic=deterministic,
     )
 
 
@@ -222,6 +258,7 @@ def post_chat_completion_to_target(
     response_format: dict[str, Any] | None = None,
     extra_payload: dict[str, Any] | None = None,
     timeout: float | None = None,
+    deterministic: bool = False,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "model": target.model_name,
@@ -234,6 +271,18 @@ def post_chat_completion_to_target(
         payload["response_format"] = response_format
     if extra_payload:
         payload.update(extra_payload)
+    if deterministic:
+        payload["temperature"] = DETERMINISTIC_TEMPERATURE
+        payload["top_p"] = DETERMINISTIC_TOP_P
+        payload["seed"] = DETERMINISTIC_SEED
+
+    generation_params = {
+        "temperature": payload.get("temperature"),
+        "top_p": payload.get("top_p"),
+        "seed": payload.get("seed"),
+        "deterministic": bool(deterministic),
+    }
+    llm_seed_support = "unknown" if deterministic else "not_requested"
 
     logical_call_id = new_logical_call_id()
     req_hash = request_hash(payload)
@@ -264,6 +313,8 @@ def post_chat_completion_to_target(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage=usage,
                     error=None,
+                    generation_params=generation_params,
+                    llm_seed_support=llm_seed_support,
                 )
                 return data
             except httpx.HTTPStatusError as exc:
@@ -278,6 +329,8 @@ def post_chat_completion_to_target(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage=usage,
                     error=exc,
+                    generation_params=generation_params,
+                    llm_seed_support=llm_seed_support,
                 )
                 if status_code < 500 or attempt >= attempts - 1:
                     raise
@@ -297,6 +350,8 @@ def post_chat_completion_to_target(
                     elapsed_ms=int((time.monotonic() - started) * 1000),
                     usage=usage,
                     error=exc,
+                    generation_params=generation_params,
+                    llm_seed_support=llm_seed_support,
                 )
                 if attempt >= attempts - 1:
                     raise

@@ -880,6 +880,39 @@ class TestPublishListing(unittest.TestCase):
             "publish_listing should auto-install the published skill for system user",
         )
 
+    @patch("app.services.skill_service.execute")
+    def test_publish_listing_rejects_chart_qc(self, mock_exec):
+        """Chart QC skills must not enter production through imported listings."""
+        from app.services.skill_service import publish_listing
+
+        listing = {
+            "listing_id": "l1", "skill_id": "s1",
+            "version_id": None, "latest_imported_version_id": "v1",
+        }
+        version = {
+            "skill_version_id": "v1", "skill_id": "s1",
+            "origin_listing_id": "l1",
+            "compatibility_status": "compatible",
+            "runtime_mode": "default", "runtime_status": None,
+            "bundle_status": None,
+            "source_ref": "abc123",
+            "compatibility_report_json": "{}",
+        }
+        skill = {
+            "skill_id": "s1",
+            "status": "draft",
+            "archived_at": None,
+            "applicable_review_type": "chart_qc_case_review",
+            "capability_type": "chart_qc",
+        }
+
+        with patch("app.services.skill_service.fetch_one", side_effect=self._mock_fetch_one([listing, version, skill])):
+            with self.assertRaises(ValueError) as ctx:
+                publish_listing(MagicMock(), "l1")
+
+        self.assertIn("chart_qc_listing_publish_forbidden", str(ctx.exception))
+        mock_exec.assert_not_called()
+
     def test_publish_incompatible_rejected(self):
         """Test 29: publish incompatible → ValueError."""
         from app.services.skill_service import publish_listing

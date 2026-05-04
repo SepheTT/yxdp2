@@ -10,11 +10,13 @@ from app.blueprint.compiler import compile_blueprint
 from app.blueprint.mappings import FACT_NAME_MAP, SECTION_NAME_MAP
 from app.blueprint.validator import validate_compiled_schema
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.qc_rules.checkers import CHECKER_REGISTRY_VERSION
 from app.services.skill_authoring_service import resolve_skill_authoring_bundle
 from app.services.skill_config_service import normalize_skill_config
 from app.services.skill_service import create_skill
 
-from .hash import compute_method_compile_hash
+from .chart_qc_catalog_library import load_catalog_metadata, stable_payload_hash
+from .hash import compute_method_compile_hash, compute_method_compile_hash_v2
 from .intent_parse import parse as parse_intent
 from .ir_generator import generate as generate_blueprint_draft
 from .ir_generator import to_blueprint_ir, to_blueprint_yaml
@@ -33,6 +35,8 @@ from .registry import (
     canonical_method_types,
     get_method_type_entry,
     get_registry_entry,
+    is_chart_qc_compatible,
+    list_chart_qc_compatibility_entries,
     domain_variant_label,
     method_type_label,
     nl_authoring_supported_review_types,
@@ -199,6 +203,8 @@ class NormalizePreviewResult:
     review_type_source: str
     candidate_review_types: List[str]
     needs_review_type_confirmation: bool
+    catalog_selection: dict[str, Any] | None = None
+    hash_echo: dict[str, Any] | None = None
 
 
 @dataclass
@@ -216,6 +222,173 @@ def _slug(value: str) -> str:
 
 def _infer_capability_type(review_type: Optional[str]) -> str:
     return capability_type_for_review_type(review_type)
+
+
+def _recommended_chart_qc_entry(review_type: str):
+    entries = [
+        entry
+        for entry in list_chart_qc_compatibility_entries(include_legacy=False)
+        if entry.review_type == review_type and entry.recommended
+    ]
+    if entries:
+        return entries[0]
+    candidates = [
+        entry
+        for entry in list_chart_qc_compatibility_entries(include_legacy=False)
+        if entry.review_type == review_type
+    ]
+    return candidates[0] if candidates else None
+
+
+def _resolve_chart_qc_selection(
+    *,
+    review_type: Optional[str],
+    catalog_id_hint: Optional[str] = None,
+    facts_contract_id_hint: Optional[str] = None,
+    report_template_id_hint: Optional[str] = None,
+    is_admin: bool = False,
+) -> dict[str, Any]:
+    if review_type != "chart_qc_case_review":
+        return {
+            "catalog_id": None,
+            "catalog_version": None,
+            "catalog_hash": None,
+            "facts_contract_id": None,
+            "report_template_id": None,
+            "selected_catalog_summary": None,
+            "contract_version_compat": None,
+            "selection_source": "not_chart_qc",
+        }
+
+    include_legacy = bool(is_admin and facts_contract_id_hint != "chart_qc_inpatient_v2")
+    if catalog_id_hint or facts_contract_id_hint or report_template_id_hint:
+        catalog_id = str(catalog_id_hint or "").strip() or None
+        facts_contract_id = str(facts_contract_id_hint or "").strip()
+        report_template_id = str(report_template_id_hint or "").strip()
+        if not facts_contract_id or not report_template_id:
+            raise ValueError("chart_qc_contract_selection_incomplete")
+        if not is_chart_qc_compatible(
+            review_type="chart_qc_case_review",
+            catalog_id=catalog_id,
+            facts_contract_id=facts_contract_id,
+            report_template_id=report_template_id,
+            include_legacy=include_legacy,
+        ):
+            raise ValueError("chart_qc_contract_selection_invalid")
+        entry_catalog_id = catalog_id
+        selection_source = "author_hint"
+    else:
+        entry = _recommended_chart_qc_entry("chart_qc_case_review")
+        if entry is None:
+            raise ValueError("chart_qc_compatibility_missing")
+        entry_catalog_id = entry.catalog_id
+        facts_contract_id = entry.facts_contract_id
+        report_template_id = entry.report_template_id
+        selection_source = "registry_recommended"
+
+    catalog_version = None
+    catalog_hash = None
+    selected_catalog_summary = None
+    if entry_catalog_id and not entry_catalog_id.startswith("__"):
+        catalog_metadata = load_catalog_metadata(entry_catalog_id)
+        catalog_version = catalog_metadata.catalog_version
+        catalog_hash = catalog_metadata.catalog_hash
+        selected_catalog_summary = catalog_metadata.summary
+    visible_entries = [
+        entry
+        for entry in list_chart_qc_compatibility_entries(include_legacy=include_legacy)
+        if entry.review_type == "chart_qc_case_review"
+    ]
+    contract_version_compat = {
+        "selected_contract": facts_contract_id,
+        "selected_report_template_id": report_template_id,
+        "alternatives": sorted({entry.facts_contract_id for entry in visible_entries}),
+    }
+
+    return {
+        "catalog_id": entry_catalog_id,
+        "catalog_version": catalog_version,
+        "catalog_hash": catalog_hash,
+        "facts_contract_id": facts_contract_id,
+        "report_template_id": report_template_id,
+        "selected_catalog_summary": selected_catalog_summary,
+        "contract_version_compat": contract_version_compat,
+        "selection_source": selection_source,
+    }
+
+
+def _hash_bundle_for_method(
+    *,
+    facts_contract_id: Optional[str],
+    reasoning_schema: dict[str, Any],
+    section_schema: Any,
+    facts_contract: Any,
+    report_template: Any,
+    catalog_hash: Optional[str],
+) -> str:
+    if facts_contract_id == "chart_qc_inpatient_v2":
+        return compute_method_compile_hash_v2(
+            reasoning_schema,
+            section_schema_json=section_schema,
+            catalog_hash=str(catalog_hash or ""),
+            facts_contract_hash=stable_payload_hash(facts_contract),
+            report_template_hash=stable_payload_hash(report_template),
+            checker_registry_version=CHECKER_REGISTRY_VERSION,
+        )
+    return compute_method_compile_hash(
+        reasoning_schema,
+        section_schema_json=section_schema,
+        facts_contract_json=facts_contract,
+    )
+
+
+def _hash_echo_from_draft(draft: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "catalog_id": draft.get("catalog_id"),
+        "catalog_version": draft.get("catalog_version"),
+        "catalog_hash": draft.get("catalog_hash"),
+        "facts_contract_id": draft.get("facts_contract_id"),
+        "report_template_id": draft.get("report_template_id"),
+        "method_compile_hash": draft.get("method_compile_hash"),
+    }
+
+
+def validate_hash_echo(
+    conn,
+    *,
+    draft_id: str,
+    catalog_hash_at_preview: Optional[str] = None,
+    facts_contract_id_at_preview: Optional[str] = None,
+    report_template_id_at_preview: Optional[str] = None,
+    method_compile_hash_at_preview: Optional[str] = None,
+) -> None:
+    draft = _load_draft_record(conn, draft_id)
+    current = _hash_echo_from_draft(draft)
+    echo_values = {
+        "catalog_hash": catalog_hash_at_preview,
+        "facts_contract_id": facts_contract_id_at_preview,
+        "report_template_id": report_template_id_at_preview,
+        "method_compile_hash": method_compile_hash_at_preview,
+    }
+    if str(current.get("facts_contract_id") or "").strip() == "chart_qc_inpatient_v2":
+        required_keys = tuple(echo_values.keys())
+    else:
+        required_keys = tuple(key for key in echo_values if str(current.get(key) or "").strip())
+    if not required_keys and not any(echo_values.values()):
+        return
+    for key in required_keys:
+        if not str(echo_values[key] or "").strip():
+            raise ValueError(f"preview_hash_echo_missing:{key}")
+    expected = {
+        "catalog_hash": catalog_hash_at_preview,
+        "facts_contract_id": facts_contract_id_at_preview,
+        "report_template_id": report_template_id_at_preview,
+        "method_compile_hash": method_compile_hash_at_preview,
+    }
+    for key, value in expected.items():
+        normalized = str(value or "").strip()
+        if normalized and normalized != str(current.get(key) or "").strip():
+            raise ValueError(f"preview_hash_stale:{key}")
 
 _PUBLISHABLE_BLOCKING_WARNING_CODES = {
     "draft_validation_failed",
@@ -440,6 +613,7 @@ def _build_method_readiness(
     *,
     draft,
     warnings: list[dict[str, Any]],
+    catalog_selection: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     method_type = _draft_method_type(draft)
     domain_variant = _draft_domain_variant(draft)
@@ -529,6 +703,7 @@ def _build_method_readiness(
             }
         )
 
+    selected_facts_contract_id = (catalog_selection or {}).get("facts_contract_id") or facts_contract_id
     return {
         "method_type": method_type,
         "method_type_label": method_type_label(method_type),
@@ -542,8 +717,13 @@ def _build_method_readiness(
         # defer to the legacy chart_qc gate instead of this preview-time value.
         "publish_allowed_now": False,
         "publish_blocked_reason": publish_blocked_reason,
-        "facts_contract_id": facts_contract_id,
+        "facts_contract_id": selected_facts_contract_id,
         "facts_contract_label": facts_contract_label,
+        "selected_catalog_summary": (catalog_selection or {}).get("selected_catalog_summary"),
+        "contract_version_compat": (catalog_selection or {}).get("contract_version_compat"),
+        "selected_facts_contract_id": selected_facts_contract_id,
+        "selected_report_template_id": (catalog_selection or {}).get("report_template_id"),
+        "catalog_hash_at_preview": (catalog_selection or {}).get("catalog_hash"),
         "hybrid_contract": hybrid_contract,
         "hybrid_gate_readiness": hybrid_gate_readiness,
         "capability_chain": capability_chain,
@@ -611,12 +791,23 @@ def _persist_draft_version(
     primary_doc_id: Optional[str],
     source_doc_ids: List[str],
     method_source_selection_rationale: str,
+    catalog_selection: Optional[dict[str, Any]] = None,
 ) -> tuple[str, dict[str, Any]]:
     now = utc_now_iso()
     version_id = str(uuid.uuid4())
+    catalog_selection = dict(catalog_selection or {})
+    capability_type = _infer_capability_type(draft.applicable_review_type)
+    preset_refs = None
+    if draft.applicable_review_type == "chart_qc_case_review" and catalog_selection.get("facts_contract_id"):
+        preset_refs = {
+            "section_schema_id": "inpatient_cn_base_v1",
+            "facts_contract_id": str(catalog_selection.get("facts_contract_id")),
+            "report_template_id": str(catalog_selection.get("report_template_id") or "chart_qc_inpatient_v1"),
+        }
     bundle = resolve_skill_authoring_bundle(
         review_type=draft.applicable_review_type or "",
-        capability_type=_infer_capability_type(draft.applicable_review_type),
+        capability_type=capability_type,
+        authoring_meta={"preset_refs": preset_refs} if preset_refs else None,
         fill_missing=True,
     )
     blueprint_yaml = to_blueprint_yaml(draft)
@@ -630,19 +821,34 @@ def _persist_draft_version(
             "mapping_coverage": mapping_coverage.model_dump(),
             "preview": preview.model_dump(),
             "method_source_selection_rationale": method_source_selection_rationale,
+            "catalog_selection": catalog_selection,
         }
     )
 
     validation_messages = [item.get("code") for item in warnings if item.get("code")]
     validation_messages.extend(compile_result.warnings)
     validation_result = "warn" if validation_messages else "pass"
-    capability_type = _infer_capability_type(draft.applicable_review_type)
     nl_pipeline = _nl_case_review_pipeline(capability_type)
     runtime_reasoning_schema = _runtime_reasoning_schema_for_review_type(
         draft.applicable_review_type,
         compile_result.reasoning_schema,
     )
     output_object_types = ["finding", "review_artifact"] if capability_type == "hybrid_method" else ["finding"]
+    facts_contract_id = str(catalog_selection.get("facts_contract_id") or "").strip() or (
+        (bundle.get("facts_contract") or {}).get("contract_id") if isinstance(bundle.get("facts_contract"), dict) else None
+    )
+    report_template_id = str(catalog_selection.get("report_template_id") or "").strip() or (
+        (bundle.get("report_template") or {}).get("template_id") if isinstance(bundle.get("report_template"), dict) else None
+    )
+    method_hash = _hash_bundle_for_method(
+        facts_contract_id=facts_contract_id,
+        reasoning_schema=runtime_reasoning_schema,
+        section_schema=bundle.get("section_schema"),
+        facts_contract=bundle.get("facts_contract"),
+        report_template=bundle.get("report_template"),
+        catalog_hash=catalog_selection.get("catalog_hash"),
+    )
+    authoring_meta["method_compile_hash"] = method_hash
 
     execute(
         conn,
@@ -652,11 +858,13 @@ def _persist_draft_version(
           input_schema_json, output_schema_json, skill_config_json,
           section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
           authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
+          method_compile_hash, facts_contract_id, catalog_id, catalog_version, catalog_hash,
+          report_template_id, preview_json, mapping_coverage_json,
           reasoning_schema_json, rule_templates_json, risk_mapping_rules_json, compiled_dsl_json,
           validation_result, validation_messages_json, is_published,
           runtime_mode, execution_protocol, runtime_adapter, output_object_types_json,
           created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -675,6 +883,14 @@ def _persist_draft_version(
             bound_source.type,
             primary_doc_id,
             dumps_json(source_doc_ids),
+            method_hash,
+            facts_contract_id,
+            catalog_selection.get("catalog_id"),
+            catalog_selection.get("catalog_version"),
+            catalog_selection.get("catalog_hash"),
+            report_template_id,
+            dumps_json(preview.model_dump()),
+            dumps_json(mapping_coverage.model_dump()),
             dumps_json(runtime_reasoning_schema),
             dumps_json([]),
             dumps_json([]),
@@ -700,6 +916,9 @@ def preview_draft(
     skill_id: Optional[str] = None,
     skill_scope_hint: str = "case",
     applicable_review_type_hint: Optional[str] = None,
+    catalog_id_hint: Optional[str] = None,
+    facts_contract_id_hint: Optional[str] = None,
+    report_template_id_hint: Optional[str] = None,
     updated_by: str = "system",
     owner_user_id: Optional[str] = None,
     visibility_scope: str = "user",
@@ -739,6 +958,13 @@ def preview_draft(
 
     mapping_coverage = _build_mapping_coverage(intent, draft)
     primary_doc_id, source_doc_ids, selection_rationale = _select_method_source(bound_source)
+    catalog_selection = _resolve_chart_qc_selection(
+        review_type=draft.applicable_review_type,
+        catalog_id_hint=catalog_id_hint,
+        facts_contract_id_hint=facts_contract_id_hint,
+        report_template_id_hint=report_template_id_hint,
+        is_admin=is_admin,
+    )
     warnings = _build_warnings(
         intent=intent,
         draft=draft,
@@ -749,7 +975,11 @@ def preview_draft(
     )
     preview = render_preview(compile_result.reasoning_schema, warnings=warnings)
     publishable = _is_publishable(draft, warnings)
-    method_readiness = _build_method_readiness(draft=draft, warnings=warnings)
+    method_readiness = _build_method_readiness(
+        draft=draft,
+        warnings=warnings,
+        catalog_selection=catalog_selection,
+    )
 
     persisted_skill_id = skill_id
     draft_id: Optional[str] = None
@@ -789,6 +1019,7 @@ def preview_draft(
             primary_doc_id=primary_doc_id,
             source_doc_ids=source_doc_ids,
             method_source_selection_rationale=selection_rationale,
+            catalog_selection=catalog_selection,
         )
         record_preview(
             conn,
@@ -814,6 +1045,7 @@ def preview_draft(
                 missing_item=missing_item,
             )
 
+    persisted_hash_echo = _hash_echo_from_draft(_load_draft_record(conn, draft_id)) if draft_id else {}
     return NormalizePreviewResult(
         skill_id=persisted_skill_id,
         draft_id=draft_id,
@@ -830,6 +1062,15 @@ def preview_draft(
         review_type_source=draft.review_type_source,
         candidate_review_types=list(draft.candidate_review_types),
         needs_review_type_confirmation=draft.needs_review_type_confirmation,
+        catalog_selection=catalog_selection,
+        hash_echo={
+            "catalog_id": catalog_selection.get("catalog_id"),
+            "catalog_version": catalog_selection.get("catalog_version"),
+            "catalog_hash": persisted_hash_echo.get("catalog_hash"),
+            "facts_contract_id": persisted_hash_echo.get("facts_contract_id"),
+            "report_template_id": persisted_hash_echo.get("report_template_id"),
+            "method_compile_hash": persisted_hash_echo.get("method_compile_hash"),
+        },
     )
 
 
@@ -841,6 +1082,8 @@ def _load_draft_record(conn, draft_id: str) -> dict[str, Any]:
                sv.authoring_source, sv.method_source_doc_id, sv.reasoning_schema_json,
                sv.section_schema_json, sv.facts_contract_json, sv.is_published,
                sv.runtime_adapter, sv.method_version, sv.method_compile_hash,
+               sv.facts_contract_id, sv.catalog_id, sv.catalog_version, sv.catalog_hash,
+               sv.report_template_id, sv.preview_json, sv.mapping_coverage_json,
                sv.last_dryrun_run_id, sv.dryrun_approved_at,
                s.owner_user_id, s.updated_by, s.visibility_scope, s.department_id,
                s.publish_restricted, s.applicable_review_type
@@ -884,6 +1127,9 @@ def revise_draft(
         skill_id=draft["skill_id"],
         skill_scope_hint="case",
         applicable_review_type_hint=applicable_review_type_hint,
+        catalog_id_hint=draft.get("catalog_id"),
+        facts_contract_id_hint=draft.get("facts_contract_id"),
+        report_template_id_hint=draft.get("report_template_id"),
         updated_by=current_user_id,
         owner_user_id=owner,
         visibility_scope=str(draft.get("visibility_scope") or "user"),
@@ -922,6 +1168,10 @@ def publish_draft(
     current_user_id: str,
     is_admin: bool,
     approval_token_id: Optional[str] = None,
+    catalog_hash_at_preview: Optional[str] = None,
+    facts_contract_id_at_preview: Optional[str] = None,
+    report_template_id_at_preview: Optional[str] = None,
+    method_compile_hash_at_preview: Optional[str] = None,
 ) -> NormalizePublishResult:
     from app.services.skill_service import publish_version
 
@@ -929,6 +1179,14 @@ def publish_draft(
     owner = draft.get("owner_user_id") or draft.get("updated_by")
     if not is_admin and owner and owner != current_user_id:
         raise ValueError("draft_not_accessible")
+    validate_hash_echo(
+        conn,
+        draft_id=draft_id,
+        catalog_hash_at_preview=catalog_hash_at_preview,
+        facts_contract_id_at_preview=facts_contract_id_at_preview,
+        report_template_id_at_preview=report_template_id_at_preview,
+        method_compile_hash_at_preview=method_compile_hash_at_preview,
+    )
 
     # Fail closed before reclassification: this endpoint stamps
     # authoring_source=nl_clinical_method_authoring_v1 + runtime_adapter=
@@ -943,10 +1201,13 @@ def publish_draft(
     skill_id = str(draft["skill_id"])
     source_type = str(draft.get("source_type") or "").strip()
     source_doc_ids = loads_json(draft.get("source_doc_ids_json"), [])
-    method_hash = compute_method_compile_hash(
-        loads_json(draft.get("reasoning_schema_json"), {}),
-        section_schema_json=loads_json(draft.get("section_schema_json"), None),
-        facts_contract_json=loads_json(draft.get("facts_contract_json"), None),
+    method_hash = _hash_bundle_for_method(
+        facts_contract_id=draft.get("facts_contract_id"),
+        reasoning_schema=loads_json(draft.get("reasoning_schema_json"), {}),
+        section_schema=loads_json(draft.get("section_schema_json"), None),
+        facts_contract=loads_json(draft.get("facts_contract_json"), None),
+        report_template=loads_json(draft.get("report_template_json"), None),
+        catalog_hash=draft.get("catalog_hash"),
     )
 
     execute(
@@ -1023,6 +1284,7 @@ def publish_draft(
         user_id=current_user_id,
         is_admin=is_admin,
         approval_token_id=approval_token_id,
+        caller="nl_authoring_publish",
     )
     _materialize_reference_bindings(conn, skill_id=skill_id, doc_ids=source_doc_ids)
     return NormalizePublishResult(
@@ -1033,4 +1295,11 @@ def publish_draft(
     )
 
 
-__all__ = ["NormalizePreviewResult", "NormalizePublishResult", "preview_draft", "publish_draft", "revise_draft"]
+__all__ = [
+    "NormalizePreviewResult",
+    "NormalizePublishResult",
+    "preview_draft",
+    "publish_draft",
+    "revise_draft",
+    "validate_hash_echo",
+]

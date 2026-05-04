@@ -329,6 +329,48 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertEqual(captured_payload["skill_config"]["pipeline_plan_status"], "valid")
         self.assertEqual(captured_payload["skill_config"]["pipeline_plan"]["steps"][0]["step"], "llm_reason")
 
+    def test_general_markdown_import_rejects_chart_qc_auto_publish(self) -> None:
+        from app.services import skill_service
+
+        with self.assertRaises(ValueError) as ctx:
+            skill_service._create_general_skill(
+                object(),
+                "chart-qc.md",
+                "# Chart QC\n\n规则内容",
+                None,
+                {
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                },
+            )
+
+        self.assertEqual(str(ctx.exception), "chart_qc_markdown_import_requires_nl_authoring")
+
+    def test_general_markdown_import_allows_chart_qc_materialized_draft(self) -> None:
+        from app.services import skill_service
+
+        with (
+            patch.object(skill_service, "_create_skill_with_retry", return_value=("skill-1", "code-1")),
+            patch.object(skill_service, "_write_import_source_file", return_value=("file-1", "/tmp/skill.md")),
+            patch.object(skill_service, "create_skill_package", return_value="pkg-1"),
+            patch.object(skill_service, "update_skill_package_materialization"),
+            patch.object(skill_service, "_create_general_version", return_value="ver-1") as create_version,
+        ):
+            result = skill_service._create_general_skill(
+                object(),
+                "chart-qc.md",
+                "# Chart QC\n\n规则内容",
+                None,
+                {
+                    "capability_type": "chart_qc",
+                    "applicable_review_type": "chart_qc_case_review",
+                    "materialize_package": True,
+                },
+            )
+
+        self.assertEqual(result["version_id"], "ver-1")
+        self.assertFalse(create_version.call_args.kwargs["is_published"])
+
     def test_load_skill_version_blocks_non_actionable_without_override(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
 

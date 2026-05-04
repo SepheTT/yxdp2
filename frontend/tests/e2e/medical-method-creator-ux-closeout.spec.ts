@@ -976,10 +976,10 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     await mockCommonApi(page);
     await page.setViewportSize({ width: 1024, height: 768 });
 
-    let releaseCreateResponse: (() => void) | null = null;
+    const createResponseGate: { release?: () => void } = {};
     await page.route(`${env.apiBaseUrl}/chart-studio/skills`, async (route) => {
       await new Promise<void>((resolve) => {
-        releaseCreateResponse = resolve;
+        createResponseGate.release = resolve;
       });
       await fulfillJson(route, 200, envelope({
         skill_id: "created-clinical-event",
@@ -1014,7 +1014,7 @@ test.describe("medical method creator phase 1 UX closeout", () => {
     });
     expect(payload.preset_bundle_id).toBeUndefined();
 
-    releaseCreateResponse?.();
+    createResponseGate.release?.();
     await expect(page).toHaveURL(/\/skill-studio\/chart\/created-clinical-event\?returnTo=\/skill-studio\/chart$/);
   });
 

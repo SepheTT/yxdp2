@@ -1567,6 +1567,12 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     ).strip() or "system"
     existing_package_id = str(overrides.get("package_id") or "").strip() or None
     materialize_package = bool(overrides.get("materialize_package"))
+    import_marks_chart_qc = (
+        str(overrides.get("applicable_review_type") or "").strip() == "chart_qc_case_review"
+        or normalize_capability_type(overrides.get("capability_type")) == "chart_qc"
+    )
+    if import_marks_chart_qc and not materialize_package:
+        raise ValueError("chart_qc_markdown_import_requires_nl_authoring")
 
     skill_category = str(overrides.get("skill_category") or "general").strip()
     create_payload = {
@@ -2226,9 +2232,10 @@ def publish_version(
     user_id: Optional[str] = None,
     is_admin: bool = False,
     approval_token_id: Optional[str] = None,
+    caller: str = "publish_version_internal",
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
-    from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish
+    from app.services.skill_normalizer.publish_gate import validate_skill_publish
     from app.services.skill_normalizer.publish_readiness import resolve_publish_readiness
     from app.services.skill_normalizer.restriction import consume_approval_token
 
@@ -2239,7 +2246,8 @@ def publish_version(
                runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json,
                authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
-               runtime_adapter, section_schema_json, facts_contract_json
+               runtime_adapter, section_schema_json, facts_contract_json, report_template_json,
+               facts_contract_id, catalog_id, catalog_version, catalog_hash, report_template_id
         FROM skill_versions
         WHERE skill_id = %s AND skill_version_id = %s
         """,
@@ -2261,16 +2269,22 @@ def publish_version(
     # General flexible skills skip sandbox requirement
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at, execution_profile, visibility_scope, owner_user_id, updated_by, publish_restricted, applicable_review_type FROM skills WHERE skill_id = %s",
+        """
+        SELECT skill_id, skill_code, status, archived_at, execution_profile, visibility_scope,
+               owner_user_id, updated_by, publish_restricted, applicable_review_type, capability_type
+          FROM skills
+         WHERE skill_id = %s
+        """,
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
 
-    validate_nl_authored_publish(
+    validate_skill_publish(
         conn,
         skill_id,
         version_id,
+        caller=caller,
         user_id=user_id or "system",
         is_admin=is_admin,
         prefetched_version=version,
@@ -2361,6 +2375,8 @@ def publish_version(
             raise ValueError("latest sandbox run must pass before publish")
     elif readiness.kind == "dryrun_required" and not readiness.approved:
         raise ValueError("dryrun_not_approved")
+    elif not readiness.approved:
+        raise ValueError(readiness.reason or "publish_readiness_not_approved")
 
     if (
         not is_general
@@ -2423,9 +2439,11 @@ def publish_version(
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:
+    from app.services.skill_normalizer.publish_gate import validate_skill_publish
+
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at, applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
@@ -2436,6 +2454,15 @@ def rollback_skill(conn, skill_id: str, target_version: str) -> None:
     )
     if not row:
         raise ValueError("target version not found")
+    validate_skill_publish(
+        conn,
+        skill_id,
+        str(row["skill_version_id"]),
+        caller="rollback_skill",
+        user_id="system",
+        is_admin=True,
+        prefetched_skill=skill_row,
+    )
 
     execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
     execute(conn, "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s", (row["skill_version_id"],))
@@ -2624,10 +2651,15 @@ def publish_listing(conn, listing_id: str, *, version_id: Optional[str] = None) 
 
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at FROM skills WHERE skill_id = %s",
+        "SELECT skill_id, status, archived_at, applicable_review_type, capability_type FROM skills WHERE skill_id = %s",
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
+    if (
+        str((skill_row or {}).get("applicable_review_type") or "").strip() == "chart_qc_case_review"
+        or str((skill_row or {}).get("capability_type") or "").strip() == "chart_qc"
+    ):
+        raise ValueError("chart_qc_listing_publish_forbidden")
 
     now = utc_now_iso()
 

@@ -619,15 +619,17 @@ def record_llm_call(conn, **fields: Any) -> str:
           audit_call_id, logical_call_id, retry_index, source_kind, source_id, user_id,
           run_id, qc_run_id, task_name, capability, provider_id, provider_name,
           api_base_fingerprint, api_base_raw, model_id, model_alias, model_name,
-          config_version, task_routing_version, request_hash, status_code, elapsed_ms,
-          prompt_tokens, completion_tokens, error_kind, error_text, created_at
+          config_version, task_routing_version, request_hash, generation_params_json,
+          llm_seed_support, status_code, elapsed_ms, prompt_tokens, completion_tokens,
+          error_kind, error_text, created_at
         )
         VALUES (
           %s, %s, %s, %s, %s, %s,
           %s, %s, %s, %s, %s, %s,
           %s, %s, %s, %s, %s,
+          %s, %s, %s, %s::jsonb,
           %s, %s, %s, %s, %s,
-          %s, %s, %s, %s, now()
+          %s, %s, now()
         )
         """,
         (
@@ -651,6 +653,8 @@ def record_llm_call(conn, **fields: Any) -> str:
             int(fields.get("config_version") or 0),
             fields.get("task_routing_version"),
             fields.get("request_hash"),
+            json.dumps(fields.get("generation_params") or {}, ensure_ascii=False, sort_keys=True),
+            fields.get("llm_seed_support") or "not_requested",
             fields.get("status_code"),
             fields.get("elapsed_ms"),
             fields.get("prompt_tokens"),

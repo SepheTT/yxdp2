@@ -27,6 +27,16 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
             "patient_facts": {"chief_complaint": "头晕"},
             "clinical_decision_facts": {"clinical_typing": {}, "missing_critical_info": []},
             "case_basic": {"case_id": "case-1", "case_version": 2},
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_shandong_inpatient_v1",
+            "catalog_hash": "catalog-hash",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "method-hash",
+            "skill_authoring_bundle": {
+                "chart_qc_case_review": {
+                    "facts_contract": {"contract_id": "chart_qc_inpatient_v2"},
+                }
+            },
             "resolved_rule_assets": [],
             "resolved_rule_assets_bundle": {
                 "stroke_medication_review": [
@@ -112,6 +122,12 @@ class CaseRunnerResourceContextTests(unittest.TestCase):
         self.assertEqual(second_context["runtime_context"]["reference_scope"]["doc_ids"], ["doc-2"])
         self.assertEqual(second_context["runtime_context"]["resolved_data_sources"][0]["table_id"], "table-2")
         self.assertIn("规则0038", second_context["runtime_context"]["rule_citation_registry"])
+        self.assertEqual(second_context["runtime_context"]["facts_contract_id"], "chart_qc_inpatient_v2")
+        self.assertEqual(second_context["runtime_context"]["catalog_hash"], "catalog-hash")
+        self.assertEqual(
+            second_context["runtime_context"]["authoring_bundle"]["facts_contract"]["contract_id"],
+            "chart_qc_inpatient_v2",
+        )
 
     @patch("app.graph.nodes.retrieve_evidence.llm_rerank_evidence")
     @patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid")
