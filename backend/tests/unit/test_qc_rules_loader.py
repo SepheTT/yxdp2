@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.qc_rules import loader
 from app.qc_rules.checkers import get_checker, list_checker_types
