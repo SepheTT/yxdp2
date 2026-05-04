@@ -173,6 +173,23 @@ class TestQcRulesLoader(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "invalid determinability"):
                     loader.load_active_catalog()
 
+    def test_extended_catalog_enum_failures_cover_all_registry_fields(self) -> None:
+        cases = [
+            (_rule_yaml().replace("severity: minor", "severity: impossible"), "invalid severity"),
+            (_rule_yaml(extra="    case_evidence_requirement: hallucinated_span\n"), "invalid case_evidence_requirement"),
+            (_rule_yaml(extra="    standard_evidence_requirement: random_doc\n"), "invalid standard_evidence_requirement"),
+            (_rule_yaml(extra="    system_data_requirement: [unknown_system]\n"), "invalid system_data_requirement"),
+            (_rule_yaml(extra="    fallback_status: maybe_later\n"), "invalid fallback_status"),
+            (_rule_yaml(extra="    report_bucket: misc_bucket\n"), "invalid report_bucket"),
+        ]
+        for yaml_text, pattern in cases:
+            with self.subTest(pattern=pattern), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "a.yaml").write_text(yaml_text, encoding="utf-8")
+                with patch.object(loader, "_CATALOG_DIR", root):
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        loader.load_active_catalog()
+
     def test_unregistered_checker_type_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
