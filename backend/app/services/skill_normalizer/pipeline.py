@@ -364,25 +364,21 @@ def validate_hash_echo(
 ) -> None:
     draft = _load_draft_record(conn, draft_id)
     current = _hash_echo_from_draft(draft)
+    echo_values = {
+        "catalog_hash": catalog_hash_at_preview,
+        "facts_contract_id": facts_contract_id_at_preview,
+        "report_template_id": report_template_id_at_preview,
+        "method_compile_hash": method_compile_hash_at_preview,
+    }
     if str(current.get("facts_contract_id") or "").strip() == "chart_qc_inpatient_v2":
-        required = {
-            "catalog_hash": catalog_hash_at_preview,
-            "facts_contract_id": facts_contract_id_at_preview,
-            "report_template_id": report_template_id_at_preview,
-            "method_compile_hash": method_compile_hash_at_preview,
-        }
-        for key, value in required.items():
-            if not str(value or "").strip():
-                raise ValueError(f"preview_hash_echo_missing:{key}")
-    elif not any(
-        [
-            catalog_hash_at_preview,
-            facts_contract_id_at_preview,
-            report_template_id_at_preview,
-            method_compile_hash_at_preview,
-        ]
-    ):
+        required_keys = tuple(echo_values.keys())
+    else:
+        required_keys = tuple(key for key in echo_values if str(current.get(key) or "").strip())
+    if not required_keys and not any(echo_values.values()):
         return
+    for key in required_keys:
+        if not str(echo_values[key] or "").strip():
+            raise ValueError(f"preview_hash_echo_missing:{key}")
     expected = {
         "catalog_hash": catalog_hash_at_preview,
         "facts_contract_id": facts_contract_id_at_preview,

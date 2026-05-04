@@ -69,6 +69,11 @@ class TestChartQcShandongCatalog(unittest.TestCase):
                 self.assertTrue(set(rule["section_roles"]).issubset(valid_roles))
                 for fact_ref in rule["required_facts"]:
                     self.assertIn(".", fact_ref)
+                if rule["rule_id"] == "SD-0018":
+                    required_names = rule.get("parameters", {}).get("required_field_names")
+                    self.assertIsInstance(required_names, list)
+                    self.assertIn("姓名", required_names)
+                    self.assertIn("记录日期", required_names)
 
     def test_system_data_rules_do_not_enter_confirmed_issue_bucket(self) -> None:
         catalog = self._catalog()
@@ -78,6 +83,48 @@ class TestChartQcShandongCatalog(unittest.TestCase):
         for rule in system_data_rules:
             self.assertEqual(rule["report_bucket"], "needs_system_data")
             self.assertEqual(rule["fallback_status"], "needs_system_data")
+
+    def test_deterministic_checkers_are_executable_not_stubs(self) -> None:
+        catalog = self._catalog()
+        sample_facts = {
+            "document_inventory": {"document_present": True},
+            "field_atoms": [
+                {"field_name": "姓名", "field_value": "合成患者"},
+                {"field_name": "性别", "field_value": "女"},
+                {"field_name": "年龄", "field_value": "46岁"},
+                {"field_name": "婚姻", "field_value": "已婚"},
+                {"field_name": "民族", "field_value": "汉族"},
+                {"field_name": "职业", "field_value": "职员"},
+                {"field_name": "出生地", "field_value": "山东济南"},
+                {"field_name": "现住址", "field_value": "合成地址"},
+                {"field_name": "入院日期", "field_value": "2026-05-04"},
+                {"field_name": "记录日期", "field_value": "2026-05-04"},
+                {"field_name": "病史陈述者", "field_value": "患者本人"},
+            ],
+            "timeline_events": {
+                "admission_time": "2026-05-04T08:00:00",
+                "admission_record_completed_at": "2026-05-04T09:00:00",
+            },
+            "section_provenance": {"section_time": "2026-05-04T09:30:00"},
+            "signature_facts": {"doctor_signature_present": True},
+            "consent_chain": {"consent_signed_before_event": True},
+        }
+
+        for rule in catalog["rules"]:
+            if rule.get("determinability") != "pdf_deterministic":
+                continue
+            checker = get_checker(rule["checker_type"])
+            assert checker is not None
+            result = checker.function(
+                {
+                    "facts": sample_facts,
+                    "required_facts": rule["required_facts"],
+                    "parameters": {**rule.get("parameters", {}), "max_delta_minutes": 1440},
+                }
+            )
+            with self.subTest(rule_id=rule["rule_id"]):
+                self.assertNotEqual(result.get("status"), "not_evaluated")
+                self.assertIn(result.get("status"), {"pass", "fail", "insufficient_info"})
 
 
 if __name__ == "__main__":

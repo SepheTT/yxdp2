@@ -4,7 +4,10 @@ import os
 import sys
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -430,6 +433,82 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 )
 
             self.assertEqual(str(ctx.exception), "rejected_catalog_not_production_ready")
+            conn.rollback()
+
+    def test_chart_qc_v2_publish_requires_report_template_hash_binding(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            self._insert_case_and_dryrun(conn, run_id=run_id)
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                   SET facts_contract_id = %s,
+                       catalog_id = %s,
+                       catalog_version = %s,
+                       catalog_hash = %s,
+                       report_template_id = NULL,
+                       method_compile_hash = %s
+                 WHERE skill_version_id = %s
+                """,
+                (
+                    "chart_qc_inpatient_v2",
+                    "chart_qc_shandong_inpatient_v1",
+                    "1.0.0-draft",
+                    "catalog-hash-1",
+                    "abc123",
+                    version_id,
+                ),
+            )
+            now = datetime.now(timezone.utc)
+            execute(
+                conn,
+                """
+                INSERT INTO method_dryrun_runs(
+                  run_id, skill_version_id, catalog_id, catalog_version, catalog_hash,
+                  facts_contract_id, report_template_id, method_compile_hash, fixture_set_hash,
+                  llm_seed_support, dryrun_status, approved_at, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    run_id,
+                    version_id,
+                    "chart_qc_shandong_inpatient_v1",
+                    "1.0.0-draft",
+                    "catalog-hash-1",
+                    "chart_qc_inpatient_v2",
+                    "chart_qc_inpatient_v1",
+                    "abc123",
+                    "fixture-set-hash",
+                    "supported",
+                    "approved",
+                    now,
+                    now,
+                    now,
+                ),
+            )
+
+            with patch(
+                "app.services.skill_normalizer.publish_gate.load_catalog_metadata",
+                return_value=SimpleNamespace(summary={"production_status": "published", "clinical_signoff": "signed"}),
+            ):
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+            self.assertEqual(str(ctx.exception), "rejected_v2_hash_field_missing")
             conn.rollback()
 
     def test_clinical_experience_direct_publish_is_forbidden(self) -> None:

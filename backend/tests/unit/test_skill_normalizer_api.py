@@ -107,6 +107,41 @@ class TestSkillNormalizerApi(unittest.TestCase):
                 method_compile_hash_at_preview="old-method-hash",
             )
 
+    @patch("app.services.skill_normalizer.pipeline.fetch_one")
+    def test_hash_echo_validator_requires_echo_for_non_v2_draft_with_hash_material(self, mock_fetch_one) -> None:
+        from app.services.skill_normalizer.pipeline import validate_hash_echo
+
+        mock_fetch_one.return_value = {
+            "skill_version_id": "draft-1",
+            "skill_id": "skill-1",
+            "catalog_hash": "",
+            "facts_contract_id": "shandong_chart_qc_v1",
+            "report_template_id": "shandong_chart_qc_v1",
+            "method_compile_hash": "",
+            "is_published": 0,
+            "owner_user_id": "member-1",
+        }
+
+        with self.assertRaisesRegex(ValueError, "preview_hash_echo_missing:facts_contract_id"):
+            validate_hash_echo(self.mock_conn, draft_id="draft-1")
+
+    @patch("app.services.skill_normalizer.pipeline.fetch_one")
+    def test_hash_echo_validator_allows_legacy_draft_without_hash_material(self, mock_fetch_one) -> None:
+        from app.services.skill_normalizer.pipeline import validate_hash_echo
+
+        mock_fetch_one.return_value = {
+            "skill_version_id": "draft-1",
+            "skill_id": "skill-1",
+            "catalog_hash": "",
+            "facts_contract_id": "",
+            "report_template_id": "",
+            "method_compile_hash": "",
+            "is_published": 0,
+            "owner_user_id": "member-1",
+        }
+
+        validate_hash_echo(self.mock_conn, draft_id="draft-1")
+
     @patch("app.api.v1.skill_normalizer.preview_draft")
     def test_preview_endpoint_returns_expected_payload(self, mock_preview_draft) -> None:
         from app.services.skill_normalizer.models import MappingCoverage, PreviewDict
