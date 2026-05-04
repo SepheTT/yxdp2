@@ -67,6 +67,22 @@ class TestSkillNormalizerApi(unittest.TestCase):
         self.app.dependency_overrides.clear()
 
     @patch("app.services.skill_normalizer.pipeline.fetch_one")
+    def test_load_draft_record_prefetches_report_template_json_for_publish_hash(self, mock_fetch_one) -> None:
+        from app.services.skill_normalizer.pipeline import _load_draft_record
+
+        mock_fetch_one.return_value = {
+            "skill_version_id": "draft-1",
+            "skill_id": "skill-1",
+            "report_template_json": '{"template_id":"chart_qc_inpatient_v1"}',
+            "is_published": 0,
+        }
+
+        row = _load_draft_record(self.mock_conn, "draft-1")
+
+        self.assertEqual(row["report_template_json"], '{"template_id":"chart_qc_inpatient_v1"}')
+        self.assertIn("sv.report_template_json", mock_fetch_one.call_args.args[1])
+
+    @patch("app.services.skill_normalizer.pipeline.fetch_one")
     def test_hash_echo_validator_requires_all_hashes_for_chart_qc_v2(self, mock_fetch_one) -> None:
         from app.services.skill_normalizer.pipeline import validate_hash_echo
 
@@ -233,7 +249,10 @@ class TestSkillNormalizerApi(unittest.TestCase):
 
         self.assertEqual(by_type["chart_qc_case_review"]["support_status"], "existing_supported")
         self.assertEqual(by_type["chart_qc_case_review"]["facts_contract_id"], "chart_qc_inpatient_v2")
-        self.assertEqual(by_type["chart_qc_case_review"]["available_catalogs"], ["chart_qc_shandong_inpatient_v1"])
+        self.assertEqual(
+            by_type["chart_qc_case_review"]["available_catalogs"],
+            ["chart_qc_generic_inpatient_v1", "chart_qc_shandong_inpatient_v1"],
+        )
         self.assertEqual(by_type["chart_qc_case_review"]["available_facts_contracts"], ["chart_qc_inpatient_v2"])
         self.assertEqual(by_type["chart_qc_case_review"]["default_facts_contract"], "chart_qc_inpatient_v2")
         self.assertEqual(by_type["medication_analysis_case_review"]["support_status"], "v2_mvp_supported")

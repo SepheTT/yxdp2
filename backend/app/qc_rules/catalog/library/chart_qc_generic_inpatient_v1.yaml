@@ -1,0 +1,172 @@
+catalog_id: chart_qc_generic_inpatient_v1
+catalog_version: 1.0.0-dev
+catalog_published_at: "2026-05-04"
+production_status: published
+clinical_signoff: signed
+source_docs:
+  - doc_id: nhc-core-2025-medical-record-qc
+    source_type: guideline_doc
+    version: "2025"
+    path: docs/病历导出/卫健委2025病历质控规范.md
+    hash: sha256:642b50ebd0a93160c92a01193b89eb7d5e95ec93ef114ae4643e0e87eabc81b5
+rules:
+  - rule_id: GEN-001
+    source_rule_ref: 通用-001
+    title: 入院记录存在性
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - document_inventory.document_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-002
+    source_rule_ref: 通用-002
+    title: 入院记录完成时限
+    severity: serious_defect
+    single_reject: true
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts:
+      - timeline_events.admission_time
+      - timeline_events.admission_record_completed_at
+    parameters:
+      max_delta_minutes: 1440
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-003
+    source_rule_ref: 通用-003
+    title: 首次病程记录存在性
+    severity: major_defect
+    single_reject: false
+    section_roles: [initial_progress_note]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - document_inventory.document_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-004
+    source_rule_ref: 通用-004
+    title: 首次病程记录完成时限
+    severity: serious_defect
+    single_reject: true
+    section_roles: [initial_progress_note]
+    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts:
+      - timeline_events.admission_time
+      - section_provenance.section_time
+    parameters:
+      max_delta_minutes: 480
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-005
+    source_rule_ref: 通用-005
+    title: 上级医师查房记录存在性
+    severity: major_defect
+    single_reject: false
+    section_roles: [attending_round_note]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - document_inventory.document_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-006
+    source_rule_ref: 通用-006
+    title: 医师签名存在性
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: signature_presence
+    required_facts:
+      - signature_facts.doctor_signature_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement:
+      - emr_structured_field
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-007
+    source_rule_ref: 通用-007
+    title: 入院记录一般项目完整性
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - field_atoms.field_name
+      - field_atoms.field_value
+    parameters:
+      required_field_names:
+        - 姓名
+        - 性别
+        - 年龄
+        - 入院日期
+        - 记录日期
+        - 病史陈述者
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-008
+    source_rule_ref: 通用-008
+    title: 知情同意书存在性
+    severity: serious_defect
+    single_reject: true
+    section_roles: [consent_form]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - consent_chain.consent_signed_before_event
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-009
+    source_rule_ref: 通用-009
+    title: 出院记录存在性
+    severity: major_defect
+    single_reject: false
+    section_roles: [discharge_summary]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts:
+      - document_inventory.document_present
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed

@@ -1080,7 +1080,7 @@ def _load_draft_record(conn, draft_id: str) -> dict[str, Any]:
         """
         SELECT sv.skill_version_id, sv.skill_id, sv.source_type, sv.source_doc_ids_json,
                sv.authoring_source, sv.method_source_doc_id, sv.reasoning_schema_json,
-               sv.section_schema_json, sv.facts_contract_json, sv.is_published,
+               sv.section_schema_json, sv.facts_contract_json, sv.report_template_json, sv.is_published,
                sv.runtime_adapter, sv.method_version, sv.method_compile_hash,
                sv.facts_contract_id, sv.catalog_id, sv.catalog_version, sv.catalog_hash,
                sv.report_template_id, sv.preview_json, sv.mapping_coverage_json,

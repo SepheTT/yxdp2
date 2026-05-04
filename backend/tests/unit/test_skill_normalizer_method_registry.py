@@ -203,10 +203,13 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
         visible = list_chart_qc_compatibility_entries()
         with_legacy = list_chart_qc_compatibility_entries(include_legacy=True)
 
-        self.assertEqual(len(visible), 1)
+        self.assertEqual(len(visible), 2)
         self.assertGreater(len(with_legacy), len(visible))
-        self.assertEqual(visible[0].catalog_id, "chart_qc_shandong_inpatient_v1")
-        self.assertTrue(visible[0].recommended)
+        by_catalog = {entry.catalog_id: entry for entry in visible}
+        self.assertIn("chart_qc_shandong_inpatient_v1", by_catalog)
+        self.assertIn("chart_qc_generic_inpatient_v1", by_catalog)
+        self.assertTrue(by_catalog["chart_qc_shandong_inpatient_v1"].recommended)
+        self.assertFalse(by_catalog["chart_qc_generic_inpatient_v1"].recommended)
         self.assertNotIn(LEGACY_NO_CATALOG, available_catalogs_for_review_type("chart_qc_case_review"))
         self.assertIn(
             LEGACY_NO_CATALOG,
@@ -227,6 +230,14 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
             is_chart_qc_compatible(
                 review_type="chart_qc_case_review",
                 catalog_id="chart_qc_shandong_inpatient_v1",
+                facts_contract_id="chart_qc_inpatient_v2",
+                report_template_id="chart_qc_inpatient_v1",
+            )
+        )
+        self.assertTrue(
+            is_chart_qc_compatible(
+                review_type="chart_qc_case_review",
+                catalog_id="chart_qc_generic_inpatient_v1",
                 facts_contract_id="chart_qc_inpatient_v2",
                 report_template_id="chart_qc_inpatient_v1",
             )
