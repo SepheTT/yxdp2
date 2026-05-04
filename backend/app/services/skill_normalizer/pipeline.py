@@ -350,7 +350,19 @@ def validate_hash_echo(
     report_template_id_at_preview: Optional[str] = None,
     method_compile_hash_at_preview: Optional[str] = None,
 ) -> None:
-    if not any(
+    draft = _load_draft_record(conn, draft_id)
+    current = _hash_echo_from_draft(draft)
+    if str(current.get("facts_contract_id") or "").strip() == "chart_qc_inpatient_v2":
+        required = {
+            "catalog_hash": catalog_hash_at_preview,
+            "facts_contract_id": facts_contract_id_at_preview,
+            "report_template_id": report_template_id_at_preview,
+            "method_compile_hash": method_compile_hash_at_preview,
+        }
+        for key, value in required.items():
+            if not str(value or "").strip():
+                raise ValueError(f"preview_hash_echo_missing:{key}")
+    elif not any(
         [
             catalog_hash_at_preview,
             facts_contract_id_at_preview,
@@ -359,8 +371,6 @@ def validate_hash_echo(
         ]
     ):
         return
-    draft = _load_draft_record(conn, draft_id)
-    current = _hash_echo_from_draft(draft)
     expected = {
         "catalog_hash": catalog_hash_at_preview,
         "facts_contract_id": facts_contract_id_at_preview,
@@ -1107,6 +1117,9 @@ def revise_draft(
         skill_id=draft["skill_id"],
         skill_scope_hint="case",
         applicable_review_type_hint=applicable_review_type_hint,
+        catalog_id_hint=draft.get("catalog_id"),
+        facts_contract_id_hint=draft.get("facts_contract_id"),
+        report_template_id_hint=draft.get("report_template_id"),
         updated_by=current_user_id,
         owner_user_id=owner,
         visibility_scope=str(draft.get("visibility_scope") or "user"),

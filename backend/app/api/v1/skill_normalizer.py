@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from app.api.deps import get_db, require_role
+from app.api.deps import get_db, require_clinical_reviewer, require_role
 from app.core.database import fetch_one
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
@@ -354,7 +354,7 @@ def get_skill_normalization_dryrun_assertion(
 def approve_skill_normalization_dryrun(
     payload: DryRunApproveRequest,
     conn=Depends(get_db),
-    current_user: CurrentUser = Depends(require_role("member")),
+    current_user: CurrentUser = Depends(require_clinical_reviewer),
 ):
     try:
         result = approve_dryrun(
