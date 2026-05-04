@@ -241,6 +241,41 @@ class TestQcRulesLoader(unittest.TestCase):
         self.assertEqual(result["status"], "fail")
         self.assertGreater(result["delta_minutes"], 120)
 
+    def test_presence_check_evaluates_required_facts(self) -> None:
+        checker = get_checker("presence_check")
+        assert checker is not None
+
+        passing = checker.function(
+            {
+                "facts": {"document_inventory": {"document_present": True}},
+                "required_facts": ["document_inventory.document_present"],
+            }
+        )
+        failing = checker.function(
+            {
+                "facts": {"field_atoms": [{"field_name": "姓名", "field_value": ""}]},
+                "required_facts": ["field_atoms.field_name", "field_atoms.field_value"],
+            }
+        )
+
+        self.assertEqual(passing["status"], "pass")
+        self.assertEqual(passing["evidence_refs"], ["document_inventory.document_present"])
+        self.assertEqual(failing["status"], "fail")
+        self.assertIn("field_atoms.field_value", failing["evidence_refs"])
+
+    def test_signature_presence_checker_evaluates_signature_fact(self) -> None:
+        checker = get_checker("signature_presence")
+        assert checker is not None
+
+        result = checker.function(
+            {
+                "facts": {"signature_facts": {"doctor_signature_present": False}},
+            }
+        )
+
+        self.assertEqual(result["status"], "fail")
+        self.assertEqual(result["evidence_refs"], ["signature_facts.doctor_signature_present"])
+
     def test_duplicate_active_rule_code_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

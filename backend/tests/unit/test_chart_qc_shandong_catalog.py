@@ -79,6 +79,36 @@ class TestChartQcShandongCatalog(unittest.TestCase):
             self.assertEqual(rule["report_bucket"], "needs_system_data")
             self.assertEqual(rule["fallback_status"], "needs_system_data")
 
+    def test_deterministic_checkers_are_executable_not_stubs(self) -> None:
+        catalog = self._catalog()
+        sample_facts = {
+            "document_inventory": {"document_present": True},
+            "field_atoms": [{"field_name": "姓名", "field_value": "合成患者"}],
+            "timeline_events": {
+                "admission_time": "2026-05-04T08:00:00",
+                "admission_record_completed_at": "2026-05-04T09:00:00",
+            },
+            "section_provenance": {"section_time": "2026-05-04T09:30:00"},
+            "signature_facts": {"doctor_signature_present": True},
+            "consent_chain": {"consent_signed_before_event": True},
+        }
+
+        for rule in catalog["rules"]:
+            if rule.get("determinability") != "pdf_deterministic":
+                continue
+            checker = get_checker(rule["checker_type"])
+            assert checker is not None
+            result = checker.function(
+                {
+                    "facts": sample_facts,
+                    "required_facts": rule["required_facts"],
+                    "parameters": {"max_delta_minutes": 1440},
+                }
+            )
+            with self.subTest(rule_id=rule["rule_id"]):
+                self.assertNotEqual(result.get("status"), "not_evaluated")
+                self.assertIn(result.get("status"), {"pass", "fail", "insufficient_info"})
+
 
 if __name__ == "__main__":
     unittest.main()

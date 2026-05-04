@@ -187,7 +187,7 @@ entries:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic timeline_delta rule.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic signature_presence rule.
 - rule_ref: 规则0018
   status: translated_to_v2
   target_rule_code: SD-0018
@@ -195,7 +195,7 @@ entries:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic timeline_delta rule.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic presence_check rule.
 - rule_ref: 规则0019
   status: legacy_only
   source_contracts:

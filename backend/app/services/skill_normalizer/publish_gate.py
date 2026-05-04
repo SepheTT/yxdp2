@@ -234,7 +234,10 @@ def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, con
         ("method_compile_hash", version.get("method_compile_hash")),
     )
     for key, expected in expected_pairs:
-        if str(expected or "").strip() and str(dryrun.get(key) or "").strip() != str(expected or "").strip():
+        normalized_expected = str(expected or "").strip()
+        if not normalized_expected:
+            raise ValueError("rejected_v2_hash_field_missing")
+        if str(dryrun.get(key) or "").strip() != normalized_expected:
             raise ValueError("rejected_dryrun_hash_mismatch")
     if str(dryrun.get("llm_seed_support") or "").strip() == "supported":
         return
