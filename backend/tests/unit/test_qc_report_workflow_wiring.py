@@ -55,6 +55,42 @@ class TestQcReportWorkflowWiring(unittest.TestCase):
         self.assertIs(out, state)
         self.assertEqual(state["compiled_report"], {"review_run_id": "rr"})
 
+    @patch("app.graph.nodes.compile_chart_qc_report.compile_report_from_state", side_effect=RuntimeError("boom"))
+    def test_compile_node_blocks_under_new_primary_on_failure(self, _mock_compile) -> None:
+        from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
+
+        state = {
+            "run_id": "rr",
+            "review_types": ["chart_qc"],
+            "skill_meta_bundle": {"chart_qc": {"capability_type": "chart_qc"}},
+            "report_inputs": {"review_run_id": "rr"},
+            "warnings": [],
+        }
+        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "new_primary"}, clear=False):
+            get_settings.cache_clear()
+            compile_chart_qc_report(state)
+        self.assertTrue(state["flags"]["blocked"])
+        self.assertEqual(state["warnings"][0]["kind"], "compiler_primary_failure")
+        self.assertEqual(state["report"]["final_outcome"], "blocked")
+
+    @patch("app.graph.nodes.project_compiler_shadow.project_shadow_report", side_effect=RuntimeError("projection boom"))
+    def test_projection_node_blocks_under_new_primary_on_failure(self, _mock_project) -> None:
+        from app.graph.nodes.project_compiler_shadow import project_compiler_shadow
+
+        state = {
+            "run_id": "rr",
+            "review_types": ["chart_qc"],
+            "skill_meta_bundle": {"chart_qc": {"capability_type": "chart_qc"}},
+            "compiled_report": {"review_run_id": "rr", "qc_run_id": "qc"},
+            "warnings": [],
+        }
+        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "new_primary"}, clear=False):
+            get_settings.cache_clear()
+            project_compiler_shadow(state, object())
+        self.assertTrue(state["flags"]["blocked"])
+        self.assertEqual(state["warnings"][0]["kind"], "compiler_primary_failure")
+        self.assertEqual(state["report"]["final_outcome"], "blocked")
+
     def test_v2_contract_blocks_under_legacy_compiler(self) -> None:
         from app.graph.workflow import _check_skills_blocked, _node_set_blocked_compiler_mismatch
 
