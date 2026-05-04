@@ -35,8 +35,13 @@ def _load_catalog_file(catalog_id: str) -> dict[str, Any]:
 
 def compute_catalog_hash(catalog: dict[str, Any]) -> str:
     payload = dict(catalog)
-    payload.pop("catalog_published_at", None)
-    payload.pop("catalog_hash", None)
+    for key in (
+        "catalog_hash",
+        "catalog_published_at",
+        "clinical_signoff",
+        "production_status",
+    ):
+        payload.pop(key, None)
     return _sha256_json(payload)
 
 
