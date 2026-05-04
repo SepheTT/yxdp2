@@ -15,15 +15,44 @@ class FindingEvidenceAnchorError(Exception):
 
 def _excerpt(text: str | None, quote: str | None, *, radius: int = 240) -> str:
     raw = " ".join(str(text or "").split())
-    if not raw:
-        return ""
     needle = " ".join(str(quote or "").split())
+    if not raw:
+        return needle
     if needle and needle in raw:
         pos = raw.find(needle)
         start = max(0, pos - radius)
         end = min(len(raw), pos + len(needle) + radius)
         return raw[start:end].strip()
-    return raw[: radius * 2].strip()
+    return needle
+
+
+def _record_anchor_access(
+    conn,
+    *,
+    run_id: str,
+    user_id: str,
+    source_kind: str,
+    source_id: str,
+    access_type: str = "finding_evidence_anchor",
+    client_ip: str | None = None,
+    user_agent: str | None = None,
+    evidence_id: str | None = None,
+    source_chunk_id: str | None = None,
+    requested_page_no: int | None = None,
+) -> None:
+    record_review_document_access(
+        conn,
+        run_id=run_id,
+        user_id=user_id,
+        source_kind=source_kind,
+        source_id=source_id,
+        access_type=access_type,
+        client_ip=client_ip,
+        user_agent=user_agent,
+        evidence_id=evidence_id,
+        source_chunk_id=source_chunk_id,
+        requested_page_no=requested_page_no,
+    )
 
 
 def get_finding_evidence_anchor(
@@ -81,6 +110,16 @@ def get_finding_evidence_anchor(
         tuple(params),
     )
     if not row:
+        _record_anchor_access(
+            conn,
+            run_id=run_id,
+            user_id=user_id,
+            source_kind="case",
+            source_id=finding_id,
+            client_ip=client_ip,
+            user_agent=user_agent,
+            evidence_id=evidence_id,
+        )
         raise FindingEvidenceAnchorError(
             404,
             {
@@ -103,13 +142,12 @@ def get_finding_evidence_anchor(
     page_text = str(row.get("raw_text") or row.get("ocr_text") or "")
     context_text = _excerpt(section_text or page_text, quote_text)
 
-    record_review_document_access(
+    _record_anchor_access(
         conn,
         run_id=run_id,
         user_id=user_id,
         source_kind=source_kind,
         source_id=source_id,
-        access_type="finding_evidence_anchor",
         client_ip=client_ip,
         user_agent=user_agent,
         evidence_id=str(row.get("evidence_id") or ""),
