@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypedDict
 import unicodedata
@@ -49,6 +50,7 @@ class CatalogBundle(TypedDict):
 
 
 _CATALOG_DIR = Path(__file__).parent / "catalog"
+_SECTION_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "sections" / "inpatient_cn_base_v1.json"
 _VALID_QC_TYPES = {"form_qc", "content_qc", "cross_document_qc"}
 _VALID_SEVERITIES = {"minor", "major", "critical", "serious_defect", "major_defect", "minor_defect"}
 _VALID_DETERMINABILITY = {"pdf_deterministic", "pdf_semantic", "pdf_suspected"}
@@ -81,6 +83,20 @@ _REQUIRED_FIELDS = (
     "clinical_reviewer",
 )
 _CATALOG_HASH_EXCLUDED_KEYS = {"catalog_hash", "catalog_published_at"}
+
+
+@lru_cache(maxsize=1)
+def _valid_section_roles() -> frozenset[str]:
+    payload = json.loads(_SECTION_SCHEMA_PATH.read_text(encoding="utf-8"))
+    roles: set[str] = set()
+    for section in payload.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        for role in section.get("semantic_roles") or []:
+            normalized = str(role or "").strip()
+            if normalized:
+                roles.add(normalized)
+    return frozenset(roles)
 
 
 def _catalog_paths(catalog_dir: Path | None = None) -> list[Path]:
@@ -245,6 +261,9 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
         normalized_section_roles = [str(item or "").strip() for item in section_roles]
         if not normalized_section_roles or any(not item for item in normalized_section_roles):
             raise ValueError(f"{source_file}:{rule_code} section_roles must contain non-empty strings")
+        unknown_roles = [role for role in normalized_section_roles if role not in _valid_section_roles()]
+        if unknown_roles:
+            raise ValueError(f"{source_file}:{rule_code} invalid section_role: {unknown_roles[0]}")
 
     confidence_threshold = rule.get("confidence_threshold")
     normalized_confidence_threshold: float | None = None

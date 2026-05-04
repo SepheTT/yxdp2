@@ -206,6 +206,14 @@ class TestQcRulesLoader(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "group.sub_field"):
                     loader.load_active_catalog()
 
+    def test_section_roles_must_exist_in_section_schema(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(_rule_yaml(extra="    section_roles: [first_course_record]\n"), encoding="utf-8")
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaisesRegex(ValueError, "invalid section_role: first_course_record"):
+                    loader.load_active_catalog()
+
     def test_checker_registry_exposes_timeline_delta(self) -> None:
         self.assertIn("timeline_delta", list_checker_types())
         checker = get_checker("timeline_delta")
