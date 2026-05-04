@@ -25,6 +25,7 @@ from .fixtures_registry import load_fixture
 from .hybrid_contract import get_hybrid_method_contract, validate_hybrid_method_contract
 from .llm_budget import aggregate_llm_budget_for_run, apply_llm_budget_soft_gate, empty_llm_budget_actual
 from .metrics import record_dryrun
+from .dryrun_metadata_resolver import UNKNOWN_LEGACY_CONTRACT, resolve_method_dryrun_metadata
 from .pipeline import (
     _NL_AUTHORING_SOURCE,
     _load_draft_record,
@@ -796,6 +797,40 @@ def run_dryrun(
             now,
         ),
     )
+    method_metadata = resolve_method_dryrun_metadata(
+        draft=draft,
+        skill=skill,
+        fixture_id=fixture.fixture_id,
+        patient_record_text=fixture.patient_record_text,
+    )
+    execute(
+        conn,
+        """
+        INSERT INTO method_dryrun_runs(
+          run_id, skill_version_id, catalog_id, catalog_version, catalog_hash,
+          facts_contract_id, report_template_id, method_compile_hash, fixture_set_hash,
+          provider_id, model_id, llm_seed_support, dryrun_status,
+          blocking_reasons_json, assertion_payload_json, created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
+        """,
+        (
+            run_id,
+            draft_version_id,
+            method_metadata["catalog_id"],
+            method_metadata["catalog_version"],
+            method_metadata["catalog_hash"],
+            method_metadata["facts_contract_id"],
+            method_metadata["report_template_id"],
+            method_metadata["method_compile_hash"],
+            method_metadata["fixture_set_hash"],
+            method_metadata["provider_id"],
+            method_metadata["model_id"],
+            method_metadata["llm_seed_support"],
+            method_metadata["dryrun_status"],
+            method_metadata["blocking_reasons_json"],
+            method_metadata["assertion_payload_json"],
+        ),
+    )
 
     # Commit review_run (status='queued') BEFORE enqueueing the arq job so the
     # worker can find the row when it picks up the job. Enqueue is async, so we
@@ -897,6 +932,8 @@ def approve_dryrun(
         if assertion.get("status") != "succeeded":
             reasons = ",".join(str(item) for item in (assertion.get("blocking_reasons") or []))
             raise ValueError(f"method_run_assertion_failed:{reasons or 'unknown'}")
+        assertion_payload = assertion
+        blocking_reasons: list[str] = list(assertion.get("blocking_reasons") or [])
     else:
         # Reject runs whose only finding is the system fallback row written by
         # generate_report when no authored findings landed. trigger_conditions_json
@@ -919,6 +956,27 @@ def approve_dryrun(
         fallback_count = int(fallback_only.get("fallback_findings") or 0)
         if total > 0 and fallback_count == total:
             raise ValueError("dryrun_run_fallback_only")
+        assertion_payload = {
+            "status": "succeeded",
+            "review_type": review_type,
+            "run_id": run_id,
+            "skill_version_id": draft_version_id,
+        }
+        blocking_reasons = []
+
+    method_row = fetch_one(
+        conn,
+        """
+        SELECT facts_contract_id, dryrun_status
+        FROM method_dryrun_runs
+        WHERE run_id = %s AND skill_version_id = %s
+        """,
+        (run_id, draft_version_id),
+    )
+    if method_row and str(method_row.get("facts_contract_id") or "") == UNKNOWN_LEGACY_CONTRACT:
+        raise ValueError("dryrun_facts_contract_unknown")
+    if method_row and str(method_row.get("dryrun_status") or "") == "blocked":
+        raise ValueError("dryrun_metadata_blocked")
 
     approved_at = utc_now_iso()
     execute(
@@ -930,6 +988,28 @@ def approve_dryrun(
         WHERE skill_version_id = %s
         """,
         (run_id, approved_at, draft_version_id),
+    )
+    execute(
+        conn,
+        """
+        UPDATE method_dryrun_runs
+        SET dryrun_status = %s,
+            blocking_reasons_json = %s,
+            assertion_payload_json = %s,
+            approved_at = %s,
+            approved_by = %s,
+            updated_at = NOW()
+        WHERE run_id = %s AND skill_version_id = %s
+        """,
+        (
+            "approved",
+            dumps_json(blocking_reasons),
+            dumps_json(assertion_payload),
+            approved_at,
+            current_user_id,
+            run_id,
+            draft_version_id,
+        ),
     )
     return NormalizeDryRunApproveResult(
         draft_id=draft_version_id,

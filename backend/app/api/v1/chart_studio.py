@@ -902,7 +902,7 @@ def publish_chart_skill(
                 cp_ids.add(cpid)
 
     try:
-        warnings = publish_version(conn, skill_id, version_id, "chart_studio_publish")
+        warnings = publish_version(conn, skill_id, version_id, "chart_studio_publish", caller="chart_studio_publish")
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "version_id": version_id, "warnings": warnings})

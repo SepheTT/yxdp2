@@ -390,6 +390,7 @@ def _build_platform_finding(
     selected_section_ids: list[str] | None = None,
     qc_verifier_context: dict[str, Any] | None = None,
     state: dict[str, Any] | None = None,
+    case_evidence_quote: str | None = None,
 ) -> dict[str, Any] | None:
     if result in ("pass", "na"):
         return None
@@ -419,6 +420,9 @@ def _build_platform_finding(
         trigger_condition["chart_section_id"] = join_keys["_chart_section_id"]
     if join_keys.get("_source_file_id"):
         trigger_condition["source_file_id"] = join_keys["_source_file_id"]
+    case_evidence_quote = str(case_evidence_quote or "").strip()
+    if case_evidence_quote:
+        trigger_condition["evidence_spans"] = [case_evidence_quote]
     finding = {
         "finding_type": finding_type,
         "risk_level": _severity_to_risk(cp_severity),
@@ -437,9 +441,71 @@ def _build_platform_finding(
         "_checkpoint_severity": cp_severity,
         "_checkpoint_evidence": "",
     }
+    evidence_candidates = _v2_direct_evidence_candidates(
+        state=state,
+        quote_text=case_evidence_quote,
+        cp_info=cp_info,
+        join_keys=join_keys,
+        selected_section_ids=selected_section_ids,
+    )
+    if evidence_candidates:
+        finding["_evidence_candidates"] = evidence_candidates
     record_unit_lineage(state, finding, str(unit_name), unit_idx)
     finding.update(join_keys)
     return finding
+
+
+def _v2_direct_evidence_candidates(
+    *,
+    state: dict[str, Any] | None,
+    quote_text: str,
+    cp_info: dict[str, Any],
+    join_keys: dict[str, str],
+    selected_section_ids: list[str] | None,
+) -> list[dict[str, Any]]:
+    facts_contract_id = str((state or {}).get("facts_contract_id") or "").strip()
+    if facts_contract_id != "chart_qc_inpatient_v2":
+        return []
+    quote_text = str(quote_text or "").strip()
+    if not quote_text:
+        return []
+
+    paragraph_id = (
+        join_keys.get("_chart_section_id")
+        or join_keys.get("_section_id")
+        or (selected_section_ids or [""])[0]
+        or "chart_qc_case_anchor"
+    )
+    candidates: list[dict[str, Any]] = [
+        {
+            "_evidence_source": "case",
+            "source_scope": "case",
+            "source_kind": "chart_section",
+            "source_id": join_keys.get("_chart_section_id") or join_keys.get("_section_id") or None,
+            "doc_title": "病历原文",
+            "paragraph_id": paragraph_id,
+            "text": quote_text,
+        }
+    ]
+
+    reference_text = " ".join(
+        str(cp_info.get(key) or "").strip()
+        for key in ("reference", "check", "rule_ref")
+        if str(cp_info.get(key) or "").strip()
+    ).strip()
+    if reference_text:
+        candidates.append(
+            {
+                "_evidence_source": "kb",
+                "source_scope": "kb",
+                "source_kind": "kb",
+                "source_id": str(cp_info.get("source") or "chart_qc_rule_catalog"),
+                "doc_title": str(cp_info.get("source") or "病历质控规则目录"),
+                "paragraph_id": str(cp_info.get("rule_ref") or cp_info.get("id") or "rule_catalog_entry"),
+                "text": reference_text,
+            }
+        )
+    return candidates
 
 
 def _resolve_platform_join_keys(
@@ -545,6 +611,7 @@ def _resolve_deterministic_checkpoint_results(
             selected_section_ids=selected_section_ids,
             qc_verifier_context=qc_verifier_context,
             state=state,
+            case_evidence_quote=str(chosen_hint.get("evidence") or ""),
         )
         if finding is not None:
             findings.append(finding)
@@ -1753,6 +1820,7 @@ def _parse_review_response(
             selected_section_ids=selected_section_ids,
             qc_verifier_context=qc_verifier_context,
             state=state,
+            case_evidence_quote=str(item.get("evidence") or ""),
         )
         if finding is not None:
             findings.append(finding)

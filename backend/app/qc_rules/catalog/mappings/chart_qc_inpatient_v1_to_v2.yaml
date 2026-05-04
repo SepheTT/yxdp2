@@ -173,26 +173,29 @@ entries:
   owner: platform
   notes: Initial inventory placeholder; translate before v2 primary execution.
 - rule_ref: 规则0016
-  status: legacy_only
+  status: translated_to_v2
+  target_rule_code: SD-0016
   source_contracts:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Initial inventory placeholder; translate before v2 primary execution.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic timeline_delta rule.
 - rule_ref: 规则0017
-  status: legacy_only
+  status: translated_to_v2
+  target_rule_code: SD-0017
   source_contracts:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Initial inventory placeholder; translate before v2 primary execution.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic timeline_delta rule.
 - rule_ref: 规则0018
-  status: legacy_only
+  status: translated_to_v2
+  target_rule_code: SD-0018
   source_contracts:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Initial inventory placeholder; translate before v2 primary execution.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic timeline_delta rule.
 - rule_ref: 规则0019
   status: legacy_only
   source_contracts:
@@ -278,12 +281,13 @@ entries:
   owner: platform
   notes: Initial inventory placeholder; translate before v2 primary execution.
 - rule_ref: 规则0031
-  status: legacy_only
+  status: translated_to_v2
+  target_rule_code: SD-0031
   source_contracts:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Initial inventory placeholder; translate before v2 primary execution.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic presence/signature rule.
 - rule_ref: 规则0032
   status: legacy_only
   source_contracts:
@@ -292,12 +296,13 @@ entries:
   owner: platform
   notes: Initial inventory placeholder; translate before v2 primary execution.
 - rule_ref: 规则0033
-  status: legacy_only
+  status: translated_to_v2
+  target_rule_code: SD-0033
   source_contracts:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Initial inventory placeholder; translate before v2 primary execution.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic consent rule.
 - rule_ref: 规则0034
   status: legacy_only
   source_contracts:
@@ -488,12 +493,13 @@ entries:
   owner: platform
   notes: Initial inventory placeholder; translate before v2 primary execution.
 - rule_ref: 规则0061
-  status: legacy_only
+  status: translated_to_v2
+  target_rule_code: SD-0061
   source_contracts:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Initial inventory placeholder; translate before v2 primary execution.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic field/presence rule.
 - rule_ref: 规则0062
   status: legacy_only
   source_contracts:

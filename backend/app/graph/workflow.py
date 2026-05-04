@@ -50,6 +50,8 @@ from app.services.llm_registry_service import register_run_resolver_context
 logger = logging.getLogger(__name__)
 
 CHART_QC_RULE_GATE_SCHEMA_VERSION = "chart_qc_v2_p1_a3"
+CHART_QC_V2_CONTRACT_ID = "chart_qc_inpatient_v2"
+CHART_QC_COMPILER_RUNTIME_MODES = {"new_shadow", "new_primary"}
 
 
 # ─── Node wrappers ───────────────────────────────────────────────────
@@ -71,9 +73,18 @@ def _check_ingest_blocked(state: GraphState) -> Literal["blocked", "continue"]:
     return "continue"
 
 
-def _check_skills_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+def _compiler_facts_contract_mismatch(state: GraphState) -> bool:
+    facts_contract_id = str(state.get("facts_contract_id") or "").strip()
+    if facts_contract_id != CHART_QC_V2_CONTRACT_ID:
+        return False
+    return get_settings().chart_qc_compiler not in CHART_QC_COMPILER_RUNTIME_MODES
+
+
+def _check_skills_blocked(state: GraphState) -> Literal["blocked", "compiler_mismatch", "continue"]:
     if state.get("flags", {}).get("blocked"):
         return "blocked"
+    if _compiler_facts_contract_mismatch(state):
+        return "compiler_mismatch"
     return "continue"
 
 
@@ -90,6 +101,33 @@ def _node_set_blocked_ingest(state: GraphState) -> GraphState:
 
 def _node_set_blocked_skills(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("缺少已发布 skill，任务阻断。")
+    return state
+
+
+def _node_set_blocked_compiler_mismatch(state: GraphState) -> GraphState:
+    settings = get_settings()
+    state.setdefault("flags", {})["blocked"] = True
+    state["status"] = "blocked"
+    state["final_outcome"] = "blocked"
+    state.setdefault("warnings", []).append(
+        {
+            "kind": "compiler_facts_contract_mismatch",
+            "facts_contract_id": str(state.get("facts_contract_id") or ""),
+            "chart_qc_compiler": settings.chart_qc_compiler,
+            "chart_qc_catalog_shadow_eval": settings.chart_qc_catalog_shadow_eval,
+        }
+    )
+    state.setdefault("errors", []).append(
+        {
+            "node": "load_skill_version",
+            "code": "compiler_facts_contract_mismatch",
+            "message": (
+                "chart_qc_inpatient_v2 requires CHART_QC_COMPILER=new_shadow or new_primary; "
+                f"current={settings.chart_qc_compiler}"
+            ),
+        }
+    )
+    state["report"] = _make_blocked_report("病历质控 v2 contract 与当前 compiler 配置不匹配，任务阻断。")
     return state
 
 
@@ -248,6 +286,7 @@ class ReviewWorkflow:
         graph.add_node("build_extension_facts", _wrap("build_extension_facts", node_build_extension_facts))
         graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
+        graph.add_node("blocked_compiler_mismatch", _node_set_blocked_compiler_mismatch)
         graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
         graph.add_node("blocked_kb", _node_set_blocked_kb)
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
@@ -288,9 +327,14 @@ class ReviewWorkflow:
         graph.add_conditional_edges(
             "load_skill_version",
             _check_skills_blocked,
-            {"blocked": "blocked_skills", "continue": "build_document_sections"},
+            {
+                "blocked": "blocked_skills",
+                "compiler_mismatch": "blocked_compiler_mismatch",
+                "continue": "build_document_sections",
+            },
         )
         graph.add_edge("blocked_skills", "finalize")
+        graph.add_edge("blocked_compiler_mismatch", "finalize")
         graph.add_edge("build_document_sections", "populate_chart_assets")
         graph.add_edge("populate_chart_assets", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")

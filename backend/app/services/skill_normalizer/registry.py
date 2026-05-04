@@ -35,6 +35,41 @@ class MethodTypeRegistryEntry:
     knowledge_evidence_required: bool = False
     phase: str = "Phase 2"
 
+    def payload(self, *, include_legacy_options: bool = False) -> dict[str, Any]:
+        facts_contract_id = self.facts_contract_id
+        if self.review_type == "chart_qc_case_review":
+            facts_contract_id = default_facts_contract_for_review_type(self.review_type)
+        return {
+            "review_type": self.review_type,
+            "label": self.label,
+            "method_type": self.method_type,
+            "method_type_label": self.method_type_label,
+            "domain_variant": self.domain_variant,
+            "domain_variant_label": self.domain_variant_label,
+            "support_status": self.support_status,
+            "publish_gate": self.publish_gate,
+            "publish_blocked_reason": self.publish_blocked_reason,
+            "next_action": {
+                "code": self.next_action_code,
+                "label": self.next_action_label,
+            },
+            "capability_type": self.capability_type,
+            "facts_contract_id": facts_contract_id,
+            "facts_contract_label": self.facts_contract_label,
+            "available_catalogs": list(
+                available_catalogs_for_review_type(self.review_type, include_legacy=include_legacy_options)
+            ),
+            "available_facts_contracts": list(
+                available_facts_contracts_for_review_type(self.review_type, include_legacy=include_legacy_options)
+            ),
+            "default_facts_contract": default_facts_contract_for_review_type(self.review_type),
+            "authoring_hint_allowed": self.authoring_hint_allowed,
+            "nl_authoring_persist_supported": self.nl_authoring_persist_supported,
+            "method_run_assertion_required": self.method_run_assertion_required,
+            "knowledge_evidence_required": self.knowledge_evidence_required,
+            "phase": self.phase,
+        }
+
 
 @dataclass(frozen=True)
 class ChartQcCompatibilityEntry:
@@ -469,11 +504,14 @@ def readiness_base_for_method_type(method_type: Optional[str]) -> dict[str, obje
             "next_action": {"code": "confirm_type", "label": "先确认方法类型"},
         }
 
+    facts_contract_id = entry.facts_contract_id
+    if entry.review_type == "chart_qc_case_review":
+        facts_contract_id = default_facts_contract_for_review_type(entry.review_type)
     return {
         "support_status": entry.support_status,
         "publish_gate": entry.publish_gate,
         "publish_blocked_reason": entry.publish_blocked_reason,
-        "facts_contract_id": entry.facts_contract_id,
+        "facts_contract_id": facts_contract_id,
         "facts_contract_label": entry.facts_contract_label,
         "next_action": {"code": entry.next_action_code, "label": entry.next_action_label},
     }

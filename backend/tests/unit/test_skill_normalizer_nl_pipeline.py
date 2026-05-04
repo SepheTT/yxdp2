@@ -14,6 +14,7 @@ from app.services.skill_normalizer.pipeline import (
     _build_method_readiness,
     _nl_authoring_supports_review_type,
     _nl_case_review_pipeline,
+    _resolve_chart_qc_selection,
 )
 from app.services.skill_normalizer.ir_generator import infer_review_type
 from app.services.skill_normalizer.models import IntentTuple
@@ -53,6 +54,13 @@ class TestNLCaseReviewPipelineShape(unittest.TestCase):
         steps = _nl_case_review_pipeline("chart_qc")
         self.assertIn("run_reasoning_units", steps)
         self.assertNotIn("llm_reason", steps)
+
+    def test_chart_qc_selection_includes_contract_version_compat(self) -> None:
+        selection = _resolve_chart_qc_selection(review_type="chart_qc_case_review")
+        compat = selection["contract_version_compat"]
+        self.assertEqual(compat["selected_contract"], "chart_qc_inpatient_v2")
+        self.assertEqual(compat["selected_report_template_id"], "chart_qc_inpatient_v1")
+        self.assertIn("chart_qc_inpatient_v2", compat["alternatives"])
 
     def test_pipeline_inserts_chunk_documents_after_parse_pdf(self) -> None:
         # parse_pdf produces parsed_pages; chunk_documents converts those into
