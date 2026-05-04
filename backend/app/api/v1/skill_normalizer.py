@@ -19,9 +19,6 @@ from app.services.skill_normalizer.hybrid_contract import (
 from app.services.skill_normalizer.models import ALLOWED_REVIEW_TYPES, SourceSpec
 from app.services.skill_normalizer.pipeline import preview_draft, publish_draft, revise_draft
 from app.services.skill_normalizer.registry import (
-    available_catalogs_for_review_type,
-    available_facts_contracts_for_review_type,
-    default_facts_contract_for_review_type,
     list_method_type_registry_entries,
 )
 from app.services.skill_normalizer.restriction import resolve_alert
@@ -167,41 +164,17 @@ def list_skill_normalizer_method_types(
     current_user: CurrentUser = Depends(require_role("member")),
 ):
     include_legacy_options = bool(include_legacy and current_user.is_admin)
-    return ok([
-        {
-            "review_type": entry.review_type,
-            "label": entry.label,
-            "method_type": entry.method_type,
-            "method_type_label": entry.method_type_label,
-            "domain_variant": entry.domain_variant,
-            "domain_variant_label": entry.domain_variant_label,
-            "support_status": entry.support_status,
-            "publish_gate": entry.publish_gate,
-            "publish_blocked_reason": entry.publish_blocked_reason,
-            "next_action": {
-                "code": entry.next_action_code,
-                "label": entry.next_action_label,
-            },
-            "capability_type": entry.capability_type,
-            "facts_contract_id": entry.facts_contract_id,
-            "facts_contract_label": entry.facts_contract_label,
-            "available_catalogs": list(
-                available_catalogs_for_review_type(entry.review_type, include_legacy=include_legacy_options)
-            ),
-            "available_facts_contracts": list(
-                available_facts_contracts_for_review_type(entry.review_type, include_legacy=include_legacy_options)
-            ),
-            "default_facts_contract": default_facts_contract_for_review_type(entry.review_type),
-            "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
-            "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
-            "authoring_hint_allowed": entry.authoring_hint_allowed,
-            "nl_authoring_persist_supported": entry.nl_authoring_persist_supported,
-            "method_run_assertion_required": entry.method_run_assertion_required,
-            "knowledge_evidence_required": entry.knowledge_evidence_required,
-            "phase": entry.phase,
-        }
-        for entry in list_method_type_registry_entries()
-    ])
+    payload = []
+    for entry in list_method_type_registry_entries():
+        item = entry.payload(include_legacy_options=include_legacy_options)
+        item.update(
+            {
+                "hybrid_contract": hybrid_contract_payload_for_method(entry.method_type),
+                "hybrid_gate_readiness": hybrid_gate_readiness_payload_for_method(entry.method_type),
+            }
+        )
+        payload.append(item)
+    return ok(payload)
 
 
 @router.get("/capabilities")

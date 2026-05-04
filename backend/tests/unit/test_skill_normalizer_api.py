@@ -135,6 +135,7 @@ class TestSkillNormalizerApi(unittest.TestCase):
         by_type = {item["review_type"]: item for item in payload}
 
         self.assertEqual(by_type["chart_qc_case_review"]["support_status"], "existing_supported")
+        self.assertEqual(by_type["chart_qc_case_review"]["facts_contract_id"], "chart_qc_inpatient_v2")
         self.assertEqual(by_type["chart_qc_case_review"]["available_catalogs"], ["chart_qc_shandong_inpatient_v1"])
         self.assertEqual(by_type["chart_qc_case_review"]["available_facts_contracts"], ["chart_qc_inpatient_v2"])
         self.assertEqual(by_type["chart_qc_case_review"]["default_facts_contract"], "chart_qc_inpatient_v2")
