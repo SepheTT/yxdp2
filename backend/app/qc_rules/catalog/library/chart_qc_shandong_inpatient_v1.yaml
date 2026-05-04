@@ -55,6 +55,19 @@ rules:
     required_facts:
       - field_atoms.field_name
       - field_atoms.field_value
+    parameters:
+      required_field_names:
+        - 姓名
+        - 性别
+        - 年龄
+        - 婚姻
+        - 民族
+        - 职业
+        - 出生地
+        - 现住址
+        - 入院日期
+        - 记录日期
+        - 病史陈述者
     case_evidence_requirement: section_quote
     standard_evidence_requirement: rule_catalog_entry
     system_data_requirement: []

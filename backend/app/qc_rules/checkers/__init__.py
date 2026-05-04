@@ -155,8 +155,67 @@ def _value_presence(value: Any) -> bool | None:
         for key in ("present", "document_present", "value", "field_value", "doctor_signature_present"):
             if key in value:
                 return _value_presence(value[key])
-        return True if value else None
+        return None
     return True
+
+
+def _field_atoms(facts: dict[str, Any]) -> list[dict[str, Any]]:
+    group_value = facts.get("field_atoms")
+    if isinstance(group_value, dict):
+        return [group_value]
+    if isinstance(group_value, list):
+        return [item for item in group_value if isinstance(item, dict)]
+    return []
+
+
+def _presence_check_required_field_names(
+    facts: dict[str, Any],
+    required_field_names: tuple[str, ...],
+) -> dict[str, Any]:
+    atoms = _field_atoms(facts)
+    if not atoms:
+        return {
+            "checker_type": "presence_check",
+            "status": "insufficient_info",
+            "detail": "field_atoms unavailable for required_field_names",
+            "evidence_refs": [],
+        }
+    by_name: dict[str, list[dict[str, Any]]] = {}
+    for atom in atoms:
+        field_name = str(atom.get("field_name") or "").strip()
+        if field_name:
+            by_name.setdefault(field_name, []).append(atom)
+
+    missing: list[str] = []
+    blank: list[str] = []
+    evidence_refs = ["field_atoms.field_name", "field_atoms.field_value"]
+    for expected_name in required_field_names:
+        matches = by_name.get(expected_name, [])
+        if not matches:
+            missing.append(expected_name)
+            continue
+        values = [atom.get("field_value") for atom in matches]
+        if not any(_value_presence(value) is True for value in values):
+            blank.append(expected_name)
+
+    if missing or blank:
+        problems = []
+        if missing:
+            problems.append("missing=" + ",".join(missing))
+        if blank:
+            problems.append("blank=" + ",".join(blank))
+        return {
+            "checker_type": "presence_check",
+            "status": "fail",
+            "detail": "; ".join(problems),
+            "evidence_refs": evidence_refs,
+        }
+    return {
+        "checker_type": "presence_check",
+        "status": "pass",
+        "detail": "all required_field_names present",
+        "evidence_refs": evidence_refs,
+    }
 
 
 def _presence_status(values: list[Any], *, any_true_passes: bool) -> str:
@@ -171,6 +230,16 @@ def _presence_status(values: list[Any], *, any_true_passes: bool) -> str:
 
 def _presence_check(payload: dict[str, Any]) -> dict[str, Any]:
     facts = _facts_from_payload(payload)
+    parameters = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
+    required_field_names_raw = parameters.get("required_field_names") if isinstance(parameters, dict) else None
+    if isinstance(required_field_names_raw, list):
+        required_field_names = tuple(
+            str(item or "").strip()
+            for item in required_field_names_raw
+            if str(item or "").strip()
+        )
+        if required_field_names:
+            return _presence_check_required_field_names(facts, required_field_names)
     known_refs = (
         "document_inventory.document_present",
         "field_atoms.field_name",

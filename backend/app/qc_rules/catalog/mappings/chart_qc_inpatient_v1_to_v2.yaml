@@ -302,7 +302,7 @@ entries:
   - chart_qc_inpatient_v1
   - shandong_chart_qc_v1
   owner: platform
-  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic consent rule.
+  notes: Covered by chart_qc_shandong_inpatient_v1 catalog deterministic presence_check rule for attending round note inventory.
 - rule_ref: 规则0034
   status: legacy_only
   source_contracts:

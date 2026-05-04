@@ -263,6 +263,39 @@ class TestQcRulesLoader(unittest.TestCase):
         self.assertEqual(failing["status"], "fail")
         self.assertIn("field_atoms.field_value", failing["evidence_refs"])
 
+    def test_presence_check_evaluates_required_field_names(self) -> None:
+        checker = get_checker("presence_check")
+        assert checker is not None
+
+        passing = checker.function(
+            {
+                "facts": {
+                    "field_atoms": [
+                        {"field_name": "姓名", "field_value": "合成患者"},
+                        {"field_name": "性别", "field_value": "女"},
+                    ]
+                },
+                "parameters": {"required_field_names": ["姓名", "性别"]},
+            }
+        )
+        missing = checker.function(
+            {
+                "facts": {"field_atoms": [{"field_name": "姓名", "field_value": "合成患者"}]},
+                "parameters": {"required_field_names": ["姓名", "性别"]},
+            }
+        )
+        unknown_dict = checker.function(
+            {
+                "facts": {"field_atoms": {"raw_text": "姓名：合成患者"}},
+                "required_facts": ["field_atoms.field_value"],
+            }
+        )
+
+        self.assertEqual(passing["status"], "pass")
+        self.assertEqual(missing["status"], "fail")
+        self.assertIn("missing=性别", missing["detail"])
+        self.assertEqual(unknown_dict["status"], "insufficient_info")
+
     def test_signature_presence_checker_evaluates_signature_fact(self) -> None:
         checker = get_checker("signature_presence")
         assert checker is not None
