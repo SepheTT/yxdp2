@@ -234,6 +234,15 @@ export type SkillNormalizerMethodReadiness = {
   publish_blocked_reason: string | null;
   facts_contract_id: string | null;
   facts_contract_label: string | null;
+  selected_catalog_summary?: Record<string, unknown> | null;
+  selected_facts_contract_id?: string | null;
+  selected_report_template_id?: string | null;
+  catalog_hash_at_preview?: string | null;
+  contract_version_compat?: {
+    selected_contract: string | null;
+    selected_report_template_id: string | null;
+    alternatives: string[];
+  } | null;
   hybrid_contract?: SkillNormalizerHybridContract | null;
   hybrid_gate_readiness?: SkillNormalizerHybridGateReadiness | null;
   capability_chain: SkillNormalizerCapabilityGroup[];
@@ -290,6 +299,15 @@ export type SkillNormalizerPreviewResponse = {
   review_type_source: SkillNormalizerReviewTypeSource;
   candidate_review_types: NlAllowedReviewType[];
   needs_review_type_confirmation: boolean;
+  catalog_selection?: Record<string, unknown> | null;
+  hash_echo?: {
+    catalog_id?: string | null;
+    catalog_version?: string | null;
+    catalog_hash?: string | null;
+    facts_contract_id?: string | null;
+    report_template_id?: string | null;
+    method_compile_hash?: string | null;
+  } | null;
 };
 
 export type SkillNormalizerPreviewRequest = {
@@ -361,6 +379,10 @@ export type SkillNormalizerDryRunRequest = {
   draft_version_id: string;
   fixture_id: string;
   stream?: boolean;
+  catalog_hash_at_preview?: string | null;
+  facts_contract_id_at_preview?: string | null;
+  report_template_id_at_preview?: string | null;
+  method_compile_hash_at_preview?: string | null;
 };
 
 export type SkillNormalizerMethodRunAssertion = {
@@ -485,6 +507,10 @@ export type SkillNormalizerPublishRequest = {
   method_version: string;
   release_note?: string | null;
   approval_token_id?: string | null;
+  catalog_hash_at_preview?: string | null;
+  facts_contract_id_at_preview?: string | null;
+  report_template_id_at_preview?: string | null;
+  method_compile_hash_at_preview?: string | null;
 };
 
 export type SkillNormalizerPublishStatus = "published" | "draft_only";

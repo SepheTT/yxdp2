@@ -40,16 +40,32 @@ _ALIAS_TO_CANONICAL = {
 }
 
 
+def _payload_unit_lineage(finding: dict[str, Any]) -> dict[str, Any]:
+    payload = finding.get("payload_json")
+    if not isinstance(payload, dict):
+        return {}
+    metadata = payload.get("metadata")
+    if not isinstance(metadata, dict):
+        return {}
+    lineage = metadata.get("unit_lineage")
+    return lineage if isinstance(lineage, dict) else {}
+
+
 def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """P1-1: Validate + fill defaults via Pydantic before persistence."""
     validated = []
     for f in findings:
         try:
             normalized = dict(f)
+            payload_lineage = _payload_unit_lineage(normalized)
             if not normalized.get("source_unit") and normalized.get("_source_unit"):
                 normalized["source_unit"] = normalized.get("_source_unit")
             if normalized.get("source_unit_idx") is None and normalized.get("_source_unit_idx") is not None:
                 normalized["source_unit_idx"] = normalized.get("_source_unit_idx")
+            if not normalized.get("source_unit") and payload_lineage.get("unit_id"):
+                normalized["source_unit"] = payload_lineage.get("unit_id")
+            if normalized.get("source_unit_idx") is None and payload_lineage.get("unit_idx") is not None:
+                normalized["source_unit_idx"] = payload_lineage.get("unit_idx")
             if not normalized.get("checkpoint_id") and normalized.get("_checkpoint_id"):
                 normalized["checkpoint_id"] = normalized.get("_checkpoint_id")
             if not normalized.get("checkpoint_severity") and normalized.get("_checkpoint_severity"):

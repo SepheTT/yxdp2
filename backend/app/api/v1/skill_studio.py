@@ -1396,7 +1396,15 @@ def _execute_create_skill(args: Dict[str, Any], *, context: Any = None) -> str:
                             binding_results.append({"file_id": fid, "role": "reference", "status": "failed", "reason": str(bind_exc)})
 
                 # Publish after file binding so bindings are part of the published version
-                warnings.extend(publish_version(conn, skill_id, version_id, release_note="AI 对话创建"))
+                warnings.extend(
+                    publish_version(
+                        conn,
+                        skill_id,
+                        version_id,
+                        release_note="AI 对话创建",
+                        caller="skill_studio_ai_create",
+                    )
+                )
                 listing_id = uuid.uuid4().hex
                 execute(
                     conn,
@@ -1599,7 +1607,13 @@ def _execute_update_skill_prompt(args: Dict[str, Any], *, context: Any = None) -
             }
 
         version_id = create_skill_version(conn, skill_id, version_payload)
-        warnings = publish_version(conn, skill_id, version_id, release_note="AI 对话迭代优化")
+        warnings = publish_version(
+            conn,
+            skill_id,
+            version_id,
+            release_note="AI 对话迭代优化",
+            caller="skill_studio_ai_iterate",
+        )
         conn.commit()
 
     return json.dumps({
