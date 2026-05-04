@@ -26,10 +26,23 @@ class TestChartQcRuleMappingManifest(unittest.TestCase):
             for rule_ref in refs:
                 self.assertIn(contract_id, entries_by_ref[rule_ref]["source_contracts"])
 
-    def test_initial_manifest_is_inventory_only_until_v2_translation(self) -> None:
+    def test_manifest_marks_shandong_deterministic_rules_translated(self) -> None:
         mapping = load_rule_ref_mapping()
 
-        self.assertEqual({entry["status"] for entry in mapping["entries"]}, {"legacy_only"})
+        entries_by_ref = {entry["rule_ref"]: entry for entry in mapping["entries"]}
+        translated = {
+            "规则0016": "SD-0016",
+            "规则0017": "SD-0017",
+            "规则0018": "SD-0018",
+            "规则0031": "SD-0031",
+            "规则0033": "SD-0033",
+            "规则0061": "SD-0061",
+        }
+        for rule_ref, target_rule_code in translated.items():
+            self.assertEqual(entries_by_ref[rule_ref]["status"], "translated_to_v2")
+            self.assertEqual(entries_by_ref[rule_ref]["target_rule_code"], target_rule_code)
+
+        self.assertIn("legacy_only", {entry["status"] for entry in mapping["entries"]})
 
 
 if __name__ == "__main__":
