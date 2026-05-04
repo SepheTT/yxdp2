@@ -381,6 +381,7 @@ class LLMClient:
                     error=None,
                     api_base=api_base,
                     model_name=payload["model"],
+                    generation_controls=controls,
                 )
                 last_error = None
                 break
@@ -404,6 +405,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
+                    generation_controls=controls,
                 )
                 if attempt >= attempts - 1:
                     break
@@ -424,6 +426,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
+                    generation_controls=controls,
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -474,6 +477,7 @@ class LLMClient:
         error: Exception | None,
         api_base: str,
         model_name: str,
+        generation_controls: dict[str, Any],
     ) -> None:
         if resolved is None or getattr(self.settings, "model_registry_enabled", "false") != "true":
             return
@@ -507,6 +511,13 @@ class LLMClient:
                     completion_tokens=usage.get("completion_tokens"),
                     error_kind=type(error).__name__ if error else None,
                     error_text=str(error)[:500] if error else None,
+                    generation_params={
+                        "temperature": generation_controls.get("temperature"),
+                        "top_p": generation_controls.get("top_p"),
+                        "seed": generation_controls.get("seed"),
+                        "deterministic": bool(generation_controls.get("deterministic")),
+                    },
+                    llm_seed_support="unknown" if generation_controls.get("seed") is not None else "not_requested",
                 )
                 conn.commit()
         except AuditWriteFailed:

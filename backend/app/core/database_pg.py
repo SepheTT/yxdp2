@@ -1112,6 +1112,8 @@ llm_call_audit = Table(
     Column("config_version", BigInteger, nullable=False),
     Column("task_routing_version", BigInteger),
     Column("request_hash", String),
+    Column("generation_params_json", JSONB),
+    Column("llm_seed_support", String),
     Column("status_code", Integer),
     Column("elapsed_ms", Integer),
     Column("prompt_tokens", Integer),
@@ -1956,6 +1958,8 @@ def init_pg_tables() -> None:
            ON CONFLICT (singleton) DO NOTHING""",
         "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS audit_readonly BOOLEAN DEFAULT FALSE",
         "ALTER TABLE llm_config_version ADD COLUMN IF NOT EXISTS registry_forced_disabled BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS generation_params_json JSONB",
+        "ALTER TABLE llm_call_audit ADD COLUMN IF NOT EXISTS llm_seed_support VARCHAR",
         "ALTER TABLE review_case_files ADD COLUMN IF NOT EXISTS file_order INTEGER",
         """WITH ranked_case_files AS (
                SELECT

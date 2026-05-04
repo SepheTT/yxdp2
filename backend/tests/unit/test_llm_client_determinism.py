@@ -4,6 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from pydantic import BaseModel
 
@@ -136,7 +137,71 @@ class TestLLMClientDeterminism(unittest.TestCase):
         self.assertTrue(_deterministic_for_context({"facts_contract_id": "chart_qc_inpatient_v2"}))
         self.assertTrue(_deterministic_for_context({"facts_contract": {"contract_id": "chart_qc_inpatient_v2"}}))
         self.assertTrue(_deterministic_for_context({"method_bundle": {"facts_contract_id": "chart_qc_inpatient_v2"}}))
+        self.assertTrue(_deterministic_for_context({"runtime_context": {"facts_contract_id": "chart_qc_inpatient_v2"}}))
+        self.assertTrue(
+            _deterministic_for_context(
+                {
+                    "runtime_context": {
+                        "authoring_bundle": {
+                            "facts_contract": {"contract_id": "chart_qc_inpatient_v2"},
+                        }
+                    }
+                }
+            )
+        )
         self.assertFalse(_deterministic_for_context({"facts_contract_id": "chart_qc_inpatient_v1"}))
+
+    def test_attempt_audit_persists_generation_controls(self) -> None:
+        from app.llm.client import LLMClient
+        from app.services.llm_registry_service import ResolvedProvider
+
+        class _ConnCtx:
+            def __enter__(self):
+                return SimpleNamespace(commit=lambda: None)
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+        client = LLMClient.__new__(LLMClient)
+        client.settings = SimpleNamespace(model_registry_enabled="true")
+        resolved = ResolvedProvider(
+            provider_id="provider-1",
+            provider_name="Provider",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            api_base_fingerprint="fp",
+            model_id="model-1",
+            model_alias="alias-1",
+            model_name="model-name",
+            capability="chat",
+            task_name="extract_patient_facts",
+            config_version=3,
+        )
+
+        with (
+            patch("app.llm.client.get_conn", return_value=_ConnCtx()),
+            patch("app.llm.client.record_llm_call_with_policy") as record_call,
+        ):
+            client._record_attempt_audit(
+                source={"source_kind": "review_run", "run_id": "run-1"},
+                resolved=resolved,
+                task_name="extract_patient_facts",
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash="hash-1",
+                status_code=200,
+                elapsed_ms=12,
+                usage={"prompt_tokens": 1, "completion_tokens": 2},
+                error=None,
+                api_base="https://example.test/v1",
+                model_name="model-name",
+                generation_controls={"temperature": 0.0, "top_p": 1.0, "seed": 0, "deterministic": True},
+            )
+
+        kwargs = record_call.call_args.kwargs
+        self.assertEqual(kwargs["generation_params"]["seed"], 0)
+        self.assertTrue(kwargs["generation_params"]["deterministic"])
+        self.assertEqual(kwargs["llm_seed_support"], "unknown")
 
 
 if __name__ == "__main__":
