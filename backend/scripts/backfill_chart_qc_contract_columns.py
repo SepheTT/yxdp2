@@ -212,11 +212,20 @@ def run_backfill(*, apply: bool, skill_version_id: str | None = None) -> dict[st
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="Write updates. Default is dry-run.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Dry-run and exit non-zero if any row still needs backfill or resolves to an unknown contract.",
+    )
     parser.add_argument("--skill-version-id", default=None)
     args = parser.parse_args()
+    if args.apply and args.check:
+        parser.error("--apply and --check cannot be used together")
     summary = run_backfill(apply=bool(args.apply), skill_version_id=args.skill_version_id)
-    mode = "apply" if args.apply else "dry-run"
+    mode = "apply" if args.apply else "check" if args.check else "dry-run"
     print(f"{mode} summary: {summary}")
+    if args.check and (summary.get("updated", 0) or summary.get("unknown", 0)):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

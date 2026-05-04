@@ -100,6 +100,19 @@ class TestChartQcContractBackfill(unittest.TestCase):
         self.assertEqual(contract_id, UNKNOWN_LEGACY_CONTRACT)
         self.assertEqual(source, "unknown")
 
+    def test_check_mode_fails_when_rows_still_need_backfill(self) -> None:
+        from backend.scripts import backfill_chart_qc_contract_columns as script
+
+        with patch.object(sys, "argv", ["backfill", "--check"]), patch.object(
+            script,
+            "run_backfill",
+            return_value={"scanned": 2, "updated": 1, "unknown": 0},
+        ):
+            with self.assertRaises(SystemExit) as ctx:
+                script.main()
+
+        self.assertEqual(ctx.exception.code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
