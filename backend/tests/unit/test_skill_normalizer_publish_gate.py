@@ -363,11 +363,11 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
 
     def test_chart_qc_publish_rejects_invalid_catalog_contract_template_tuple(self) -> None:
         with get_conn() as conn:
+            doc_id = self._insert_doc(conn)
             skill_id, version_id = self._insert_skill_and_version(
                 conn,
-                method_source_doc_id=None,
-                source_doc_ids_json=None,
-                dryrun_approved=False,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
             )
             execute(
                 conn,
@@ -400,11 +400,11 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
 
     def test_chart_qc_publish_rejects_catalog_without_clinical_signoff(self) -> None:
         with get_conn() as conn:
+            doc_id = self._insert_doc(conn)
             skill_id, version_id = self._insert_skill_and_version(
                 conn,
-                method_source_doc_id=None,
-                source_doc_ids_json=None,
-                dryrun_approved=False,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
             )
             execute(
                 conn,

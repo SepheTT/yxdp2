@@ -403,8 +403,6 @@ def validate_skill_publish(
     reject_reason: str | None = None
     try:
         chart_qc = _is_chart_qc(skill)
-        if chart_qc:
-            _validate_chart_qc_compatibility(version, skill, contract_id)
         if caller == "publish_listing" and chart_qc:
             raise ValueError("rejected_chart_qc_listing_forbidden")
         if caller in {"rollback_skill", "alert_promote_to_published"} and chart_qc:
@@ -418,13 +416,16 @@ def validate_skill_publish(
                 is_admin=is_admin,
                 allow_clinical_experience_draft_only=False,
             )
-            if _is_chart_qc(skill):
+            if chart_qc:
+                _validate_chart_qc_compatibility(version, skill, contract_id)
                 _validate_chart_qc_v2_consistency_gate(conn, version, contract_id=contract_id)
         elif authoring_source == _FUTURE_AUTHORING_SOURCE:
             raise ValueError("rejected_authoring_source_not_implemented")
         elif authoring_source == "manual":
             if chart_qc and contract_id == _CHART_QC_V2_CONTRACT:
                 raise ValueError("rejected_v2_requires_nl_authoring")
+            if chart_qc:
+                _validate_chart_qc_compatibility(version, skill, contract_id)
             if chart_qc and not _legacy_chart_qc_allowed(skill, contract_id):
                 raise ValueError("rejected_chart_qc_manual_requires_legacy_allowlist")
         else:

@@ -231,6 +231,15 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
         )
         return run_id
 
+    def _hash_echo_kwargs(self, result) -> dict:
+        echo = result.hash_echo or {}
+        return {
+            "catalog_hash_at_preview": echo.get("catalog_hash"),
+            "facts_contract_id_at_preview": echo.get("facts_contract_id"),
+            "report_template_id_at_preview": echo.get("report_template_id"),
+            "method_compile_hash_at_preview": echo.get("method_compile_hash"),
+        }
+
     def _fake_intent(self, nl: str):
         def _fn(*, prompt, context, output_model):  # noqa: ANN001
             return {
@@ -266,17 +275,21 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
             doc_id = self._insert_doc(conn, title="围手术期抗菌药指南")
             result = preview_draft(
                 conn,
-                nl_description="病历质控：检查围手术期抗菌药使用是否规范",
+                nl_description="创建一个用药点评 Method：检查围手术期抗菌药使用是否规范",
                 source=SourceSpec(type="guideline_doc", doc_ids=[doc_id]),
-                applicable_review_type_hint="chart_qc_case_review",
+                applicable_review_type_hint="medication_analysis_case_review",
                 updated_by="author-1",
                 owner_user_id="author-1",
                 user_id="author-1",
                 is_admin=True,
-                llm_intent_invoke=self._fake_intent("病历质控：检查围手术期抗菌药使用是否规范"),
-                llm_ir_invoke=self._fake_ir("病历质控：检查围手术期抗菌药使用是否规范"),
+                llm_intent_invoke=self._fake_intent("创建一个用药点评 Method：检查围手术期抗菌药使用是否规范"),
+                llm_ir_invoke=self._fake_ir("创建一个用药点评 Method：检查围手术期抗菌药使用是否规范"),
             )
-            self._mark_dryrun_approved(conn, draft_id=result.draft_id, review_type="chart_qc_case_review")
+            self._approve_assertion_run(
+                conn,
+                skill_id=result.skill_id,
+                draft_id=result.draft_id,
+            )
 
             publish_result = publish_draft(
                 conn,
@@ -285,6 +298,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 release_note="release",
                 current_user_id="author-1",
                 is_admin=True,
+                **self._hash_echo_kwargs(result),
             )
 
             self.assertEqual(publish_result.status, "published")
@@ -336,6 +350,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 release_note="release",
                 current_user_id="author-1",
                 is_admin=True,
+                **self._hash_echo_kwargs(result),
             )
 
             self.assertEqual(publish_result.status, "draft_only")
@@ -566,6 +581,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                     release_note="release",
                     current_user_id="author-1",
                     is_admin=True,
+                    **self._hash_echo_kwargs(result),
                 )
             self.assertIn("method_type_not_publishable", str(ctx.exception))
             conn.rollback()
@@ -624,6 +640,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 release_note="release",
                 current_user_id="author-1",
                 is_admin=True,
+                **self._hash_echo_kwargs(result),
             )
 
             self.assertEqual(publish_result.status, "published")
@@ -708,6 +725,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 release_note="release",
                 current_user_id="author-1",
                 is_admin=True,
+                **self._hash_echo_kwargs(result),
             )
 
             self.assertEqual(publish_result.status, "published")
@@ -778,6 +796,7 @@ class TestNLAuthoredSkillPublish(unittest.TestCase):
                 release_note="release",
                 current_user_id="author-1",
                 is_admin=True,
+                **self._hash_echo_kwargs(result),
             )
 
             self.assertEqual(publish_result.status, "published")

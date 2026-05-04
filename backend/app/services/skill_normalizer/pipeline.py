@@ -1045,6 +1045,7 @@ def preview_draft(
                 missing_item=missing_item,
             )
 
+    persisted_hash_echo = _hash_echo_from_draft(_load_draft_record(conn, draft_id)) if draft_id else {}
     return NormalizePreviewResult(
         skill_id=persisted_skill_id,
         draft_id=draft_id,
@@ -1065,10 +1066,10 @@ def preview_draft(
         hash_echo={
             "catalog_id": catalog_selection.get("catalog_id"),
             "catalog_version": catalog_selection.get("catalog_version"),
-            "catalog_hash": catalog_selection.get("catalog_hash"),
-            "facts_contract_id": catalog_selection.get("facts_contract_id"),
-            "report_template_id": catalog_selection.get("report_template_id"),
-            "method_compile_hash": authoring_meta.get("method_compile_hash"),
+            "catalog_hash": persisted_hash_echo.get("catalog_hash"),
+            "facts_contract_id": persisted_hash_echo.get("facts_contract_id"),
+            "report_template_id": persisted_hash_echo.get("report_template_id"),
+            "method_compile_hash": persisted_hash_echo.get("method_compile_hash"),
         },
     )
 
