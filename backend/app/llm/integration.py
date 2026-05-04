@@ -20,14 +20,19 @@ _CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
 
 def _deterministic_for_context(context: Dict[str, Any]) -> bool:
     """Use deterministic LLM controls for chart_qc v2 runtime calls."""
-    if context.get("facts_contract_id") == _CHART_QC_INPATIENT_V2:
-        return True
-    facts_contract = context.get("facts_contract")
-    if isinstance(facts_contract, dict) and facts_contract.get("contract_id") == _CHART_QC_INPATIENT_V2:
-        return True
-    method_bundle = context.get("method_bundle")
-    if isinstance(method_bundle, dict) and method_bundle.get("facts_contract_id") == _CHART_QC_INPATIENT_V2:
-        return True
+    candidates = [context]
+    runtime_context = context.get("runtime_context")
+    if isinstance(runtime_context, dict):
+        candidates.append(runtime_context)
+    for candidate in candidates:
+        if candidate.get("facts_contract_id") == _CHART_QC_INPATIENT_V2:
+            return True
+        facts_contract = candidate.get("facts_contract")
+        if isinstance(facts_contract, dict) and facts_contract.get("contract_id") == _CHART_QC_INPATIENT_V2:
+            return True
+        method_bundle = candidate.get("method_bundle")
+        if isinstance(method_bundle, dict) and method_bundle.get("facts_contract_id") == _CHART_QC_INPATIENT_V2:
+            return True
     return False
 
 
