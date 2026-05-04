@@ -4,6 +4,24 @@ from typing import Any
 
 
 _CHART_QC_V2_CONTRACT = "chart_qc_inpatient_v2"
+_LEGACY_WARNING_TYPE = "legacy_source_unit_lineage_compat"
+
+
+def _warn_legacy_lineage(state: dict[str, Any] | None) -> None:
+    if not isinstance(state, dict):
+        return
+    warnings = state.setdefault("warnings", [])
+    if not isinstance(warnings, list):
+        return
+    if any(isinstance(item, dict) and item.get("type") == _LEGACY_WARNING_TYPE for item in warnings):
+        return
+    warnings.append(
+        {
+            "node": "record_unit_lineage",
+            "type": _LEGACY_WARNING_TYPE,
+            "message": "legacy chart_qc lineage wrote _source_unit compatibility fields",
+        }
+    )
 
 
 def record_unit_lineage(
@@ -35,6 +53,7 @@ def record_unit_lineage(
     finding["_source_unit"] = unit_id
     if unit_idx is not None:
         finding["_source_unit_idx"] = unit_idx
+    _warn_legacy_lineage(state)
     return finding
 
 

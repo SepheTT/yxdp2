@@ -216,6 +216,10 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
     def test_chart_qc_compatibility_matrix_defines_default_v2_contract(self) -> None:
         self.assertEqual(default_facts_contract_for_review_type("chart_qc_case_review"), "chart_qc_inpatient_v2")
         self.assertEqual(
+            readiness_base_for_method_type("chart_qc_case_review")["facts_contract_id"],
+            "chart_qc_inpatient_v2",
+        )
+        self.assertEqual(
             available_facts_contracts_for_review_type("chart_qc_case_review"),
             ("chart_qc_inpatient_v2",),
         )
