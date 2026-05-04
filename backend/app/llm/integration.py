@@ -30,6 +30,11 @@ def _deterministic_for_context(context: Dict[str, Any]) -> bool:
         facts_contract = candidate.get("facts_contract")
         if isinstance(facts_contract, dict) and facts_contract.get("contract_id") == _CHART_QC_INPATIENT_V2:
             return True
+        authoring_bundle = candidate.get("authoring_bundle")
+        if isinstance(authoring_bundle, dict):
+            bundled_contract = authoring_bundle.get("facts_contract")
+            if isinstance(bundled_contract, dict) and bundled_contract.get("contract_id") == _CHART_QC_INPATIENT_V2:
+                return True
         method_bundle = candidate.get("method_bundle")
         if isinstance(method_bundle, dict) and method_bundle.get("facts_contract_id") == _CHART_QC_INPATIENT_V2:
             return True

@@ -138,6 +138,17 @@ class TestLLMClientDeterminism(unittest.TestCase):
         self.assertTrue(_deterministic_for_context({"facts_contract": {"contract_id": "chart_qc_inpatient_v2"}}))
         self.assertTrue(_deterministic_for_context({"method_bundle": {"facts_contract_id": "chart_qc_inpatient_v2"}}))
         self.assertTrue(_deterministic_for_context({"runtime_context": {"facts_contract_id": "chart_qc_inpatient_v2"}}))
+        self.assertTrue(
+            _deterministic_for_context(
+                {
+                    "runtime_context": {
+                        "authoring_bundle": {
+                            "facts_contract": {"contract_id": "chart_qc_inpatient_v2"},
+                        }
+                    }
+                }
+            )
+        )
         self.assertFalse(_deterministic_for_context({"facts_contract_id": "chart_qc_inpatient_v1"}))
 
     def test_attempt_audit_persists_generation_controls(self) -> None:
