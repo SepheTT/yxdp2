@@ -364,20 +364,32 @@ def load_valid_consistency_gate(
     return row
 
 
-def list_ocr_proxy_cutover_warnings(conn, *, now: datetime | None = None) -> list[dict[str, Any]]:
+def list_ocr_proxy_cutover_warnings(
+    conn,
+    *,
+    now: datetime | None = None,
+    skill_version_id: str | None = None,
+) -> list[dict[str, Any]]:
     current = now or datetime.now(timezone.utc)
     warning_deadline = current + timedelta(days=_OCR_PROXY_CUTOVER_WARNING_DAYS)
+    where = [
+        "fixture_quality = 'synthetic_ocr_degraded_proxy'",
+        "cutover_deadline_at IS NOT NULL",
+        "cutover_deadline_at >= %s",
+        "cutover_deadline_at <= %s",
+    ]
+    params: list[Any] = [current, warning_deadline]
+    if skill_version_id:
+        where.append("skill_version_id = %s")
+        params.append(skill_version_id)
     rows = conn.execute(
-        """
+        f"""
         SELECT gate_run_id, skill_version_id, fixture_set_hash, cutover_deadline_at
           FROM chart_qc_consistency_gate_runs
-         WHERE fixture_quality = 'synthetic_ocr_degraded_proxy'
-           AND cutover_deadline_at IS NOT NULL
-           AND cutover_deadline_at >= %s
-           AND cutover_deadline_at <= %s
+         WHERE {" AND ".join(where)}
          ORDER BY cutover_deadline_at ASC
         """,
-        (current, warning_deadline),
+        tuple(params),
     ).fetchall()
     return [dict(row) for row in rows]
 

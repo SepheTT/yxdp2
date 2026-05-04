@@ -212,6 +212,24 @@ class TestChartQcCacheService(unittest.TestCase):
                 contract_id="chart_qc_inpatient_v2",
             )
 
+    def test_v2_consistency_gate_requires_catalog_hash(self) -> None:
+        with get_conn() as conn:
+            _skill_id, version_id, run_id = self._insert_skill_version_and_run(conn)
+            with self.assertRaises(ValueError) as ctx:
+                _validate_chart_qc_v2_consistency_gate(
+                    conn,
+                    {
+                        "skill_version_id": version_id,
+                        "last_dryrun_run_id": run_id,
+                        "catalog_hash": None,
+                        "report_template_id": "chart_qc_inpatient_v1",
+                        "method_compile_hash": "compile-hash",
+                    },
+                    contract_id="chart_qc_inpatient_v2",
+                )
+
+        self.assertEqual(str(ctx.exception), "rejected_v2_requires_catalog_hash")
+
     def test_expired_ocr_proxy_gate_is_invalid(self) -> None:
         fixtures = [
             {"fixture_id": "full", "fixture_content_hash": "sha256:1"},
@@ -278,7 +296,7 @@ class TestChartQcCacheService(unittest.TestCase):
                 cutover_deadline_at=current + timedelta(days=30),
             )
             conn.commit()
-            warnings = list_ocr_proxy_cutover_warnings(conn, now=current)
+            warnings = list_ocr_proxy_cutover_warnings(conn, now=current, skill_version_id=version_id)
 
         self.assertEqual([item["gate_run_id"] for item in warnings], [gate_id])
 
