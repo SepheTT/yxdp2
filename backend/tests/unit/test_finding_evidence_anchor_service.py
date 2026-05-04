@@ -174,6 +174,35 @@ class TestFindingEvidenceAnchorService(unittest.TestCase):
         self.assertEqual(access["access_type"], "finding_evidence_anchor")
         self.assertEqual(access["requested_page_no"], 1)
 
+    def test_unmatched_quote_does_not_return_surrounding_section_text(self) -> None:
+        with get_conn() as conn:
+            run_id, finding_id, evidence_id = self._seed_anchor(conn)
+            execute(
+                conn,
+                """
+                UPDATE chart_section
+                   SET section_text = %s
+                 WHERE chart_section_id = (
+                       SELECT chart_section_id
+                         FROM evidence_links
+                        WHERE evidence_id = %s
+                   )
+                """,
+                ("无关敏感上下文不应该因为 quote 匹配失败被返回。", evidence_id),
+            )
+            conn.commit()
+
+            payload = get_finding_evidence_anchor(
+                conn,
+                run_id=run_id,
+                finding_id=finding_id,
+                evidence_id=evidence_id,
+                user_id="user-1",
+            )
+
+        self.assertEqual(payload["context_text"], "患者于2026-05-01入院")
+        self.assertNotIn("无关敏感上下文", payload["context_text"])
+
     def test_missing_anchor_raises_404(self) -> None:
         with get_conn() as conn:
             with self.assertRaises(FindingEvidenceAnchorError) as ctx:
@@ -183,7 +212,19 @@ class TestFindingEvidenceAnchorService(unittest.TestCase):
                     finding_id="missing-finding",
                     user_id="user-1",
                 )
+            access = fetch_one(
+                conn,
+                """
+                SELECT access_type, source_kind, source_id
+                  FROM review_document_access_log
+                 WHERE run_id = %s AND user_id = %s
+                """,
+                ("missing-run", "user-1"),
+            )
         self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(access["access_type"], "finding_evidence_anchor")
+        self.assertEqual(access["source_kind"], "case")
+        self.assertEqual(access["source_id"], "missing-finding")
 
 
 if __name__ == "__main__":

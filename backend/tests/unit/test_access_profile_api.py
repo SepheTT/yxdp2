@@ -53,6 +53,7 @@ def _user_row(*, role: str = "member", access_profile: str = "standard") -> dict
         "access_profile": access_profile,
         "department": None,
         "is_department_head": False,
+        "is_clinical_reviewer": False,
         "is_active": True,
         "created_at": "2026-04-22T10:00:00Z",
         "updated_at": "2026-04-22T10:00:00Z",
@@ -212,12 +213,35 @@ class TestUsersAccessProfileValidation(unittest.TestCase):
     @patch("app.api.v1.users.fetch_one")
     def test_list_users_returns_access_profile(self, mock_fetch_one, mock_fetch_all):
         mock_fetch_one.return_value = {"cnt": 1}
-        mock_fetch_all.return_value = [_user_row(access_profile="chat_first")]
+        row = _user_row(access_profile="chat_first")
+        row["is_clinical_reviewer"] = True
+        mock_fetch_all.return_value = [row]
 
         response = self.client.get("/users")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["data"]["items"][0]["access_profile"], "chat_first")
+        self.assertTrue(response.json()["data"]["items"][0]["is_clinical_reviewer"])
+
+    @patch("app.api.v1.users.execute")
+    @patch("app.api.v1.users.get_user_by_id")
+    def test_clinical_reviewer_grant_updates_user_and_writes_audit(self, mock_get_user_by_id, mock_execute):
+        before = _user_row()
+        after = _user_row()
+        after["is_clinical_reviewer"] = True
+        mock_get_user_by_id.side_effect = [before, after]
+
+        response = self.client.post(
+            "/users/user-1/clinical-reviewer",
+            json={"granted": True, "reason": "chart qc dry-run reviewer"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["data"]["is_clinical_reviewer"])
+        self.assertIn("UPDATE users SET is_clinical_reviewer", mock_execute.call_args_list[0].args[1])
+        self.assertIn("INSERT INTO permission_grant_audit", mock_execute.call_args_list[1].args[1])
+        self.assertEqual(mock_execute.call_args_list[1].args[2][2], "clinical_reviewer")
+        self.assertTrue(mock_execute.call_args_list[1].args[2][4])
 
     @patch("app.api.v1.users.fetch_all")
     @patch("app.api.v1.users.fetch_one")

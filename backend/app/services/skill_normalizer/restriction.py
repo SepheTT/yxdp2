@@ -377,6 +377,16 @@ def resolve_alert(
             )
         if previous:
             switched_to_version_id = str(previous["skill_version_id"])
+            from app.services.skill_normalizer.publish_gate import validate_skill_publish
+
+            validate_skill_publish(
+                conn,
+                skill_id,
+                switched_to_version_id,
+                caller="alert_promote_to_published",
+                user_id=resolved_by,
+                is_admin=True,
+            )
             execute(
                 conn,
                 "UPDATE skill_versions SET is_published = 1 WHERE skill_version_id = %s",

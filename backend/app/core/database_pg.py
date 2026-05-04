@@ -1408,6 +1408,7 @@ chart_qc_finding_cache = Table(
     Column("method_version", String),
     Column("file_sha256", String),
     Column("method_compile_hash", String, nullable=False),
+    Column("facts_contract_id", String),
     Column("catalog_id", String),
     Column("catalog_version", String),
     Column("catalog_hash", String),
@@ -1415,8 +1416,10 @@ chart_qc_finding_cache = Table(
     Column("report_payload_json", Text),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("updated_at", DateTime(timezone=True), nullable=False),
+    Column("last_accessed_at", DateTime(timezone=True)),
     Index("idx_chart_qc_finding_cache_version", "skill_version_id", "method_compile_hash", "catalog_hash"),
     Index("idx_chart_qc_finding_cache_case", "case_version", "file_sha256"),
+    Index("idx_chart_qc_finding_cache_contract", "facts_contract_id", "catalog_hash"),
 )
 
 permission_grant_audit = Table(
@@ -2026,6 +2029,9 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS last_dryrun_run_id VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS dryrun_approved_at TIMESTAMP",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS reasoning_schema_json TEXT",
+        "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS facts_contract_id VARCHAR",
+        "ALTER TABLE chart_qc_finding_cache ADD COLUMN IF NOT EXISTS last_accessed_at TIMESTAMP",
+        "CREATE INDEX IF NOT EXISTS idx_chart_qc_finding_cache_contract ON chart_qc_finding_cache (facts_contract_id, catalog_hash)",
         """CREATE TABLE IF NOT EXISTS skill_packages (
            package_id VARCHAR PRIMARY KEY,
            owner_user_id VARCHAR NOT NULL,

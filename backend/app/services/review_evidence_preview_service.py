@@ -385,6 +385,7 @@ def record_review_document_access(
         "audit_trace_download",
         "finding_evidence_anchor",
         "finding_span_view",
+        "finding_cache_hit",
     ],
     client_ip: Optional[str] = None,
     user_agent: Optional[str] = None,
