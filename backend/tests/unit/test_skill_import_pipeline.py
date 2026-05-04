@@ -548,6 +548,44 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertEqual(bundle.get("resolved_sources", {}).get("section_schema"), "preset")
         self.assertEqual(bundle.get("authoring_meta", {}).get("compat_mode"), "legacy_chart_qc_defaults")
 
+    def test_load_skill_version_infers_shandong_legacy_contract_from_template(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+
+        row = {
+            "skill_id": "skill-1",
+            "skill_code": "shandong-qc",
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [{"check": "山东质控", "emits_finding": True}]}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "chart_qc",
+            "bound_doc_count": 1,
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": json.dumps({"template_id": "shandong_chart_qc_v1"}),
+            "authoring_meta_json": None,
+            "facts_contract_id": None,
+            "catalog_id": None,
+            "catalog_version": None,
+            "catalog_hash": None,
+            "report_template_id": None,
+            "method_compile_hash": "hash-1",
+        }
+        state = {"review_types": ["chart_qc_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        self.assertEqual(out.get("facts_contract_id"), "shandong_chart_qc_v1")
+        self.assertEqual(out.get("catalog_id"), "__legacy_no_catalog__")
+        self.assertEqual(out.get("report_template_id"), "shandong_chart_qc_v1")
+        self.assertEqual(out.get("method_compile_hash"), "hash-1")
+
     def test_load_skill_version_prefers_clinical_runtime_bundle(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
         from app.services.clinical_method_bundle_service import build_clinical_method_bundle

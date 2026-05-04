@@ -423,9 +423,12 @@ def _registry_default_contract(review_type: str) -> str | None:
 def _contract_metadata_from_row(row: dict[str, Any], review_type: str) -> dict[str, str]:
     facts_contract = _json_object(row.get("facts_contract_json"))
     report_template = _json_object(row.get("report_template_json"))
+    report_template_id = _text_or_none(row.get("report_template_id")) or _text_or_none(report_template.get("template_id"))
+    inferred_legacy_contract = "shandong_chart_qc_v1" if report_template_id == "shandong_chart_qc_v1" else None
     facts_contract_id = (
         _text_or_none(row.get("facts_contract_id"))
         or _text_or_none(facts_contract.get("contract_id"))
+        or inferred_legacy_contract
         or _registry_default_contract(review_type)
         or UNKNOWN_LEGACY_CONTRACT
     )
@@ -435,9 +438,7 @@ def _contract_metadata_from_row(row: dict[str, Any], review_type: str) -> dict[s
         "catalog_id": catalog_id,
         "catalog_version": _text_or_none(row.get("catalog_version")) or "",
         "catalog_hash": _text_or_none(row.get("catalog_hash")) or "",
-        "report_template_id": _text_or_none(row.get("report_template_id"))
-        or _text_or_none(report_template.get("template_id"))
-        or "",
+        "report_template_id": report_template_id or "",
         "method_compile_hash": _text_or_none(row.get("method_compile_hash")) or "",
     }
 
