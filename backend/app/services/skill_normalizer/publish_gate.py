@@ -10,7 +10,13 @@ from app.core.database import execute, fetch_one, loads_json
 from app.services.library_access_service import check_user_can_read_doc
 
 from .models import ALLOWED_REVIEW_TYPES
-from .registry import get_review_type_entry, method_run_assertion_review_types
+from .registry import (
+    LEGACY_NO_CATALOG,
+    default_facts_contract_for_review_type,
+    get_review_type_entry,
+    is_chart_qc_compatible,
+    method_run_assertion_review_types,
+)
 
 _NL_AUTHORING_SOURCE = "nl_clinical_method_authoring_v1"
 _ALLOWED_SOURCE_TYPES = {"guideline_doc", "hospital_protocol", "clinical_experience"}
@@ -34,7 +40,8 @@ def _load_publish_version(
         SELECT skill_version_id, skill_id, authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json,
-               report_template_json
+               report_template_json, facts_contract_id, catalog_id, catalog_version, catalog_hash,
+               report_template_id
           FROM skill_versions
          WHERE skill_version_id = %s AND skill_id = %s
         """,
@@ -157,21 +164,81 @@ def _validate_nl_publish_context(
         raise ValueError("clinical_experience_production_forbidden")
 
 
-def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tuple[str | None, str]:
-    raw = version.get("facts_contract_json")
-    if raw:
+def _json_mapping(value: Any) -> dict[str, Any]:
+    if not value:
+        return {}
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
         try:
-            parsed = json.loads(raw) if isinstance(raw, str) else raw
-            if isinstance(parsed, dict) and parsed.get("contract_id"):
-                return str(parsed["contract_id"]), "json_fallback"
+            parsed = json.loads(value)
         except (TypeError, ValueError, json.JSONDecodeError):
-            pass
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tuple[str | None, str]:
+    column_value = str(version.get("facts_contract_id") or "").strip()
+    if column_value:
+        return column_value, "column"
+
+    raw = version.get("facts_contract_json")
+    parsed = _json_mapping(raw)
+    if parsed.get("contract_id"):
+        return str(parsed["contract_id"]), "json_fallback"
+
     review_type = str(skill.get("applicable_review_type") or "").strip()
+    catalog_id = str(version.get("catalog_id") or "").strip()
+    if catalog_id and catalog_id != LEGACY_NO_CATALOG:
+        default_contract = default_facts_contract_for_review_type(review_type)
+        if default_contract:
+            return str(default_contract), "compatibility_default"
     entry = get_review_type_entry(review_type)
     default_contract = getattr(entry, "facts_contract_id", None)
     if default_contract:
         return str(default_contract), "registry_default"
     return None, "unknown"
+
+
+def _resolve_catalog_id(version: dict[str, Any], contract_id: str | None) -> str | None:
+    catalog_id = str(version.get("catalog_id") or "").strip()
+    if catalog_id:
+        return catalog_id
+    if contract_id in {"chart_qc_inpatient_v1", "shandong_chart_qc_v1"}:
+        return LEGACY_NO_CATALOG
+    return None
+
+
+def _resolve_report_template_id(version: dict[str, Any], skill: dict[str, Any], contract_id: str | None) -> str | None:
+    column_value = str(version.get("report_template_id") or "").strip()
+    if column_value:
+        return column_value
+    parsed = _json_mapping(version.get("report_template_json"))
+    for key in ("template_id", "report_template_id"):
+        if parsed.get(key):
+            return str(parsed[key])
+    if _is_chart_qc(skill):
+        if contract_id == "shandong_chart_qc_v1":
+            return "shandong_chart_qc_v1"
+        return "chart_qc_inpatient_v1"
+    return None
+
+
+def _validate_chart_qc_compatibility(version: dict[str, Any], skill: dict[str, Any], contract_id: str | None) -> None:
+    review_type = str(skill.get("applicable_review_type") or "").strip()
+    catalog_id = _resolve_catalog_id(version, contract_id)
+    report_template_id = _resolve_report_template_id(version, skill, contract_id)
+    if not contract_id or not report_template_id:
+        raise ValueError("rejected_compatibility_matrix_violation")
+    if not is_chart_qc_compatible(
+        review_type=review_type,
+        catalog_id=catalog_id,
+        facts_contract_id=contract_id,
+        report_template_id=report_template_id,
+        include_legacy=True,
+    ):
+        raise ValueError("rejected_compatibility_matrix_violation")
 
 
 def _is_chart_qc(skill: dict[str, Any]) -> bool:
@@ -277,6 +344,8 @@ def validate_skill_publish(
     reject_reason: str | None = None
     try:
         chart_qc = _is_chart_qc(skill)
+        if chart_qc:
+            _validate_chart_qc_compatibility(version, skill, contract_id)
         if caller == "publish_listing" and chart_qc:
             raise ValueError("rejected_chart_qc_listing_forbidden")
         if caller in {"rollback_skill", "alert_promote_to_published"} and chart_qc:
