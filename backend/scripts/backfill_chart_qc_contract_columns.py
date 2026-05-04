@@ -132,20 +132,25 @@ def run_backfill(*, apply: bool, skill_version_id: str | None = None) -> dict[st
     engine = get_engine()
     summary = {"scanned": 0, "updated": 0, "unknown": 0}
     with engine.begin() as conn:
+        where_clause = ""
+        params: dict[str, str] = {}
+        if skill_version_id:
+            where_clause = "WHERE sv.skill_version_id = :skill_version_id"
+            params["skill_version_id"] = skill_version_id
         rows = conn.execute(
             text(
-                """
+                f"""
                 SELECT sv.skill_version_id, sv.facts_contract_id, sv.catalog_id,
                        sv.catalog_version, sv.catalog_hash, sv.report_template_id,
                        sv.facts_contract_json, sv.report_template_json, sv.authoring_meta_json,
                        s.applicable_review_type
                   FROM skill_versions sv
                   JOIN skills s ON s.skill_id = sv.skill_id
-                 WHERE (:skill_version_id IS NULL OR sv.skill_version_id = :skill_version_id)
+                 {where_clause}
                  ORDER BY sv.created_at ASC, sv.skill_version_id ASC
                 """
             ),
-            {"skill_version_id": skill_version_id},
+            params,
         ).mappings().all()
 
         for row in rows:
