@@ -3,6 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+LEGACY_NO_CATALOG = "__legacy_no_catalog__"
+UNKNOWN_LEGACY_CONTRACT = "__unknown_legacy_contract__"
+
 
 @dataclass(frozen=True)
 class MethodTypeRegistryEntry:
@@ -344,7 +347,9 @@ def readiness_base_for_method_type(method_type: Optional[str]) -> dict[str, obje
 
 
 __all__ = [
+    "LEGACY_NO_CATALOG",
     "MethodTypeRegistryEntry",
+    "UNKNOWN_LEGACY_CONTRACT",
     "authoring_hint_review_types",
     "canonical_method_types",
     "capability_type_for_review_type",

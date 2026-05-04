@@ -11,7 +11,7 @@ from app.qc_rules.loader import augment_skill_bundle, load_active_catalog
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
-from app.services.skill_normalizer.registry import get_review_type_entry
+from app.services.skill_normalizer.registry import LEGACY_NO_CATALOG, UNKNOWN_LEGACY_CONTRACT, get_review_type_entry
 from app.services.skill_version_resolver import resolve_version_for_run
 from app.skill_runtime.education_artifacts import (
     EDUCATION_UNIT_TYPE,
@@ -19,10 +19,6 @@ from app.skill_runtime.education_artifacts import (
 )
 
 logger = logging.getLogger(__name__)
-
-LEGACY_NO_CATALOG = "__legacy_no_catalog__"
-UNKNOWN_LEGACY_CONTRACT = "__unknown_legacy_contract__"
-
 
 # ── Rule Normalization (Phase 1) ──────────────────────────────────────
 
