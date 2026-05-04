@@ -58,6 +58,9 @@ def load_rule_ref_mapping(path: Path | None = None) -> RuleRefMappingBundle:
             raise ValueError(f"{path.name} duplicate rule_ref: {rule_ref}")
         if status not in _VALID_STATUSES:
             raise ValueError(f"{path.name}:{rule_ref} invalid status: {status}")
+        target_rule_code = str(entry.get("target_rule_code") or "").strip()
+        if status == "translated_to_v2" and not target_rule_code:
+            raise ValueError(f"{path.name}:{rule_ref} translated_to_v2 requires target_rule_code")
         entry_sources = entry.get("source_contracts")
         if not isinstance(entry_sources, list) or not entry_sources:
             raise ValueError(f"{path.name}:{rule_ref} requires source_contracts")
@@ -72,6 +75,7 @@ def load_rule_ref_mapping(path: Path | None = None) -> RuleRefMappingBundle:
                 "source_contracts": [str(item) for item in entry_sources],
                 "owner": str(entry.get("owner") or "").strip(),
                 "notes": str(entry.get("notes") or "").strip(),
+                "target_rule_code": target_rule_code,
             }
         )
     return {

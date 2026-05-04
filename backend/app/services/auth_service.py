@@ -102,7 +102,8 @@ def get_user_by_id(conn: Any, user_id: str) -> Optional[dict]:
     return fetch_one(
         conn,
         "SELECT user_id, username, display_name, email, password_hash, "
-        "role, access_profile, department, is_department_head, is_active, created_at, updated_at "
+        "role, access_profile, department, is_department_head, is_clinical_reviewer, "
+        "is_active, created_at, updated_at "
         "FROM users WHERE user_id = %s",
         (user_id,),
     )
@@ -112,7 +113,8 @@ def get_user_by_username(conn: Any, username: str) -> Optional[dict]:
     return fetch_one(
         conn,
         "SELECT user_id, username, display_name, email, password_hash, "
-        "role, access_profile, department, is_department_head, is_active, created_at, updated_at "
+        "role, access_profile, department, is_department_head, is_clinical_reviewer, "
+        "is_active, created_at, updated_at "
         "FROM users WHERE username = %s",
         (username,),
     )

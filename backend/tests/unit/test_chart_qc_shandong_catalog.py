@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -42,6 +43,20 @@ class TestChartQcShandongCatalog(unittest.TestCase):
         catalog = self._catalog()
         mapping = load_rule_ref_mapping()
         mapped_refs = {entry["rule_ref"] for entry in mapping["entries"]}
+        section_schema_path = (
+            Path(__file__).resolve().parents[2]
+            / "app"
+            / "chart_platform"
+            / "presets"
+            / "sections"
+            / "inpatient_cn_base_v1.json"
+        )
+        section_schema = json.loads(section_schema_path.read_text(encoding="utf-8"))
+        valid_roles = {
+            role
+            for section in section_schema["sections"]
+            for role in section.get("semantic_roles", [])
+        }
 
         self.assertGreaterEqual(len(catalog["rules"]), 5)
         for rule in catalog["rules"]:
@@ -51,6 +66,7 @@ class TestChartQcShandongCatalog(unittest.TestCase):
                 self.assertIn(rule["determinability"], {"pdf_deterministic", "pdf_semantic", "pdf_suspected"})
                 self.assertIn(rule["report_bucket"], {"confirmed_issue", "suspected_issue", "needs_system_data"})
                 self.assertNotIn("catalog_hash", rule)
+                self.assertTrue(set(rule["section_roles"]).issubset(valid_roles))
                 for fact_ref in rule["required_facts"]:
                     self.assertIn(".", fact_ref)
 
