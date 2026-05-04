@@ -82,7 +82,14 @@ _REQUIRED_FIELDS = (
     "is_active",
     "clinical_reviewer",
 )
-_CATALOG_HASH_EXCLUDED_KEYS = {"catalog_hash", "catalog_published_at"}
+_CATALOG_HASH_EXCLUDED_KEYS = {
+    "catalog_hash",
+    "catalog_published_at",
+    # Governance state controls whether a catalog can be selected, but it is
+    # not part of the clinical rule content that invalidates finding caches.
+    "clinical_signoff",
+    "production_status",
+}
 
 
 @lru_cache(maxsize=1)

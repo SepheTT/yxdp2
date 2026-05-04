@@ -66,6 +66,8 @@ class TestQcRulesLoader(unittest.TestCase):
             self.assertEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
             path.write_text(_rule_yaml().replace("rule_name: temp", "rule_name:  temp"), encoding="utf-8")
             self.assertEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
+            path.write_text(_rule_yaml(extra='catalog_published_at: "2026-05-03"\nproduction_status: draft_only\nclinical_signoff: pending\n'), encoding="utf-8")
+            self.assertEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
             path.write_text(_rule_yaml(rule_code="ER-TEMP-2"), encoding="utf-8")
             self.assertNotEqual(first, loader._compute_catalog_hash([path]))  # noqa: SLF001
 
