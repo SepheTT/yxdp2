@@ -234,6 +234,15 @@ export type SkillNormalizerMethodReadiness = {
   publish_blocked_reason: string | null;
   facts_contract_id: string | null;
   facts_contract_label: string | null;
+  selected_catalog_summary?: Record<string, unknown> | null;
+  selected_facts_contract_id?: string | null;
+  selected_report_template_id?: string | null;
+  catalog_hash_at_preview?: string | null;
+  contract_version_compat?: {
+    selected_contract: string | null;
+    selected_report_template_id: string | null;
+    alternatives: string[];
+  } | null;
   hybrid_contract?: SkillNormalizerHybridContract | null;
   hybrid_gate_readiness?: SkillNormalizerHybridGateReadiness | null;
   capability_chain: SkillNormalizerCapabilityGroup[];
