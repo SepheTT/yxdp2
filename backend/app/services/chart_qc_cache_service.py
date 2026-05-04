@@ -12,6 +12,7 @@ from app.services.review_evidence_preview_service import record_review_document_
 
 _CONSISTENCY_GATE_MAX_AGE_DAYS = 7
 _CONSISTENCY_GATE_MIN_RUNS_PER_CASE = 5
+_OCR_PROXY_CUTOVER_WARNING_DAYS = 14
 
 
 def canonical_json(value: Any) -> str:
@@ -66,6 +67,7 @@ def upsert_finding_cache(
     method_version: str | None,
     file_sha256: str | None,
     method_compile_hash: str,
+    facts_contract_id: str | None,
     catalog_id: str | None,
     catalog_version: str | None,
     catalog_hash: str | None,
@@ -80,12 +82,13 @@ def upsert_finding_cache(
         INSERT INTO chart_qc_finding_cache(
           cache_key_hash, cache_namespace, cache_key_material_json, skill_version_id,
           case_version, method_version, file_sha256, method_compile_hash,
-          catalog_id, catalog_version, catalog_hash, finding_payload_json, report_payload_json,
-          created_at, updated_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          facts_contract_id, catalog_id, catalog_version, catalog_hash, finding_payload_json,
+          report_payload_json, created_at, updated_at, last_accessed_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (cache_key_hash) DO UPDATE SET
           finding_payload_json = EXCLUDED.finding_payload_json,
           report_payload_json = EXCLUDED.report_payload_json,
+          facts_contract_id = EXCLUDED.facts_contract_id,
           updated_at = EXCLUDED.updated_at
         """,
         (
@@ -97,11 +100,13 @@ def upsert_finding_cache(
             method_version,
             file_sha256,
             method_compile_hash,
+            facts_contract_id,
             catalog_id,
             catalog_version,
             catalog_hash,
             dumps_json(finding_payload),
             dumps_json(report_payload) if report_payload is not None else None,
+            now,
             now,
             now,
         ),
@@ -147,6 +152,11 @@ def load_finding_cache(
     )
     if not row:
         return None
+    execute(
+        conn,
+        "UPDATE chart_qc_finding_cache SET last_accessed_at = %s WHERE cache_key_hash = %s",
+        (datetime.now(timezone.utc), key_hash),
+    )
     record_review_document_access(
         conn,
         run_id=run_id,
@@ -354,6 +364,24 @@ def load_valid_consistency_gate(
     return row
 
 
+def list_ocr_proxy_cutover_warnings(conn, *, now: datetime | None = None) -> list[dict[str, Any]]:
+    current = now or datetime.now(timezone.utc)
+    warning_deadline = current + timedelta(days=_OCR_PROXY_CUTOVER_WARNING_DAYS)
+    rows = conn.execute(
+        """
+        SELECT gate_run_id, skill_version_id, fixture_set_hash, cutover_deadline_at
+          FROM chart_qc_consistency_gate_runs
+         WHERE fixture_quality = 'synthetic_ocr_degraded_proxy'
+           AND cutover_deadline_at IS NOT NULL
+           AND cutover_deadline_at >= %s
+           AND cutover_deadline_at <= %s
+         ORDER BY cutover_deadline_at ASC
+        """,
+        (current, warning_deadline),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
 __all__ = [
     "build_l5_finding_cache_material",
     "cache_key_hash",
@@ -361,6 +389,7 @@ __all__ = [
     "fixture_set_hash",
     "load_finding_cache",
     "load_valid_consistency_gate",
+    "list_ocr_proxy_cutover_warnings",
     "record_consistency_gate_run",
     "sha256_hex",
     "upsert_finding_cache",

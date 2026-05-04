@@ -4,12 +4,13 @@ import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from app.core.database import close_pool, dumps_json, execute, get_conn, init_db, utc_now_iso
+from app.core.database import close_pool, dumps_json, execute, fetch_one, get_conn, init_db, utc_now_iso
 from app.services.chart_qc_cache_service import (
     build_l5_finding_cache_material,
     fixture_set_hash,
     load_finding_cache,
     load_valid_consistency_gate,
+    list_ocr_proxy_cutover_warnings,
     record_consistency_gate_run,
     upsert_finding_cache,
 )
@@ -126,6 +127,7 @@ class TestChartQcCacheService(unittest.TestCase):
                 method_version="method-v1",
                 file_sha256="file-sha",
                 method_compile_hash="compile-hash",
+                facts_contract_id="chart_qc_inpatient_v2",
                 catalog_id="catalog",
                 catalog_version="1.0.0",
                 catalog_hash="catalog-hash",
@@ -140,9 +142,16 @@ class TestChartQcCacheService(unittest.TestCase):
                 user_id="admin",
                 role="admin",
             )
+            cache_row = fetch_one(
+                conn,
+                "SELECT facts_contract_id, last_accessed_at FROM chart_qc_finding_cache WHERE cache_key_hash = %s",
+                (cache_key,),
+            )
         self.assertIsNotNone(cached)
         self.assertEqual(cached["cache_key_hash"], cache_key)
         self.assertEqual(cached["finding_payload"], [{"finding_id": "f1"}])
+        self.assertEqual(cache_row["facts_contract_id"], "chart_qc_inpatient_v2")
+        self.assertIsNotNone(cache_row["last_accessed_at"])
 
     def test_consistency_gate_validity_and_publish_gate_seed_fallback(self) -> None:
         fixtures = [
@@ -232,6 +241,46 @@ class TestChartQcCacheService(unittest.TestCase):
                 fixture_set_hash_value=fixture_set_hash(fixtures),
             )
         self.assertIsNone(valid)
+
+    def test_ocr_proxy_cutover_warning_lists_deadlines_within_fourteen_days(self) -> None:
+        fixtures = [
+            {"fixture_id": "full", "fixture_content_hash": "sha256:1"},
+            {"fixture_id": "surgery", "fixture_content_hash": "sha256:2"},
+            {"fixture_id": "ocr", "fixture_content_hash": "sha256:3"},
+        ]
+        current = datetime(2026, 5, 4, tzinfo=timezone.utc)
+        with get_conn() as conn:
+            _skill_id, version_id, _run_id = self._insert_skill_version_and_run(conn)
+            gate_id = record_consistency_gate_run(
+                conn,
+                skill_version_id=version_id,
+                catalog_hash="catalog-hash",
+                facts_contract_hash="facts-hash",
+                fixtures=fixtures,
+                n_runs=5,
+                case_results=self._passing_case_results(fixtures),
+                diff_zero=True,
+                ran_by=None,
+                fixture_quality="synthetic_ocr_degraded_proxy",
+                cutover_deadline_at=current + timedelta(days=13),
+            )
+            record_consistency_gate_run(
+                conn,
+                skill_version_id=version_id,
+                catalog_hash="catalog-hash",
+                facts_contract_hash="facts-hash",
+                fixtures=fixtures,
+                n_runs=5,
+                case_results=self._passing_case_results(fixtures),
+                diff_zero=True,
+                ran_by=None,
+                fixture_quality="synthetic_ocr_degraded_proxy",
+                cutover_deadline_at=current + timedelta(days=30),
+            )
+            conn.commit()
+            warnings = list_ocr_proxy_cutover_warnings(conn, now=current)
+
+        self.assertEqual([item["gate_run_id"] for item in warnings], [gate_id])
 
     def test_consistency_gate_requires_each_case_to_pass_five_runs(self) -> None:
         fixtures = [
