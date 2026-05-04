@@ -76,6 +76,8 @@ def load_catalog_metadata(catalog_id: str) -> ChartQcCatalogMetadata:
 
     resolved_catalog_id = str(catalog.get("catalog_id") or catalog_id).strip()
     catalog_version = str(catalog.get("catalog_version") or "").strip() or None
+    production_status = str(catalog.get("production_status") or "").strip() or None
+    clinical_signoff = str(catalog.get("clinical_signoff") or "").strip() or None
     catalog_hash = compute_catalog_hash(catalog)
     return ChartQcCatalogMetadata(
         catalog_id=resolved_catalog_id,
@@ -85,6 +87,8 @@ def load_catalog_metadata(catalog_id: str) -> ChartQcCatalogMetadata:
             "catalog_id": resolved_catalog_id,
             "catalog_version": catalog_version,
             "catalog_hash": catalog_hash,
+            "production_status": production_status,
+            "clinical_signoff": clinical_signoff,
             "rule_count": len([rule for rule in rules if isinstance(rule, dict)]),
             "severity_distribution": severity_distribution,
             "source_doc_refs": source_doc_refs,

@@ -382,6 +382,43 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             self.assertEqual(str(ctx.exception), "rejected_compatibility_matrix_violation")
             conn.rollback()
 
+    def test_chart_qc_publish_rejects_catalog_without_clinical_signoff(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                method_source_doc_id=None,
+                source_doc_ids_json=None,
+                dryrun_approved=False,
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                   SET facts_contract_id = %s,
+                       catalog_id = %s,
+                       report_template_id = %s
+                 WHERE skill_version_id = %s
+                """,
+                (
+                    "chart_qc_inpatient_v2",
+                    "chart_qc_shandong_inpatient_v1",
+                    "chart_qc_inpatient_v1",
+                    version_id,
+                ),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "rejected_catalog_not_production_ready")
+            conn.rollback()
+
     def test_clinical_experience_direct_publish_is_forbidden(self) -> None:
         with get_conn() as conn:
             run_id = str(uuid.uuid4())

@@ -9,6 +9,7 @@ from typing import Any, Optional
 from app.core.database import execute, fetch_one, loads_json
 from app.services.library_access_service import check_user_can_read_doc
 
+from .chart_qc_catalog_library import load_catalog_metadata
 from .models import ALLOWED_REVIEW_TYPES
 from .registry import (
     LEGACY_NO_CATALOG,
@@ -239,6 +240,12 @@ def _validate_chart_qc_compatibility(version: dict[str, Any], skill: dict[str, A
         include_legacy=True,
     ):
         raise ValueError("rejected_compatibility_matrix_violation")
+    if contract_id == _CHART_QC_V2_CONTRACT and catalog_id and catalog_id != LEGACY_NO_CATALOG:
+        metadata = load_catalog_metadata(catalog_id)
+        production_status = str(metadata.summary.get("production_status") or "").strip()
+        clinical_signoff = str(metadata.summary.get("clinical_signoff") or "").strip()
+        if production_status != "published" or clinical_signoff not in {"signed", "approved"}:
+            raise ValueError("rejected_catalog_not_production_ready")
 
 
 def _is_chart_qc(skill: dict[str, Any]) -> bool:
