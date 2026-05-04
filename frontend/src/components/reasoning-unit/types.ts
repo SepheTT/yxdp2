@@ -121,6 +121,98 @@ export function createEmptySchema(): ReasoningSchema {
   };
 }
 
+function normalizeStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+}
+
+function normalizeReasoningUnit(value: unknown, index: number): ReasoningUnit {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const rawType = typeof raw.unit_type === "string" ? raw.unit_type : "review";
+  const unitType: UnitType =
+    rawType === "summary" || rawType === "education" || rawType === "review" ? rawType : "review";
+  const fallback = createEmptyUnit(unitType);
+  const rawEvidencePlan =
+    raw.evidence_plan && typeof raw.evidence_plan === "object"
+      ? (raw.evidence_plan as Record<string, unknown>)
+      : {};
+  const rawOutputSchema =
+    raw.output_schema && typeof raw.output_schema === "object"
+      ? (raw.output_schema as Record<string, unknown>)
+      : {};
+  const rawCompletionPolicy =
+    raw.completion_policy && typeof raw.completion_policy === "object"
+      ? (raw.completion_policy as Record<string, unknown>)
+      : {};
+
+  return {
+    ...fallback,
+    unit_id:
+      typeof raw.unit_id === "string" && raw.unit_id.trim()
+        ? raw.unit_id
+        : `unit_${index + 1}`,
+    unit_name:
+      typeof raw.unit_name === "string" && raw.unit_name.trim()
+        ? raw.unit_name
+        : fallback.unit_name,
+    unit_type: unitType,
+    section_selectors: Array.isArray(raw.section_selectors)
+      ? (raw.section_selectors as SectionSelector[])
+      : fallback.section_selectors,
+    fact_selectors: Array.isArray(raw.fact_selectors)
+      ? (raw.fact_selectors as FactSelector[])
+      : fallback.fact_selectors,
+    evidence_plan: {
+      intents: normalizeStringArray(rawEvidencePlan.intents),
+      query_templates: normalizeStringArray(rawEvidencePlan.query_templates),
+      max_chunks:
+        typeof rawEvidencePlan.max_chunks === "number" && Number.isFinite(rawEvidencePlan.max_chunks)
+          ? Math.max(1, rawEvidencePlan.max_chunks)
+          : fallback.evidence_plan.max_chunks,
+      citation_policy:
+        rawEvidencePlan.citation_policy === "optional" ||
+        rawEvidencePlan.citation_policy === "require_for_fail"
+          ? rawEvidencePlan.citation_policy
+          : fallback.evidence_plan.citation_policy,
+    },
+    checkpoints: Array.isArray(raw.checkpoints)
+      ? (raw.checkpoints as Checkpoint[])
+      : fallback.checkpoints,
+    system_template:
+      typeof raw.system_template === "string" ? raw.system_template : fallback.system_template,
+    task_template:
+      typeof raw.task_template === "string" ? raw.task_template : fallback.task_template,
+    policy_notes:
+      typeof raw.policy_notes === "string" ? raw.policy_notes : fallback.policy_notes,
+    output_schema: {
+      ...fallback.output_schema,
+      ...(rawOutputSchema as Partial<OutputSchema>),
+      citation_policy:
+        typeof rawOutputSchema.citation_policy === "string"
+          ? rawOutputSchema.citation_policy
+          : fallback.output_schema.citation_policy,
+    },
+    completion_policy: {
+      ...fallback.completion_policy,
+      ...(rawCompletionPolicy as Partial<CompletionPolicy>),
+      all_checkpoints_required:
+        typeof rawCompletionPolicy.all_checkpoints_required === "boolean"
+          ? rawCompletionPolicy.all_checkpoints_required
+          : fallback.completion_policy.all_checkpoints_required,
+      allow_insufficient_info:
+        typeof rawCompletionPolicy.allow_insufficient_info === "boolean"
+          ? rawCompletionPolicy.allow_insufficient_info
+          : fallback.completion_policy.allow_insufficient_info,
+      missing_evidence_action:
+        rawCompletionPolicy.missing_evidence_action === "downgrade_to_insufficient" ||
+        rawCompletionPolicy.missing_evidence_action === "block"
+          ? rawCompletionPolicy.missing_evidence_action
+          : fallback.completion_policy.missing_evidence_action,
+    },
+  };
+}
+
 export function normalizeReasoningSchema(value: unknown): ReasoningSchema {
   const fallback = createEmptySchema();
   if (!value || typeof value !== "object") {
@@ -149,7 +241,7 @@ export function normalizeReasoningSchema(value: unknown): ReasoningSchema {
         ? raw.schema_version
         : fallback.schema_version,
     reasoning_units: Array.isArray(raw.reasoning_units)
-      ? (raw.reasoning_units as ReasoningUnit[])
+      ? raw.reasoning_units.map((unit, index) => normalizeReasoningUnit(unit, index))
       : fallback.reasoning_units,
     aggregation_policy: {
       merge_strategy:
