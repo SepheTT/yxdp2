@@ -207,7 +207,13 @@ class ChartStudioPhase5Tests(unittest.TestCase):
 
         response = publish_chart_skill("skill-1", conn=object(), current_user=_admin_user())
         self.assertEqual(response["data"]["version_id"], "ver-1")
-        mock_publish_version.assert_called_once_with(ANY, "skill-1", "ver-1", "chart_studio_publish")
+        mock_publish_version.assert_called_once_with(
+            ANY,
+            "skill-1",
+            "ver-1",
+            "chart_studio_publish",
+            caller="chart_studio_publish",
+        )
         self.assertFalse(mock_execute.called)
 
     @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-event")
