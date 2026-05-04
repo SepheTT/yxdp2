@@ -180,6 +180,8 @@ def _resolve_contract_id(version: dict[str, Any], skill: dict[str, Any]) -> tupl
 def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, contract_id: str | None) -> None:
     if contract_id != _CHART_QC_V2_CONTRACT:
         return
+    if not str(version.get("catalog_hash") or "").strip():
+        raise ValueError("rejected_v2_requires_catalog_hash")
     run_id = str(version.get("last_dryrun_run_id") or "").strip()
     if not run_id:
         raise ValueError("rejected_consistency_gate_missing")
