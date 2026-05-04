@@ -2232,6 +2232,7 @@ def publish_version(
     user_id: Optional[str] = None,
     is_admin: bool = False,
     approval_token_id: Optional[str] = None,
+    caller: str = "publish_version_internal",
 ) -> list[str]:
     from app.services.launch_contract_service import infer_launch_contract
     from app.services.skill_normalizer.publish_gate import validate_skill_publish
@@ -2277,7 +2278,7 @@ def publish_version(
         conn,
         skill_id,
         version_id,
-        caller="publish_version_internal",
+        caller=caller,
         user_id=user_id or "system",
         is_admin=is_admin,
         prefetched_version=version,
