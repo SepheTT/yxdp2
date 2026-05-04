@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, get_conn, init_db, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_one, get_conn, init_db, utc_now_iso
 from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish, validate_skill_publish
 
 
@@ -343,6 +343,19 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 )
 
             self.assertEqual(str(ctx.exception), "rejected_chart_qc_manual_requires_legacy_allowlist")
+            audit = fetch_one(
+                conn,
+                """
+                SELECT decision, reject_reason
+                  FROM publish_attempt_audit
+                 WHERE skill_version_id = %s
+                 ORDER BY ts DESC
+                 LIMIT 1
+                """,
+                (version_id,),
+            )
+            self.assertEqual(audit["decision"], "rejected")
+            self.assertEqual(audit["reject_reason"], "rejected_chart_qc_manual_requires_legacy_allowlist")
             conn.rollback()
 
     def test_clinical_experience_direct_publish_is_forbidden(self) -> None:

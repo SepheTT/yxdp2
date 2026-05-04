@@ -300,7 +300,7 @@ def validate_skill_publish(
         else:
             raise ValueError("rejected_authoring_source_unknown")
     except ValueError as exc:
-        decision = str(exc)
+        decision = "rejected"
         reject_reason = str(exc)
         raise
     finally:
