@@ -39,6 +39,44 @@ class TestChartQcContractBackfill(unittest.TestCase):
         self.assertEqual(contract_id, "shandong_chart_qc_v1")
         self.assertEqual(source, "report_template_json.template_id")
 
+    def test_resolves_legacy_metadata_columns_for_chart_qc_v1(self) -> None:
+        from backend.scripts.backfill_chart_qc_contract_columns import resolve_metadata
+
+        metadata = resolve_metadata(
+            {
+                "facts_contract_json": '{"contract_id":"chart_qc_inpatient_v1"}',
+                "report_template_json": "{}",
+                "applicable_review_type": "chart_qc_case_review",
+            }
+        )
+
+        self.assertEqual(metadata["facts_contract_id"], "chart_qc_inpatient_v1")
+        self.assertEqual(metadata["catalog_id"], "__legacy_no_catalog__")
+        self.assertIsNone(metadata["catalog_version"])
+        self.assertIsNone(metadata["catalog_hash"])
+        self.assertEqual(metadata["report_template_id"], "chart_qc_inpatient_v1")
+
+    def test_resolves_v2_catalog_metadata_from_authoring_meta(self) -> None:
+        from backend.scripts.backfill_chart_qc_contract_columns import resolve_metadata
+
+        metadata = resolve_metadata(
+            {
+                "facts_contract_json": '{"contract_id":"chart_qc_inpatient_v2"}',
+                "report_template_json": '{"template_id":"chart_qc_inpatient_v1"}',
+                "authoring_meta_json": (
+                    '{"catalog_selection":{"catalog_id":"chart_qc_shandong_inpatient_v1",'
+                    '"catalog_version":"1.0.0","catalog_hash":"sha256:abc"}}'
+                ),
+                "applicable_review_type": "chart_qc_case_review",
+            }
+        )
+
+        self.assertEqual(metadata["facts_contract_id"], "chart_qc_inpatient_v2")
+        self.assertEqual(metadata["catalog_id"], "chart_qc_shandong_inpatient_v1")
+        self.assertEqual(metadata["catalog_version"], "1.0.0")
+        self.assertEqual(metadata["catalog_hash"], "sha256:abc")
+        self.assertEqual(metadata["report_template_id"], "chart_qc_inpatient_v1")
+
     def test_resolves_from_authoring_meta(self) -> None:
         from backend.scripts.backfill_chart_qc_contract_columns import resolve_contract
 
