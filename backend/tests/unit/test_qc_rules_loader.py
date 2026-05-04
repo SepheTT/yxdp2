@@ -200,6 +200,48 @@ class TestQcRulesLoader(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unregistered checker_type"):
                     loader.load_active_catalog()
 
+    def test_presence_check_parameters_reject_unknown_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(
+                    extra="""    checker_type: presence_check
+    required_facts: [field_atoms.field_name, field_atoms.field_value]
+    parameters:
+      required_fields_names: [姓名]
+"""
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                with self.assertRaisesRegex(ValueError, "invalid checker parameter: required_fields_names"):
+                    loader.load_active_catalog()
+
+    def test_presence_check_parameters_normalize_required_field_names(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.yaml").write_text(
+                _rule_yaml(
+                    extra="""    checker_type: presence_check
+    required_facts: [field_atoms.field_name, field_atoms.field_value]
+    parameters:
+      required_field_names: [姓名, 性别]
+      evidence_refs: [field_atoms.field_name, field_atoms.field_value]
+"""
+                ),
+                encoding="utf-8",
+            )
+            with patch.object(loader, "_CATALOG_DIR", root):
+                catalog = loader.load_active_catalog()
+
+        self.assertEqual(
+            catalog["active_rules"][0]["parameters"],
+            {
+                "required_field_names": ["姓名", "性别"],
+                "evidence_refs": ["field_atoms.field_name", "field_atoms.field_value"],
+            },
+        )
+
     def test_required_facts_must_reference_group_subfield(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -276,12 +318,14 @@ class TestQcRulesLoader(unittest.TestCase):
                     ]
                 },
                 "parameters": {"required_field_names": ["姓名", "性别"]},
+                "required_facts": ["field_atoms.field_name", "field_atoms.field_value"],
             }
         )
         missing = checker.function(
             {
                 "facts": {"field_atoms": [{"field_name": "姓名", "field_value": "合成患者"}]},
                 "parameters": {"required_field_names": ["姓名", "性别"]},
+                "required_facts": ["field_atoms.field_name", "field_atoms.field_value"],
             }
         )
         unknown_dict = checker.function(
@@ -292,6 +336,7 @@ class TestQcRulesLoader(unittest.TestCase):
         )
 
         self.assertEqual(passing["status"], "pass")
+        self.assertEqual(passing["evidence_refs"], ["field_atoms.field_name", "field_atoms.field_value"])
         self.assertEqual(missing["status"], "fail")
         self.assertIn("missing=性别", missing["detail"])
         self.assertEqual(unknown_dict["status"], "insufficient_info")

@@ -69,6 +69,11 @@ _VALID_SYSTEM_DATA_REQUIREMENTS = {
     "coding_system",
     "billing_system",
 }
+_VALID_CHECKER_PARAMETER_KEYS = {
+    "presence_check": {"required_field_names", "evidence_refs"},
+    "signature_presence": set(),
+    "timeline_delta": {"max_delta_minutes"},
+}
 _VALID_FALLBACK_STATUSES = {"insufficient_info", "needs_system_data", "suspected_issue", "not_applicable"}
 _VALID_REPORT_BUCKETS = {"confirmed_issue", "suspected_issue", "needs_system_data", "insufficient_info", "passed"}
 _VALID_APPLICABILITY_SCOPES = {"listed_subtypes", "all_subtypes", "section_only", "unscoped"}
@@ -246,6 +251,45 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
         if not normalized_required_facts or any("." not in item for item in normalized_required_facts):
             raise ValueError(f"{source_file}:{rule_code} required_facts must contain group.sub_field refs")
 
+    parameters = rule.get("parameters")
+    normalized_parameters: dict[str, Any] | None = None
+    if parameters is not None:
+        if not isinstance(parameters, dict):
+            raise ValueError(f"{source_file}:{rule_code} parameters must be a mapping")
+        allowed_parameter_keys = _VALID_CHECKER_PARAMETER_KEYS.get(checker_type_text)
+        if allowed_parameter_keys is not None:
+            unknown_keys = sorted(str(key) for key in parameters if str(key) not in allowed_parameter_keys)
+            if unknown_keys:
+                raise ValueError(f"{source_file}:{rule_code} invalid checker parameter: {unknown_keys[0]}")
+        normalized_parameters = copy.deepcopy(parameters)
+        if checker_type_text == "presence_check":
+            if "required_field_names" in normalized_parameters:
+                required_field_names = normalized_parameters.get("required_field_names")
+                if not isinstance(required_field_names, list):
+                    raise ValueError(f"{source_file}:{rule_code} required_field_names must be a list")
+                normalized_required_field_names = [
+                    str(item or "").strip()
+                    for item in required_field_names
+                ]
+                if not normalized_required_field_names or any(not item for item in normalized_required_field_names):
+                    raise ValueError(f"{source_file}:{rule_code} required_field_names must contain non-empty strings")
+                normalized_parameters["required_field_names"] = normalized_required_field_names
+            if "evidence_refs" in normalized_parameters:
+                evidence_refs = normalized_parameters.get("evidence_refs")
+                if not isinstance(evidence_refs, list):
+                    raise ValueError(f"{source_file}:{rule_code} evidence_refs must be a list")
+                normalized_evidence_refs = [str(item or "").strip() for item in evidence_refs]
+                if not normalized_evidence_refs or any("." not in item for item in normalized_evidence_refs):
+                    raise ValueError(f"{source_file}:{rule_code} evidence_refs must contain group.sub_field refs")
+                normalized_parameters["evidence_refs"] = normalized_evidence_refs
+        elif checker_type_text == "timeline_delta" and "max_delta_minutes" in normalized_parameters:
+            if isinstance(normalized_parameters.get("max_delta_minutes"), bool):
+                raise ValueError(f"{source_file}:{rule_code} max_delta_minutes must be numeric")
+            try:
+                normalized_parameters["max_delta_minutes"] = float(normalized_parameters["max_delta_minutes"])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{source_file}:{rule_code} max_delta_minutes must be numeric") from exc
+
     system_data_requirement = rule.get("system_data_requirement")
     normalized_system_data_requirement: list[str] | None = None
     if system_data_requirement is not None:
@@ -345,6 +389,8 @@ def _validate_rule(rule: dict[str, Any], *, source_file: str) -> RuleEntry:
         entry["single_reject"] = bool(rule.get("single_reject"))
     if normalized_required_facts is not None:
         entry["required_facts"] = normalized_required_facts
+    if normalized_parameters is not None:
+        entry["parameters"] = normalized_parameters
     if normalized_system_data_requirement is not None:
         entry["system_data_requirement"] = normalized_system_data_requirement
     if normalized_section_roles is not None:

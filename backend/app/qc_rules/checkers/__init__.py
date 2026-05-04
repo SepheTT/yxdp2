@@ -171,6 +171,7 @@ def _field_atoms(facts: dict[str, Any]) -> list[dict[str, Any]]:
 def _presence_check_required_field_names(
     facts: dict[str, Any],
     required_field_names: tuple[str, ...],
+    evidence_refs: tuple[str, ...],
 ) -> dict[str, Any]:
     atoms = _field_atoms(facts)
     if not atoms:
@@ -188,7 +189,7 @@ def _presence_check_required_field_names(
 
     missing: list[str] = []
     blank: list[str] = []
-    evidence_refs = ["field_atoms.field_name", "field_atoms.field_value"]
+    evidence_refs_list = list(evidence_refs)
     for expected_name in required_field_names:
         matches = by_name.get(expected_name, [])
         if not matches:
@@ -208,13 +209,13 @@ def _presence_check_required_field_names(
             "checker_type": "presence_check",
             "status": "fail",
             "detail": "; ".join(problems),
-            "evidence_refs": evidence_refs,
+            "evidence_refs": evidence_refs_list,
         }
     return {
         "checker_type": "presence_check",
         "status": "pass",
         "detail": "all required_field_names present",
-        "evidence_refs": evidence_refs,
+        "evidence_refs": evidence_refs_list,
     }
 
 
@@ -231,6 +232,16 @@ def _presence_status(values: list[Any], *, any_true_passes: bool) -> str:
 def _presence_check(payload: dict[str, Any]) -> dict[str, Any]:
     facts = _facts_from_payload(payload)
     parameters = payload.get("parameters") if isinstance(payload.get("parameters"), dict) else {}
+    required_refs = _required_fact_refs(payload, default=())
+    raw_evidence_refs = parameters.get("evidence_refs") if isinstance(parameters, dict) else None
+    if isinstance(raw_evidence_refs, list):
+        evidence_refs_for_fields = tuple(
+            str(item or "").strip()
+            for item in raw_evidence_refs
+            if str(item or "").strip()
+        )
+    else:
+        evidence_refs_for_fields = required_refs or ("field_atoms.field_name", "field_atoms.field_value")
     required_field_names_raw = parameters.get("required_field_names") if isinstance(parameters, dict) else None
     if isinstance(required_field_names_raw, list):
         required_field_names = tuple(
@@ -239,14 +250,14 @@ def _presence_check(payload: dict[str, Any]) -> dict[str, Any]:
             if str(item or "").strip()
         )
         if required_field_names:
-            return _presence_check_required_field_names(facts, required_field_names)
+            return _presence_check_required_field_names(facts, required_field_names, evidence_refs_for_fields)
     known_refs = (
         "document_inventory.document_present",
         "field_atoms.field_name",
         "field_atoms.field_value",
         "consent_chain.consent_signed_before_event",
     )
-    refs = _required_fact_refs(payload, default=())
+    refs = required_refs
     if not refs:
         refs = tuple(ref for ref in known_refs if _values_for_ref(facts, ref))
     if not refs:
