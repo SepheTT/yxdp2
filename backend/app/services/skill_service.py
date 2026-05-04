@@ -1567,6 +1567,12 @@ def _create_general_skill(conn, file_name: str, content: str, parse_result, over
     ).strip() or "system"
     existing_package_id = str(overrides.get("package_id") or "").strip() or None
     materialize_package = bool(overrides.get("materialize_package"))
+    import_marks_chart_qc = (
+        str(overrides.get("applicable_review_type") or "").strip() == "chart_qc_case_review"
+        or normalize_capability_type(overrides.get("capability_type")) == "chart_qc"
+    )
+    if import_marks_chart_qc and not materialize_package:
+        raise ValueError("chart_qc_markdown_import_requires_nl_authoring")
 
     skill_category = str(overrides.get("skill_category") or "general").strip()
     create_payload = {
@@ -2262,7 +2268,12 @@ def publish_version(
     # General flexible skills skip sandbox requirement
     skill_row = fetch_one(
         conn,
-        "SELECT skill_id, status, archived_at, execution_profile, visibility_scope, owner_user_id, updated_by, publish_restricted, applicable_review_type FROM skills WHERE skill_id = %s",
+        """
+        SELECT skill_id, skill_code, status, archived_at, execution_profile, visibility_scope,
+               owner_user_id, updated_by, publish_restricted, applicable_review_type, capability_type
+          FROM skills
+         WHERE skill_id = %s
+        """,
         (skill_id,),
     )
     _assert_can_transition_to_published(skill_row)
