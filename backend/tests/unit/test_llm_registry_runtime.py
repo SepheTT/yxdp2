@@ -176,6 +176,83 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
 
         self.assertEqual(fake_client.post_count, 1)
 
+    def test_deterministic_chat_completion_sets_seed_top_p_and_audits_controls(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target
+        from app.services.llm_registry_service import ResolvedProvider
+
+        captured_payloads: list[dict] = []
+        captured_audits: list[dict] = []
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 1}}
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                captured_payloads.append(kwargs["json"])
+                return FakeResponse()
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={"source_kind": "review_run", "run_id": "run-1", "facts_contract_id": "chart_qc_inpatient_v2"},
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="true",
+            resolved=ResolvedProvider(
+                provider_id="p1",
+                provider_name="test",
+                api_base="https://example.test/v1",
+                api_key="sk-test",
+                api_base_fingerprint="fp",
+                model_id="m1",
+                model_alias="MiniMax-M2.7",
+                model_name="MiniMax-M2.7",
+                capability="chat",
+                task_name="run_reasoning_units",
+                config_version=7,
+            ),
+        )
+
+        def capture_audit(*args, **kwargs):
+            captured_audits.append(kwargs)
+
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=FakeClient()), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=capture_audit,
+        ):
+            post_chat_completion_to_target(
+                target,
+                messages=[{"role": "user", "content": "hello"}],
+                max_tokens=8,
+                deterministic=True,
+            )
+
+        self.assertEqual(captured_payloads[0]["temperature"], 0.0)
+        self.assertEqual(captured_payloads[0]["top_p"], 1.0)
+        self.assertEqual(captured_payloads[0]["seed"], 0)
+        self.assertEqual(captured_audits[0]["llm_seed_support"], "unknown")
+        self.assertEqual(
+            captured_audits[0]["generation_params"],
+            {"temperature": 0.0, "top_p": 1.0, "seed": 0, "deterministic": True},
+        )
+
     def test_llm_5xx_and_audit_write_failed_preserves_original_error(self):
         from app.core.config import get_settings
         from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target

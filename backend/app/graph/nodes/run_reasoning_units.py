@@ -755,6 +755,8 @@ def execute_review_unit_standalone(
                 "source_id": str(state.get("run_id") or "unknown"),
                 "run_id": state.get("run_id"),
                 "config_version": state.get("llm_config_version"),
+                "facts_contract_id": state.get("facts_contract_id"),
+                "catalog_hash": state.get("catalog_hash"),
             },
         )
         unit_llm_events.append(llm_event)
@@ -941,6 +943,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         "source_id": str(state.get("run_id") or "unknown"),
                         "run_id": state.get("run_id"),
                         "config_version": state.get("llm_config_version"),
+                        "facts_contract_id": state.get("facts_contract_id"),
+                        "catalog_hash": state.get("catalog_hash"),
                     },
                 )
                 unit_llm_events_local.append(llm_event)
