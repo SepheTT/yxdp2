@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import uuid
+from functools import lru_cache
+from pathlib import Path
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_one, loads_json
@@ -51,7 +53,7 @@ def _load_publish_skill(
     skill = prefetched_skill or fetch_one(
         conn,
         """
-        SELECT skill_id, applicable_review_type, capability_type
+        SELECT skill_id, skill_code, applicable_review_type, capability_type
           FROM skills
          WHERE skill_id = %s
         """,
@@ -179,6 +181,38 @@ def _is_chart_qc(skill: dict[str, Any]) -> bool:
     )
 
 
+@lru_cache(maxsize=1)
+def _legacy_chart_qc_allowlist() -> list[dict[str, Any]]:
+    path = Path(__file__).with_name("legacy_chart_qc_publish_allowlist.yaml")
+    if not path.exists():
+        return []
+    try:
+        import yaml
+
+        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except Exception:
+        return []
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    return [entry for entry in entries or [] if isinstance(entry, dict)]
+
+
+def _legacy_chart_qc_allowed(skill: dict[str, Any], contract_id: str | None) -> bool:
+    skill_id = str(skill.get("skill_id") or "").strip()
+    skill_code = str(skill.get("skill_code") or "").strip()
+    contract_key = f"contract:{contract_id}" if contract_id else ""
+    for entry in _legacy_chart_qc_allowlist():
+        key = str(entry.get("skill_code_or_id") or "").strip()
+        if key not in {skill_id, skill_code, contract_key}:
+            continue
+        entry_contract = str(entry.get("contract_id") or "").strip()
+        if entry_contract and contract_id and entry_contract != contract_id:
+            continue
+        if "legacy_republish_only" not in set(entry.get("allowed_bypass") or []):
+            continue
+        return True
+    return False
+
+
 def record_publish_attempt(
     conn,
     *,
@@ -242,9 +276,10 @@ def validate_skill_publish(
     decision = "allowed"
     reject_reason: str | None = None
     try:
-        if caller == "publish_listing" and _is_chart_qc(skill):
+        chart_qc = _is_chart_qc(skill)
+        if caller == "publish_listing" and chart_qc:
             raise ValueError("rejected_chart_qc_listing_forbidden")
-        if caller in {"rollback_skill", "alert_promote_to_published"}:
+        if caller in {"rollback_skill", "alert_promote_to_published"} and chart_qc:
             raise ValueError("internal_transition_requires_explicit_review")
         if authoring_source == _NL_AUTHORING_SOURCE:
             _validate_nl_publish_context(
@@ -258,8 +293,10 @@ def validate_skill_publish(
         elif authoring_source == _FUTURE_AUTHORING_SOURCE:
             raise ValueError("rejected_authoring_source_not_implemented")
         elif authoring_source == "manual":
-            if _is_chart_qc(skill) and contract_id == _CHART_QC_V2_CONTRACT:
+            if chart_qc and contract_id == _CHART_QC_V2_CONTRACT:
                 raise ValueError("rejected_v2_requires_nl_authoring")
+            if chart_qc and not _legacy_chart_qc_allowed(skill, contract_id):
+                raise ValueError("rejected_chart_qc_manual_requires_legacy_allowlist")
         else:
             raise ValueError("rejected_authoring_source_unknown")
     except ValueError as exc:
@@ -291,6 +328,15 @@ def validate_nl_authored_publish(
     prefetched_version: Optional[dict[str, Any]] = None,
     prefetched_skill: Optional[dict[str, Any]] = None,
 ) -> None:
+    version = _load_publish_version(
+        conn,
+        skill_id,
+        version_id,
+        prefetched_version=prefetched_version,
+    )
+    authoring_source = str(version.get("authoring_source") or "manual").strip() or "manual"
+    if authoring_source != _NL_AUTHORING_SOURCE:
+        raise ValueError("authoring_source_not_nl")
     validate_skill_publish(
         conn,
         skill_id,
@@ -298,7 +344,7 @@ def validate_nl_authored_publish(
         caller="publish_version_internal",
         user_id=user_id,
         is_admin=is_admin,
-        prefetched_version=prefetched_version,
+        prefetched_version=version,
         prefetched_skill=prefetched_skill,
     )
 
