@@ -16,6 +16,8 @@ class TestQcReportWorkflowWiring(unittest.TestCase):
         from app.graph.workflow import ReviewWorkflow
 
         source = inspect.getsource(ReviewWorkflow._build_graph)
+        self.assertIn('graph.add_node("blocked_compiler_mismatch"', source)
+        self.assertIn('"compiler_mismatch": "blocked_compiler_mismatch"', source)
         self.assertIn('graph.add_edge("generate_report", "build_report_inputs")', source)
         self.assertIn('graph.add_edge("build_report_inputs", "compile_chart_qc_report")', source)
         self.assertIn('graph.add_edge("compile_chart_qc_report", "project_compiler_shadow")', source)
@@ -52,6 +54,27 @@ class TestQcReportWorkflowWiring(unittest.TestCase):
             out = compile_chart_qc_report(state)
         self.assertIs(out, state)
         self.assertEqual(state["compiled_report"], {"review_run_id": "rr"})
+
+    def test_v2_contract_blocks_under_legacy_compiler(self) -> None:
+        from app.graph.workflow import _check_skills_blocked, _node_set_blocked_compiler_mismatch
+
+        state = {"facts_contract_id": "chart_qc_inpatient_v2"}
+        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "legacy"}, clear=False):
+            get_settings.cache_clear()
+            self.assertEqual(_check_skills_blocked(state), "compiler_mismatch")
+            blocked = _node_set_blocked_compiler_mismatch(state)
+
+        self.assertTrue(blocked["flags"]["blocked"])
+        self.assertEqual(blocked["final_outcome"], "blocked")
+        self.assertEqual(blocked["warnings"][0]["kind"], "compiler_facts_contract_mismatch")
+
+    def test_v2_contract_continues_under_new_primary_compiler(self) -> None:
+        from app.graph.workflow import _check_skills_blocked
+
+        state = {"facts_contract_id": "chart_qc_inpatient_v2"}
+        with patch.dict(os.environ, {"JWT_SECRET": "test-secret", "CHART_QC_COMPILER": "new_primary"}, clear=False):
+            get_settings.cache_clear()
+            self.assertEqual(_check_skills_blocked(state), "continue")
 
     def test_finalize_does_not_read_compiled_report(self) -> None:
         from app.graph.nodes import finalize_run
