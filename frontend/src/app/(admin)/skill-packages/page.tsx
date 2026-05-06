@@ -282,7 +282,7 @@ export default function SkillPackagesPage(): JSX.Element {
                               <div className="text-foreground">{item.materialized_skill_name || item.materialized_skill_id}</div>
                               <div className="font-mono text-xs">{item.materialized_version_id || "-"}</div>
                               <Link
-                                href={`/skills/${item.materialized_skill_id}/edit`}
+                                href={`/skills/${item.materialized_skill_id}/edit?returnTo=${encodeURIComponent("/skill-packages")}`}
                                 className="inline-flex text-xs text-info-fg hover:underline"
                               >
                                 打开 Skill

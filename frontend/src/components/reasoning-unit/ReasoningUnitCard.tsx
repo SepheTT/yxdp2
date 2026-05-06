@@ -96,7 +96,7 @@ export function ReasoningUnitCard({
               <TabsTrigger value="task" className="text-xs h-7">任务</TabsTrigger>
               <TabsTrigger value="data" className="text-xs h-7">
                 数据
-                {sectionCount === 0 && factCount === 0 && (
+                {unit.unit_type === "review" && sectionCount === 0 && factCount === 0 && (
                   <span className="ml-1 text-destructive">!</span>
                 )}
               </TabsTrigger>

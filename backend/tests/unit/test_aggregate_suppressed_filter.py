@@ -8,7 +8,7 @@ from app.graph.nodes.aggregate_findings import aggregate_findings
 
 
 class TestAggregateSuppressedFilter(unittest.TestCase):
-    def _run_aggregate(self, findings: list[dict[str, Any]]) -> dict[str, Any]:
+    def _run_aggregate(self, findings: list[dict[str, Any]], **state_overrides: Any) -> dict[str, Any]:
         state: dict[str, Any] = {
             "findings": findings,
             "gating_missing_info": [],
@@ -18,6 +18,7 @@ class TestAggregateSuppressedFilter(unittest.TestCase):
             },
             "warnings": [],
         }
+        state.update(state_overrides)
         settings_mock = mock.MagicMock()
         settings_mock.strict_evidence_gate = True
         with mock.patch("app.core.config.get_settings", return_value=settings_mock):
@@ -116,6 +117,23 @@ class TestAggregateSuppressedFilter(unittest.TestCase):
             {"f-plain-issue", "f-plain-needs-plan", "f-plain-insufficient", "f-plain-ok"},
             self._ids_in_aggregated_findings(result),
         )
+
+    def test_contract_audit_fields_are_injected_into_aggregated_findings(self) -> None:
+        result = self._run_aggregate(
+            [self._finding("f-chart-qc", "issue")],
+            facts_contract_id="chart_qc_inpatient_v2",
+            catalog_id="chart_qc_shandong_inpatient_v1",
+            catalog_version="1.0.0",
+            catalog_hash="sha256:catalog",
+            report_template_id="chart_qc_inpatient_v1",
+        )
+
+        finding = result["aggregated_findings"][0]
+        self.assertEqual(finding["facts_contract_id_at_run"], "chart_qc_inpatient_v2")
+        self.assertEqual(finding["catalog_id_at_run"], "chart_qc_shandong_inpatient_v1")
+        self.assertEqual(finding["catalog_version_at_run"], "1.0.0")
+        self.assertEqual(finding["catalog_hash_at_run"], "sha256:catalog")
+        self.assertEqual(finding["report_template_id_at_run"], "chart_qc_inpatient_v1")
 
     def test_truthy_non_boolean_sentinel_values_do_not_suppress(self) -> None:
         finding = self._finding(

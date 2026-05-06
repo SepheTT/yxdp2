@@ -65,6 +65,7 @@ class TestSkillPublishRestrictionApi(unittest.TestCase):
         kwargs = mock_publish_version.call_args.kwargs
         self.assertEqual(kwargs["user_id"], "member-1")
         self.assertEqual(kwargs["approval_token_id"], "token-1")
+        self.assertEqual(kwargs["caller"], "skills_publish")
 
     def test_approve_next_publish_requires_department_head_or_admin(self) -> None:
         resp = self.client.post("/api/v1/skills/skill-1/approve-next-publish", json={})

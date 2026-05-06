@@ -1,0 +1,743 @@
+catalog_id: chart_qc_generic_inpatient_v1
+catalog_version: 1.0.0-dev
+catalog_published_at: "2026-05-04"
+production_status: published
+clinical_signoff: signed
+description: 通用住院病历质控规则库，按《医疗质量安全核心制度要点信息化监测指标集（2025 年版）》抽取为结构化规则。
+source_docs:
+  - doc_id: nhc-core-2025-medical-record-qc
+    source_type: guideline_doc
+    version: "2025"
+    path: docs/病历导出/卫健委2025病历质控规范.md
+    hash: sha256:642b50ebd0a93160c92a01193b89eb7d5e95ec93ef114ae4643e0e87eabc81b5
+
+rules:
+  - rule_id: GEN-001
+    source_rule_ref: 指标名称 1
+    title: 患者入院 48 小时内转科率
+    category: 首诊负责制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-002
+    source_rule_ref: 指标名称 2
+    title: 患者入院 8 小时内查房率
+    category: 首诊负责制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [admission_record, daily_progress_note, orders]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-003
+    source_rule_ref: 指标名称 3
+    title: 三级医师查房频次达标率
+    category: 三级查房制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [attending_round_note, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-004
+    source_rule_ref: 指标名称 4
+    title: 二级医师查房频次达标率
+    category: 三级查房制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [attending_round_note, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-005
+    source_rule_ref: 指标名称 5
+    title: 术者术前 24 小时内查房完成率
+    category: 三级查房制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [procedure_note, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-006
+    source_rule_ref: 指标名称 6
+    title: 术者术后 24 小时内查房完成率
+    category: 三级查房制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [procedure_note, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-007
+    source_rule_ref: 指标名称 7
+    title: 术前手术知情同意书签署完成率
+    category: 手术知情同意
+    severity: serious_defect
+    single_reject: true
+    section_roles: [consent_form, procedure_note]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-008
+    source_rule_ref: 指标名称 8
+    title: 手术知情同意书签署时间规范率
+    category: 手术知情同意
+    severity: serious_defect
+    single_reject: true
+    section_roles: [consent_form, procedure_note]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts: [consent_chain.consent_signed_before_event]
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-009
+    source_rule_ref: 指标名称 9
+    title: 手术知情同意书签署顺序规范率
+    category: 手术知情同意
+    severity: serious_defect
+    single_reject: true
+    section_roles: [consent_form, procedure_note]
+    determinability: pdf_deterministic
+    checker_type: presence_check
+    required_facts: [consent_chain.consent_signed_before_event]
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-010
+    source_rule_ref: 指标名称 10
+    title: 诊疗方案决策权医师审核率
+    category: 三级查房制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [attending_round_note, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-011
+    source_rule_ref: 指标名称 11
+    title: 急会诊及时到位率
+    category: 会诊制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-012
+    source_rule_ref: 指标名称 12
+    title: 普通会诊及时完成率
+    category: 会诊制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-013
+    source_rule_ref: 指标名称 13
+    title: 二级护理/三级护理出院率
+    category: 分级护理制度
+    severity: minor_defect
+    single_reject: false
+    section_roles: [nursing_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-014
+    source_rule_ref: 指标名称 14
+    title: 住院患者自理能力及时评估率
+    category: 分级护理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [nursing_note, admission_record]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-015
+    source_rule_ref: 指标名称 15
+    title: 值班期间诊疗处置记录率
+    category: 值班和交接班制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-016
+    source_rule_ref: 指标名称 16
+    title: 非计划再次手术疑难病例讨论率
+    category: 疑难病例讨论制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [attending_round_note, procedure_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-017
+    source_rule_ref: 指标名称 17
+    title: 非计划再次入院疑难病例讨论率
+    category: 疑难病例讨论制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [attending_round_note, admission_record]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-018
+    source_rule_ref: 指标名称 18
+    title: 手术后严重脏器功能损害并发症患者疑难病例讨论率
+    category: 疑难病例讨论制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [attending_round_note, procedure_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-019
+    source_rule_ref: 指标名称 19
+    title: 疑难病例讨论规范开展率
+    category: 疑难病例讨论制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [attending_round_note, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present, signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-020
+    source_rule_ref: 指标名称 20
+    title: 抢救记录及时完成率
+    category: 急危重患者抢救制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-021
+    source_rule_ref: 指标名称 21
+    title: 抢救记录审核率
+    category: 急危重患者抢救制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-022
+    source_rule_ref: 指标名称 22
+    title: 抢救成功率
+    category: 急危重患者抢救制度
+    severity: minor_defect
+    single_reject: false
+    section_roles: [daily_progress_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-023
+    source_rule_ref: 指标名称 23
+    title: 术前讨论及时完成率
+    category: 术前讨论制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-024
+    source_rule_ref: 指标名称 24
+    title: 术者术前讨论参与率
+    category: 术前讨论制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-025
+    source_rule_ref: 指标名称 25
+    title: 四级手术术前多学科讨论率
+    category: 术前讨论制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-026
+    source_rule_ref: 指标名称 26
+    title: 手术医嘱规范开具率
+    category: 手术分级管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [orders, procedure_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-027
+    source_rule_ref: 指标名称 27
+    title: 死亡病例讨论及时完成率
+    category: 死亡病例讨论制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [daily_progress_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-028
+    source_rule_ref: 指标名称 28
+    title: 科主任主持死亡病例讨论率
+    category: 死亡病例讨论制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [daily_progress_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-029
+    source_rule_ref: 指标名称 29
+    title: 长期医嘱当日终止率
+    category: 医嘱管理
+    severity: major_defect
+    single_reject: false
+    section_roles: [orders]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-030
+    source_rule_ref: 指标名称 30
+    title: 术者符合授权目录一致率
+    category: 手术分级管理制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-031
+    source_rule_ref: 指标名称 31
+    title: 手术医师手术时间重合率
+    category: 手术分级管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-032
+    source_rule_ref: 指标名称 32
+    title: 麻醉医师麻醉时间重合率
+    category: 手术分级管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-033
+    source_rule_ref: 指标名称 33
+    title: 四级手术与三级手术并发症发生率比
+    category: 手术分级管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-034
+    source_rule_ref: 指标名称 34
+    title: 四级手术与三级手术患者死亡率比值
+    category: 手术分级管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-035
+    source_rule_ref: 指标名称 35
+    title: 三、四级手术实际开展率
+    category: 手术分级管理制度
+    severity: minor_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-036
+    source_rule_ref: 指标名称 36
+    title: 临床新技术和新项目（手术）实施人符合率
+    category: 新技术和新项目准入制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-037
+    source_rule_ref: 指标名称 37
+    title: 新技术/新项目留存转化率
+    category: 新技术和新项目准入制度
+    severity: minor_defect
+    single_reject: false
+    section_roles: [procedure_note, discharge_summary]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-038
+    source_rule_ref: 指标名称 38
+    title: 危急值病程记录符合率
+    category: 危急值报告制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [diagnostic_report, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [lab_system]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-039
+    source_rule_ref: 指标名称 39
+    title: 手术安全核查手术医师规范率
+    category: 手术安全核查制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-040
+    source_rule_ref: 指标名称 40
+    title: 手术安全核查麻醉医师规范率
+    category: 手术安全核查制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [signature_facts.doctor_signature_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-041
+    source_rule_ref: 指标名称 41
+    title: 入院记录 24 小时完成率
+    category: 病历书写与管理制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [admission_record]
+    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts: [timeline_events.admission_time, timeline_events.admission_record_completed_at]
+    parameters:
+      max_delta_minutes: 1440
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-042
+    source_rule_ref: 指标名称 42
+    title: 首次病程记录 8 小时内完成率
+    category: 病历书写与管理制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [initial_progress_note]
+    determinability: pdf_deterministic
+    checker_type: timeline_delta
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    parameters:
+      max_delta_minutes: 480
+    case_evidence_requirement: section_quote_or_time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: confirmed_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-043
+    source_rule_ref: 指标名称 43
+    title: 手术记录 24 小时内完成率
+    category: 病历书写与管理制度
+    severity: serious_defect
+    single_reject: true
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-044
+    source_rule_ref: 指标名称 44
+    title: 日间手术术前讨论及时完成率
+    category: 病历书写与管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-045
+    source_rule_ref: 指标名称 45
+    title: 日间手术术前评估及时完成率
+    category: 病历书写与管理制度
+    severity: major_defect
+    single_reject: false
+    section_roles: [procedure_note]
+    determinability: pdf_semantic
+    required_facts: [timeline_events.admission_time, section_provenance.section_time]
+    case_evidence_requirement: time_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: []
+    fallback_status: insufficient_info
+    report_bucket: suspected_issue
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-046
+    source_rule_ref: 指标名称 46
+    title: 抗菌药物处方权落实合格率
+    category: 抗菌药物分级管理制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [orders]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order, emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-047
+    source_rule_ref: 指标名称 47
+    title: 特殊使用级抗菌药物会诊率
+    category: 抗菌药物分级管理制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [orders, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: semantic_anchor
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order, emr_structured_field]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed
+  - rule_id: GEN-048
+    source_rule_ref: 指标名称 48
+    title: 临床用血后评估记录率
+    category: 临床用血审核制度
+    severity: serious_defect
+    single_reject: false
+    section_roles: [orders, discharge_summary, daily_progress_note]
+    determinability: pdf_semantic
+    required_facts: [document_inventory.document_present]
+    case_evidence_requirement: section_quote
+    standard_evidence_requirement: rule_catalog_entry
+    system_data_requirement: [his_order, lab_system, billing_system]
+    fallback_status: needs_system_data
+    report_bucket: needs_system_data
+    clinical_reviewer: dev_clinical_reviewer_signed

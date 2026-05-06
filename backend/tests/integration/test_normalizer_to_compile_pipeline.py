@@ -123,7 +123,9 @@ class TestNormalizerToCompilePipeline(unittest.TestCase):
                 conn,
                 """
                 SELECT is_published, authoring_source, method_source_doc_id, source_doc_ids_json,
-                       authoring_meta_json, reasoning_schema_json
+                       authoring_meta_json, reasoning_schema_json, facts_contract_id, catalog_id,
+                       catalog_version, catalog_hash, report_template_id, method_compile_hash,
+                       preview_json, mapping_coverage_json
                   FROM skill_versions WHERE skill_version_id = %s
                 """,
                 (result.draft_id,),
@@ -137,6 +139,14 @@ class TestNormalizerToCompilePipeline(unittest.TestCase):
             self.assertIn("blueprint_yaml", authoring_meta)
             self.assertIn("method_source_selection_rationale", authoring_meta)
             self.assertEqual(authoring_meta["mapping_coverage"]["section_roles_missing"], [])
+            self.assertEqual(version["facts_contract_id"], "chart_qc_inpatient_v2")
+            self.assertEqual(version["catalog_id"], "chart_qc_shandong_inpatient_v1")
+            self.assertEqual(version["catalog_version"], "1.0.0-draft")
+            self.assertEqual(len(version["catalog_hash"]), 64)
+            self.assertEqual(version["report_template_id"], "chart_qc_inpatient_v1")
+            self.assertEqual(version["method_compile_hash"], result.hash_echo["method_compile_hash"])
+            self.assertEqual(json.loads(version["preview_json"]), result.preview.model_dump())
+            self.assertEqual(json.loads(version["mapping_coverage_json"]), result.mapping_coverage.model_dump())
             conn.rollback()
 
     def test_pipeline_marks_numeric_threshold_as_red_but_keeps_publishable(self) -> None:

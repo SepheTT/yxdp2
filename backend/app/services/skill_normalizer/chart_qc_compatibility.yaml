@@ -1,0 +1,21 @@
+chart_qc_compatibility:
+  - review_type: chart_qc_case_review
+    catalog_id: chart_qc_shandong_inpatient_v1
+    facts_contract_id: chart_qc_inpatient_v2
+    report_template_id: chart_qc_inpatient_v1
+    recommended: true
+  - review_type: chart_qc_case_review
+    catalog_id: chart_qc_generic_inpatient_v1
+    facts_contract_id: chart_qc_inpatient_v2
+    report_template_id: chart_qc_inpatient_v1
+    recommended: false
+  - review_type: chart_qc_case_review
+    catalog_id: __legacy_no_catalog__
+    facts_contract_id: chart_qc_inpatient_v1
+    report_template_id: chart_qc_inpatient_v1
+    recommended: false
+  - review_type: chart_qc_case_review
+    catalog_id: __legacy_no_catalog__
+    facts_contract_id: shandong_chart_qc_v1
+    report_template_id: shandong_chart_qc_v1
+    recommended: false

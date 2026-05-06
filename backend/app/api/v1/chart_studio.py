@@ -232,6 +232,14 @@ def create_chart_skill(
     """Create a chart-type skill with optional preset bundle."""
     clinical_mode = _normalize_clinical_mode(payload.clinical_mode)
     is_clinical_event = clinical_mode == CLINICAL_EVENT_RUNTIME_ADAPTER
+    if not is_clinical_event:
+        raise HTTPException(
+            status_code=410,
+            detail={
+                "error": "chart_qc_create_migrated_to_nl_authoring",
+                "message": "chart_qc 新建入口已迁移到 /skills/nl-author",
+            },
+        )
     review_type = (
         str(payload.applicable_review_type or "").strip()
         or ("clinical_event_review" if is_clinical_event else "chart_qc_case_review")
@@ -411,9 +419,26 @@ def get_authoring(
         ],
     }
 
+    chart_qc_catalog = None
+    catalog_id = str(version.get("catalog_id") or "").strip()
+    if catalog_id and not catalog_id.startswith("__"):
+        try:
+            from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
+
+            chart_qc_catalog = load_catalog_detail(catalog_id)
+        except Exception as exc:
+            chart_qc_catalog = {
+                "catalog_id": catalog_id,
+                "error": str(exc),
+                "rules": [],
+            }
+
     # Validation status
     dsl = loads_json(version.get("compiled_dsl_json"), None)
-    rule_count = len((dsl or {}).get("rules") or []) if isinstance(dsl, dict) else 0
+    if isinstance(chart_qc_catalog, dict) and isinstance(chart_qc_catalog.get("rule_count"), int):
+        rule_count = int(chart_qc_catalog.get("rule_count") or 0)
+    else:
+        rule_count = len((dsl or {}).get("rules") or []) if isinstance(dsl, dict) else 0
     validation_messages = loads_json(version.get("validation_messages_json"), [])
 
     # KB bindings
@@ -470,6 +495,13 @@ def get_authoring(
             "validation_result": str(version.get("validation_result") or ""),
             "validation_messages": validation_messages if isinstance(validation_messages, list) else [],
             "rule_count": rule_count,
+            "facts_contract_id": str(version.get("facts_contract_id") or ""),
+            "catalog_id": catalog_id,
+            "catalog_version": str(version.get("catalog_version") or ""),
+            "catalog_hash": str(version.get("catalog_hash") or ""),
+            "report_template_id": str(version.get("report_template_id") or ""),
+            "method_compile_hash": str(version.get("method_compile_hash") or ""),
+            "chart_qc_catalog": chart_qc_catalog,
         },
         "authoring": authoring_bundle,
         "section_summary": section_summary,
@@ -756,7 +788,7 @@ def validate_authoring(
                 if cpid in checkpoint_ids:
                     blockers.append({"code": "duplicate_checkpoint", "message": f"检查点 ID 重复: {cpid}"})
                 checkpoint_ids.add(cpid)
-            if not unit.get("section_selectors") and not unit.get("fact_selectors"):
+            if utype == "review" and not unit.get("section_selectors") and not unit.get("fact_selectors"):
                 warnings.append({"code": "no_data_deps", "message": f"审查单元「{uname}」没有数据依赖"})
 
     # Check report_template
@@ -801,9 +833,8 @@ def publish_chart_skill(
 ):
     """Publish the latest version of a chart skill.
 
-    Chart Studio skills bypass the sandbox requirement because their
-    authoring data is validated via the /validate endpoint instead.
-    This endpoint creates an auto-pass sandbox record, then publishes.
+    Legacy Chart Studio publish now delegates to the unified publish gate.
+    It no longer synthesizes sandbox runs or auto-pass readiness records.
     """
     import uuid
 
@@ -901,46 +932,8 @@ def publish_chart_skill(
                     raise HTTPException(422, f"发布失败：检查点 ID 重复 — {cpid}")
                 cp_ids.add(cpid)
 
-    # Create auto-pass sandbox record so publish_version's sandbox check passes.
-    # Auto-pass rows intentionally do not point at a source file. Downstream
-    # queries that join sandbox_runs -> files must therefore use LEFT JOIN.
-    latest_sandbox = fetch_one(
-        conn,
-        "SELECT sandbox_run_id, passed FROM sandbox_runs WHERE skill_version_id = %s ORDER BY created_at DESC LIMIT 1",
-        (version_id,),
-    )
-    if not latest_sandbox or int(latest_sandbox.get("passed") or 0) != 1:
-        now = utc_now_iso()
-        response_payload = {
-            "source": "chart_studio_auto_pass",
-            "actor": current_user.user_id,
-            "matched_rules": [],
-            "generated_findings": [],
-            "evidence_hits": [],
-            "warnings": ["chart_studio_auto_sandbox_bypass"],
-            "hard_blockers": [],
-        }
-        execute(
-            conn,
-            """
-            INSERT INTO sandbox_runs(
-              sandbox_run_id, skill_version_id, test_file_id,
-              run_mode, passed, response_json, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                str(uuid.uuid4()),
-                version_id,
-                None,
-                "quick",
-                1,
-                dumps_json(response_payload),
-                now,
-            ),
-        )
-
     try:
-        warnings = publish_version(conn, skill_id, version_id, "chart_studio_publish")
+        warnings = publish_version(conn, skill_id, version_id, "chart_studio_publish", caller="chart_studio_publish")
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok({"skill_id": skill_id, "version_id": version_id, "warnings": warnings})

@@ -138,6 +138,16 @@ function getPrimaryReviewTypeValue(preview: SkillNormalizerPreviewResponse): NlA
   );
 }
 
+function previewHashEcho(preview: SkillNormalizerPreviewResponse | null) {
+  const echo = preview?.hash_echo ?? {};
+  return {
+    catalog_hash_at_preview: echo.catalog_hash ?? null,
+    facts_contract_id_at_preview: echo.facts_contract_id ?? null,
+    report_template_id_at_preview: echo.report_template_id ?? null,
+    method_compile_hash_at_preview: echo.method_compile_hash ?? null,
+  };
+}
+
 function describeDryrunBlock(preview: SkillNormalizerPreviewResponse | null, reviewTypeDirty: boolean): string | null {
   if (!preview) {
     return "请先生成预览";
@@ -348,6 +358,7 @@ export default function NLAuthoringPage() {
         draft_version_id: draftId,
         fixture_id: selectedFixtureId,
         stream: false,
+        ...previewHashEcho(previewResponse),
       });
       if (controller.signal.aborted) {
         return;
@@ -487,6 +498,7 @@ export default function NLAuthoringPage() {
         method_version: methodVersion.trim(),
         release_note: releaseNote.trim() || undefined,
         approval_token_id: approvalTokenId.trim() || undefined,
+        ...previewHashEcho(previewResponse),
       });
       setPublishOutcome(result);
       setShowApprovalTokenInput(false);

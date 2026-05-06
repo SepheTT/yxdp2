@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -52,6 +53,11 @@ class ResetPasswordRequest(BaseModel):
     new_password: str = Field(min_length=6, max_length=128)
 
 
+class ClinicalReviewerGrantRequest(BaseModel):
+    granted: bool
+    reason: Optional[str] = None
+
+
 # ── Helpers ───────────────────────────────────────────────────────
 
 VALID_ROLES = {"admin", "member", "viewer"}
@@ -86,6 +92,7 @@ def _user_row_to_dict(row: dict) -> dict:
         ),
         "department": row.get("department"),
         "is_department_head": bool(row.get("is_department_head")),
+        "is_clinical_reviewer": bool(row.get("is_clinical_reviewer")),
         "is_active": row["is_active"],
         "created_at": str(row["created_at"]) if row.get("created_at") else None,
     }
@@ -126,7 +133,8 @@ def list_users(
     offset = (page - 1) * page_size
     rows = fetch_all(
         conn,
-        f"SELECT user_id, username, display_name, email, role, access_profile, department, is_department_head, is_active, created_at "
+        f"SELECT user_id, username, display_name, email, role, access_profile, department, "
+        f"is_department_head, is_clinical_reviewer, is_active, created_at "
         f"FROM users{where_sql} ORDER BY created_at DESC LIMIT %s OFFSET %s",
         tuple(params) + (page_size, offset),
     )
@@ -296,6 +304,45 @@ def update_user_endpoint(
     if should_repair_access_profile:
         response_payload["access_profile_repaired"] = True
     return ok(response_payload)
+
+
+@router.post("/{user_id}/clinical-reviewer")
+def set_clinical_reviewer_endpoint(
+    user_id: str,
+    payload: ClinicalReviewerGrantRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    """Grant or revoke the clinical reviewer capability with an audit row."""
+    user = get_user_by_id(conn, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="user not found")
+
+    now = utc_now_iso()
+    execute(
+        conn,
+        "UPDATE users SET is_clinical_reviewer = %s, updated_at = %s WHERE user_id = %s",
+        (bool(payload.granted), now, user_id),
+    )
+    execute(
+        conn,
+        """
+        INSERT INTO permission_grant_audit(
+          grant_audit_id, user_id, capability, granted_by, granted, reason, ts
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            f"pga_{uuid.uuid4().hex}",
+            user_id,
+            "clinical_reviewer",
+            current_user.user_id,
+            bool(payload.granted),
+            payload.reason,
+            now,
+        ),
+    )
+    updated = get_user_by_id(conn, user_id)
+    return ok(_user_row_to_dict(updated))
 
 
 @router.post("/{user_id}/reset-password")

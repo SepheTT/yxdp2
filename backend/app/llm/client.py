@@ -28,6 +28,10 @@ from app.services.llm_registry_service import (
     resolve_provider_for_task,
 )
 
+DETERMINISTIC_TEMPERATURE = 0.0
+DETERMINISTIC_TOP_P = 1.0
+DETERMINISTIC_SEED = 0
+
 
 def _chat_completions_url(base: str) -> str:
     normalized = base.rstrip("/")
@@ -71,9 +75,33 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "assess_medication_finding": 1500,
         "skill_reasoning": 2500,
         "generate_report": 1200,
+        "generate_artifact_from_blueprint": 4000,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))
+
+
+def _generation_controls(
+    settings: Any,
+    *,
+    deterministic: bool = False,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    seed: int | None = None,
+) -> dict[str, Any]:
+    if deterministic:
+        return {
+            "temperature": DETERMINISTIC_TEMPERATURE,
+            "top_p": DETERMINISTIC_TOP_P,
+            "seed": DETERMINISTIC_SEED,
+            "deterministic": True,
+        }
+    return {
+        "temperature": settings.llm_temperature if temperature is None else temperature,
+        "top_p": settings.llm_top_p if top_p is None else top_p,
+        "seed": seed,
+        "deterministic": False,
+    }
 
 
 class LLMClient:
@@ -92,6 +120,10 @@ class LLMClient:
         output_model: Type[BaseModel],
         allowed_tools: Optional[List[str]] = None,
         model_override: Optional[str] = None,
+        temperature: float | None = None,
+        seed: int | None = None,
+        top_p: float | None = None,
+        deterministic: bool = False,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         allowed_tools = allowed_tools or []
         system_prompt = load_prompt("system", "base")
@@ -164,6 +196,14 @@ class LLMClient:
         if registry_mode == "true" and registry_resolved is not None:
             effective_model_name = registry_resolved.model_name
 
+        generation_controls = _generation_controls(
+            self.settings,
+            deterministic=deterministic,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
+        )
+
         raw: Dict[str, Any]
         tool_calls: List[dict[str, Any]] = []
         reasoning_details: List[str] = []
@@ -190,6 +230,7 @@ class LLMClient:
                     model_override=model_override,
                     resolved=registry_resolved if registry_mode == "true" else None,
                     source_context=source_context,
+                    generation_controls=generation_controls,
                 )
                 llm_mode = "remote"
             except AuditWriteFailed:
@@ -235,6 +276,13 @@ class LLMClient:
             "allowed_tools": allowed_tools,
             "reasoning_details": reasoning_details,
             "llm_mode": llm_mode,
+            "llm_generation_params": {
+                "temperature": generation_controls["temperature"],
+                "top_p": generation_controls["top_p"],
+                "seed": generation_controls["seed"],
+                "deterministic": generation_controls["deterministic"],
+            },
+            "llm_seed_support": "unknown" if generation_controls["seed"] is not None else "not_requested",
         }
         if remote_error:
             meta["remote_error"] = remote_error
@@ -254,6 +302,7 @@ class LLMClient:
         model_override: Optional[str] = None,
         resolved: ResolvedProvider | None = None,
         source_context: dict[str, Any] | None = None,
+        generation_controls: dict[str, Any] | None = None,
     ) -> tuple[dict[str, Any], List[dict[str, Any]], List[str]]:
         tools = [
             {
@@ -267,6 +316,7 @@ class LLMClient:
             for tool in allowed_tools
         ]
 
+        controls = generation_controls or _generation_controls(self.settings)
         payload: Dict[str, Any] = {
             "model": resolved.model_name if resolved else (model_override or self.settings.llm_model_name),
             "messages": [
@@ -276,11 +326,13 @@ class LLMClient:
                 },
                 {"role": "user", "content": json.dumps({"task": task_name, "context": context}, ensure_ascii=False)},
             ],
-            "temperature": self.settings.llm_temperature,
-            "top_p": self.settings.llm_top_p,
+            "temperature": controls["temperature"],
+            "top_p": controls["top_p"],
             "max_tokens": _task_max_tokens(task_name, self.settings.llm_max_tokens),
             "response_format": {"type": "json_object"},
         }
+        if controls.get("seed") is not None:
+            payload["seed"] = controls["seed"]
         if getattr(self.settings, "llm_enable_thinking", False):
             payload["enable_thinking"] = True
         if self.settings.llm_reasoning_split:
@@ -330,6 +382,7 @@ class LLMClient:
                     error=None,
                     api_base=api_base,
                     model_name=payload["model"],
+                    generation_controls=controls,
                 )
                 last_error = None
                 break
@@ -353,6 +406,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
+                    generation_controls=controls,
                 )
                 if attempt >= attempts - 1:
                     break
@@ -373,6 +427,7 @@ class LLMClient:
                     error=exc,
                     api_base=api_base,
                     model_name=payload["model"],
+                    generation_controls=controls,
                 )
                 if exc.response.status_code >= 500:
                     last_error = exc
@@ -423,6 +478,7 @@ class LLMClient:
         error: Exception | None,
         api_base: str,
         model_name: str,
+        generation_controls: dict[str, Any],
     ) -> None:
         if resolved is None or getattr(self.settings, "model_registry_enabled", "false") != "true":
             return
@@ -456,6 +512,13 @@ class LLMClient:
                     completion_tokens=usage.get("completion_tokens"),
                     error_kind=type(error).__name__ if error else None,
                     error_text=str(error)[:500] if error else None,
+                    generation_params={
+                        "temperature": generation_controls.get("temperature"),
+                        "top_p": generation_controls.get("top_p"),
+                        "seed": generation_controls.get("seed"),
+                        "deterministic": bool(generation_controls.get("deterministic")),
+                    },
+                    llm_seed_support="unknown" if generation_controls.get("seed") is not None else "not_requested",
                 )
                 conn.commit()
         except AuditWriteFailed:
@@ -465,6 +528,100 @@ class LLMClient:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        if task_name == "generate_artifact_from_blueprint":
+            blueprint = context.get("artifact_blueprint") or {}
+            patient = context.get("patient_facts") or {}
+            parsed_text = str(context.get("parsed_text") or "")
+            sections: list[dict[str, Any]] = []
+
+            def _text(value: Any, fallback: str = "未在病历中明确体现") -> str:
+                if value is None:
+                    return fallback
+                if isinstance(value, list):
+                    values = [
+                        str(item.get("name") if isinstance(item, dict) else item).strip()
+                        for item in value
+                        if str(item.get("name") if isinstance(item, dict) else item).strip()
+                    ]
+                    return "、".join(values) if values else fallback
+                if isinstance(value, dict):
+                    return json.dumps(value, ensure_ascii=False)
+                text = str(value).strip()
+                return text or fallback
+
+            meds = patient.get("medications") or []
+            diagnoses = patient.get("diagnoses") or patient.get("comorbidities") or []
+            allergies = patient.get("known_allergies") or patient.get("allergies")
+            chief = patient.get("chief_complaint") or patient.get("manual_notes")
+            for section in blueprint.get("sections") or []:
+                if not isinstance(section, dict):
+                    continue
+                block_type = str(section.get("block_type") or "narrative")
+                section_id = str(section.get("section_id") or "")
+                data: Any
+                if block_type == "structured_fields":
+                    data = {}
+                    for field in section.get("fields") or []:
+                        if not isinstance(field, dict):
+                            continue
+                        key = str(field.get("key") or field.get("label") or "")
+                        if not key:
+                            continue
+                        if key in {"diagnoses", "risk_factors"}:
+                            data[key] = _text(diagnoses)
+                        elif key in {"allergies"}:
+                            data[key] = _text(allergies)
+                        elif key in {"chief_complaint"}:
+                            data[key] = _text(chief)
+                        elif key in {"current_regimen"}:
+                            data[key] = _text(meds)
+                        else:
+                            data[key] = "未在病历中明确体现"
+                elif block_type == "table":
+                    row: dict[str, Any] = {}
+                    for col in section.get("columns") or []:
+                        if not isinstance(col, dict):
+                            continue
+                        key = str(col.get("key") or "")
+                        if not key:
+                            continue
+                        if key in {"medication", "medication_info", "current_status", "current_regimen"}:
+                            row[key] = _text(meds[:3] if isinstance(meds, list) else meds)
+                        elif key in {"time"}:
+                            row[key] = "住院期间"
+                        elif key in {"assessment", "risk", "risk_or_gap"}:
+                            row[key] = "需医生结合原始病历复核"
+                        elif key in {"action"}:
+                            row[key] = "请药师/医生复核后确认"
+                        else:
+                            row[key] = "未在病历中明确体现"
+                    data = {"rows": [row] if row else []}
+                elif block_type == "recommendation_list":
+                    data = {
+                        "items": [
+                            "请医生结合原始病历、检验指标和院内规范复核本初稿。",
+                            "对未在病历中明确体现的信息，需人工补充后再使用。",
+                        ]
+                    }
+                else:
+                    compact = re.sub(r"\s+", " ", parsed_text).strip()
+                    data = {
+                        "text": (
+                            compact[:360]
+                            if compact
+                            else "未在病历中明确体现，请医生结合原始病历补充。"
+                        )
+                    }
+                sections.append(
+                    {
+                        "section_id": section_id,
+                        "block_type": block_type,
+                        "title": str(section.get("title") or section_id),
+                        "data": data,
+                    }
+                )
+            return {"content_json": {"sections": sections}}
+
         if task_name == "extract_patient_facts":
             patient_ctx = context.get("patient_context", {})
             parsed_text = context.get("parsed_text", "")

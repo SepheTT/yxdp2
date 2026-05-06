@@ -72,7 +72,17 @@ class TestQcReportBridgeSkip(unittest.TestCase):
         self.assertFalse(any("INSERT INTO qc_finding(" in sql for sql in sqls))
         self.assertFalse(any("DELETE FROM qc_finding WHERE review_run_id" in sql for sql in sqls))
 
+    @patch("app.graph.workflow.fetch_one", return_value=None)
+    @patch("app.graph.workflow.execute")
+    def test_new_primary_skips_rule_gate_bridge(self, mock_execute, _mock_fetch_one) -> None:
+        with self._env("new_primary"):
+            self._workflow()._persist_findings(self._state())
+
+        sqls = [str(call.args[1]) for call in mock_execute.call_args_list]
+        self.assertTrue(any("INSERT INTO findings(" in sql for sql in sqls))
+        self.assertFalse(any("INSERT INTO qc_finding(" in sql for sql in sqls))
+        self.assertFalse(any("DELETE FROM qc_finding WHERE review_run_id" in sql for sql in sqls))
+
 
 if __name__ == "__main__":
     unittest.main()
-

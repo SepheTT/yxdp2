@@ -23,6 +23,7 @@ def _user_to_current(user: dict, auth_method: str) -> CurrentUser:
         access_profile=normalize_access_profile(user.get("role"), user.get("access_profile")),
         department=user.get("department") or None,
         is_department_head=bool(user.get("is_department_head")),
+        is_clinical_reviewer=bool(user.get("is_clinical_reviewer")),
     )
 
 
@@ -154,6 +155,7 @@ def get_current_user(
                     display_name=uid,
                     auth_method="api_key",
                     access_profile="standard",
+                    is_clinical_reviewer=False,
                 )
 
         # Token provided but none of the chains matched
@@ -176,6 +178,7 @@ def get_current_user(
             display_name=uid,
             auth_method="debug",
             access_profile="standard",
+            is_clinical_reviewer=False,
         )
 
     # 5. No auth → 401
@@ -214,6 +217,14 @@ def get_is_admin(
     Useful for service layers that accept `is_admin: bool` parameter.
     """
     return current_user.role == "admin"
+
+
+def require_clinical_reviewer(
+    current_user: CurrentUser = Depends(get_current_user),
+) -> CurrentUser:
+    if not current_user.is_clinical_reviewer:
+        raise HTTPException(403, "requires clinical_reviewer capability")
+    return current_user
 
 
 def get_user_id(

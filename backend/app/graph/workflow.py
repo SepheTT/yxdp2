@@ -33,6 +33,7 @@ from app.graph.nodes.build_report_inputs import build_report_inputs
 from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
 from app.graph.nodes.finding_postprocess import apply_chart_qc_rule_gate_v2_to_findings, postprocess_findings
 from app.graph.nodes.generate_report import generate_report
+from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
 from app.graph.nodes.parse_pdf import parse_pdf
@@ -50,6 +51,8 @@ from app.services.llm_registry_service import register_run_resolver_context
 logger = logging.getLogger(__name__)
 
 CHART_QC_RULE_GATE_SCHEMA_VERSION = "chart_qc_v2_p1_a3"
+CHART_QC_V2_CONTRACT_ID = "chart_qc_inpatient_v2"
+CHART_QC_COMPILER_RUNTIME_MODES = {"new_shadow", "new_primary"}
 
 
 # ─── Node wrappers ───────────────────────────────────────────────────
@@ -71,9 +74,18 @@ def _check_ingest_blocked(state: GraphState) -> Literal["blocked", "continue"]:
     return "continue"
 
 
-def _check_skills_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+def _compiler_facts_contract_mismatch(state: GraphState) -> bool:
+    facts_contract_id = str(state.get("facts_contract_id") or "").strip()
+    if facts_contract_id != CHART_QC_V2_CONTRACT_ID:
+        return False
+    return get_settings().chart_qc_compiler not in CHART_QC_COMPILER_RUNTIME_MODES
+
+
+def _check_skills_blocked(state: GraphState) -> Literal["blocked", "compiler_mismatch", "continue"]:
     if state.get("flags", {}).get("blocked"):
         return "blocked"
+    if _compiler_facts_contract_mismatch(state):
+        return "compiler_mismatch"
     return "continue"
 
 
@@ -90,6 +102,33 @@ def _node_set_blocked_ingest(state: GraphState) -> GraphState:
 
 def _node_set_blocked_skills(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("缺少已发布 skill，任务阻断。")
+    return state
+
+
+def _node_set_blocked_compiler_mismatch(state: GraphState) -> GraphState:
+    settings = get_settings()
+    state.setdefault("flags", {})["blocked"] = True
+    state["status"] = "blocked"
+    state["final_outcome"] = "blocked"
+    state.setdefault("warnings", []).append(
+        {
+            "kind": "compiler_facts_contract_mismatch",
+            "facts_contract_id": str(state.get("facts_contract_id") or ""),
+            "chart_qc_compiler": settings.chart_qc_compiler,
+            "chart_qc_catalog_shadow_eval": settings.chart_qc_catalog_shadow_eval,
+        }
+    )
+    state.setdefault("errors", []).append(
+        {
+            "node": "load_skill_version",
+            "code": "compiler_facts_contract_mismatch",
+            "message": (
+                "chart_qc_inpatient_v2 requires CHART_QC_COMPILER=new_shadow or new_primary; "
+                f"current={settings.chart_qc_compiler}"
+            ),
+        }
+    )
+    state["report"] = _make_blocked_report("病历质控 v2 contract 与当前 compiler 配置不匹配，任务阻断。")
     return state
 
 
@@ -215,6 +254,23 @@ class ReviewWorkflow:
         def node_project_compiler_shadow(state: GraphState) -> GraphState:
             return project_compiler_shadow(state, conn)
 
+        def node_generate_artifact_from_blueprint(state: GraphState) -> GraphState:
+            case_skill_run = dict(self._get_or_create_default_case_skill_run(state) or {})
+            case_skill_run_id = str(
+                case_skill_run.get("case_skill_run_id") or case_skill_run.get("qc_run_id") or ""
+            ).strip()
+            if case_skill_run_id:
+                state["current_case_skill_run_id"] = case_skill_run_id
+            if case_skill_run:
+                state["current_case_skill_run"] = case_skill_run
+            skill_id = str(case_skill_run.get("skill_id") or "").strip()
+            if skill_id:
+                state["current_skill_id"] = skill_id
+            capability_type = str(case_skill_run.get("capability_type") or "").strip()
+            if capability_type:
+                state["current_capability_type"] = capability_type
+            return generate_artifact_from_blueprint(state)
+
         def node_finalize(state: GraphState) -> GraphState:
             self._persist_findings(state)
             audit_persist(state, conn)
@@ -248,6 +304,7 @@ class ReviewWorkflow:
         graph.add_node("build_extension_facts", _wrap("build_extension_facts", node_build_extension_facts))
         graph.add_node("derive_skill_views", _wrap("derive_skill_views", derive_skill_views))
         graph.add_node("blocked_skills", _node_set_blocked_skills)
+        graph.add_node("blocked_compiler_mismatch", _node_set_blocked_compiler_mismatch)
         graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
         graph.add_node("blocked_kb", _node_set_blocked_kb)
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
@@ -259,6 +316,10 @@ class ReviewWorkflow:
         graph.add_node("evaluate_catalog_shadow", _wrap("evaluate_catalog_shadow", evaluate_catalog_shadow))
         graph.add_node("aggregate_findings", _wrap("aggregate_findings", aggregate_findings))
         graph.add_node("generate_report", _wrap("generate_report", generate_report))
+        graph.add_node(
+            "generate_artifact_from_blueprint",
+            _wrap("generate_artifact_from_blueprint", node_generate_artifact_from_blueprint),
+        )
         graph.add_node("build_report_inputs", _wrap("build_report_inputs", build_report_inputs))
         graph.add_node("compile_chart_qc_report", _wrap("compile_chart_qc_report", compile_chart_qc_report))
         graph.add_node("project_compiler_shadow", _wrap("project_compiler_shadow", node_project_compiler_shadow))
@@ -288,14 +349,19 @@ class ReviewWorkflow:
         graph.add_conditional_edges(
             "load_skill_version",
             _check_skills_blocked,
-            {"blocked": "blocked_skills", "continue": "build_document_sections"},
+            {
+                "blocked": "blocked_skills",
+                "compiler_mismatch": "blocked_compiler_mismatch",
+                "continue": "build_document_sections",
+            },
         )
         graph.add_edge("blocked_skills", "finalize")
+        graph.add_edge("blocked_compiler_mismatch", "finalize")
         graph.add_edge("build_document_sections", "populate_chart_assets")
         graph.add_edge("populate_chart_assets", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
-        def _select_reasoning_engine(state: GraphState) -> str:
-            """Route reasoning based on whether any review_type uses platform mode.
+        def _select_skill_path(state: GraphState) -> str:
+            """Route skill execution based on output contract and reasoning mode.
 
             Both engines are safe to run sequentially:
             - run_reasoning_units skips non-platform review_types
@@ -303,6 +369,13 @@ class ReviewWorkflow:
             - run_skill_reasoning appends to (not replaces) existing findings
             """
             meta_bundle = state.get("skill_meta_bundle") or {}
+            review_types = state.get("review_types") or []
+            selected_skill_ids = (state.get("runtime_options") or {}).get("selected_skill_ids") or []
+            if len(review_types) == 1:
+                review_type = str(review_types[0] or "")
+                output_types = (meta_bundle.get(review_type) or {}).get("output_object_types") or []
+                if output_types == ["review_artifact"] and selected_skill_ids:
+                    return "artifact"
             for rt in state.get("review_types") or []:
                 mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
                 if mode == "platform_prompt":
@@ -311,9 +384,14 @@ class ReviewWorkflow:
 
         graph.add_conditional_edges(
             "derive_skill_views",
-            _select_reasoning_engine,
-            {"rules_only": "run_skill_reasoning", "platform_then_rules": "run_reasoning_units"},
+            _select_skill_path,
+            {
+                "artifact": "generate_artifact_from_blueprint",
+                "rules_only": "run_skill_reasoning",
+                "platform_then_rules": "run_reasoning_units",
+            },
         )
+        graph.add_edge("generate_artifact_from_blueprint", "finalize")
 
         # Platform path: units first, then rules (rules appends, skips platform_prompt review_types)
         graph.add_edge("run_reasoning_units", "run_skill_reasoning")
@@ -633,7 +711,7 @@ class ReviewWorkflow:
 
         if not get_settings().chart_qc_rule_gate_v2:
             return
-        if get_settings().chart_qc_compiler == "new_shadow":
+        if get_settings().chart_qc_compiler in {"new_shadow", "new_primary"}:
             return
 
         run_id = str(state.get("run_id") or "").strip()

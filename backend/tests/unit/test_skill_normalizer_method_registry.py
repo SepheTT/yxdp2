@@ -7,15 +7,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.services.skill_normalizer.ir_generator import infer_review_type
+from app.services.skill_normalizer.chart_qc_catalog_library import load_catalog_detail
 from app.services.skill_normalizer.models import IntentTuple
 from app.services.skill_normalizer.registry import (
+    LEGACY_NO_CATALOG,
+    UNKNOWN_LEGACY_CONTRACT,
     authoring_hint_review_types,
+    available_catalogs_for_review_type,
+    available_facts_contracts_for_review_type,
     canonical_method_types,
     capability_type_for_review_type,
+    default_facts_contract_for_review_type,
+    is_chart_qc_compatible,
+    list_chart_qc_compatibility_entries,
     list_method_type_registry_entries,
     knowledge_evidence_required_review_types,
     method_run_assertion_review_types,
     nl_authoring_supported_review_types,
+    normalize_catalog_id,
     readiness_base_for_method_type,
 )
 
@@ -190,6 +199,94 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
         self.assertEqual(candidate["support_status"], "candidate")
         self.assertEqual(candidate["publish_gate"], "never")
         self.assertEqual(candidate["publish_blocked_reason"], "method_type_not_confirmed")
+
+    def test_chart_qc_compatibility_matrix_hides_legacy_by_default(self) -> None:
+        visible = list_chart_qc_compatibility_entries()
+        with_legacy = list_chart_qc_compatibility_entries(include_legacy=True)
+
+        self.assertEqual(len(visible), 2)
+        self.assertGreater(len(with_legacy), len(visible))
+        by_catalog = {entry.catalog_id: entry for entry in visible}
+        self.assertIn("chart_qc_shandong_inpatient_v1", by_catalog)
+        self.assertIn("chart_qc_generic_inpatient_v1", by_catalog)
+        self.assertTrue(by_catalog["chart_qc_shandong_inpatient_v1"].recommended)
+        self.assertFalse(by_catalog["chart_qc_generic_inpatient_v1"].recommended)
+        self.assertNotIn(LEGACY_NO_CATALOG, available_catalogs_for_review_type("chart_qc_case_review"))
+        self.assertIn(
+            LEGACY_NO_CATALOG,
+            available_catalogs_for_review_type("chart_qc_case_review", include_legacy=True),
+        )
+
+    def test_chart_qc_compatibility_matrix_defines_default_v2_contract(self) -> None:
+        self.assertEqual(default_facts_contract_for_review_type("chart_qc_case_review"), "chart_qc_inpatient_v2")
+        self.assertEqual(
+            readiness_base_for_method_type("chart_qc_case_review")["facts_contract_id"],
+            "chart_qc_inpatient_v2",
+        )
+        self.assertEqual(
+            available_facts_contracts_for_review_type("chart_qc_case_review"),
+            ("chart_qc_inpatient_v2",),
+        )
+        self.assertTrue(
+            is_chart_qc_compatible(
+                review_type="chart_qc_case_review",
+                catalog_id="chart_qc_shandong_inpatient_v1",
+                facts_contract_id="chart_qc_inpatient_v2",
+                report_template_id="chart_qc_inpatient_v1",
+            )
+        )
+        self.assertTrue(
+            is_chart_qc_compatible(
+                review_type="chart_qc_case_review",
+                catalog_id="chart_qc_generic_inpatient_v1",
+                facts_contract_id="chart_qc_inpatient_v2",
+                report_template_id="chart_qc_inpatient_v1",
+            )
+        )
+        self.assertFalse(
+            is_chart_qc_compatible(
+                review_type="chart_qc_case_review",
+                catalog_id=LEGACY_NO_CATALOG,
+                facts_contract_id="chart_qc_inpatient_v1",
+                report_template_id="chart_qc_inpatient_v1",
+            )
+        )
+        self.assertTrue(
+            is_chart_qc_compatible(
+                review_type="chart_qc_case_review",
+                catalog_id=LEGACY_NO_CATALOG,
+                facts_contract_id="chart_qc_inpatient_v1",
+                report_template_id="chart_qc_inpatient_v1",
+                include_legacy=True,
+            )
+        )
+
+    def test_generic_chart_qc_catalog_exposes_full_2025_rule_set(self) -> None:
+        detail = load_catalog_detail("chart_qc_generic_inpatient_v1")
+
+        rules = detail["rules"]
+        self.assertEqual(detail["rule_count"], 48)
+        self.assertEqual(len(rules), 48)
+        self.assertEqual(rules[0]["rule_id"], "GEN-001")
+        self.assertEqual(rules[-1]["rule_id"], "GEN-048")
+        self.assertEqual(
+            {rule["source_rule_ref"] for rule in rules},
+            {f"指标名称 {index}" for index in range(1, 49)},
+        )
+        self.assertIn(
+            "病历书写与管理制度",
+            {rule.get("category") for rule in rules},
+        )
+        self.assertGreaterEqual(
+            len([rule for rule in rules if rule.get("single_reject")]),
+            8,
+        )
+
+    def test_normalize_catalog_id_maps_null_to_legacy_and_rejects_unknown_contract(self) -> None:
+        self.assertEqual(normalize_catalog_id({"catalog_id": None}), LEGACY_NO_CATALOG)
+        self.assertEqual(normalize_catalog_id({"catalog_id": "chart_qc_shandong_inpatient_v1"}), "chart_qc_shandong_inpatient_v1")
+        with self.assertRaisesRegex(ValueError, "unknown_legacy_contract"):
+            normalize_catalog_id({"facts_contract_id": UNKNOWN_LEGACY_CONTRACT, "catalog_id": None})
 
     def test_capability_type_mapping_preserves_existing_fallbacks(self) -> None:
         self.assertEqual(capability_type_for_review_type("chart_qc_case_review"), "chart_qc")

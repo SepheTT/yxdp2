@@ -66,6 +66,12 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             "source_doc_ids_json": '["doc-1"]',
             "owner_user_id": "member-1",
             "updated_by": "member-1",
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_generic_inpatient_v1",
+            "catalog_version": "1.0.0-dev",
+            "catalog_hash": "catalog-hash-1",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "method-hash-1",
         }
         mock_fetch_one.return_value = {
             "skill_id": "skill-1",
@@ -120,11 +126,28 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
         self.assertEqual(result.method_run_assertion["task_archetype"], "chart_qc_case_review")
         self.assertEqual(result.method_run_assertion["llm_budget_actual"]["source"], "llm_call_audit")
         self.assertEqual(result.method_run_assertion["llm_budget_actual"]["attempt_count"], 0)
-        # The INSERT must include run_purpose=authoring_dryrun.
-        insert_sql = mock_execute.call_args.args[1]
-        insert_params = mock_execute.call_args.args[2]
+        # The review_runs INSERT must include run_purpose=authoring_dryrun,
+        # and method_dryrun_runs must be created in the same request path.
+        review_insert = next(
+            call for call in mock_execute.call_args_list
+            if "INSERT INTO review_runs" in call.args[1]
+        )
+        insert_sql = review_insert.args[1]
+        insert_params = review_insert.args[2]
         self.assertIn("run_purpose", insert_sql)
         self.assertIn("authoring_dryrun", insert_params)
+        method_insert = next(
+            call for call in mock_execute.call_args_list
+            if "INSERT INTO method_dryrun_runs" in call.args[1]
+        )
+        self.assertIn("dryrun_status", method_insert.args[1])
+        self.assertIn("chart_qc_generic_inpatient_v1", method_insert.args[2])
+        self.assertIn("1.0.0-dev", method_insert.args[2])
+        self.assertIn("catalog-hash-1", method_insert.args[2])
+        self.assertIn("chart_qc_inpatient_v2", method_insert.args[2])
+        self.assertIn("chart_qc_inpatient_v1", method_insert.args[2])
+        self.assertIn("method-hash-1", method_insert.args[2])
+        self.assertIn("pending", method_insert.args[2])
         mock_materialize_bindings.assert_called_once_with(conn, skill_id="skill-1", doc_ids=["doc-1"])
         mock_assert_access.assert_called_once()
         # enqueue must have been called exactly once (no V1 sync execution).
@@ -155,6 +178,14 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             case_id = str(uuid.uuid4())
             now = utc_now_iso()
 
+            execute(
+                conn,
+                """
+                INSERT INTO users(user_id, username, display_name, email, password_hash, role, created_at, updated_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                ("member-1", f"member_{uuid.uuid4().hex[:8]}", "Member", f"member_{uuid.uuid4().hex[:8]}@example.com", "pw", "member", now, now),
+            )
             execute(
                 conn,
                 """
@@ -244,6 +275,16 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
                     "succeeded", 0, 1, True, "v2_declarative",
                 ),
             )
+            execute(
+                conn,
+                """
+                INSERT INTO method_dryrun_runs(
+                  run_id, skill_version_id, facts_contract_id, dryrun_status,
+                  blocking_reasons_json, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, NOW(), NOW())
+                """,
+                (run_id, draft_id, "chart_qc_inpatient_v1", "pending", "[]"),
+            )
 
             result = approve_dryrun(
                 conn,
@@ -265,6 +306,19 @@ class TestSkillNormalizerDryrun(unittest.TestCase):
             )
             self.assertEqual(row["last_dryrun_run_id"], run_id)
             self.assertTrue(row["dryrun_approved_at"])
+            method_row = fetch_one(
+                conn,
+                """
+                SELECT dryrun_status, approved_at, approved_by, assertion_payload_json
+                FROM method_dryrun_runs
+                WHERE run_id = %s
+                """,
+                (run_id,),
+            )
+            self.assertEqual(method_row["dryrun_status"], "approved")
+            self.assertTrue(method_row["approved_at"])
+            self.assertEqual(method_row["approved_by"], "member-1")
+            self.assertIn("succeeded", method_row["assertion_payload_json"])
             conn.rollback()
 
     def _seed_approvable_run(

@@ -52,6 +52,10 @@ def _load_json_file(path: Path) -> dict[str, Any]:
 def load_facts_contract_preset(preset_id: str) -> dict[str, Any]:
     preset_dir = _FACTS_CONTRACT_ROOT / str(preset_id or "").strip()
     manifest = _load_json_file(preset_dir / "manifest.json")
+    fact_groups_payload: dict[str, Any] = {}
+    fact_groups_file = str(manifest.get("fact_groups_file") or "").strip()
+    if fact_groups_file:
+        fact_groups_payload = _load_json_file(preset_dir / fact_groups_file)
     outputs: list[dict[str, Any]] = []
     for entry in manifest.get("checklist_files") or []:
         if not isinstance(entry, dict):
@@ -73,9 +77,12 @@ def load_facts_contract_preset(preset_id: str) -> dict[str, Any]:
     return {
         "contract_id": str(manifest.get("contract_id") or preset_id).strip() or str(preset_id),
         "contract_name": str(manifest.get("contract_name") or "").strip() or str(preset_id),
+        "contract_version": str(manifest.get("contract_version") or "").strip() or None,
         "source_schema_id": str(manifest.get("source_schema_id") or "").strip() or None,
         "required_facts": list(manifest.get("required_facts") or []),
-        "fact_groups": list(manifest.get("fact_groups") or []),
+        "required_fact_groups": list(manifest.get("required_fact_groups") or []),
+        "fact_groups": list(fact_groups_payload.get("fact_groups") or manifest.get("fact_groups") or []),
+        "provenance_schema": dict(fact_groups_payload.get("provenance_schema") or {}),
         "section_result_contract": dict(manifest.get("section_result_contract") or {}),
         "outputs": outputs,
     }

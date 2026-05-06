@@ -214,7 +214,7 @@ function SkillCard({
             executionProfile={skill.execution_profile}
             allowRun={allowRun && !!skill.can_run}
             archived={skill.status === "archived"}
-            editHref={showActions ? `/skills/${skill.skill_id}/edit` : undefined}
+            editHref={showActions ? `/skills/${skill.skill_id}/edit?returnTo=${encodeURIComponent("/my-skills")}` : undefined}
             shareAction={onShare ? { shared: skill.visibility_scope === "shared", onToggle: onShare } : undefined}
             onArchive={onArchive && skill.status !== "archived" ? () => onArchive(skill.skill_id, skill.skill_name) : undefined}
             onRestore={onRestore && skill.status === "archived" ? () => onRestore(skill.skill_id, skill.skill_name) : undefined}

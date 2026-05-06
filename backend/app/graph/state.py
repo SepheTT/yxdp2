@@ -45,6 +45,12 @@ class GraphState(TypedDict, total=False):
 
     skill_versions_used: list[str]
     skill_version_bundle: list[dict[str, Any]]
+    facts_contract_id: str
+    catalog_id: str
+    catalog_version: str
+    catalog_hash: str
+    report_template_id: str
+    method_compile_hash: str
     skill_ids_used: list[str]
     skill_dsl_bundle: dict[str, dict[str, Any]]
     skill_meta_bundle: dict[str, dict[str, Any]]
@@ -57,6 +63,7 @@ class GraphState(TypedDict, total=False):
     report_inputs: dict[str, Any]
     compiled_report: dict[str, Any]
     compiler_shadow: dict[str, Any]
+    artifact_blueprint: dict[str, Any]
     rule_citation_registry_bundle: dict[str, dict[str, list[dict[str, Any]]]]
     domain_profile_bundle: dict[str, dict[str, Any]]
     resolved_rule_assets: list[dict[str, Any]]

@@ -1,0 +1,202 @@
+{
+  "contract_id": "chart_qc_inpatient_v2",
+  "contract_version": "1.0.0",
+  "provenance_schema": {
+    "required": [
+      "page_no",
+      "section_id",
+      "source_anchor",
+      "char_range_start",
+      "char_range_end",
+      "source_file_id"
+    ],
+    "optional": [
+      "ocr_confidence"
+    ],
+    "fields": {
+      "page_no": {
+        "type": "integer"
+      },
+      "section_id": {
+        "type": "string"
+      },
+      "source_anchor": {
+        "type": "string"
+      },
+      "char_range_start": {
+        "type": "integer"
+      },
+      "char_range_end": {
+        "type": "integer"
+      },
+      "source_file_id": {
+        "type": "string"
+      },
+      "ocr_confidence": {
+        "type": "number"
+      }
+    }
+  },
+  "fact_groups": [
+    {
+      "key": "document_inventory",
+      "label": "Document inventory",
+      "sub_fields": [
+        {
+          "name": "document_type",
+          "type": "string",
+          "cardinality": "many",
+          "normalization": "section_role",
+          "provenance": "required"
+        },
+        {
+          "name": "document_present",
+          "type": "boolean",
+          "cardinality": "one",
+          "normalization": "boolean",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "section_provenance",
+      "label": "Section provenance",
+      "sub_fields": [
+        {
+          "name": "section_role",
+          "type": "string",
+          "cardinality": "many",
+          "normalization": "section_role",
+          "provenance": "required"
+        },
+        {
+          "name": "section_time",
+          "type": "datetime",
+          "cardinality": "many",
+          "normalization": "iso8601_datetime",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "field_atoms",
+      "label": "Field atoms",
+      "sub_fields": [
+        {
+          "name": "field_name",
+          "type": "string",
+          "cardinality": "many",
+          "normalization": "field_key",
+          "provenance": "required"
+        },
+        {
+          "name": "field_value",
+          "type": "string",
+          "cardinality": "many",
+          "normalization": "text_trim",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "timeline_events",
+      "label": "Timeline events",
+      "sub_fields": [
+        {
+          "name": "admission_time",
+          "type": "datetime",
+          "cardinality": "one",
+          "normalization": "iso8601_datetime",
+          "provenance": "required"
+        },
+        {
+          "name": "admission_record_completed_at",
+          "type": "datetime",
+          "cardinality": "one",
+          "normalization": "iso8601_datetime",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "signature_facts",
+      "label": "Signature facts",
+      "sub_fields": [
+        {
+          "name": "doctor_signature_present",
+          "type": "boolean",
+          "cardinality": "one",
+          "normalization": "boolean",
+          "provenance": "required"
+        },
+        {
+          "name": "signature_time",
+          "type": "datetime",
+          "cardinality": "one",
+          "normalization": "iso8601_datetime",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "diagnosis_procedure_alignment",
+      "label": "Diagnosis procedure alignment",
+      "sub_fields": [
+        {
+          "name": "primary_diagnosis",
+          "type": "string",
+          "cardinality": "one",
+          "normalization": "diagnosis_text",
+          "provenance": "required"
+        },
+        {
+          "name": "procedure_name",
+          "type": "string",
+          "cardinality": "many",
+          "normalization": "procedure_text",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "consent_chain",
+      "label": "Consent chain",
+      "sub_fields": [
+        {
+          "name": "consent_signed_before_event",
+          "type": "boolean",
+          "cardinality": "one",
+          "normalization": "boolean",
+          "provenance": "required"
+        },
+        {
+          "name": "consent_signed_at",
+          "type": "datetime",
+          "cardinality": "one",
+          "normalization": "iso8601_datetime",
+          "provenance": "required"
+        }
+      ]
+    },
+    {
+      "key": "ocr_quality_flags",
+      "label": "OCR quality flags",
+      "sub_fields": [
+        {
+          "name": "low_confidence_region_present",
+          "type": "boolean",
+          "cardinality": "one",
+          "normalization": "boolean",
+          "provenance": "required"
+        },
+        {
+          "name": "ocr_confidence_mean",
+          "type": "number",
+          "cardinality": "one",
+          "normalization": "ratio",
+          "provenance": "required"
+        }
+      ]
+    }
+  ]
+}

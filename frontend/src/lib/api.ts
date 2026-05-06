@@ -293,6 +293,20 @@ export type CaseReviewArtifact = {
   updated_at?: string | null;
 };
 
+export type CreateSkillFromBlueprintPayload = {
+  target_artifact_kind: string;
+  name: string;
+  description?: string;
+};
+
+export type CreateSkillFromBlueprintResult = {
+  skill_id: string;
+  skill_version_id: string;
+  skill_code: string;
+  artifact_kind: string;
+  status: string;
+};
+
 export type ReviewKbEvidenceChunkPreview = {
   evidence_id: string;
   source_kind: "kb";
@@ -628,6 +642,12 @@ export type SkillVersion = {
   section_schema?: Record<string, unknown> | null;
   facts_contract?: Record<string, unknown> | null;
   report_template?: Record<string, unknown> | null;
+  facts_contract_id?: string | null;
+  catalog_id?: string | null;
+  catalog_version?: string | null;
+  catalog_hash?: string | null;
+  report_template_id?: string | null;
+  chart_qc_catalog?: Record<string, unknown> | null;
   authoring_meta?: Record<string, unknown> | null;
   rule_templates: Record<string, unknown>[];
   risk_mapping_rules: Record<string, unknown>[];
@@ -1465,6 +1485,47 @@ export async function listSkillRuns(query: ReviewQuery): Promise<ReviewListRespo
 
 export async function getReviewDetail(runId: string): Promise<ReviewDetail> {
   return requestJson<ReviewDetail>(`/skill-runs/${runId}/case-detail`);
+}
+
+export async function createSkillFromBlueprint(
+  payload: CreateSkillFromBlueprintPayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-blueprint", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getReviewArtifact(artifactId: string): Promise<CaseReviewArtifact> {
+  return requestJson<CaseReviewArtifact>(`/review-artifacts/${encodeURIComponent(artifactId)}`);
+}
+
+export async function updateReviewArtifact(
+  artifactId: string,
+  contentJson: Record<string, unknown>,
+): Promise<CaseReviewArtifact> {
+  return requestJson<CaseReviewArtifact>(`/review-artifacts/${encodeURIComponent(artifactId)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ content_json: contentJson }),
+  });
+}
+
+export async function confirmReviewArtifact(artifactId: string): Promise<CaseReviewArtifact> {
+  return requestJson<CaseReviewArtifact>(`/review-artifacts/${encodeURIComponent(artifactId)}/confirm`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function downloadReviewArtifactMarkdown(artifactId: string): Promise<Blob> {
+  const response = await fetch(
+    `${API_BASE}/review-artifacts/${encodeURIComponent(artifactId)}/export?format=md`,
+    { headers: userHeaders() },
+  );
+  if (!response.ok) {
+    throw new Error(`download failed: ${response.status}`);
+  }
+  return response.blob();
 }
 
 export async function getReviewCaseSkillRuns(
@@ -5424,6 +5485,13 @@ export type ChartAuthoringVersion = {
   validation_messages: Array<Record<string, unknown>>;
   rule_count: number;
   runtime_adapter?: string | null;
+  facts_contract_id?: string | null;
+  catalog_id?: string | null;
+  catalog_version?: string | null;
+  catalog_hash?: string | null;
+  report_template_id?: string | null;
+  method_compile_hash?: string | null;
+  chart_qc_catalog?: Record<string, unknown> | null;
 };
 
 export type ChartAuthoringBundle = {

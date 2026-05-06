@@ -5,7 +5,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -114,6 +114,66 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertEqual(data["reasoning_schema"]["reasoning_units"][0]["unit_id"], "bundle-unit")
         self.assertEqual(data["required_case_views"], ["timeline"])
 
+    @patch("app.services.skill_normalizer.chart_qc_catalog_library.load_catalog_detail")
+    @patch("app.api.v1.chart_studio.fetch_all", return_value=[])
+    @patch("app.api.v1.chart_studio.resolve_latest_for_authoring")
+    @patch("app.api.v1.chart_studio._check_skill_visibility")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_get_authoring_exposes_chart_qc_catalog_binding(
+        self,
+        mock_fetch_one,
+        mock_check_visibility,
+        mock_resolve_latest,
+        mock_fetch_all,
+        mock_load_catalog_detail,
+    ) -> None:
+        from app.api.v1.chart_studio import get_authoring
+
+        runtime_bundle = self._runtime_bundle()
+        mock_check_visibility.return_value = None
+        mock_fetch_one.return_value = self._skill_row()
+        mock_load_catalog_detail.return_value = {
+            "catalog_id": "chart_qc_generic_inpatient_v1",
+            "catalog_version": "1.0.0-dev",
+            "catalog_hash": "hash-48",
+            "production_status": "published",
+            "clinical_signoff": "signed",
+            "rule_count": 48,
+            "rules": [{"rule_id": "GEN-001"}, {"rule_id": "GEN-048"}],
+        }
+        mock_resolve_latest.return_value = {
+            "skill_version_id": "ver-1",
+            "version_label": "v1",
+            "is_published": 1,
+            "clinical_intent": "legacy intent",
+            "logic_notes": "legacy notes",
+            "validation_result": "pass",
+            "validation_messages_json": json.dumps([], ensure_ascii=False),
+            "compiled_dsl_json": json.dumps({"rules": []}, ensure_ascii=False),
+            "runtime_bundle_json": json.dumps(runtime_bundle, ensure_ascii=False),
+            "authoring_bundle_json": json.dumps(runtime_bundle["authoring_bundle"], ensure_ascii=False),
+            "section_schema_json": json.dumps({"schema_id": "legacy-schema", "sections": []}, ensure_ascii=False),
+            "facts_contract_json": json.dumps({"contract_id": "chart_qc_inpatient_v2"}, ensure_ascii=False),
+            "report_template_json": json.dumps({"template_id": "chart_qc_inpatient_v1"}, ensure_ascii=False),
+            "authoring_meta_json": json.dumps({}, ensure_ascii=False),
+            "reasoning_schema_json": json.dumps({"reasoning_units": [{"unit_id": "legacy-unit"}]}, ensure_ascii=False),
+            "skill_config_json": json.dumps({}, ensure_ascii=False),
+            "facts_contract_id": "chart_qc_inpatient_v2",
+            "catalog_id": "chart_qc_generic_inpatient_v1",
+            "catalog_version": "1.0.0-dev",
+            "catalog_hash": "hash-48",
+            "report_template_id": "chart_qc_inpatient_v1",
+            "method_compile_hash": "method-hash",
+        }
+
+        response = get_authoring("skill-1", conn=object(), current_user=_admin_user())
+        data = response["data"]
+        self.assertEqual(data["version"]["rule_count"], 48)
+        self.assertEqual(data["version"]["catalog_id"], "chart_qc_generic_inpatient_v1")
+        self.assertEqual(data["version"]["catalog_hash"], "hash-48")
+        self.assertEqual(data["version"]["method_compile_hash"], "method-hash")
+        self.assertEqual(data["version"]["chart_qc_catalog"]["rules"][-1]["rule_id"], "GEN-048")
+
     @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-new")
     @patch("app.api.v1.chart_studio._check_skill_write_access")
     @patch("app.api.v1.chart_studio.fetch_one")
@@ -207,11 +267,14 @@ class ChartStudioPhase5Tests(unittest.TestCase):
 
         response = publish_chart_skill("skill-1", conn=object(), current_user=_admin_user())
         self.assertEqual(response["data"]["version_id"], "ver-1")
-        mock_publish_version.assert_called_once()
-        sql_calls = mock_execute.call_args_list
-        self.assertEqual(len(sql_calls), 1)
-        self.assertIn("INSERT INTO sandbox_runs", sql_calls[0].args[1])
-        self.assertIsNone(sql_calls[0].args[2][2])
+        mock_publish_version.assert_called_once_with(
+            ANY,
+            "skill-1",
+            "ver-1",
+            "chart_studio_publish",
+            caller="chart_studio_publish",
+        )
+        self.assertFalse(mock_execute.called)
 
     @patch("app.api.v1.chart_studio.create_skill_version", return_value="ver-event")
     @patch("app.api.v1.chart_studio.create_skill", return_value="skill-event")
@@ -244,6 +307,25 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertIn("input_schema", version_payload)
         self.assertEqual(version_payload["runtime_bundle"]["clinical_mode"], "clinical_event")
         self.assertEqual(version_payload["runtime_bundle"]["event_trigger"]["trigger_type"], "manual_event")
+
+    def test_create_chart_qc_skill_is_migrated_to_nl_authoring(self) -> None:
+        from fastapi import HTTPException
+
+        from app.api.v1.chart_studio import create_chart_skill
+        from app.schemas.chart_studio import CreateChartSkillRequest
+
+        with self.assertRaises(HTTPException) as ctx:
+            create_chart_skill(
+                CreateChartSkillRequest(
+                    skill_name="Chart QC Skill",
+                    skill_code="chart-qc-skill",
+                    clinical_mode="clinical_case",
+                ),
+                conn=object(),
+                current_user=_admin_user(),
+            )
+        self.assertEqual(ctx.exception.status_code, 410)
+        self.assertEqual(ctx.exception.detail["error"], "chart_qc_create_migrated_to_nl_authoring")
 
     @patch("app.api.v1.chart_studio._check_skill_write_access")
     @patch("app.api.v1.chart_studio.fetch_one")

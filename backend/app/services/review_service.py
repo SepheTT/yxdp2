@@ -1291,7 +1291,7 @@ def _find_selected_published_skill_for_review_type(conn: Any, review_type: str, 
         f"""
         SELECT s.skill_id, s.skill_name, s.skill_code, s.applicable_review_type,
                s.execution_profile,
-               sv.skill_version_id, sv.version_label,
+               sv.skill_version_id, sv.version_label, sv.output_object_types_json,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -1327,6 +1327,7 @@ def _find_auto_published_skill_for_review_type(conn: Any, review_type: str) -> d
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE s.applicable_review_type = %s AND sv.is_published = 1
+          AND (sv.output_object_types_json IS NULL OR sv.output_object_types_json NOT LIKE '%%review_artifact%%')
         ORDER BY COALESCE(kb.bound_doc_count, 0) DESC, sv.created_at DESC
         LIMIT 1
         """,
@@ -1351,6 +1352,7 @@ def _find_bound_doc_fallback_skill_for_review_type(conn: Any, review_type: str) 
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE sv.is_published = 1 AND s.applicable_review_type = %s
+          AND (sv.output_object_types_json IS NULL OR sv.output_object_types_json NOT LIKE '%%review_artifact%%')
         ORDER BY kb.bound_doc_count DESC, sv.created_at DESC
         LIMIT 1
         """,
@@ -1381,6 +1383,11 @@ def _resolve_effective_skill_for_review_type(
     return row, source
 
 
+def _is_artifact_only_output(raw: Any) -> bool:
+    parsed = loads_json(raw, []) if isinstance(raw, str) else raw
+    return parsed == ["review_artifact"]
+
+
 def _assert_kb_bindings_ready(
     conn: Any,
     selected_skill_ids: list[str],
@@ -1399,8 +1406,10 @@ def _assert_kb_bindings_ready(
             conn,
             f"""
             SELECT s.skill_id, s.skill_name,
+                   MAX(sv.output_object_types_json) AS output_object_types_json,
                    COUNT(CASE WHEN skb.enabled IS TRUE THEN skb.binding_id END) AS binding_count
             FROM skills s
+            LEFT JOIN skill_versions sv ON sv.skill_id = s.skill_id AND sv.is_published = 1
             LEFT JOIN skill_kb_bindings skb ON skb.skill_id = s.skill_id
               AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
             WHERE s.skill_id IN ({placeholders})
@@ -1411,6 +1420,8 @@ def _assert_kb_bindings_ready(
 
         missing_selected: list[str] = []
         for row in rows:
+            if _is_artifact_only_output(row.get("output_object_types_json")):
+                continue
             if int(row.get("binding_count") or 0) > 0:
                 continue
             skill_name = str(row.get("skill_name") or "").strip()
@@ -1433,6 +1444,8 @@ def _assert_kb_bindings_ready(
             missing_by_review_type.append(f"{review_type}: 未找到已发布技能")
             continue
         if int(row.get("bound_doc_count") or 0) > 0:
+            continue
+        if source == "selected" and _is_artifact_only_output(row.get("output_object_types_json")):
             continue
         skill_id = str(row.get("skill_id") or "").strip()
         skill_name = str(row.get("skill_name") or "").strip()

@@ -3,14 +3,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal, Optional
 
-from app.core.database import fetch_one
+from app.core.database import fetch_one, loads_json
+
+from .fake_sandbox_blocklist import sandbox_response_is_fake
 
 
 @dataclass
 class PublishReadiness:
-    kind: Literal["sandbox_required", "dryrun_required", "general_skip"]
+    kind: Literal["sandbox_required", "dryrun_required", "general_skip", "rejected"]
     approved: bool
     source_run_id: Optional[str]
+    reason: Optional[str] = None
 
 
 def resolve_publish_readiness(
@@ -50,11 +53,18 @@ def resolve_publish_readiness(
             )
             approved = str((run or {}).get("run_purpose") or "") == "authoring_dryrun"
         return PublishReadiness(kind="dryrun_required", approved=approved, source_run_id=run_id)
+    if authoring_source not in {"manual"}:
+        return PublishReadiness(
+            kind="rejected",
+            approved=False,
+            source_run_id=None,
+            reason="authoring_source_readiness_not_supported",
+        )
 
     sandbox = fetch_one(
         conn,
         """
-        SELECT sandbox_run_id, passed
+        SELECT sandbox_run_id, passed, response_json
           FROM sandbox_runs
          WHERE skill_version_id = %s
          ORDER BY created_at DESC
@@ -62,11 +72,14 @@ def resolve_publish_readiness(
         """,
         (version_id,),
     )
-    approved = bool(sandbox) and int(sandbox.get("passed") or 0) == 1
+    response = loads_json((sandbox or {}).get("response_json"), {}) if sandbox else {}
+    is_fake = sandbox_response_is_fake(response if isinstance(response, dict) else {})
+    approved = bool(sandbox) and int(sandbox.get("passed") or 0) == 1 and not is_fake
     return PublishReadiness(
         kind="sandbox_required",
         approved=approved,
         source_run_id=(sandbox or {}).get("sandbox_run_id"),
+        reason="fake_sandbox_ignored" if sandbox and is_fake else None,
     )
 
 

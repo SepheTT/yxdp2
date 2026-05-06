@@ -943,8 +943,23 @@ def _build_runtime_context(state: GraphState, review_type: str | None = None) ->
             if compact_entries:
                 compact_citation_registry[str(rule_ref)] = compact_entries
 
+    authoring_bundle_by_review = state.get("skill_authoring_bundle") or {}
+    authoring_bundle = (
+        authoring_bundle_by_review.get(review_type)
+        if review_type and isinstance(authoring_bundle_by_review, dict)
+        else None
+    )
+    if not isinstance(authoring_bundle, dict):
+        authoring_bundle = {}
+
     return {
         "run_id": state.get("run_id"),
+        "facts_contract_id": state.get("facts_contract_id"),
+        "catalog_id": state.get("catalog_id"),
+        "catalog_hash": state.get("catalog_hash"),
+        "report_template_id": state.get("report_template_id"),
+        "method_compile_hash": state.get("method_compile_hash"),
+        "authoring_bundle": authoring_bundle,
         "llm_config_version": state.get("llm_config_version"),
         "case_basic": state.get("case_basic") or {},
         "clinical_facts": state.get("clinical_decision_facts") or {},

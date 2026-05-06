@@ -4,13 +4,16 @@ import os
 import sys
 import unittest
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import dumps_json, execute, get_conn, init_db, utc_now_iso
-from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish
+from app.core.database import dumps_json, execute, fetch_one, get_conn, init_db, utc_now_iso
+from app.services.skill_normalizer.publish_gate import validate_nl_authored_publish, validate_skill_publish
 
 
 class TestSkillNormalizerPublishGate(unittest.TestCase):
@@ -312,6 +315,200 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 user_id="admin",
                 is_admin=True,
             )
+            conn.rollback()
+
+    def test_manual_chart_qc_publish_requires_legacy_allowlist_even_for_v1(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                authoring_source="manual",
+                method_source_doc_id=None,
+                source_doc_ids_json=None,
+                dryrun_approved=False,
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                SET facts_contract_json = %s
+                WHERE skill_version_id = %s
+                """,
+                (dumps_json({"contract_id": "chart_qc_inpatient_v1"}), version_id),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "rejected_chart_qc_manual_requires_legacy_allowlist")
+            audit = fetch_one(
+                conn,
+                """
+                SELECT decision, reject_reason
+                  FROM publish_attempt_audit
+                 WHERE skill_version_id = %s
+                 ORDER BY ts DESC
+                 LIMIT 1
+                """,
+                (version_id,),
+            )
+            self.assertEqual(audit["decision"], "rejected")
+            self.assertEqual(audit["reject_reason"], "rejected_chart_qc_manual_requires_legacy_allowlist")
+            conn.rollback()
+
+    def test_chart_qc_publish_rejects_invalid_catalog_contract_template_tuple(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                   SET facts_contract_id = %s,
+                       catalog_id = %s,
+                       report_template_id = %s
+                 WHERE skill_version_id = %s
+                """,
+                (
+                    "chart_qc_inpatient_v2",
+                    "unknown_chart_qc_catalog",
+                    "chart_qc_inpatient_v1",
+                    version_id,
+                ),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "rejected_compatibility_matrix_violation")
+            conn.rollback()
+
+    def test_chart_qc_publish_rejects_catalog_without_clinical_signoff(self) -> None:
+        with get_conn() as conn:
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                   SET facts_contract_id = %s,
+                       catalog_id = %s,
+                       report_template_id = %s
+                 WHERE skill_version_id = %s
+                """,
+                (
+                    "chart_qc_inpatient_v2",
+                    "chart_qc_shandong_inpatient_v1",
+                    "chart_qc_inpatient_v1",
+                    version_id,
+                ),
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "rejected_catalog_not_production_ready")
+            conn.rollback()
+
+    def test_chart_qc_v2_publish_requires_report_template_hash_binding(self) -> None:
+        with get_conn() as conn:
+            run_id = str(uuid.uuid4())
+            self._insert_case_and_dryrun(conn, run_id=run_id)
+            doc_id = self._insert_doc(conn)
+            skill_id, version_id = self._insert_skill_and_version(
+                conn,
+                method_source_doc_id=doc_id,
+                source_doc_ids_json=dumps_json([doc_id]),
+                last_dryrun_run_id=run_id,
+            )
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                   SET facts_contract_id = %s,
+                       catalog_id = %s,
+                       catalog_version = %s,
+                       catalog_hash = %s,
+                       report_template_id = NULL,
+                       method_compile_hash = %s
+                 WHERE skill_version_id = %s
+                """,
+                (
+                    "chart_qc_inpatient_v2",
+                    "chart_qc_shandong_inpatient_v1",
+                    "1.0.0-draft",
+                    "catalog-hash-1",
+                    "abc123",
+                    version_id,
+                ),
+            )
+            now = datetime.now(timezone.utc)
+            execute(
+                conn,
+                """
+                INSERT INTO method_dryrun_runs(
+                  run_id, skill_version_id, catalog_id, catalog_version, catalog_hash,
+                  facts_contract_id, report_template_id, method_compile_hash, fixture_set_hash,
+                  llm_seed_support, dryrun_status, approved_at, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    run_id,
+                    version_id,
+                    "chart_qc_shandong_inpatient_v1",
+                    "1.0.0-draft",
+                    "catalog-hash-1",
+                    "chart_qc_inpatient_v2",
+                    "chart_qc_inpatient_v1",
+                    "abc123",
+                    "fixture-set-hash",
+                    "supported",
+                    "approved",
+                    now,
+                    now,
+                    now,
+                ),
+            )
+
+            with patch(
+                "app.services.skill_normalizer.publish_gate.load_catalog_metadata",
+                return_value=SimpleNamespace(summary={"production_status": "published", "clinical_signoff": "signed"}),
+            ):
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+            self.assertEqual(str(ctx.exception), "rejected_v2_hash_field_missing")
             conn.rollback()
 
     def test_clinical_experience_direct_publish_is_forbidden(self) -> None:

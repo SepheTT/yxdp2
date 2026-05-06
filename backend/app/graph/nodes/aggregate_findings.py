@@ -40,16 +40,32 @@ _ALIAS_TO_CANONICAL = {
 }
 
 
+def _payload_unit_lineage(finding: dict[str, Any]) -> dict[str, Any]:
+    payload = finding.get("payload_json")
+    if not isinstance(payload, dict):
+        return {}
+    metadata = payload.get("metadata")
+    if not isinstance(metadata, dict):
+        return {}
+    lineage = metadata.get("unit_lineage")
+    return lineage if isinstance(lineage, dict) else {}
+
+
 def _validate_aggregated(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """P1-1: Validate + fill defaults via Pydantic before persistence."""
     validated = []
     for f in findings:
         try:
             normalized = dict(f)
+            payload_lineage = _payload_unit_lineage(normalized)
             if not normalized.get("source_unit") and normalized.get("_source_unit"):
                 normalized["source_unit"] = normalized.get("_source_unit")
             if normalized.get("source_unit_idx") is None and normalized.get("_source_unit_idx") is not None:
                 normalized["source_unit_idx"] = normalized.get("_source_unit_idx")
+            if not normalized.get("source_unit") and payload_lineage.get("unit_id"):
+                normalized["source_unit"] = payload_lineage.get("unit_id")
+            if normalized.get("source_unit_idx") is None and payload_lineage.get("unit_idx") is not None:
+                normalized["source_unit_idx"] = payload_lineage.get("unit_idx")
             if not normalized.get("checkpoint_id") and normalized.get("_checkpoint_id"):
                 normalized["checkpoint_id"] = normalized.get("_checkpoint_id")
             if not normalized.get("checkpoint_severity") and normalized.get("_checkpoint_severity"):
@@ -98,6 +114,28 @@ def _is_suppressed_by_rule_gate(finding: dict[str, Any]) -> bool:
         finding.get("_suppressed_by_rule_gate") is True
         or finding.get("suppressed_by_rule_gate") is True
     )
+
+
+def _contract_audit_fields(state: GraphState) -> dict[str, str]:
+    facts_contract_id = str(state.get("facts_contract_id") or "").strip()
+    if not facts_contract_id:
+        return {}
+    return {
+        "catalog_id_at_run": str(state.get("catalog_id") or "").strip(),
+        "catalog_version_at_run": str(state.get("catalog_version") or "").strip(),
+        "catalog_hash_at_run": str(state.get("catalog_hash") or "").strip(),
+        "facts_contract_id_at_run": facts_contract_id,
+        "report_template_id_at_run": str(state.get("report_template_id") or "").strip(),
+    }
+
+
+def _apply_contract_audit_fields(state: GraphState, finding: dict[str, Any]) -> None:
+    audit_fields = _contract_audit_fields(state)
+    if not audit_fields:
+        return
+    for key, value in audit_fields.items():
+        if value and not str(finding.get(key) or "").strip():
+            finding[key] = value
 
 
 def _extract_primary_target_medication(finding: dict[str, Any]) -> str:
@@ -618,6 +656,7 @@ def aggregate_findings(state: GraphState) -> GraphState:
 
     for bucket_name in ("issue", "needs_plan", "insufficient", "ok"):
         for finding in sections[bucket_name]:
+            _apply_contract_audit_fields(state, finding)
             sync_finding_surface_with_type(finding)
 
     state["report_sections"] = sections

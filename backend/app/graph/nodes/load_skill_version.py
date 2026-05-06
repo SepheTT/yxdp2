@@ -11,6 +11,7 @@ from app.qc_rules.loader import augment_skill_bundle, load_active_catalog
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.clinical_method_bundle_service import resolve_clinical_runtime_context
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
+from app.services.skill_normalizer.registry import get_review_type_entry
 from app.services.skill_version_resolver import resolve_version_for_run
 from app.skill_runtime.education_artifacts import (
     EDUCATION_UNIT_TYPE,
@@ -18,6 +19,9 @@ from app.skill_runtime.education_artifacts import (
 )
 
 logger = logging.getLogger(__name__)
+
+LEGACY_NO_CATALOG = "__legacy_no_catalog__"
+UNKNOWN_LEGACY_CONTRACT = "__unknown_legacy_contract__"
 
 
 # ── Rule Normalization (Phase 1) ──────────────────────────────────────
@@ -400,6 +404,44 @@ def _selected_skill_version_by_id(state: GraphState) -> dict[str, str]:
     return versions
 
 
+def _text_or_none(value: Any) -> str | None:
+    normalized = str(value or "").strip()
+    return normalized or None
+
+
+def _json_object(raw: Any) -> dict[str, Any]:
+    payload = loads_json(raw, None)
+    return payload if isinstance(payload, dict) else {}
+
+
+def _registry_default_contract(review_type: str) -> str | None:
+    entry = get_review_type_entry(review_type)
+    contract_id = getattr(entry, "facts_contract_id", None)
+    return _text_or_none(contract_id)
+
+
+def _contract_metadata_from_row(row: dict[str, Any], review_type: str) -> dict[str, str]:
+    facts_contract = _json_object(row.get("facts_contract_json"))
+    report_template = _json_object(row.get("report_template_json"))
+    facts_contract_id = (
+        _text_or_none(row.get("facts_contract_id"))
+        or _text_or_none(facts_contract.get("contract_id"))
+        or _registry_default_contract(review_type)
+        or UNKNOWN_LEGACY_CONTRACT
+    )
+    catalog_id = _text_or_none(row.get("catalog_id")) or LEGACY_NO_CATALOG
+    return {
+        "facts_contract_id": facts_contract_id,
+        "catalog_id": catalog_id,
+        "catalog_version": _text_or_none(row.get("catalog_version")) or "",
+        "catalog_hash": _text_or_none(row.get("catalog_hash")) or "",
+        "report_template_id": _text_or_none(row.get("report_template_id"))
+        or _text_or_none(report_template.get("template_id"))
+        or "",
+        "method_compile_hash": _text_or_none(row.get("method_compile_hash")) or "",
+    }
+
+
 def _find_selected_published_skill(
     conn,
     review_type: str,
@@ -427,7 +469,10 @@ def _find_selected_published_skill(
                    sv.section_schema_json, sv.facts_contract_json,
                    sv.report_template_json, sv.authoring_meta_json,
                    sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
-                   sv.clinical_intent, sv.logic_notes,
+                   sv.output_object_types_json,
+                   sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
+                   sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
+                   sv.catalog_hash, sv.report_template_id,
                    COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
             FROM skill_versions sv
             JOIN skills s ON s.skill_id = sv.skill_id
@@ -455,7 +500,10 @@ def _find_selected_published_skill(
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
                sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
-               sv.clinical_intent, sv.logic_notes,
+               sv.output_object_types_json,
+               sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
+               sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
+               sv.catalog_hash, sv.report_template_id,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -485,7 +533,10 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
                sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
-               sv.clinical_intent, sv.logic_notes,
+               sv.output_object_types_json,
+               sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
+               sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
+               sv.catalog_hash, sv.report_template_id,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -496,6 +547,7 @@ def _find_auto_published_skill(conn, review_type: str) -> dict | None:
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE s.applicable_review_type = %s AND sv.is_published = 1
+          AND (sv.output_object_types_json IS NULL OR sv.output_object_types_json NOT LIKE '%%review_artifact%%')
         ORDER BY COALESCE(kb.bound_doc_count, 0) DESC, sv.created_at DESC
         LIMIT 1
         """,
@@ -525,7 +577,10 @@ def _find_explicit_version_for_run(conn, version_id: str) -> dict | None:
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
                sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
-               sv.clinical_intent, sv.logic_notes,
+               sv.output_object_types_json,
+               sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
+               sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
+               sv.catalog_hash, sv.report_template_id,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -553,7 +608,10 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
                sv.section_schema_json, sv.facts_contract_json,
                sv.report_template_json, sv.authoring_meta_json,
                sv.reasoning_schema_json, sv.runtime_bundle_json, sv.authoring_bundle_json,
-               sv.clinical_intent, sv.logic_notes,
+               sv.output_object_types_json,
+               sv.clinical_intent, sv.logic_notes, sv.method_compile_hash,
+               sv.facts_contract_id, sv.catalog_id, sv.catalog_version,
+               sv.catalog_hash, sv.report_template_id,
                COALESCE(kb.bound_doc_count, 0) AS bound_doc_count
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
@@ -564,6 +622,7 @@ def _find_bound_doc_fallback_skill(conn, review_type: str) -> dict | None:
           GROUP BY skill_id
         ) kb ON kb.skill_id = s.skill_id
         WHERE sv.is_published = 1 AND s.applicable_review_type = %s
+          AND (sv.output_object_types_json IS NULL OR sv.output_object_types_json NOT LIKE '%%review_artifact%%')
         ORDER BY kb.bound_doc_count DESC, sv.created_at DESC
         LIMIT 1
         """,
@@ -588,6 +647,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
     reference_scope_bundle: dict[str, dict[str, Any]] = {}
     resolved_data_sources: list[dict[str, Any]] = []
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]] = {}
+    primary_contract_metadata: dict[str, str] | None = None
     selected_skill_ids = _normalize_selected_skill_ids(state)
     selected_skill_version_by_id = _selected_skill_version_by_id(state)
     explicit_version_id = _resolve_explicit_version_id(state)
@@ -641,6 +701,10 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             if fallback and int(fallback.get("bound_doc_count") or 0) > 0:
                 row = fallback
 
+        contract_metadata = _contract_metadata_from_row(row, str(review_type or ""))
+        if primary_contract_metadata is None or str(row.get("capability_type") or "") == "chart_qc":
+            primary_contract_metadata = contract_metadata
+
         skill_ids.append(str(row["skill_id"]))
         versions.append(str(row["version_label"]))
         version_bundle.append(
@@ -651,6 +715,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 "version_label": str(row.get("version_label") or ""),
                 "capability_type": str(row.get("capability_type") or "") or None,
                 "row_source": row_source,
+                **contract_metadata,
             }
         )
         dsl = loads_json(row.get("compiled_dsl_json"), {}) if row.get("compiled_dsl_json") else {}
@@ -659,11 +724,12 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             dsl["rules"] = normalize_rules(dsl["rules"])
         actionable_rule_count = sum(1 for rule in (dsl.get("rules") or []) if rule.get("emits_finding") is not False)
         artifact_rule_count = sum(1 for rule in (dsl.get("rules") or []) if _rule_emits_artifact(rule))
+        raw_authoring_bundle = loads_json(row.get("authoring_bundle_json"), None)
         runtime_context = resolve_clinical_runtime_context(
             review_type=review_type,
             capability_type=str(row.get("capability_type") or ""),
             runtime_bundle=loads_json(row.get("runtime_bundle_json"), None),
-            authoring_bundle=loads_json(row.get("authoring_bundle_json"), None),
+            authoring_bundle=raw_authoring_bundle,
             section_schema=loads_json(row.get("section_schema_json"), None),
             facts_contract=loads_json(row.get("facts_contract_json"), None),
             report_template=loads_json(row.get("report_template_json"), None),
@@ -682,7 +748,19 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 if row.get(column_name) is not None
             },
         )
-        skill_authoring_bundle[review_type] = runtime_context.get("authoring_bundle") or {}
+        resolved_authoring_bundle = runtime_context.get("authoring_bundle") or {}
+        if isinstance(raw_authoring_bundle, dict):
+            for key in (
+                "artifact_blueprint",
+                "blueprint_id",
+                "blueprint_version",
+                "input_asset_roles",
+                "renderer_hint",
+                "minimum_structure_checks",
+            ):
+                if key in raw_authoring_bundle:
+                    resolved_authoring_bundle[key] = raw_authoring_bundle[key]
+        skill_authoring_bundle[review_type] = resolved_authoring_bundle
         # document_sections_bundle is now built by the dedicated
         # build_document_sections node (PR-A2b), not inline here.
         skill_dsl_bundle[review_type] = dsl
@@ -698,6 +776,8 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             "artifact_rule_count": artifact_rule_count,
             "skill_scope": str(row.get("skill_scope") or ""),
             "capability_type": str(row.get("capability_type") or "") or None,
+            "output_object_types": loads_json(row.get("output_object_types_json"), []),
+            **contract_metadata,
         }
 
         resource_bundle = resolve_case_skill_resources(
@@ -832,6 +912,8 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
 
     state["skill_versions_used"] = versions
     state["skill_version_bundle"] = version_bundle
+    if primary_contract_metadata:
+        state.update(primary_contract_metadata)
     state["skill_ids_used"] = skill_ids
     state["case_basic"] = case_basic
     state["skill_dsl_bundle"] = skill_dsl_bundle
