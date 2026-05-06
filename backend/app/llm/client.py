@@ -75,6 +75,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "assess_medication_finding": 1500,
         "skill_reasoning": 2500,
         "generate_report": 1200,
+        "generate_artifact_from_blueprint": 4000,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))
@@ -527,6 +528,100 @@ class LLMClient:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        if task_name == "generate_artifact_from_blueprint":
+            blueprint = context.get("artifact_blueprint") or {}
+            patient = context.get("patient_facts") or {}
+            parsed_text = str(context.get("parsed_text") or "")
+            sections: list[dict[str, Any]] = []
+
+            def _text(value: Any, fallback: str = "未在病历中明确体现") -> str:
+                if value is None:
+                    return fallback
+                if isinstance(value, list):
+                    values = [
+                        str(item.get("name") if isinstance(item, dict) else item).strip()
+                        for item in value
+                        if str(item.get("name") if isinstance(item, dict) else item).strip()
+                    ]
+                    return "、".join(values) if values else fallback
+                if isinstance(value, dict):
+                    return json.dumps(value, ensure_ascii=False)
+                text = str(value).strip()
+                return text or fallback
+
+            meds = patient.get("medications") or []
+            diagnoses = patient.get("diagnoses") or patient.get("comorbidities") or []
+            allergies = patient.get("known_allergies") or patient.get("allergies")
+            chief = patient.get("chief_complaint") or patient.get("manual_notes")
+            for section in blueprint.get("sections") or []:
+                if not isinstance(section, dict):
+                    continue
+                block_type = str(section.get("block_type") or "narrative")
+                section_id = str(section.get("section_id") or "")
+                data: Any
+                if block_type == "structured_fields":
+                    data = {}
+                    for field in section.get("fields") or []:
+                        if not isinstance(field, dict):
+                            continue
+                        key = str(field.get("key") or field.get("label") or "")
+                        if not key:
+                            continue
+                        if key in {"diagnoses", "risk_factors"}:
+                            data[key] = _text(diagnoses)
+                        elif key in {"allergies"}:
+                            data[key] = _text(allergies)
+                        elif key in {"chief_complaint"}:
+                            data[key] = _text(chief)
+                        elif key in {"current_regimen"}:
+                            data[key] = _text(meds)
+                        else:
+                            data[key] = "未在病历中明确体现"
+                elif block_type == "table":
+                    row: dict[str, Any] = {}
+                    for col in section.get("columns") or []:
+                        if not isinstance(col, dict):
+                            continue
+                        key = str(col.get("key") or "")
+                        if not key:
+                            continue
+                        if key in {"medication", "medication_info", "current_status", "current_regimen"}:
+                            row[key] = _text(meds[:3] if isinstance(meds, list) else meds)
+                        elif key in {"time"}:
+                            row[key] = "住院期间"
+                        elif key in {"assessment", "risk", "risk_or_gap"}:
+                            row[key] = "需医生结合原始病历复核"
+                        elif key in {"action"}:
+                            row[key] = "请药师/医生复核后确认"
+                        else:
+                            row[key] = "未在病历中明确体现"
+                    data = {"rows": [row] if row else []}
+                elif block_type == "recommendation_list":
+                    data = {
+                        "items": [
+                            "请医生结合原始病历、检验指标和院内规范复核本初稿。",
+                            "对未在病历中明确体现的信息，需人工补充后再使用。",
+                        ]
+                    }
+                else:
+                    compact = re.sub(r"\s+", " ", parsed_text).strip()
+                    data = {
+                        "text": (
+                            compact[:360]
+                            if compact
+                            else "未在病历中明确体现，请医生结合原始病历补充。"
+                        )
+                    }
+                sections.append(
+                    {
+                        "section_id": section_id,
+                        "block_type": block_type,
+                        "title": str(section.get("title") or section_id),
+                        "data": data,
+                    }
+                )
+            return {"content_json": {"sections": sections}}
+
         if task_name == "extract_patient_facts":
             patient_ctx = context.get("patient_context", {})
             parsed_text = context.get("parsed_text", "")

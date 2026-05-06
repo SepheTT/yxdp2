@@ -63,6 +63,7 @@ class GraphState(TypedDict, total=False):
     report_inputs: dict[str, Any]
     compiled_report: dict[str, Any]
     compiler_shadow: dict[str, Any]
+    artifact_blueprint: dict[str, Any]
     rule_citation_registry_bundle: dict[str, dict[str, list[dict[str, Any]]]]
     domain_profile_bundle: dict[str, dict[str, Any]]
     resolved_rule_assets: list[dict[str, Any]]

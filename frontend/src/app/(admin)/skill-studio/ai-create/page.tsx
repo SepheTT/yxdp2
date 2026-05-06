@@ -28,6 +28,7 @@ import {
 import { ArrowLeft, Loader2, Send, Paperclip, X } from "lucide-react";
 import {
   STUDIO_AI_CREATE_API,
+  createSkillFromBlueprint,
   getUserId,
   getAuthToken,
   getFeatureFlags,
@@ -39,6 +40,7 @@ import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
+import ProductTypeSelector, { type ProductTypeOption } from "@/components/skill-studio/ProductTypeSelector";
 import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/components/skill-editor/EnhancedFilePicker";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -263,6 +265,7 @@ function AICreatePageInner() {
   const [creationToken, setCreationToken] = useState<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [inlineEditorDirty, setInlineEditorDirty] = useState(false);
+  const [creatingBlueprintKind, setCreatingBlueprintKind] = useState<string | null>(null);
 
   // Inline editor state
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -321,6 +324,24 @@ function AICreatePageInner() {
     },
     [router, searchParams]
   );
+
+  const handleCreateFromProductType = useCallback(async (option: ProductTypeOption) => {
+    setStreamError(null);
+    setCreatingBlueprintKind(option.artifactKind);
+    try {
+      const result = await createSkillFromBlueprint({
+        target_artifact_kind: option.artifactKind,
+        name: option.title,
+        description: option.description,
+      });
+      updateSkillSession(result.skill_id);
+      setEditorRefreshTrigger((n) => n + 1);
+    } catch (err) {
+      setStreamError(err instanceof Error ? err.message : "创建 artifact-first skill 失败");
+    } finally {
+      setCreatingBlueprintKind(null);
+    }
+  }, [updateSkillSession]);
 
   // ─── useChat ───────────────────────────────────────────────────
 
@@ -716,9 +737,15 @@ function AICreatePageInner() {
               onScroll={handleMessageListScroll}
             >
               {messages.length === 0 && (
-                <div className="mt-20 text-center text-caption-light text-muted-foreground">
-                  <p>描述你想要创建的技能，AI 会引导你完成创建过程。</p>
-                  <p className="mt-1 text-badge">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
+                <div className="mx-auto mt-10 max-w-2xl space-y-5">
+                  <ProductTypeSelector
+                    creating={Boolean(creatingBlueprintKind)}
+                    onSelect={(option) => void handleCreateFromProductType(option)}
+                  />
+                  <div className="text-center text-caption-light text-muted-foreground">
+                    <p>也可以继续使用下方对话方式创建老式 skill。</p>
+                    <p className="mt-1 text-badge">例如：&ldquo;帮我创建一个文本翻译技能&rdquo;</p>
+                  </div>
                 </div>
               )}
 

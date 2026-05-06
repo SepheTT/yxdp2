@@ -11,13 +11,18 @@ import {
   type ReviewDetail,
   approveReview,
   cancelSkillRun,
+  confirmReviewArtifact,
+  downloadReviewArtifactMarkdown,
   downloadReviewReport,
   getReviewCaseSkillRuns,
   getReviewDetail,
   retryCaseSkillRun,
   retryReview,
   setReviewVisibility,
+  updateReviewArtifact,
 } from "@/lib/api";
+import ArtifactJsonEditor from "@/components/review-detail/artifacts/ArtifactJsonEditor";
+import ArtifactRenderer from "@/components/review-detail/artifacts/ArtifactRenderer";
 import { useAuth } from "@/lib/auth-context";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
@@ -1016,12 +1021,17 @@ function DoctorReportIssueCard({
 
 function artifactKindLabel(value?: string | null): string {
   if (value === "pharma_education_card") return "用药教育卡";
+  if (value === "inpatient_medication_record") return "住院药历";
+  if (value === "medication_review_report") return "用药点评审查报告";
+  if (value === "treatment_plan_assessment") return "治疗方案综合评估";
+  if (value === "medication_reconciliation") return "用药重整";
+  if (value === "care_monitoring_plan") return "个性化监护计划";
   return value || "Artifact";
 }
 
 function artifactStatusLabel(value?: string | null): string {
   if (value === "completed" || value === "succeeded" || value === "ready") return "已生成";
-  if (value === "approved") return "已确认";
+  if (value === "confirmed" || value === "approved") return "已确认";
   if (value === "blocked") return "已阻断";
   if (value === "failed") return "失败";
   if (value === "draft") return "草稿";
@@ -1049,12 +1059,71 @@ function artifactPreviewLines(artifact: CaseReviewArtifact): string[] {
   return summary ? [summary] : [];
 }
 
-function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }) {
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function ReviewArtifactsPanel({
+  artifacts,
+  onChanged,
+}: {
+  artifacts: CaseReviewArtifact[];
+  onChanged: () => void;
+}) {
+  const [editingArtifactId, setEditingArtifactId] = useState<string | null>(null);
+  const [busyArtifactId, setBusyArtifactId] = useState<string | null>(null);
+
+  const handleDownload = async (artifact: CaseReviewArtifact) => {
+    setBusyArtifactId(artifact.artifact_id);
+    try {
+      const blob = await downloadReviewArtifactMarkdown(artifact.artifact_id);
+      downloadBlob(blob, `${artifact.title || artifactKindLabel(artifact.artifact_kind)}.md`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "下载失败");
+    } finally {
+      setBusyArtifactId(null);
+    }
+  };
+
+  const handleSave = async (artifact: CaseReviewArtifact, value: Record<string, unknown>) => {
+    setBusyArtifactId(artifact.artifact_id);
+    try {
+      await updateReviewArtifact(artifact.artifact_id, value);
+      toast.success("已保存 artifact JSON");
+      setEditingArtifactId(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "保存失败");
+    } finally {
+      setBusyArtifactId(null);
+    }
+  };
+
+  const handleConfirm = async (artifact: CaseReviewArtifact) => {
+    setBusyArtifactId(artifact.artifact_id);
+    try {
+      await confirmReviewArtifact(artifact.artifact_id);
+      toast.success("已标记为确认");
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "确认失败");
+    } finally {
+      setBusyArtifactId(null);
+    }
+  };
+
   return (
     <Card className="gap-0">
       <CardHeader className="border-b border-border-faint">
         <CardTitle>交付物</CardTitle>
-        <CardDescription>教育卡、摘要等可审阅输出会在这里汇总。</CardDescription>
+        <CardDescription>药历、点评报告、重整清单等 artifact 会在这里汇总。</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 px-6 py-4">
         {artifacts.length === 0 ? (
@@ -1064,14 +1133,16 @@ function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }
         ) : (
           artifacts.map((artifact) => {
             const preview = artifactPreviewLines(artifact);
+            const isBusy = busyArtifactId === artifact.artifact_id;
+            const isEditing = editingArtifactId === artifact.artifact_id;
             return (
-              <div key={artifact.artifact_id} className="rounded-lg border border-border-faint bg-card px-4 py-3">
+              <div key={artifact.artifact_id} className="space-y-3 rounded-lg border border-border-faint bg-card px-4 py-3">
                 <div className="flex items-start gap-3">
                   <div className="mt-0.5 rounded-md bg-secondary p-2 text-muted-foreground">
                     <FileText className="h-4 w-4" />
                   </div>
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="truncate text-sm font-medium text-foreground">
                           {artifact.title || artifactKindLabel(artifact.artifact_kind)}
@@ -1080,17 +1151,60 @@ function ReviewArtifactsPanel({ artifacts }: { artifacts: CaseReviewArtifact[] }
                           {artifactKindLabel(artifact.artifact_kind)} · {formatDateTime(artifact.created_at)}
                         </div>
                       </div>
-                      <Badge variant="outline">{artifactStatusLabel(artifact.status)}</Badge>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge variant="outline">{artifactStatusLabel(artifact.status)}</Badge>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleDownload(artifact)}
+                          disabled={isBusy}
+                        >
+                          <FileDown className="mr-1.5 h-3.5 w-3.5" />
+                          Markdown
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setEditingArtifactId(isEditing ? null : artifact.artifact_id)}
+                          disabled={isBusy}
+                        >
+                          编辑 JSON
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleConfirm(artifact)}
+                          disabled={isBusy || artifact.status === "confirmed"}
+                        >
+                          <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                          确认
+                        </Button>
+                      </div>
                     </div>
-                    {preview.length > 0 ? (
-                      <ul className="space-y-1 text-xs leading-5 text-muted-foreground">
-                        {preview.map((line, index) => (
-                          <li key={`${artifact.artifact_id}-${index}`} className="truncate">
-                            {line}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : null}
+                    {isEditing ? (
+                      <ArtifactJsonEditor
+                        value={artifact.content_json}
+                        saving={isBusy}
+                        onCancel={() => setEditingArtifactId(null)}
+                        onSave={(value) => void handleSave(artifact, value)}
+                      />
+                    ) : (
+                      <>
+                        {preview.length > 0 ? (
+                          <ul className="space-y-1 text-xs leading-5 text-muted-foreground">
+                            {preview.map((line, index) => (
+                              <li key={`${artifact.artifact_id}-${index}`} className="truncate">
+                                {line}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                        <ArtifactRenderer artifact={artifact} />
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1908,7 +2022,7 @@ export function ReviewDetailPageView({
                     retryingRunId={retryingCaseSkillRunId}
                     onRetryRun={isOwnerOrAdmin ? (run) => void onRetryCaseSkillRun(run) : undefined}
                   />
-                  <ReviewArtifactsPanel artifacts={reviewArtifacts} />
+                  <ReviewArtifactsPanel artifacts={reviewArtifacts} onChanged={() => void load({ silent: true })} />
 
                   <Card className="gap-0">
                     <CardHeader className="border-b border-border-faint">

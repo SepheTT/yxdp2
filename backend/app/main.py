@@ -25,6 +25,8 @@ from app.api.v1.skill_normalizer import router as skill_normalizer_router
 from app.api.v1.llm_registry import router as llm_registry_router
 from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
+from app.api.v1.skills_from_blueprint import router as skills_from_blueprint_router
+from app.api.v1.review_artifacts import router as review_artifacts_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -215,7 +217,9 @@ app.include_router(departments_router, prefix=settings.api_prefix)
 app.include_router(files_router, prefix=settings.api_prefix)
 app.include_router(reviews_router, prefix=settings.api_prefix)
 app.include_router(rule_assets_router, prefix=settings.api_prefix)
+app.include_router(skills_from_blueprint_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
+app.include_router(review_artifacts_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
 app.include_router(settings_router, prefix=settings.api_prefix)
