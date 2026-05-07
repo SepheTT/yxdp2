@@ -864,6 +864,51 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 400)
         self.assertEqual(raised.exception.detail.get("code"), "regression_suite_archetype_skill_mismatch")
 
+    def test_regression_suite_route_rejects_skill_without_published_version(self):
+        async def _run():
+            return await save_regression_suite(
+                "skill-draft-only",
+                _FakeRequest(
+                    {
+                        "suite_name": "draft only",
+                        "archetype": "decision_tree",
+                        "cases": [{"name": "case", "parsed_text": "患者机械通气治疗。", "expected": {"outcome": "建议考虑 PPI/SUP 预防"}}],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[None, {"skill_id": "skill-draft-only"}],
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "skill_no_published_version")
+
+    def test_regression_suite_route_rejects_missing_skill(self):
+        async def _run():
+            return await save_regression_suite(
+                "missing-skill",
+                _FakeRequest(
+                    {
+                        "suite_name": "missing skill",
+                        "archetype": "decision_tree",
+                        "cases": [{"name": "case", "parsed_text": "患者机械通气治疗。", "expected": {"outcome": "建议考虑 PPI/SUP 预防"}}],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", side_effect=[None, None]):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertEqual(raised.exception.detail.get("code"), "skill_not_found")
+
     def test_regression_suite_route_rejects_invalid_cases(self):
         async def _run():
             return await save_regression_suite(

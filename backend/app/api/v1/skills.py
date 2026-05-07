@@ -1966,7 +1966,7 @@ def _load_regression_suite(conn: Any, skill_id: str, suite_id: str, *, archetype
     return row
 
 
-def _load_latest_authoring_row_for_skill(conn: Any, skill_id: str) -> dict[str, Any]:
+def _load_published_authoring_row_for_skill(conn: Any, skill_id: str) -> dict[str, Any]:
     row = fetch_one(
         conn,
         """
@@ -1978,14 +1978,17 @@ def _load_latest_authoring_row_for_skill(conn: Any, skill_id: str) -> dict[str, 
           s.applicable_review_type
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
-        WHERE sv.skill_id = %s
-        ORDER BY sv.is_published DESC, sv.created_at DESC
+        WHERE sv.skill_id = %s AND sv.is_published = 1
+        ORDER BY sv.created_at DESC
         LIMIT 1
         """,
         (skill_id,),
     )
     if not row:
-        raise HTTPException(status_code=404, detail={"code": "skill_not_found"})
+        skill = fetch_one(conn, "SELECT skill_id FROM skills WHERE skill_id = %s", (skill_id,))
+        if not skill:
+            raise HTTPException(status_code=404, detail={"code": "skill_not_found"})
+        raise HTTPException(status_code=400, detail={"code": "skill_no_published_version"})
     return row
 
 
@@ -2346,7 +2349,7 @@ async def save_regression_suite(
         ) from exc
     archetype = _supported_regression_archetype(payload.archetype)
     cases = _validate_regression_suite_cases(archetype, payload.cases)
-    skill_row = _load_latest_authoring_row_for_skill(conn, skill_id)
+    skill_row = _load_published_authoring_row_for_skill(conn, skill_id)
     try:
         skill_archetype = _archetype_from_authoring_row(skill_row)
     except HTTPException as exc:

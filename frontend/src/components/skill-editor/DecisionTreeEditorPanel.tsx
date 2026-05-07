@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Download, Loader2, PlayCircle, RotateCcw, Save, Upload, XCircle } from "lucide-react";
+import { CheckCircle2, Download, Loader2, PlayCircle, RotateCcw, Save, Trash2, Upload, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,18 +14,29 @@ import type {
   DecisionTreePreviewBatchResult,
   DecisionTreePreviewPayload,
   DecisionTreePreviewResult,
+  ArchetypeVersionDiff,
   SaveDecisionTreeVersionPayload,
   SkillVersion,
   SkillRegressionSuite,
 } from "@/lib/api";
 import {
   createSkillRegressionSuite,
+  deleteSkillRegressionSuite,
   draftDecisionTreeFromText,
+  getArchetypeVersionDiff,
   listSkillRegressionSuites,
   previewDecisionTree,
   previewDecisionTreeBatch,
   saveDecisionTreeVersion,
 } from "@/lib/api";
+import {
+  buildReleaseNote,
+  diffKindLabel,
+  evaluateRegressionGate,
+  formatSuiteUpdatedAt,
+  groupDiffChanges,
+  loadedSuiteStatusText,
+} from "./regressionGateUtils";
 
 type ToastFn = (type: "success" | "error", text: string) => void;
 
@@ -402,9 +413,13 @@ export default function DecisionTreeEditorPanel({
   const batchPayloadSnapshotRef = useRef("");
   const batchImportInputRef = useRef<HTMLInputElement | null>(null);
   const [regressionSuites, setRegressionSuites] = useState<SkillRegressionSuite[]>([]);
+  const [regressionSuitesStatus, setRegressionSuitesStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [selectedSuiteId, setSelectedSuiteId] = useState("");
   const [savingSuite, setSavingSuite] = useState(false);
+  const [deletingSuiteId, setDeletingSuiteId] = useState("");
   const [releaseNote, setReleaseNote] = useState("");
+  const [lastVersionDiff, setLastVersionDiff] = useState<ArchetypeVersionDiff | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
   const batchCaseStorageKey = `${BATCH_CASE_STORAGE_KEY_PREFIX}:${skillId}:v1`;
 
   useEffect(() => {
@@ -452,13 +467,16 @@ export default function DecisionTreeEditorPanel({
   }, [batchCaseStorageKey]);
 
   const refreshRegressionSuites = useCallback(async () => {
+    setRegressionSuitesStatus("loading");
     try {
       const suites = await listSkillRegressionSuites(skillId, "decision_tree");
       setRegressionSuites(suites);
       setSelectedSuiteId((current) =>
         current && suites.some((suite) => suite.suite_id === current) ? current : "",
       );
+      setRegressionSuitesStatus("loaded");
     } catch (err) {
+      setRegressionSuitesStatus("error");
       showToast?.("error", err instanceof Error ? err.message : "读取回归集失败");
     }
   }, [showToast, skillId]);
@@ -466,6 +484,11 @@ export default function DecisionTreeEditorPanel({
   useEffect(() => {
     void refreshRegressionSuites();
   }, [refreshRegressionSuites, version?.skill_version_id]);
+
+  useEffect(() => {
+    setLastVersionDiff(null);
+    setDiffLoading(false);
+  }, [skillId]);
 
   const payload = useMemo<SaveDecisionTreeVersionPayload | null>(() => {
     if (!version || !config) {
@@ -585,21 +608,31 @@ export default function DecisionTreeEditorPanel({
   const selectedSuiteCasesSnapshot = selectedSuite ? payloadSnapshot(selectedSuite.cases) : "";
   const currentBatchCasesSnapshot = parsedBatchCases.error ? "" : payloadSnapshot(parsedBatchCases.cases);
   const selectedSuiteLoaded = Boolean(selectedSuite && currentBatchCasesSnapshot === selectedSuiteCasesSnapshot);
-  const regressionGateRequired = regressionSuites.length > 0;
-  const regressionGatePassed = Boolean(
-    !regressionGateRequired ||
-      (selectedSuiteLoaded &&
-        batchResult &&
-        !batchStale &&
-        batchResultSnapshot === batchPayloadSnapshot &&
-        batchResult.failed === 0 &&
-        batchResult.passed > 0),
+  const regressionGate = useMemo(
+    () =>
+      evaluateRegressionGate({
+        suiteLoadStatus: regressionSuitesStatus,
+        suiteCount: regressionSuites.length,
+        selectedSuiteLoaded,
+        batchResult,
+        batchStale,
+        batchResultSnapshot,
+        batchPayloadSnapshot,
+      }),
+    [
+      batchPayloadSnapshot,
+      batchResult,
+      batchResultSnapshot,
+      batchStale,
+      regressionSuites.length,
+      regressionSuitesStatus,
+      selectedSuiteLoaded,
+    ],
   );
-  const regressionGateMessage = !regressionGateRequired
-    ? "暂无服务端回归集，保存不强制门禁。"
-    : regressionGatePassed
-      ? `回归门禁已通过：${batchResult?.passed}/${batchResult?.total} 通过。`
-      : "保存前需加载一个已保存回归集，并用当前草稿运行到 0 失败。";
+  const regressionGateRequired = regressionGate.required;
+  const regressionGatePassed = regressionGate.passed;
+  const regressionGateMessage = regressionGate.message;
+  const groupedLastDiff = useMemo(() => groupDiffChanges(lastVersionDiff), [lastVersionDiff]);
 
   const handleSave = useCallback(async () => {
     if (!payload || !version) {
@@ -616,12 +649,20 @@ export default function DecisionTreeEditorPanel({
     setSaving(true);
     try {
       const automaticReleaseNote = decisionTreeReleaseNote(draftChangeSummary);
-      const manualReleaseNote = releaseNote.trim();
       const result = await saveDecisionTreeVersion(skillId, {
         ...payload,
-        release_note: manualReleaseNote ? `${manualReleaseNote}\n${automaticReleaseNote}` : automaticReleaseNote,
+        release_note: buildReleaseNote(releaseNote, automaticReleaseNote),
         ...(selectedSuiteId ? { regression_suite_id: selectedSuiteId } : {}),
       });
+      setDiffLoading(true);
+      try {
+        setLastVersionDiff(await getArchetypeVersionDiff(skillId, payload.base_version_id, result.version_id));
+      } catch {
+        setLastVersionDiff(null);
+        showToast?.("error", "版本已保存，但差异摘要读取失败");
+      } finally {
+        setDiffLoading(false);
+      }
       showToast?.("success", `决策树已保存为新版本: ${result.version_id.slice(0, 8)}`);
       await onSaved?.(result.version_id);
     } catch (err) {
@@ -788,6 +829,27 @@ export default function DecisionTreeEditorPanel({
     }
   }, [parsedBatchCases.cases, parsedBatchCases.error, showToast, skillId]);
 
+  const handleDeleteRegressionSuite = useCallback(async (suite: SkillRegressionSuite) => {
+    const confirmed = window.confirm(`删除服务端回归集「${suite.suite_name}」？本机用例不会被删除。`);
+    if (!confirmed) return;
+    setDeletingSuiteId(suite.suite_id);
+    try {
+      await deleteSkillRegressionSuite(skillId, suite.suite_id);
+      setRegressionSuites((items) => items.filter((item) => item.suite_id !== suite.suite_id));
+      setSelectedSuiteId((current) => {
+        if (current !== suite.suite_id) return current;
+        setBatchResult(null);
+        setBatchResultSnapshot("");
+        return "";
+      });
+      showToast?.("success", "服务端回归集已删除");
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "删除回归集失败");
+    } finally {
+      setDeletingSuiteId("");
+    }
+  }, [showToast, skillId]);
+
   const handleLoadRegressionSuite = useCallback((suite: SkillRegressionSuite | null) => {
     if (!suite) return;
     setSelectedSuiteId(suite.suite_id);
@@ -887,7 +949,39 @@ export default function DecisionTreeEditorPanel({
             placeholder="例如：修复 ICU SUP 适应证边界；保留自动差异摘要作为附注"
             onChange={(event) => setReleaseNote(event.target.value)}
           />
+          <p className="text-xs text-muted-foreground">
+            留空将使用自动摘要；填写后会把人工说明置于自动摘要之前。
+          </p>
         </section>
+        {diffLoading || lastVersionDiff ? (
+          <section className="space-y-3 rounded-md border border-border p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-medium">最近保存差异</h3>
+              {lastVersionDiff ? <Badge variant="secondary">{lastVersionDiff.total_changes} 项</Badge> : null}
+            </div>
+            {diffLoading ? (
+              <p className="text-xs text-muted-foreground">正在读取版本差异...</p>
+            ) : lastVersionDiff && lastVersionDiff.total_changes > 0 ? (
+              <div className="grid gap-2 md:grid-cols-3">
+                {(["added", "removed", "changed"] as const).map((kind) => (
+                  <div key={kind} className="rounded-md border border-border p-2">
+                    <div className="mb-1 text-xs font-medium text-foreground">
+                      {diffKindLabel(kind)} {groupedLastDiff[kind].length}
+                    </div>
+                    <ul className="space-y-1 text-xs text-muted-foreground">
+                      {groupedLastDiff[kind].slice(0, 5).map((item) => (
+                        <li key={item.path}>{item.label}</li>
+                      ))}
+                      {groupedLastDiff[kind].length > 5 ? <li>另有 {groupedLastDiff[kind].length - 5} 项...</li> : null}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">最近保存版本与基线没有差异。</p>
+            )}
+          </section>
+        ) : null}
         <section className="space-y-3 rounded-md border border-border p-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1272,6 +1366,47 @@ export default function DecisionTreeEditorPanel({
             </span>
           </div>
           {parsedBatchCases.error ? <p className="text-xs text-destructive">{parsedBatchCases.error}</p> : null}
+          {regressionSuites.length ? (
+            <div className="space-y-2 rounded-md border border-border p-2">
+              <div className="text-xs font-medium text-foreground">服务端回归集</div>
+              <div className="grid gap-2 md:grid-cols-2">
+                {regressionSuites.map((suite) => {
+                  const statusText = loadedSuiteStatusText(suite, selectedSuiteId, selectedSuiteLoaded);
+                  return (
+                    <div key={suite.suite_id} className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-foreground">{suite.suite_name}</div>
+                        <div className="text-muted-foreground">
+                          {suite.cases.length} 个病例{suite.updated_at ? ` · ${formatSuiteUpdatedAt(suite.updated_at)}` : ""}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Badge variant={statusText === "已加载" ? "success" : statusText === "已修改" ? "warning" : "secondary"}>
+                          {statusText}
+                        </Badge>
+                        <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => handleLoadRegressionSuite(suite)}>
+                          加载
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 px-2"
+                          disabled={deletingSuiteId === suite.suite_id}
+                          onClick={() => void handleDeleteRegressionSuite(suite)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+              暂无服务端回归集；本机保存的用例只保存在浏览器，不参与保存门禁。
+            </div>
+          )}
 
           {batchResult ? (
             <div className="space-y-3 rounded-md border border-border p-3">

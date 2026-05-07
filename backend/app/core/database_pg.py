@@ -1918,7 +1918,7 @@ skill_regression_suites = Table(
     metadata,
     Column("suite_id", String, primary_key=True),
     Column("skill_id", String, ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False),
-    Column("archetype", String, nullable=False),
+    Column("archetype", String(40), nullable=False),
     Column("suite_name", String(160), nullable=False),
     Column("cases_json", Text, nullable=False),
     Column("created_by", String),

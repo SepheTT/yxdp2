@@ -565,7 +565,7 @@ export type ArchetypeVersionDiff = {
     label: string;
     before?: unknown;
     after?: unknown;
-    kind: string;
+    kind: "added" | "removed" | "changed";
   }>;
 };
 
