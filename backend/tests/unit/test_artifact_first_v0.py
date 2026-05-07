@@ -1073,6 +1073,87 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0][1][2], False)
 
+    def test_regression_suite_update_route_rejects_missing_suite_without_execute(self):
+        captured: list[tuple[str, tuple]] = []
+
+        async def _run():
+            return await update_regression_suite(
+                "skill-ppi",
+                "missing-suite",
+                _FakeRequest({"is_default": True}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=None), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): captured.append((sql, params)),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_not_found")
+        self.assertFalse(captured)
+
+    def test_regression_suite_update_route_rejects_too_many_cases_before_fetch(self):
+        captured: list[tuple[str, tuple]] = []
+
+        async def _run():
+            return await update_regression_suite(
+                "skill-ppi",
+                "suite-1",
+                _FakeRequest(
+                    {
+                        "cases": [
+                            {"name": f"case-{index}", "parsed_text": "患者机械通气治疗。"}
+                            for index in range(21)
+                        ]
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value={"suite_id": "suite-1"}), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): captured.append((sql, params)),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.detail.get("code"), "invalid_regression_suite_request")
+        self.assertFalse(captured)
+
+    def test_regression_suite_update_route_rejects_blank_suite_name_without_execute(self):
+        captured: list[tuple[str, tuple]] = []
+        suite_row = {
+            "suite_id": "suite-1",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "Old",
+            "cases_json": "[]",
+            "is_default": False,
+        }
+
+        async def _run():
+            return await update_regression_suite(
+                "skill-ppi",
+                "suite-1",
+                _FakeRequest({"suite_name": "   "}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=suite_row), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): captured.append((sql, params)),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_name_required")
+        self.assertFalse(captured)
+
     def test_regression_suite_route_rejects_archetype_skill_mismatch(self):
         async def _run():
             return await save_regression_suite(
