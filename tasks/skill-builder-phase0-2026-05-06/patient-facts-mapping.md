@@ -67,11 +67,11 @@ Phase 0 在 archetype config 中引入 `availability` 字段，用来避免“�
 
 | criterion_id | 当前 data_path | availability | 说明 |
 |---|---|---|---|
-| `mechanical_ventilation_gt_48h` | `patient_facts.course_events` | `requires_text_scan` | 当前没有机械通气小时数结构化字段，需要从病程/医嘱文本识别 |
+| `mechanical_ventilation_present` | `patient_facts.course_events` | `requires_text_scan` | Phase 3a 仅识别病程/医嘱文本是否提及机械通气，具体时长需人工复核 |
 | `coagulopathy` | `patient_facts.lab_results` | `requires_text_scan` | 当前有 lab_results，但没有凝血异常布尔字段 |
 | `history_gi_bleeding` | `patient_facts.clinical_flags.has_gi_bleed_signal` | `derived` | 关键词派生，能用于初版决策，但不是严格病史字段 |
-| `sepsis` | `patient_facts.clinical_flags.has_pneumonia_or_infection_signal` | `derived` | 近似感染信号，不等价脓毒症 |
-| `icu_stay_gt_7d` | `patient_facts.course_events` | `requires_text_scan` | 当前没有 ICU 天数字段 |
+| `sepsis_or_shock` | `patient_facts.clinical_flags.sepsis_or_shock` | `requires_text_scan` | Phase 3a 仅识别病历文本是否提及脓毒症、感染性休克、休克或严重感染，需人工复核 |
+| `icu_stay` | `patient_facts.clinical_flags.icu_stay` | `requires_text_scan` | Phase 3a 仅识别病历文本是否提及 ICU、重症监护或重症医学科，不判断 ICU 天数 |
 | `high_dose_glucocorticoid` | `patient_facts.medications` | `requires_text_scan` | 需要识别激素药名和剂量阈值 |
 | `active_gi_bleeding_contraindication` | `patient_facts.clinical_flags.has_gi_bleed_signal` | `derived` | 只能作为出血信号，不能替代禁忌判定 |
 

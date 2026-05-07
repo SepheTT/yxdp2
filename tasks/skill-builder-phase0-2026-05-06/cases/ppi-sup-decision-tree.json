@@ -12,13 +12,13 @@
   "archetype_config": {
     "criteria": [
       {
-        "id": "mechanical_ventilation_gt_48h",
-        "label": "机械通气超过 48 小时",
+        "id": "mechanical_ventilation_present",
+        "label": "机械通气或预计机械通气超过 48 小时",
         "evidence_source": "patient_facts",
         "data_path": "patient_facts.course_events",
-        "expected_type": "number",
+        "expected_type": "boolean",
         "availability": "requires_text_scan",
-        "resolution_note": "V0 没有机械通气小时数字段，需要从病程/医嘱文本识别通气时长。"
+        "resolution_note": "Phase 3a 仅识别病程/医嘱文本是否提及机械通气，具体时长需人工复核。"
       },
       {
         "id": "coagulopathy",
@@ -39,22 +39,22 @@
         "resolution_note": "V0 通过关键词派生出血信号，不等价严格病史字段。"
       },
       {
-        "id": "sepsis",
-        "label": "脓毒症或严重感染",
+        "id": "sepsis_or_shock",
+        "label": "脓毒症、感染性休克或严重感染",
         "evidence_source": "patient_facts",
-        "data_path": "patient_facts.clinical_flags.has_pneumonia_or_infection_signal",
+        "data_path": "patient_facts.clinical_flags.sepsis_or_shock",
         "expected_type": "boolean",
-        "availability": "derived",
-        "resolution_note": "V0 有感染近似信号，不等价脓毒症结构化判断。"
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及脓毒症、感染性休克、休克或严重感染，需人工复核。"
       },
       {
-        "id": "icu_stay_gt_7d",
-        "label": "ICU 住院超过 7 天",
+        "id": "icu_stay",
+        "label": "ICU/重症监护场景",
         "evidence_source": "patient_facts",
-        "data_path": "patient_facts.course_events",
-        "expected_type": "number",
+        "data_path": "patient_facts.clinical_flags.icu_stay",
+        "expected_type": "boolean",
         "availability": "requires_text_scan",
-        "resolution_note": "V0 没有 ICU 天数字段，需要从病程时间线估算。"
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及 ICU、重症监护或重症医学科，不判断 ICU 天数。"
       },
       {
         "id": "high_dose_glucocorticoid",
@@ -81,7 +81,7 @@
         "label": "SUP 主要高危因素",
         "aggregation": {"operator": "count_true"},
         "criterion_ids": [
-          "mechanical_ventilation_gt_48h",
+          "mechanical_ventilation_present",
           "coagulopathy",
           "history_gi_bleeding"
         ]
@@ -91,8 +91,8 @@
         "label": "SUP 次要高危因素",
         "aggregation": {"operator": "count_true"},
         "criterion_ids": [
-          "sepsis",
-          "icu_stay_gt_7d",
+          "sepsis_or_shock",
+          "icu_stay",
           "high_dose_glucocorticoid"
         ]
       }
