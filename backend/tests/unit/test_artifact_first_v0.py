@@ -20,6 +20,7 @@ from app.api.v1.skills_from_blueprint import derive_chat_draft_skill_payload
 from app.api.v1.skills_from_blueprint import create_skill_from_chat_draft
 from app.api.v1.skills_from_blueprint import create_skill_from_decision_tree_template
 from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
+from app.api.v1.skills import save_decision_tree_light_edit
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.workflow import _select_skill_path
 from app.skill_runtime.archetypes import (
@@ -532,6 +533,366 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             asyncio.run(_run())
         self.assertEqual(raised.exception.status_code, 400)
         self.assertEqual(raised.exception.detail.get("code"), "unsupported_decision_tree_template:unknown_tree")
+
+    def _decision_tree_base_row(self, bundle: dict | None = None) -> dict:
+        return {
+            "skill_version_id": "base-version",
+            "skill_id": "skill-ppi",
+            "skill_name": "PPI/SUP 决策树",
+            "skill_status": "published",
+            "skill_archived_at": None,
+            "clinical_intent": "PPI/SUP 决策树",
+            "skill_config_json": "{}",
+            "reasoning_schema_json": "{}",
+            "authoring_bundle_json": json.dumps(
+                bundle or build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1"),
+                ensure_ascii=False,
+            ),
+        }
+
+    def _admin_user(self) -> CurrentUser:
+        return CurrentUser(
+            user_id="admin",
+            role="admin",
+            display_name="admin",
+            auth_method="test",
+            access_profile="standard",
+            is_clinical_reviewer=True,
+        )
+
+    def test_decision_tree_light_edit_route_creates_published_version(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "存在活动性消化道出血或柏油样便",
+                                "keywords": ["柏油样便"],
+                            }
+                        ],
+                        "actions": [
+                            {
+                                "id": "active_bleeding_action",
+                                "text": "发现柏油样便时，优先进入治疗性评估并人工复核。",
+                            }
+                        ],
+                        "reassessment": {"instruction": "每日复核出血证据与 SUP 适应证。"},
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._decision_tree_base_row()), patch(
+            "app.api.v1.skills.execute",
+            side_effect=_fake_execute,
+        ):
+            result = asyncio.run(_run())
+
+        self.assertEqual(result["data"]["status"], "published")
+        self.assertEqual(result["data"]["archetype"], "decision_tree")
+        self.assertEqual(result["data"]["edited"]["criteria"], 1)
+        self.assertEqual(result["data"]["edited"]["actions"], 1)
+        self.assertTrue(any("UPDATE skill_versions SET is_published = 0" in item[0] for item in captured))
+        version_insert = next(item for item in captured if "INSERT INTO skill_versions" in item[0])
+        inserted_bundle = json.loads(version_insert[1][12])
+        inserted_compiled = json.loads(version_insert[1][7])
+        self.assertEqual(inserted_compiled["archetype"], "decision_tree")
+        self.assertEqual(json.loads(version_insert[1][13]), ["review_artifact"])
+        criterion = next(
+            item
+            for item in inserted_bundle["archetype_config"]["criteria"]
+            if item["id"] == "active_gi_bleeding"
+        )
+        self.assertEqual(criterion["keywords"], ["柏油样便"])
+        self.assertTrue(
+            any(item.get("id") == "decision_tree_light_edit" for item in inserted_bundle.get("local_extensions") or [])
+        )
+
+        state = self._decision_tree_state("患者出现柏油样便，需评估。")
+        state["skill_authoring_bundle"]["medication_analysis_case_review"] = inserted_bundle
+        runtime_result = generate_artifact_from_blueprint(state)
+        content = runtime_result["platform_document_outputs"][0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["matched_branch"], "已出现消化道出血相关信息")
+
+    def test_decision_tree_light_edit_route_rejects_non_decision_tree_skill(self):
+        linear_bundle = build_linear_artifact_authoring_bundle(blueprint=BLUEPRINT_REGISTRY["inpatient_medication_record"])
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-linear",
+                _FakeRequest({"base_version_id": "base-version", "criteria": []}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._decision_tree_base_row(linear_bundle)):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "not_decision_tree_skill")
+
+    def test_decision_tree_light_edit_route_rejects_unknown_criterion(self):
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest({"base_version_id": "base-version", "criteria": [{"id": "unknown", "keywords": ["x"]}]}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._decision_tree_base_row()):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unknown_decision_tree_criterion")
+
+    def test_decision_tree_light_edit_route_rejects_unknown_action(self):
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest({"base_version_id": "base-version", "actions": [{"id": "unknown", "text": "x"}]}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._decision_tree_base_row()):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unknown_decision_tree_action")
+
+    def test_decision_tree_light_edit_route_rejects_forbidden_fields(self):
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest({"base_version_id": "base-version", "status": "published"}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unsupported_field")
+
+    def test_decision_tree_light_edit_route_rejects_nested_extra_field(self):
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [{"id": "active_gi_bleeding", "data_path": "patient_facts.evil"}],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.detail.get("code"), "invalid_decision_tree_edit_request")
+
+    def test_decision_tree_light_edit_route_with_publish_false_keeps_current_published_version(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                        "publish": False,
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._decision_tree_base_row(),
+                {"skill_id": "skill-ppi", "status": "published", "archived_at": None},
+            ],
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            result = asyncio.run(_run())
+
+        self.assertEqual(result["data"]["status"], "draft")
+        self.assertFalse(any("UPDATE skill_versions SET is_published = 0" in item[0] for item in captured))
+        version_insert = next(item for item in captured if "INSERT INTO skill_versions" in item[0])
+        self.assertEqual(version_insert[1][14], 0)
+        self.assertTrue(any("UPDATE skills SET updated_by" in item[0] for item in captured))
+
+    def test_decision_tree_light_edit_route_publish_false_rejects_archived_skill(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                        "publish": False,
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._decision_tree_base_row(),
+                {"skill_id": "skill-ppi", "status": "archived", "archived_at": None},
+            ],
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail, "skill_archived_must_restore_first")
+        self.assertFalse(captured)
+
+    def test_decision_tree_light_edit_route_rejects_stale_base_version_on_publish(self):
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._decision_tree_base_row(),
+                {"skill_id": "skill-ppi", "status": "published", "archived_at": None},
+                {"skill_version_id": "newer-version"},
+            ],
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail.get("code"), "decision_tree_base_version_not_current")
+
+    def test_decision_tree_light_edit_route_rejects_archived_skill_on_publish(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._decision_tree_base_row(),
+                {"skill_id": "skill-ppi", "status": "archived", "archived_at": None},
+            ],
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail, "skill_archived_must_restore_first")
+        self.assertFalse(captured)
+
+    def test_decision_tree_light_edit_route_rejects_drift_skill_on_publish(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._decision_tree_base_row(),
+                {"skill_id": "skill-ppi", "status": "published", "archived_at": "2026-05-07T00:00:00Z"},
+            ],
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail, "skill_drift_repair_required")
+        self.assertFalse(captured)
 
     def test_from_blueprint_authoring_bundle_is_linear_artifact_v1(self):
         from app.api.v1.skills_from_blueprint import _authoring_bundle

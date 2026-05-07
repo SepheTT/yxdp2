@@ -318,6 +318,42 @@ export type CreateSkillFromDecisionTreeTemplatePayload = {
   description?: string;
 };
 
+export type DecisionTreeCriterionEditPayload = {
+  id: string;
+  label?: string;
+  keywords?: string[];
+};
+
+export type DecisionTreeActionEditPayload = {
+  id: string;
+  label?: string;
+  text?: string;
+};
+
+export type SaveDecisionTreeVersionPayload = {
+  base_version_id: string;
+  criteria?: DecisionTreeCriterionEditPayload[];
+  actions?: DecisionTreeActionEditPayload[];
+  reassessment?: {
+    instruction?: string;
+  };
+  release_note?: string;
+  publish?: boolean;
+};
+
+export type SaveDecisionTreeVersionResult = {
+  skill_id: string;
+  skill_version_id: string;
+  version_id: string;
+  status: string;
+  archetype: "decision_tree" | string;
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
 export type CreateSkillFromBlueprintResult = {
   skill_id: string;
   skill_version_id: string;
@@ -1535,6 +1571,16 @@ export async function createSkillFromDecisionTreeTemplate(
   payload: CreateSkillFromDecisionTreeTemplatePayload,
 ): Promise<CreateSkillFromBlueprintResult> {
   return requestJson<CreateSkillFromBlueprintResult>("/skills/from-decision-tree-template", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function saveDecisionTreeVersion(
+  skillId: string,
+  payload: SaveDecisionTreeVersionPayload,
+): Promise<SaveDecisionTreeVersionResult> {
+  return requestJson<SaveDecisionTreeVersionResult>(`/skills/${skillId}/decision-tree-version`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

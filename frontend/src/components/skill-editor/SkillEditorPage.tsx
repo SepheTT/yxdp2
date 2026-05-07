@@ -70,6 +70,7 @@ import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
+import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -194,6 +195,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+  const isDecisionTree = selectedVersion?.authoring_bundle?.archetype === "decision_tree";
 
   useEffect(() => {
     const packageId = selectedVersion?.package_id;
@@ -722,6 +724,13 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             onBackClick={requestLeaveEditor}
             hasUnsavedChanges={hasUnsavedDraftChanges}
             isMedicalStrict={isMedicalStrict}
+            saveDisabled={isDecisionTree}
+            saveDisabledReason={
+              isDecisionTree
+                ? "决策树版本请在“决策树”页签保存，避免误走通用 Prompt 版本路径"
+                : undefined
+            }
+            saveLabel={isDecisionTree ? "专用保存" : undefined}
           />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -730,6 +739,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                 <Tabs defaultValue="prompt" className="w-full">
                   <TabsList className="w-full justify-start">
                     <TabsTrigger value="prompt">提示词</TabsTrigger>
+                    {isDecisionTree && (
+                      <TabsTrigger value="decision-tree">决策树</TabsTrigger>
+                    )}
                     <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
@@ -791,6 +803,21 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       />
                     </div>
                   </TabsContent>
+
+                  {isDecisionTree && (
+                    <TabsContent value="decision-tree" className="mt-4">
+                      <DecisionTreeEditorPanel
+                        skillId={skillId}
+                        version={selectedVersion ?? null}
+                        showToast={showToast}
+                        onSaved={async (versionId) => {
+                          selectedVersionIdRef.current = versionId;
+                          setSelectedVersionId(versionId);
+                          await loadData(versionId);
+                        }}
+                      />
+                    </TabsContent>
+                  )}
 
                   <TabsContent value="fields" className="mt-4">
                     <SchemaEditor

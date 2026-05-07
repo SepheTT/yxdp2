@@ -43,6 +43,7 @@ import ScriptPanel from "./ScriptPanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
+import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -288,6 +289,7 @@ export default function InlineSkillEditor({
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
+  const isDecisionTree = selectedVersion?.authoring_bundle?.archetype === "decision_tree";
 
   useEffect(() => {
     const packageId = selectedVersion?.package_id;
@@ -412,22 +414,28 @@ export default function InlineSkillEditor({
             variant="outline"
             size="sm"
             onClick={handleSave}
-            disabled={saving || publishing}
+            disabled={saving || publishing || isDecisionTree}
             className={`h-7 text-xs ${
-              isDirty && !saving
+              isDirty && !saving && !isDecisionTree
                 ? "border-warning-border text-warning-fg hover:bg-warning-bg"
                 : ""
             }`}
-            title={isDirty ? "有未保存的修改" : "所有修改已同步"}
+            title={
+              isDecisionTree
+                ? "决策树版本请在“决策树”页签保存，避免误走通用 Prompt 版本路径"
+                : isDirty
+                  ? "有未保存的修改"
+                  : "所有修改已同步"
+            }
           >
             {saving ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            ) : isDirty ? (
+            ) : isDirty && !isDecisionTree ? (
               <Save className="h-3 w-3 mr-1" />
             ) : (
               <Check className="h-3 w-3 mr-1 text-success-fg" />
             )}
-            {isDirty ? "保存" : "已同步"}
+            {isDecisionTree ? "专用保存" : isDirty ? "保存" : "已同步"}
           </Button>
           <Button
             variant="outline"
@@ -469,6 +477,9 @@ export default function InlineSkillEditor({
           <Tabs defaultValue="prompt" className="w-full">
             <TabsList className="w-full justify-start">
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
+              {isDecisionTree && (
+                <TabsTrigger value="decision-tree" className="text-xs">决策树</TabsTrigger>
+              )}
               <TabsTrigger value="authoring" className="text-xs">平台草稿</TabsTrigger>
               <TabsTrigger value="fields" className="text-xs">字段</TabsTrigger>
               <TabsTrigger value="model" className="text-xs">模型</TabsTrigger>
@@ -521,6 +532,19 @@ export default function InlineSkillEditor({
                 }
               />
             </TabsContent>
+
+            {isDecisionTree && (
+              <TabsContent value="decision-tree" className="mt-3">
+                <DecisionTreeEditorPanel
+                  skillId={skillId}
+                  version={selectedVersion}
+                  showToast={showToast}
+                  onSaved={async (versionId) => {
+                    await loadData({ nextVersionId: versionId });
+                  }}
+                />
+              </TabsContent>
+            )}
 
             <TabsContent value="authoring" className="mt-3">
               <PlatformAuthoringPanel

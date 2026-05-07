@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import copy
+import hashlib
 import logging
-from typing import Optional
+import uuid
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 
 logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel as _BaseModel
+from pydantic import Field, ValidationError
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
-from app.core.database import execute, fetch_one
+from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -27,6 +31,7 @@ from app.services.skill_access_policy import (
     filter_skill_version_fields,
 )
 from app.services.skill_service import (
+    _assert_can_transition_to_published,
     compile_version,
     create_skill_from_markdown,
     create_skill,
@@ -50,10 +55,61 @@ from app.services.local_skill_package_service import (
 )
 from app.services.portable_method_package_export_service import export_portable_method_package
 from app.services.workflow_service import list_available_skills_for_workflow
+from app.skill_runtime.archetypes import compile_decision_tree_blueprint, is_decision_tree_bundle
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
 _NOT_FOUND_KEYWORDS = ("not found",)
+_DECISION_TREE_EDIT_ALLOWED_FIELDS = {
+    "base_version_id",
+    "criteria",
+    "actions",
+    "reassessment",
+    "release_note",
+    "publish",
+}
+_DECISION_TREE_EDIT_FORBIDDEN_FIELDS = {
+    "applicable_review_type",
+    "capability_type",
+    "execution_profile",
+    "skill_scope",
+    "status",
+    "skill_category",
+    "skill_code",
+    "data_path",
+    "availability",
+    "branches",
+    "evidence_groups",
+}
+
+
+class _DecisionTreeEditModel(_BaseModel):
+    model_config = {"extra": "forbid"}
+
+
+class _DecisionTreeCriterionEdit(_DecisionTreeEditModel):
+    id: str
+    label: Optional[str] = None
+    keywords: Optional[list[str]] = None
+
+
+class _DecisionTreeActionEdit(_DecisionTreeEditModel):
+    id: str
+    label: Optional[str] = None
+    text: Optional[str] = None
+
+
+class _DecisionTreeReassessmentEdit(_DecisionTreeEditModel):
+    instruction: Optional[str] = None
+
+
+class _DecisionTreeLightEditRequest(_DecisionTreeEditModel):
+    base_version_id: str
+    criteria: list[_DecisionTreeCriterionEdit] = Field(default_factory=list)
+    actions: list[_DecisionTreeActionEdit] = Field(default_factory=list)
+    reassessment: Optional[_DecisionTreeReassessmentEdit] = None
+    release_note: Optional[str] = None
+    publish: bool = True
 
 
 def _raise_for_value_error(exc: ValueError) -> None:
@@ -488,6 +544,323 @@ def get_skill_versions(
         _raise_for_value_error(exc)
     items = [filter_skill_version_fields(v, current_user, skill) for v in items]
     return ok(items)
+
+
+def _json_column_or_default(value: Any, default: Any) -> str:
+    if isinstance(value, str):
+        return dumps_json(loads_json(value, default))
+    if value is None:
+        return dumps_json(default)
+    return dumps_json(value)
+
+
+def _require_trimmed_text(value: str | None, *, field_name: str, max_length: int) -> str | None:
+    if value is None:
+        return None
+    normalized = str(value).strip()
+    if not normalized:
+        raise HTTPException(status_code=400, detail={"code": f"{field_name}_required"})
+    if len(normalized) > max_length:
+        raise HTTPException(status_code=400, detail={"code": f"{field_name}_too_long", "max_length": max_length})
+    return normalized
+
+
+def _normalize_decision_tree_keywords(values: list[str] | None, *, criterion_id: str) -> list[str] | None:
+    if values is None:
+        return None
+    normalized: list[str] = []
+    for raw in values:
+        item = str(raw or "").strip()
+        if not item:
+            continue
+        if len(item) > 40:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "decision_tree_keyword_too_long", "criterion_id": criterion_id, "max_length": 40},
+            )
+        if item not in normalized:
+            normalized.append(item)
+    if not normalized:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "decision_tree_keywords_required", "criterion_id": criterion_id},
+        )
+    if len(normalized) > 24:
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "decision_tree_too_many_keywords", "criterion_id": criterion_id, "max_items": 24},
+        )
+    return normalized
+
+
+def _load_decision_tree_base_version(conn: Any, skill_id: str, version_id: str) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT sv.*, s.skill_name, s.status AS skill_status, s.archived_at AS skill_archived_at
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s AND sv.skill_version_id = %s
+        """,
+        (skill_id, version_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail={"code": "skill_version_not_found"})
+    return row
+
+
+def _authoring_bundle_from_row(row: dict[str, Any]) -> dict[str, Any]:
+    raw = row.get("authoring_bundle_json")
+    if isinstance(raw, dict):
+        bundle = raw
+    else:
+        bundle = loads_json(raw, {}) if isinstance(raw, str) or raw is None else {}
+    if not isinstance(bundle, dict) or not is_decision_tree_bundle(bundle):
+        raise HTTPException(status_code=400, detail={"code": "not_decision_tree_skill"})
+    return copy.deepcopy(bundle)
+
+
+def _apply_decision_tree_light_edit(
+    bundle: dict[str, Any],
+    payload: _DecisionTreeLightEditRequest,
+    *,
+    edited_by: str,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    config = bundle.get("archetype_config")
+    if not isinstance(config, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_decision_tree_config"})
+
+    criteria = config.get("criteria")
+    actions = config.get("actions")
+    if not isinstance(criteria, list) or not isinstance(actions, list):
+        raise HTTPException(status_code=400, detail={"code": "invalid_decision_tree_config"})
+
+    criteria_by_id = {str(item.get("id") or ""): item for item in criteria if isinstance(item, dict)}
+    actions_by_id = {str(item.get("id") or ""): item for item in actions if isinstance(item, dict)}
+    edited_counts = {"criteria": 0, "actions": 0, "reassessment": 0}
+
+    for edit in payload.criteria:
+        criterion_id = str(edit.id or "").strip()
+        criterion = criteria_by_id.get(criterion_id)
+        if not criterion:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "unknown_decision_tree_criterion", "criterion_id": criterion_id},
+            )
+        label = _require_trimmed_text(edit.label, field_name="decision_tree_criterion_label", max_length=120)
+        keywords = _normalize_decision_tree_keywords(edit.keywords, criterion_id=criterion_id)
+        changed = False
+        if label is not None and label != criterion.get("label"):
+            criterion["label"] = label
+            changed = True
+        if keywords is not None and keywords != criterion.get("keywords"):
+            criterion["keywords"] = keywords
+            changed = True
+        if changed:
+            edited_counts["criteria"] += 1
+
+    for edit in payload.actions:
+        action_id = str(edit.id or "").strip()
+        action = actions_by_id.get(action_id)
+        if not action:
+            raise HTTPException(status_code=400, detail={"code": "unknown_decision_tree_action", "action_id": action_id})
+        label = _require_trimmed_text(edit.label, field_name="decision_tree_action_label", max_length=120)
+        text = _require_trimmed_text(edit.text, field_name="decision_tree_action_text", max_length=1200)
+        changed = False
+        if label is not None and label != action.get("label"):
+            action["label"] = label
+            changed = True
+        if text is not None and text != action.get("text"):
+            action["text"] = text
+            changed = True
+        if changed:
+            edited_counts["actions"] += 1
+
+    if payload.reassessment is not None and payload.reassessment.instruction is not None:
+        reassessment = config.setdefault("reassessment", {})
+        if not isinstance(reassessment, dict):
+            raise HTTPException(status_code=400, detail={"code": "invalid_decision_tree_reassessment"})
+        instruction = _require_trimmed_text(
+            payload.reassessment.instruction,
+            field_name="decision_tree_reassessment_instruction",
+            max_length=1200,
+        )
+        if instruction is not None and instruction != reassessment.get("instruction"):
+            reassessment["instruction"] = instruction
+            edited_counts["reassessment"] = 1
+
+    if sum(edited_counts.values()) <= 0:
+        raise HTTPException(status_code=400, detail={"code": "decision_tree_no_changes"})
+
+    extension = {
+        "id": "decision_tree_light_edit",
+        "applies_to": "criteria_actions_reassessment",
+        "content": {
+            "method": "safe_light_editor_v1",
+        },
+    }
+    extensions = bundle.get("local_extensions")
+    if not isinstance(extensions, list):
+        extensions = []
+        bundle["local_extensions"] = extensions
+    replaced = False
+    for index, item in enumerate(extensions):
+        if isinstance(item, dict) and item.get("id") == "decision_tree_light_edit":
+            extensions[index] = extension
+            replaced = True
+            break
+    if not replaced:
+        extensions.append(extension)
+
+    try:
+        compile_decision_tree_blueprint(bundle)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": str(exc)}) from exc
+    return bundle, edited_counts
+
+
+def _persist_decision_tree_edited_version(
+    conn: Any,
+    *,
+    skill_id: str,
+    base_row: dict[str, Any],
+    authoring_bundle: dict[str, Any],
+    release_note: str | None,
+    publish: bool,
+    updated_by: str,
+) -> str:
+    now = utc_now_iso()
+    version_id = str(uuid.uuid4())
+    version_label = f"phase3b-edit-{now[:19].replace('-', '').replace(':', '')}"
+    archetype = str(authoring_bundle.get("archetype") or "decision_tree")
+    compile_hash = hashlib.sha256(dumps_json(authoring_bundle).encode("utf-8")).hexdigest()
+    skill_row = fetch_one(
+        conn,
+        """
+        SELECT skill_id, status, archived_at
+        FROM skills
+        WHERE skill_id = %s
+        FOR UPDATE
+        """,
+        (skill_id,),
+    )
+    try:
+        _assert_can_transition_to_published(skill_row)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    if publish:
+        current_published = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            FOR UPDATE
+            """,
+            (skill_id,),
+        )
+        if not current_published or str(current_published.get("skill_version_id") or "") != str(
+            base_row.get("skill_version_id") or ""
+        ):
+            raise HTTPException(status_code=409, detail={"code": "decision_tree_base_version_not_current"})
+        execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
+    execute(
+        conn,
+        """
+        INSERT INTO skill_versions(
+          skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
+          skill_config_json, reasoning_schema_json, compiled_dsl_json,
+          validation_result, validation_messages_json, method_compile_hash,
+          authoring_source, authoring_bundle_json, output_object_types_json,
+          is_published, release_note, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            version_id,
+            skill_id,
+            version_label,
+            base_row.get("clinical_intent") or authoring_bundle.get("description") or base_row.get("skill_name"),
+            "skill-builder phase3b-lite decision_tree light editor",
+            _json_column_or_default(base_row.get("skill_config_json"), {}),
+            _json_column_or_default(base_row.get("reasoning_schema_json"), {}),
+            dumps_json({"rules": [], "artifact_first": True, "builder_version": "archetype_v1", "archetype": archetype}),
+            "valid",
+            dumps_json([]),
+            compile_hash,
+            "decision_tree_light_editor_v1",
+            dumps_json(authoring_bundle),
+            dumps_json(["review_artifact"]),
+            1 if publish else 0,
+            (release_note or "skill-builder phase3b-lite decision_tree light edit"),
+            now,
+        ),
+    )
+    if publish:
+        execute(
+            conn,
+            "UPDATE skills SET status = %s, updated_by = %s, updated_at = %s WHERE skill_id = %s",
+            ("published", updated_by, now, skill_id),
+        )
+    else:
+        execute(
+            conn,
+            "UPDATE skills SET updated_by = %s, updated_at = %s WHERE skill_id = %s",
+            (updated_by, now, skill_id),
+        )
+    return version_id
+
+
+@router.post("/{skill_id}/decision-tree-version")
+async def save_decision_tree_light_edit(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted(
+        (set(body) - _DECISION_TREE_EDIT_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS)
+    )
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _DecisionTreeLightEditRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_decision_tree_edit_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row)
+    edited_bundle, edited_counts = _apply_decision_tree_light_edit(
+        bundle,
+        payload,
+        edited_by=current_user.user_id,
+    )
+    version_id = _persist_decision_tree_edited_version(
+        conn,
+        skill_id=skill_id,
+        base_row=base_row,
+        authoring_bundle=edited_bundle,
+        release_note=payload.release_note,
+        publish=payload.publish,
+        updated_by=current_user.user_id,
+    )
+    return ok(
+        {
+            "skill_id": skill_id,
+            "skill_version_id": version_id,
+            "version_id": version_id,
+            "status": "published" if payload.publish else "draft",
+            "archetype": "decision_tree",
+            "edited": edited_counts,
+        }
+    )
 
 
 @router.post("/{skill_id}/versions")
