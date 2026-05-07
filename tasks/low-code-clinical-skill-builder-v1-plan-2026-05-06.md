@@ -378,7 +378,7 @@ Archetype 的优势：
 
 ### 3.4 各 archetype 示例
 
-> **重要**：参见 §1.2.1，本节示例只是 Phase 0 的输入材料，不是最终接口。Phase 0 必须用 PPI 决策、集采评分、用药重整、治疗阶段总结、PICU 24h 监护五个真实案例纸面跑通后，才能冻结 schema。
+> **重要**：参见 §1.2.1，本节示例只是 Phase 0 的输入材料，不是最终接口。Phase 0 必须用 PPI 决策、集采评分、用药重整、治疗阶段总结、PICU 24h 监护五个复杂真实案例，以及 V0 住院药历 `linear_artifact` 对照案例纸面跑通后，才能冻结 schema。
 
 #### 3.4.1 `linear_artifact`
 
@@ -437,37 +437,43 @@ Archetype 的优势：
         "id": "mechanical_ventilation_gt_48h",
         "label": "机械通气超过 48 小时",
         "evidence_source": "patient_facts",
-        "data_path": "icu_support.mechanical_ventilation_hours"
+        "data_path": "patient_facts.course_events",
+        "availability": "requires_text_scan"
       },
       {
         "id": "coagulopathy",
         "label": "凝血功能障碍",
         "evidence_source": "patient_facts",
-        "data_path": "labs.coagulation_abnormal"
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan"
       },
       {
         "id": "history_gi_bleeding",
         "label": "既往或当前消化道出血",
         "evidence_source": "patient_facts",
-        "data_path": "history.gi_bleeding"
+        "data_path": "patient_facts.clinical_flags.has_gi_bleed_signal",
+        "availability": "derived"
       },
       {
         "id": "sepsis",
         "label": "脓毒症或严重感染",
         "evidence_source": "patient_facts",
-        "data_path": "diagnoses.sepsis"
+        "data_path": "patient_facts.clinical_flags.has_pneumonia_or_infection_signal",
+        "availability": "derived"
       },
       {
         "id": "icu_stay_gt_7d",
         "label": "ICU 住院超过 7 天",
         "evidence_source": "patient_facts",
-        "data_path": "encounter.icu_stay_days"
+        "data_path": "patient_facts.course_events",
+        "availability": "requires_text_scan"
       },
       {
         "id": "high_dose_glucocorticoid",
         "label": "大剂量糖皮质激素使用",
         "evidence_source": "patient_facts",
-        "data_path": "medications.high_dose_glucocorticoid"
+        "data_path": "patient_facts.medications",
+        "availability": "requires_text_scan"
       }
     ],
   "conditions": [
@@ -656,19 +662,32 @@ Archetype 的优势：
 {
   "archetype": "iterative_loop",
   "time_slots": ["0h", "6h", "12h", "24h"],
-  "state_variables": ["gcs_score", "infection_risk", "renal_function_status"],
-    "triggers": [
-      {
-        "id": "gcs_drop",
-        "condition": {
-          "lt": [
-            {"delta": {"variable": "gcs_score", "baseline": "previous_time_slot"}},
-            -2
-          ]
-        },
-        "actions": ["反馈 MDT", "重新评估用药风险"]
-      }
-    ],
+  "state_variables": [
+    {
+      "id": "gcs_score",
+      "label": "GCS 评分",
+      "data_path": "patient_facts.vitals",
+      "availability": "requires_text_scan"
+    },
+    {
+      "id": "infection_risk",
+      "label": "感染风险",
+      "data_path": "patient_facts.clinical_flags.has_pneumonia_or_infection_signal",
+      "availability": "derived"
+    }
+  ],
+  "triggers": [
+    {
+      "id": "gcs_drop",
+      "condition": {
+        "lt": [
+          {"delta": {"variable": "gcs_score", "baseline": "previous_time_slot"}},
+          -2
+        ]
+      },
+      "actions": ["反馈 MDT", "重新评估用药风险"]
+    }
+  ],
   "repeated_actions": [
     "重点指标监测",
     "风险预警",
@@ -1233,6 +1252,12 @@ V1 首批：
 
 目标：把 archetype schema 从“方向草稿”升级为可开发接口。
 
+Phase 0 验证包路径：
+
+```text
+tasks/skill-builder-phase0-2026-05-06/
+```
+
 输入案例：
 
 1. PPI/SUP 决策树：验证复合条件、证据聚合、动作排序、每日再评估。
@@ -1244,12 +1269,17 @@ V1 首批：
 交付：
 
 - `linear_artifact / decision_tree / weighted_scoring / diff_engine / multi_axis_analysis / iterative_loop` 的 schema contract 草案。
-- 五个案例的纸面 JSON。
+- 五个复杂案例 + 一个 V0 住院药历 `linear_artifact` 对照案例的纸面 JSON。
 - 每个案例的 Domain Editor 草图。
 - 每个案例的 compiler 纸面流程。
 - archetype 组合策略结论：哪些场景单一 archetype 覆盖，哪些标记 `requires_composite_workflow`。
 - `criteria / criterion_ids / evidence_groups` 等引用关系的硬接口定义，禁止 dangling reference。
 - `composite_backlog` 模板和 Phase 8 启动记录规则。
+- `data_path → V0 patient_facts` 映射表，标明 `direct / derived / requires_text_scan / missing_structured`。
+- V1 runtime 接入决策：如何复用或演进 V0 `generate_artifact_from_blueprint` 路径。
+- `decision_tree` expression builder 纸面草图。
+- `requires_text_scan` 实施路径：Phase 3a 第一版由 archetype compiler 内置受限 value resolver，不先改全局 `extract_patient_facts`。
+- `weighted_scoring / multi_axis_analysis` 的取值来源契约：评分字段和多轴字段必须声明 `data_source / data_path / availability / resolution_note`。
 - AI Draft 失败 / 校验失败时的 fallback UX 草图。
 - archetype 版本升级策略确认。
 

@@ -1031,6 +1031,7 @@ function artifactKindLabel(value?: string | null): string {
 
 function artifactStatusLabel(value?: string | null): string {
   if (value === "completed" || value === "succeeded" || value === "ready") return "已生成";
+  if (value === "degraded") return "需复核（本地保底）";
   if (value === "confirmed" || value === "approved") return "已确认";
   if (value === "blocked") return "已阻断";
   if (value === "failed") return "失败";

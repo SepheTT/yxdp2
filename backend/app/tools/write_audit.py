@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from typing import Any
 
 from app.core.database import dumps_json
+
+logger = logging.getLogger(__name__)
 
 
 def build_audit_payload(
@@ -17,9 +20,12 @@ def build_audit_payload(
     prompt_hash_source = [event.get("prompt_hash") for event in llm_events if event.get("prompt_hash")]
     aggregate_prompt_hash = hashlib.sha256(",".join(sorted(set(prompt_hash_source))).encode("utf-8")).hexdigest()
 
-    model_name = llm_events[-1]["model_name"] if llm_events else "Qwen3 32B"
-    model_version = llm_events[-1]["model_version"] if llm_events else "phase1-mvp"
-    llm_mode = llm_events[-1].get("llm_mode") if llm_events else None
+    latest_event = llm_events[-1] if llm_events else {}
+    model_name = latest_event.get("model_name") or latest_event.get("model") or "Qwen3 32B"
+    if latest_event and not latest_event.get("model_version"):
+        logger.warning("audit payload fallback: llm event missing model_version for run_id=%s", run_id)
+    model_version = latest_event.get("model_version") or latest_event.get("model_id") or "phase1-mvp"
+    llm_mode = latest_event.get("llm_mode") if latest_event else None
     if llm_mode:
         model_version = f"{model_version}|{llm_mode}"
     return {

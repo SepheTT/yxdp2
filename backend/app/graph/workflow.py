@@ -95,6 +95,32 @@ def _check_structured_facts_blocked(state: GraphState) -> Literal["blocked", "co
     return "continue"
 
 
+def _select_skill_path(state: GraphState) -> str:
+    """Route skill execution based on output contract and reasoning mode.
+
+    Both engines are safe to run sequentially:
+    - run_reasoning_units skips non-platform review_types
+    - run_skill_reasoning skips platform_prompt review_types and review_types with no rules
+    - run_skill_reasoning appends to (not replaces) existing findings
+    """
+    meta_bundle = state.get("skill_meta_bundle") or {}
+    review_types = state.get("review_types") or []
+    selected_skill_ids = (state.get("runtime_options") or {}).get("selected_skill_ids") or []
+    if len(review_types) == 1:
+        review_type = str(review_types[0] or "")
+        meta = meta_bundle.get(review_type) or {}
+        output_types = meta.get("output_object_types") or []
+        if output_types == ["review_artifact"] and (
+            selected_skill_ids or meta.get("reasoning_mode") == "artifact_only"
+        ):
+            return "artifact"
+    for rt in state.get("review_types") or []:
+        mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
+        if mode == "platform_prompt":
+            return "platform_then_rules"
+    return "rules_only"
+
+
 def _node_set_blocked_ingest(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("输入校验失败，任务阻断。")
     return state
@@ -360,28 +386,6 @@ class ReviewWorkflow:
         graph.add_edge("build_document_sections", "populate_chart_assets")
         graph.add_edge("populate_chart_assets", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
-        def _select_skill_path(state: GraphState) -> str:
-            """Route skill execution based on output contract and reasoning mode.
-
-            Both engines are safe to run sequentially:
-            - run_reasoning_units skips non-platform review_types
-            - run_skill_reasoning skips platform_prompt review_types and review_types with no rules
-            - run_skill_reasoning appends to (not replaces) existing findings
-            """
-            meta_bundle = state.get("skill_meta_bundle") or {}
-            review_types = state.get("review_types") or []
-            selected_skill_ids = (state.get("runtime_options") or {}).get("selected_skill_ids") or []
-            if len(review_types) == 1:
-                review_type = str(review_types[0] or "")
-                output_types = (meta_bundle.get(review_type) or {}).get("output_object_types") or []
-                if output_types == ["review_artifact"] and selected_skill_ids:
-                    return "artifact"
-            for rt in state.get("review_types") or []:
-                mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
-                if mode == "platform_prompt":
-                    return "platform_then_rules"
-            return "rules_only"
-
         graph.add_conditional_edges(
             "derive_skill_views",
             _select_skill_path,

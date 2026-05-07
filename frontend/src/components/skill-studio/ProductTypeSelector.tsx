@@ -1,14 +1,24 @@
 "use client";
 
+import { useMemo, useState } from "react";
+
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export type ProductTypeOption = {
   artifactKind: string;
   title: string;
   description: string;
   enabled?: boolean;
+  templateParameters?: {
+    specialty_focus?: string;
+    attention_points?: string[];
+    allow_section_toggle?: boolean;
+  };
 };
 
 const OPTIONS: ProductTypeOption[] = [
@@ -21,21 +31,29 @@ const OPTIONS: ProductTypeOption[] = [
   {
     artifactKind: "medication_review_report",
     title: "用药点评审查报告",
-    description: "生成问题、依据和建议清单。",
-    enabled: true,
+    description: "生成问题、依据和建议清单。Phase 1 后续开放。",
+    enabled: false,
   },
   {
     artifactKind: "treatment_plan_assessment",
     title: "治疗方案综合评估",
-    description: "评估疗效、安全性和优化方向。",
-    enabled: true,
+    description: "评估疗效、安全性和优化方向。Phase 1 后续开放。",
+    enabled: false,
   },
   {
     artifactKind: "medication_reconciliation",
     title: "用药重整",
-    description: "比对入院前、住院中和出院用药差异。",
-    enabled: true,
+    description: "比对入院前、住院中和出院用药差异。Phase 1 后续开放。",
+    enabled: false,
   },
+];
+
+const SPECIALTY_OPTIONS = [
+  { value: "general_inpatient_pharmacy", label: "住院药学（通用）" },
+  { value: "neurology", label: "神经内科/卒中" },
+  { value: "cardiology", label: "心血管" },
+  { value: "gastroenterology", label: "消化/肝胆" },
+  { value: "icu", label: "重症医学" },
 ];
 
 export default function ProductTypeSelector({
@@ -45,14 +63,58 @@ export default function ProductTypeSelector({
   creating?: boolean;
   onSelect: (option: ProductTypeOption) => void;
 }) {
+  const [specialtyFocus, setSpecialtyFocus] = useState("general_inpatient_pharmacy");
+  const [attentionText, setAttentionText] = useState("用药时间轴, 治疗目标与疗效");
+  const templateParameters = useMemo(() => {
+    const attention_points = attentionText
+      .split(/[,，]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    return {
+      specialty_focus: specialtyFocus.trim() || "general_inpatient_pharmacy",
+      attention_points,
+      allow_section_toggle: false,
+    };
+  }, [attentionText, specialtyFocus]);
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-foreground">选择产物类型</h2>
-          <p className="text-xs text-muted-foreground">快速创建 artifact-first 临床方法，后续可继续编辑 skill。</p>
+          <p className="text-xs text-muted-foreground">快速创建 linear_artifact 临床方法，参数会写入 skill 的模板配置。</p>
         </div>
-        <Badge variant="secondary">v0</Badge>
+        <Badge variant="secondary">Phase 1</Badge>
+      </div>
+      <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="artifact-specialty-focus" className="text-xs">专科/场景侧重</Label>
+          <Select value={specialtyFocus} onValueChange={setSpecialtyFocus}>
+            <SelectTrigger id="artifact-specialty-focus" className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SPECIALTY_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="artifact-attention-points" className="text-xs">生成关注点</Label>
+          <Input
+            id="artifact-attention-points"
+            value={attentionText}
+            onChange={(event) => setAttentionText(event.target.value)}
+            className="h-8 text-xs"
+            placeholder="用逗号分隔，例如 用药时间轴, 肝肾功能"
+          />
+        </div>
+        <p className="text-[11px] leading-5 text-muted-foreground sm:col-span-2">
+          模板参数会作为各章节生成提示，不会改变固定章节结构。
+        </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {OPTIONS.map((option) => (
@@ -67,9 +129,9 @@ export default function ProductTypeSelector({
                 size="sm"
                 className="w-full"
                 disabled={creating || option.enabled === false}
-                onClick={() => onSelect(option)}
+                onClick={() => onSelect({ ...option, templateParameters })}
               >
-                {creating ? "创建中..." : "创建这个 skill"}
+                {creating ? "创建中..." : option.enabled === false ? "实测中" : "创建这个 skill"}
               </Button>
             </CardContent>
           </Card>

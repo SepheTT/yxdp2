@@ -12,11 +12,15 @@ from app.api.deps import get_db, require_role
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
+from app.skill_runtime.archetypes import (
+    build_linear_artifact_authoring_bundle,
+    normalize_template_parameters,
+)
 from app.skill_runtime.blueprints import get_blueprint, list_blueprints
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
-_ALLOWED_BODY_FIELDS = {"target_artifact_kind", "name", "description"}
+_ALLOWED_BODY_FIELDS = {"target_artifact_kind", "name", "description", "template_parameters"}
 _FORBIDDEN_BODY_FIELDS = {
     "applicable_review_type",
     "capability_type",
@@ -32,6 +36,7 @@ class CreateSkillFromBlueprintRequest(BaseModel):
     target_artifact_kind: str
     name: str
     description: Optional[str] = None
+    template_parameters: Optional[dict[str, Any]] = None
 
 
 def _unique_skill_code(conn: Any, artifact_kind: str) -> str:
@@ -45,14 +50,7 @@ def _unique_skill_code(conn: Any, artifact_kind: str) -> str:
 
 
 def _authoring_bundle(blueprint: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "artifact_blueprint": blueprint,
-        "blueprint_id": blueprint.get("blueprint_id") or blueprint.get("artifact_kind"),
-        "blueprint_version": blueprint.get("blueprint_version") or 1,
-        "input_asset_roles": [],
-        "renderer_hint": {"format": "markdown"},
-        "minimum_structure_checks": ["json_valid", "required_sections_present"],
-    }
+    return build_linear_artifact_authoring_bundle(blueprint=blueprint)
 
 
 @router.get("/blueprints")
@@ -84,6 +82,10 @@ async def create_skill_from_blueprint(
     blueprint = get_blueprint(artifact_kind)
     if not blueprint:
         raise HTTPException(status_code=404, detail={"code": "blueprint_not_found", "artifact_kind": artifact_kind})
+    try:
+        template_parameters = normalize_template_parameters(payload.template_parameters)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": str(exc)}) from exc
 
     now = utc_now_iso()
     skill_id = str(uuid.uuid4())
@@ -91,7 +93,10 @@ async def create_skill_from_blueprint(
     skill_code = _unique_skill_code(conn, artifact_kind)
     name = payload.name.strip() or str(blueprint.get("title") or artifact_kind)
     description = (payload.description or str(blueprint.get("description") or "")).strip()
-    authoring_bundle = _authoring_bundle(blueprint)
+    authoring_bundle = build_linear_artifact_authoring_bundle(
+        blueprint=blueprint,
+        template_parameters=template_parameters,
+    )
     compile_hash = hashlib.sha256(dumps_json(authoring_bundle).encode("utf-8")).hexdigest()
     execute(
         conn,
@@ -134,18 +139,18 @@ async def create_skill_from_blueprint(
             skill_id,
             "v1",
             description or str(blueprint.get("description") or name),
-            "artifact-first v0 hardcoded blueprint",
+            "skill-builder phase1 linear_artifact archetype",
             dumps_json({}),
             dumps_json({}),
-            dumps_json({"rules": [], "artifact_first": True}),
+            dumps_json({"rules": [], "artifact_first": True, "builder_version": "archetype_v1", "archetype": "linear_artifact"}),
             "valid",
             dumps_json([]),
             compile_hash,
-            "artifact_blueprint_v0",
+            "linear_artifact_archetype_v1",
             dumps_json(authoring_bundle),
             dumps_json(["review_artifact"]),
             1,
-            "artifact-first v0 published skill",
+            "skill-builder phase1 published skill",
             now,
         ),
     )

@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yxdp.local/schemas/skill-builder/archetype-config-v0.1.schema.json",
+  "title": "Skill Builder Archetype Config v0.1",
+  "type": "object",
+  "required": [
+    "builder_version",
+    "archetype",
+    "archetype_version",
+    "artifact_kind",
+    "title",
+    "input_contract",
+    "archetype_config"
+  ],
+  "properties": {
+    "builder_version": {"const": "archetype_v1"},
+    "archetype": {
+      "enum": [
+        "linear_artifact",
+        "decision_tree",
+        "weighted_scoring",
+        "diff_engine",
+        "multi_axis_analysis",
+        "iterative_loop",
+        "composite_clinical_workflow"
+      ]
+    },
+    "archetype_version": {"type": "integer", "minimum": 1},
+    "artifact_kind": {"type": "string", "minLength": 1},
+    "title": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "input_contract": {
+      "type": "object",
+      "required": ["required_sources"],
+      "properties": {
+        "required_sources": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1
+        },
+        "optional_sources": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
+      },
+      "additionalProperties": false
+    },
+    "archetype_config": {"type": "object"},
+    "local_extensions": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/localExtension"}
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"archetype": {"const": "linear_artifact"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/linearArtifactConfig"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"archetype": {"const": "decision_tree"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/decisionTreeConfig"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"archetype": {"const": "weighted_scoring"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/weightedScoringConfig"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"archetype": {"const": "diff_engine"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/diffEngineConfig"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"archetype": {"const": "multi_axis_analysis"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/multiAxisConfig"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"archetype": {"const": "iterative_loop"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/iterativeLoopConfig"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"archetype": {"const": "composite_clinical_workflow"}}},
+      "then": {
+        "properties": {
+          "archetype_config": {"$ref": "#/$defs/compositeWorkflowConfig"}
+        }
+      }
+    }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "localExtension": {
+      "type": "object",
+      "required": ["id", "label", "applies_to", "content", "source"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "applies_to": {"type": "string", "minLength": 1},
+        "content": {"type": "object"},
+        "source": {"enum": ["manual_doctor_edit", "admin_seed", "hospital_policy"]},
+        "created_by": {"type": "string"},
+        "created_at": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "section": {
+      "type": "object",
+      "required": ["section_id", "title", "block_type"],
+      "properties": {
+        "section_id": {"type": "string", "minLength": 1},
+        "title": {"type": "string", "minLength": 1},
+        "block_type": {
+          "enum": ["narrative", "table", "structured_fields", "recommendation_list"]
+        },
+        "instruction": {"type": "string"},
+        "fields": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/keyLabel"}
+        },
+        "columns": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/keyLabel"}
+        }
+      },
+      "additionalProperties": false
+    },
+    "keyLabel": {
+      "type": "object",
+      "required": ["key", "label"],
+      "properties": {
+        "key": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "availability": {
+      "enum": ["direct", "derived", "requires_text_scan", "missing_structured"]
+    },
+    "valueSource": {
+      "type": "object",
+      "required": ["source_id", "label", "data_source", "data_path", "availability", "resolution_note"],
+      "properties": {
+        "source_id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "data_source": {"type": "string", "minLength": 1},
+        "data_path": {"type": "string", "minLength": 1},
+        "availability": {"$ref": "#/$defs/availability"},
+        "resolution_note": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "sourceBinding": {
+      "type": "object",
+      "required": ["field_key", "data_source", "data_path", "availability", "resolution_note"],
+      "properties": {
+        "field_key": {"type": "string", "minLength": 1},
+        "data_source": {"type": "string", "minLength": 1},
+        "data_path": {"type": "string", "minLength": 1},
+        "availability": {"$ref": "#/$defs/availability"},
+        "resolution_note": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "linearArtifactConfig": {
+      "type": "object",
+      "required": ["sections"],
+      "properties": {
+        "template_parameters": {"type": "object"},
+        "sections": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/section"},
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "decisionTreeConfig": {
+      "type": "object",
+      "required": ["criteria", "evidence_groups", "conditions", "branches"],
+      "properties": {
+        "criteria": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/criterion"},
+          "minItems": 1
+        },
+        "evidence_groups": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/evidenceGroup"},
+          "minItems": 1
+        },
+        "conditions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/namedExpression"},
+          "minItems": 1
+        },
+        "branches": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/branch"},
+          "minItems": 1
+        },
+        "reassessment": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "criterion": {
+      "type": "object",
+      "required": ["id", "label", "evidence_source", "data_path", "availability"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "evidence_source": {"type": "string", "minLength": 1},
+        "data_path": {"type": "string", "minLength": 1},
+        "expected_type": {"type": "string"},
+        "availability": {"$ref": "#/$defs/availability"},
+        "resolution_note": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "evidenceGroup": {
+      "type": "object",
+      "required": ["id", "label", "aggregation", "criterion_ids"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "aggregation": {"type": "object"},
+        "criterion_ids": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "namedExpression": {
+      "type": "object",
+      "required": ["id", "expr"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "expr": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "branch": {
+      "type": "object",
+      "required": ["id", "when", "actions"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "when": {"type": "object"},
+        "actions": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/action"},
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "required": ["rank", "text"],
+      "properties": {
+        "rank": {"enum": ["first_choice", "alternative", "warning", "follow_up"]},
+        "text": {"type": "string", "minLength": 1}
+      },
+      "additionalProperties": false
+    },
+    "weightedScoringConfig": {
+      "type": "object",
+      "required": ["value_sources", "indicators", "normalization"],
+      "properties": {
+        "value_sources": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/valueSource"},
+          "minItems": 1
+        },
+        "indicators": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/indicator"},
+          "minItems": 1
+        },
+        "normalization": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "indicator": {
+      "type": "object",
+      "required": ["id", "label", "weight"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "weight": {"type": "number"},
+        "children": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/indicator"}
+        },
+        "scoring_rule": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "diffEngineConfig": {
+      "type": "object",
+      "required": ["data_sources", "dimensions", "match_strategy", "rules"],
+      "properties": {
+        "data_sources": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 2
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1
+        },
+        "match_strategy": {"type": "object"},
+        "rules": {
+          "type": "array",
+          "items": {"type": "object"},
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "multiAxisConfig": {
+      "type": "object",
+      "required": ["axes", "source_bindings", "cross_axis_summary", "missing_action_detection"],
+      "properties": {
+        "axes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/axis"},
+          "minItems": 2
+        },
+        "source_bindings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/sourceBinding"},
+          "minItems": 1
+        },
+        "cross_axis_summary": {"type": "object"},
+        "missing_action_detection": {"type": "object"}
+      },
+      "additionalProperties": false
+    },
+    "axis": {
+      "type": "object",
+      "required": ["id", "label", "sections_per_axis"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "sections_per_axis": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/section"},
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "iterativeLoopConfig": {
+      "type": "object",
+      "required": ["time_slots", "state_variables", "triggers", "repeated_actions", "exit_conditions"],
+      "properties": {
+        "time_slots": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 2
+        },
+        "state_variables": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/stateVariable"},
+          "minItems": 1
+        },
+        "triggers": {
+          "type": "array",
+          "items": {"type": "object"},
+          "minItems": 1
+        },
+        "repeated_actions": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 1
+        },
+        "exit_conditions": {
+          "type": "array",
+          "items": {"type": "object"},
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "stateVariable": {
+      "type": "object",
+      "required": ["id", "label", "data_path", "availability"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1},
+        "data_path": {"type": "string", "minLength": 1},
+        "availability": {"$ref": "#/$defs/availability"},
+        "resolution_note": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "compositeWorkflowConfig": {
+      "type": "object",
+      "required": ["modules", "module_order", "shared_context", "output"],
+      "properties": {
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "archetype"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "archetype": {
+                "enum": [
+                  "linear_artifact",
+                  "decision_tree",
+                  "weighted_scoring",
+                  "diff_engine",
+                  "multi_axis_analysis",
+                  "iterative_loop"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "minItems": 2
+        },
+        "module_order": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "minItems": 2
+        },
+        "shared_context": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "output": {
+          "type": "object",
+          "required": ["artifact_kind"],
+          "properties": {
+            "artifact_kind": {"type": "string", "minLength": 1}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "linear_artifact",
+  "archetype_version": 1,
+  "artifact_kind": "inpatient_medication_record",
+  "title": "住院药历",
+  "description": "根据住院病历生成药师可审核的结构化住院药历初稿。",
+  "input_contract": {
+    "required_sources": ["case_pdf"],
+    "optional_sources": ["guideline_asset", "hospital_policy_asset"]
+  },
+  "archetype_config": {
+    "template_parameters": {
+      "specialty_focus": "general_inpatient_pharmacy",
+      "attention_points": [
+        "用药时间轴",
+        "治疗目标与疗效",
+        "安全性与监测",
+        "出院用药与随访"
+      ],
+      "allow_section_toggle": true
+    },
+    "sections": [
+      {
+        "section_id": "patient_summary",
+        "title": "患者基本信息与入院概况",
+        "block_type": "structured_fields",
+        "instruction": "从病历中抽取患者基本信息、主要诊断、过敏史和入院概况；缺失信息写未在病历中明确体现。",
+        "fields": [
+          {"key": "patient_name", "label": "姓名"},
+          {"key": "age", "label": "年龄"},
+          {"key": "sex", "label": "性别"},
+          {"key": "diagnoses", "label": "主要诊断"},
+          {"key": "allergies", "label": "过敏史"},
+          {"key": "chief_complaint", "label": "主诉/入院原因"}
+        ]
+      },
+      {
+        "section_id": "medication_timeline",
+        "title": "住院用药时间轴",
+        "block_type": "table",
+        "instruction": "按时间顺序整理住院期间关键用药、剂量、给药途径、目的和调整原因。",
+        "columns": [
+          {"key": "time", "label": "时间"},
+          {"key": "medication", "label": "药物/治疗"},
+          {"key": "dose_route", "label": "剂量与给药途径"},
+          {"key": "purpose", "label": "用药目的"},
+          {"key": "change_reason", "label": "调整原因"}
+        ]
+      },
+      {
+        "section_id": "therapy_assessment",
+        "title": "药物治疗分析",
+        "block_type": "narrative",
+        "instruction": "围绕治疗目标、疗效、安全性、肝肾功能、相互作用和重点监测指标生成药物治疗分析。"
+      },
+      {
+        "section_id": "discharge_plan",
+        "title": "出院用药与随访建议",
+        "block_type": "recommendation_list",
+        "instruction": "生成出院带药、生活管理、复查监测、随访和患者教育建议，必须标出需要医生复核的内容。"
+      }
+    ]
+  },
+  "local_extensions": [
+    {
+      "id": "hospital_extra_anticoagulation_section",
+      "label": "本院补充：抗凝/抗血小板风险说明",
+      "applies_to": "sections",
+      "content": {
+        "section_id": "anticoagulation_risk_note",
+        "insert_after": "therapy_assessment",
+        "instruction": "如患者使用抗凝或抗血小板药物，单独说明出血风险、监测指标和随访建议。"
+      },
+      "source": "manual_doctor_edit",
+      "created_by": "admin",
+      "created_at": "2026-05-06T00:00:00Z"
+    }
+  ]
+}

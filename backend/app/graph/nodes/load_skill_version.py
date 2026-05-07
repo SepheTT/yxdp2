@@ -322,6 +322,23 @@ def _skill_emits_artifact(dsl: dict[str, Any], skill_config: dict[str, Any] | No
     return isinstance(contract, dict) and contract.get("emits_artifact") is True
 
 
+def _is_review_artifact_output(value: Any) -> bool:
+    parsed = value
+    if isinstance(value, str):
+        parsed = loads_json(value, [])
+    if not isinstance(parsed, list):
+        return False
+    return [str(item).strip() for item in parsed if str(item).strip()] == ["review_artifact"]
+
+
+def _is_linear_artifact_authoring_bundle(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and str(value.get("builder_version") or "").strip() == "archetype_v1"
+        and str(value.get("archetype") or "").strip() == "linear_artifact"
+    )
+
+
 def _artifact_reasoning_schema(review_type: str, dsl: dict[str, Any], skill_config: dict[str, Any]) -> dict[str, Any]:
     artifact = dsl.get("artifact") if isinstance(dsl, dict) else None
     artifact = artifact if isinstance(artifact, dict) else {}
@@ -754,6 +771,16 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 "artifact_blueprint",
                 "blueprint_id",
                 "blueprint_version",
+                "builder_version",
+                "archetype",
+                "archetype_version",
+                "artifact_kind",
+                "title",
+                "description",
+                "input_contract",
+                "archetype_config",
+                "source_template",
+                "local_extensions",
                 "input_asset_roles",
                 "renderer_hint",
                 "minimum_structure_checks",
@@ -849,6 +876,17 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
             skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
             skill_meta_bundle[review_type]["runtime_bundle_source"] = "artifact_contract"
+        elif _is_review_artifact_output(row.get("output_object_types_json")) or _is_linear_artifact_authoring_bundle(
+            resolved_authoring_bundle
+        ):
+            is_linear_artifact = _is_linear_artifact_authoring_bundle(resolved_authoring_bundle)
+            skill_meta_bundle[review_type]["reasoning_mode"] = "artifact_only"
+            skill_meta_bundle[review_type]["emits_artifact"] = True
+            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["runtime_bundle_source"] = (
+                "linear_artifact_archetype" if is_linear_artifact else "review_artifact_output"
+            )
         elif actionable_rule_count > 0:
             skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
         else:

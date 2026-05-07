@@ -304,7 +304,7 @@ def _artifact_row(
         "artifact_kind": artifact_kind,
         "template_id": content.get("template_id") or output.get("template_id") or contract.get("template_id"),
         "title": title,
-        "status": "blocked" if output.get("error") else "completed",
+        "status": "blocked" if output.get("error") else "degraded" if output.get("degraded") else "completed",
         "content_json": content,
         "created_at": now,
         "updated_at": now,

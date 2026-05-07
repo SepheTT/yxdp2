@@ -333,6 +333,7 @@ function AICreatePageInner() {
         target_artifact_kind: option.artifactKind,
         name: option.title,
         description: option.description,
+        template_parameters: option.templateParameters,
       });
       updateSkillSession(result.skill_id);
       setEditorRefreshTrigger((n) => n + 1);

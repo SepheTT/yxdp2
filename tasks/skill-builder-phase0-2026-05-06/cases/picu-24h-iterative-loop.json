@@ -1,0 +1,118 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "iterative_loop",
+  "archetype_version": 1,
+  "artifact_kind": "picu_24h_monitoring_plan",
+  "title": "PICU 24h 用药与风险监护闭环",
+  "description": "按 0h/6h/12h/24h 时间点持续监测重点指标，触发反馈 MDT 或重新评估用药风险。",
+  "input_contract": {
+    "required_sources": ["case_pdf"],
+    "optional_sources": ["monitoring_chart_asset", "lab_trend_asset"]
+  },
+  "archetype_config": {
+    "time_slots": ["0h", "6h", "12h", "24h"],
+    "state_variables": [
+      {
+        "id": "gcs_score",
+        "label": "GCS 评分",
+        "data_path": "patient_facts.vitals",
+        "availability": "requires_text_scan",
+        "resolution_note": "V0 没有 GCS 专用字段，需要从生命体征/病程记录识别。"
+      },
+      {
+        "id": "infection_risk",
+        "label": "感染风险",
+        "data_path": "patient_facts.clinical_flags.has_pneumonia_or_infection_signal",
+        "availability": "derived",
+        "resolution_note": "V0 只有感染近似信号。"
+      },
+      {
+        "id": "renal_function_status",
+        "label": "肾功能状态",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "需要从肌酐/eGFR/尿量等检验和病程中判断。"
+      },
+      {
+        "id": "vasopressor_dose",
+        "label": "血管活性药物剂量",
+        "data_path": "patient_facts.medications",
+        "availability": "requires_text_scan",
+        "resolution_note": "需要识别去甲肾上腺素、多巴胺等血管活性药及剂量。"
+      },
+      {
+        "id": "lactate_level",
+        "label": "乳酸水平",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "需要从 lab_results 中识别乳酸项目和时间序列。"
+      }
+    ],
+    "triggers": [
+      {
+        "id": "gcs_drop",
+        "condition": {
+          "lt": [
+            {"delta": {"variable": "gcs_score", "baseline": "previous_time_slot"}},
+            -2
+          ]
+        },
+        "actions": [
+          "反馈 MDT",
+          "重新评估镇静、抗感染和神经系统相关用药风险"
+        ]
+      },
+      {
+        "id": "renal_function_worsening",
+        "condition": {
+          "eq": [
+            {"var": "renal_function_status"},
+            "worsening"
+          ]
+        },
+        "actions": [
+          "复核肾功能相关剂量",
+          "标记需调整或暂停的肾清除药物"
+        ]
+      },
+      {
+        "id": "shock_risk_persistent",
+        "condition": {
+          "or": [
+            {"gt": [{"var": "vasopressor_dose"}, 0]},
+            {"gt": [{"delta": {"variable": "lactate_level", "baseline": "previous_time_slot"}}, 1]}
+          ]
+        },
+        "actions": [
+          "提示持续休克风险",
+          "建议复核液体、血管活性药和抗感染方案"
+        ]
+      }
+    ],
+    "repeated_actions": [
+      "重点生命体征与 GCS 监测",
+      "感染风险与抗感染疗效评价",
+      "肾功能与剂量调整复核",
+      "风险预警信息生成"
+    ],
+    "exit_conditions": [
+      {"condition": "24h_review_completed"},
+      {"condition": "转出 PICU"},
+      {"condition": "医生确认终止循环监护"}
+    ]
+  },
+  "local_extensions": [
+    {
+      "id": "hospital_extra_lactate_alert",
+      "label": "本院补充：乳酸升高触发阈值",
+      "applies_to": "triggers",
+      "content": {
+        "trigger_id": "shock_risk_persistent",
+        "lactate_delta_threshold": 1.0
+      },
+      "source": "manual_doctor_edit",
+      "created_by": "admin",
+      "created_at": "2026-05-06T00:00:00Z"
+    }
+  ]
+}
