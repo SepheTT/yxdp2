@@ -15,14 +15,21 @@ from app.api.v1.review_artifacts import (
     render_artifact_markdown,
 )
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
+from app.graph.workflow import _select_skill_path
+from app.skill_runtime.archetypes import (
+    build_linear_artifact_authoring_bundle,
+    compile_linear_artifact_blueprint,
+)
 from app.skill_runtime.blueprints import BLUEPRINT_REGISTRY
 
 
 class _FakeLLM:
     def __init__(self, content_json: dict):
         self.content_json = content_json
+        self.calls: list[dict] = []
 
-    def call_structured(self, **_kwargs):
+    def call_structured(self, **kwargs):
+        self.calls.append(kwargs)
         return {"content_json": self.content_json}, {"model_name": "unit-test-model"}
 
 
@@ -105,6 +112,232 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(content["_meta"]["source_case_skill_run_id"], "csr-1")
         self.assertEqual(len(content["sections"]), len(blueprint["sections"]))
 
+    def test_linear_artifact_bundle_compiles_to_blueprint_shape(self):
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        bundle = build_linear_artifact_authoring_bundle(
+            blueprint=blueprint,
+            template_parameters={
+                "specialty_focus": "neurology",
+                "attention_points": ["抗栓治疗", "肝肾功能"],
+                "allow_section_toggle": True,
+            },
+        )
+
+        self.assertEqual(bundle["builder_version"], "archetype_v1")
+        self.assertEqual(bundle["archetype"], "linear_artifact")
+        self.assertEqual(bundle["archetype_config"]["template_parameters"]["specialty_focus"], "neurology")
+
+        compiled = compile_linear_artifact_blueprint(bundle)
+        self.assertEqual(compiled["artifact_kind"], "inpatient_medication_record")
+        self.assertEqual(compiled["builder_version"], "archetype_v1")
+        self.assertEqual(compiled["archetype"], "linear_artifact")
+        self.assertEqual(compiled["template_parameters"]["attention_points"], ["抗栓治疗", "肝肾功能"])
+        self.assertEqual(len(compiled["sections"]), len(blueprint["sections"]))
+        self.assertIn("重点关注：抗栓治疗、肝肾功能", compiled["sections"][0]["instructions"])
+        self.assertIn("场景侧重：神经内科/卒中（neurology）", compiled["sections"][0]["instructions"])
+
+    def test_from_blueprint_authoring_bundle_is_linear_artifact_v1(self):
+        from app.api.v1.skills_from_blueprint import _authoring_bundle
+
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        bundle = _authoring_bundle(blueprint)
+
+        self.assertEqual(bundle["builder_version"], "archetype_v1")
+        self.assertEqual(bundle["archetype"], "linear_artifact")
+        self.assertEqual(bundle["artifact_kind"], "inpatient_medication_record")
+        self.assertNotIn("artifact_blueprint", bundle)
+        self.assertEqual(bundle["archetype_config"]["sections"], blueprint["sections"])
+
+    def test_generate_artifact_accepts_linear_artifact_authoring_bundle(self):
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        bundle = build_linear_artifact_authoring_bundle(
+            blueprint=blueprint,
+            template_parameters={"specialty_focus": "cardiology", "attention_points": ["用药时间轴"]},
+        )
+        generated = {
+            "sections": [
+                {
+                    "section_id": item["section_id"],
+                    "block_type": item["block_type"],
+                    "title": item["title"],
+                    "data": {"text": "ok"} if item["block_type"] == "narrative" else {},
+                }
+                for item in blueprint["sections"]
+            ]
+        }
+        state = {
+            "run_id": "run-1",
+            "case_id": "case-1",
+            "current_case_skill_run_id": "csr-1",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-1",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {
+                "medication_analysis_case_review": bundle,
+            },
+            "patient_facts": {},
+            "parsed_text": "测试病历文本",
+        }
+        fake_llm = _FakeLLM(generated)
+        with patch(
+            "app.graph.nodes.generate_artifact_from_blueprint.get_llm_client",
+            return_value=fake_llm,
+        ):
+            result = generate_artifact_from_blueprint(state)
+
+        self.assertEqual(result["artifact_blueprint"]["builder_version"], "archetype_v1")
+        self.assertEqual(result["artifact_blueprint"]["template_parameters"]["specialty_focus"], "cardiology")
+        self.assertEqual(result["report"]["final_outcome"], "normal")
+        self.assertEqual(result["platform_document_outputs"][0]["artifact_kind"], "inpatient_medication_record")
+        sent_blueprint = fake_llm.calls[0]["context"]["artifact_blueprint"]
+        self.assertEqual(sent_blueprint["template_parameters"]["attention_points"], ["用药时间轴"])
+
+    def test_generate_artifact_uses_degraded_local_fallback_when_llm_returns_empty_sections(self):
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        state = {
+            "run_id": "run-1",
+            "case_id": "case-1",
+            "current_case_skill_run_id": "csr-1",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-1",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {
+                "medication_analysis_case_review": {"artifact_blueprint": blueprint}
+            },
+            "patient_facts": {"chief_complaint": "反复上腹痛伴恶心三天"},
+            "parsed_text": (
+                "姓名：张三 性别：男 年龄：56岁。主要诊断为胆总管结石伴胆管炎，"
+                "其他诊断包括高血压病与脂肪肝。给予补液、抗感染、抑酸及解痉治疗，"
+                "出院记录注明低脂饮食、按时复诊及监测肝功能。"
+            ),
+        }
+        with patch(
+            "app.graph.nodes.generate_artifact_from_blueprint.get_llm_client",
+            return_value=_FakeLLM({}),
+        ):
+            result = generate_artifact_from_blueprint(state)
+
+        content = result["platform_document_outputs"][0]["output"]
+        self.assertEqual(result["report"]["final_outcome"], "insufficient_info")
+        self.assertEqual(len(content["sections"]), len(blueprint["sections"]))
+        self.assertEqual(content["_meta"]["degraded_reason"], "local_fallback")
+        self.assertIn(
+            {"code": "artifact_generation_used_local_fallback", "section_id": ""},
+            content["_warnings"],
+        )
+        summary = next(section for section in content["sections"] if section["section_id"] == "patient_summary")
+        self.assertEqual(summary["data"]["patient_name"], "张三")
+        self.assertEqual(summary["data"]["chief_complaint"], "反复上腹痛伴恶心三天")
+        timeline = next(section for section in content["sections"] if section["section_id"] == "medication_timeline")
+        self.assertGreaterEqual(len(timeline["data"]["rows"]), 1)
+        self.assertTrue(result["platform_document_outputs"][0]["degraded"])
+        narrative = next(section for section in content["sections"] if section["section_id"] == "therapy_assessment")
+        self.assertIn("抗感染", narrative["data"]["text"])
+
+    def test_local_fallback_does_not_emit_biliary_terms_for_unrelated_case(self):
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        state = {
+            "run_id": "run-1",
+            "case_id": "case-1",
+            "current_case_skill_run_id": "csr-1",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-1",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {
+                "medication_analysis_case_review": {"artifact_blueprint": blueprint}
+            },
+            "patient_facts": {"chief_complaint": "活动后气促伴下肢水肿一周"},
+            "parsed_text": (
+                "姓名：李四 性别：男性 年龄：72岁。主要诊断为慢性心力衰竭急性加重，"
+                "合并高血压病、2型糖尿病。住院期间给予利尿、控制血压、监测电解质等处理。"
+            ),
+        }
+        with patch(
+            "app.graph.nodes.generate_artifact_from_blueprint.get_llm_client",
+            return_value=_FakeLLM({}),
+        ):
+            result = generate_artifact_from_blueprint(state)
+
+        content_text = str(result["platform_document_outputs"][0]["output"])
+        self.assertNotIn("ERCP", content_text)
+        self.assertNotIn("胆总管", content_text)
+        self.assertNotIn("胆道感染", content_text)
+        self.assertNotIn("脂肪肝", content_text)
+        self.assertIn("病历文本未明确提及治疗/用药类别。", content_text)
+        self.assertNotIn("病历文本明确提及的治疗/用药类别包括：未在病历中明确体现", content_text)
+
+    def test_empty_llm_sections_blocks_non_inpatient_artifact_kind(self):
+        blueprint = BLUEPRINT_REGISTRY["medication_review_report"]
+        state = {
+            "run_id": "run-1",
+            "case_id": "case-1",
+            "current_case_skill_run_id": "csr-1",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-1",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {
+                "medication_analysis_case_review": {"artifact_blueprint": blueprint}
+            },
+            "patient_facts": {},
+            "parsed_text": "测试病历文本",
+        }
+        with patch(
+            "app.graph.nodes.generate_artifact_from_blueprint.get_llm_client",
+            return_value=_FakeLLM({}),
+        ):
+            result = generate_artifact_from_blueprint(state)
+
+        self.assertEqual(result["report"]["final_outcome"], "blocked")
+        self.assertTrue(result["platform_document_outputs"][0]["error"])
+        self.assertIn("artifact_generation_empty_sections", result["platform_document_outputs"][0]["output"]["raw_output"])
+
+    def test_workflow_routes_artifact_only_skill_without_selected_skill_ids(self):
+        state = {
+            "review_types": ["medication_analysis_case_review"],
+            "runtime_options": {},
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "output_object_types": ["review_artifact"],
+                    "reasoning_mode": "artifact_only",
+                }
+            },
+        }
+
+        self.assertEqual(_select_skill_path(state), "artifact")
+
+    def test_workflow_does_not_route_multi_review_type_to_single_artifact_node(self):
+        state = {
+            "review_types": ["medication_analysis_case_review", "ppi_medication_review"],
+            "runtime_options": {},
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "output_object_types": ["review_artifact"],
+                    "reasoning_mode": "artifact_only",
+                },
+                "ppi_medication_review": {
+                    "reasoning_mode": "rule_based",
+                },
+            },
+        }
+
+        self.assertEqual(_select_skill_path(state), "rules_only")
+
     def test_review_artifact_content_meta_fields_must_be_non_empty(self):
         content = self._valid_artifact_content()
         content["_meta"]["source_case_skill_run_id"] = ""
@@ -181,6 +414,20 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertIn("# 住院药历", markdown)
         self.assertIn("| time | medication |", markdown)
         self.assertIn("| D1 | 阿司匹林 |", markdown)
+
+    def test_audit_payload_tolerates_llm_event_without_model_version(self):
+        from app.tools.write_audit import build_audit_payload
+
+        payload = build_audit_payload(
+            run_id="run-1",
+            report={"overall_summary": "ok"},
+            trace=[],
+            skill_versions=[],
+            llm_events=[{"model_name": "unit-test-model", "prompt_hash": "hash-1"}],
+        )
+
+        self.assertEqual(payload["model_name"], "unit-test-model")
+        self.assertEqual(payload["model_version"], "phase1-mvp")
 
 
 if __name__ == "__main__":

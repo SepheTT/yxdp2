@@ -124,6 +124,8 @@ function SectionBlock({ section }: { section: SectionRecord }) {
 
 export default function ArtifactRenderer({ artifact }: { artifact: CaseReviewArtifact }) {
   const content = asRecord(artifact.content_json);
+  const meta = asRecord(content._meta);
+  const degradedReason = typeof meta.degraded_reason === "string" ? meta.degraded_reason : "";
   const warnings = Array.isArray(content._warnings) ? content._warnings : [];
   const sections = Array.isArray(content.sections)
     ? (content.sections.filter((item) => typeof item === "object" && item !== null) as SectionRecord[])
@@ -137,6 +139,11 @@ export default function ArtifactRenderer({ artifact }: { artifact: CaseReviewArt
   }
   return (
     <div className="space-y-3">
+      {degradedReason ? (
+        <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
+          本 artifact 使用本地保底结构生成，原始模型输出未形成完整章节。请按原始病历逐项复核后再使用。
+        </div>
+      ) : null}
       {warnings.length ? (
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
           {warnings.length} 条生成提示，请人工复核。

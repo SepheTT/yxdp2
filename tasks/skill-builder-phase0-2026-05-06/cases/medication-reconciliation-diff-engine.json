@@ -1,0 +1,91 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "diff_engine",
+  "archetype_version": 1,
+  "artifact_kind": "medication_reconciliation_report",
+  "title": "入出院用药重整",
+  "description": "比较入院前、住院中、出院用药，识别停药、加药、替换、剂量变更和未说明原因的调整。",
+  "input_contract": {
+    "required_sources": ["case_pdf"],
+    "optional_sources": ["discharge_medication_list", "preadmission_medication_list"]
+  },
+  "archetype_config": {
+    "data_sources": [
+      "preadmission_medications",
+      "inpatient_medications",
+      "discharge_medications"
+    ],
+    "dimensions": [
+      "drug_name",
+      "normalized_drug_ingredient",
+      "dose",
+      "route",
+      "frequency",
+      "indication",
+      "start_stop_status",
+      "documented_reason"
+    ],
+    "match_strategy": {
+      "primary_key": "normalized_drug_ingredient",
+      "secondary_keys": ["therapeutic_class", "indication"],
+      "equivalence_rules": [
+        {
+          "id": "same_antihypertensive_class",
+          "type": "same_therapeutic_class",
+          "class_system": "local_drug_class",
+          "source_class": "calcium_channel_blocker",
+          "target_class": "calcium_channel_blocker",
+          "treat_as": "therapeutic_substitution",
+          "requires_reason": true
+        },
+        {
+          "id": "brand_generic_equivalence",
+          "type": "same_active_ingredient",
+          "treat_as": "same_medication",
+          "requires_reason": false
+        }
+      ],
+      "manual_review_when": [
+        "same_indication_different_class",
+        "missing_normalized_ingredient",
+        "dose_unit_unparseable"
+      ]
+    },
+    "rules": [
+      {
+        "type": "missing_at_discharge",
+        "severity": "high",
+        "description": "入院前长期用药出院未延续且无停药原因。"
+      },
+      {
+        "type": "dose_changed_without_reason",
+        "severity": "medium",
+        "description": "剂量或频次改变但病程/出院记录未说明理由。"
+      },
+      {
+        "type": "therapeutic_substitution_without_reason",
+        "severity": "medium",
+        "description": "同治疗类药物替换但未说明原因。"
+      },
+      {
+        "type": "duplicate_therapy",
+        "severity": "high",
+        "description": "同治疗类药物同时存在，需排查重复用药。"
+      }
+    ]
+  },
+  "local_extensions": [
+    {
+      "id": "hospital_high_risk_medication_manual_review",
+      "label": "本院高警示药品必须人工复核",
+      "applies_to": "diff_rules",
+      "content": {
+        "drug_classes": ["anticoagulant", "insulin", "opioid"],
+        "force_manual_review": true
+      },
+      "source": "manual_doctor_edit",
+      "created_by": "admin",
+      "created_at": "2026-05-06T00:00:00Z"
+    }
+  ]
+}

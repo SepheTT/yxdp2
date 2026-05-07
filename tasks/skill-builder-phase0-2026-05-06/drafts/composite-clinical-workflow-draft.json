@@ -1,0 +1,23 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "composite_clinical_workflow",
+  "archetype_version": 1,
+  "artifact_kind": "composite_review_report",
+  "title": "用药综合评价管理组合流程草案",
+  "description": "先做适用性判断，再做综合评分，最后输出监护闭环建议。此文件仅为 Phase 8 边界草案，不进入 Phase 1-3。",
+  "input_contract": {
+    "required_sources": ["case_pdf"],
+    "optional_sources": ["guideline_asset", "hospital_policy_asset"]
+  },
+  "archetype_config": {
+    "modules": [
+      {"id": "eligibility", "archetype": "decision_tree"},
+      {"id": "score", "archetype": "weighted_scoring"},
+      {"id": "monitoring", "archetype": "iterative_loop"}
+    ],
+    "module_order": ["eligibility", "score", "monitoring"],
+    "shared_context": ["patient_facts", "retrieved_assets", "previous_module_outputs"],
+    "output": {"artifact_kind": "composite_review_report"}
+  },
+  "local_extensions": []
+}

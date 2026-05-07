@@ -297,6 +297,11 @@ export type CreateSkillFromBlueprintPayload = {
   target_artifact_kind: string;
   name: string;
   description?: string;
+  template_parameters?: {
+    specialty_focus?: string;
+    attention_points?: string[];
+    allow_section_toggle?: boolean;
+  };
 };
 
 export type CreateSkillFromBlueprintResult = {
