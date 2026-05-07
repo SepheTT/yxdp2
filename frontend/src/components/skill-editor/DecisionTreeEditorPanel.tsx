@@ -42,6 +42,8 @@ import {
   groupDiffChanges,
   loadedSuiteStatusText,
   mergeRegressionSuiteList,
+  shouldClearDeletedRegressionSuiteSelection,
+  shouldConfirmRegressionSuiteOverwrite,
   shouldReplaceBatchCasesOnSuiteSwitch,
   sortRegressionSuites,
 } from "./regressionGateUtils";
@@ -415,6 +417,7 @@ export default function DecisionTreeEditorPanel({
   const previewPayloadSnapshotRef = useRef("");
   const aiDraftSnapshotRef = useRef("");
   const [batchCasesText, setBatchCasesText] = useState(defaultBatchCasesText);
+  const batchCasesTextRef = useRef(defaultBatchCasesText());
   const [batchPreviewing, setBatchPreviewing] = useState(false);
   const [batchResult, setBatchResult] = useState<DecisionTreePreviewBatchResult | null>(null);
   const [batchResultSnapshot, setBatchResultSnapshot] = useState("");
@@ -472,15 +475,16 @@ export default function DecisionTreeEditorPanel({
   useEffect(() => {
     try {
       const stored = window.localStorage.getItem(batchCaseStorageKey);
-      if (stored) {
-        setBatchCasesText(stored);
-      } else {
-        setBatchCasesText(defaultBatchCasesText());
-      }
+      const nextText = stored || defaultBatchCasesText();
+      setBatchCasesText(nextText);
     } catch {
       /* ignore localStorage errors */
     }
   }, [batchCaseStorageKey]);
+
+  useEffect(() => {
+    batchCasesTextRef.current = batchCasesText;
+  }, [batchCasesText]);
 
   const refreshRegressionSuites = useCallback(async () => {
     const requestId = regressionSuitesRequestRef.current + 1;
@@ -500,6 +504,7 @@ export default function DecisionTreeEditorPanel({
         if (
           shouldReplaceBatchCasesOnSuiteSwitch({
             currentSuiteId: current,
+            hasLocalBatchCasesEdit: !current && batchCasesTextRef.current !== defaultBatchCasesText(),
             selectedSuiteLoaded: selectedSuiteLoadedRef.current,
           })
         ) {
@@ -867,7 +872,13 @@ export default function DecisionTreeEditorPanel({
       showToast?.("error", "请填写回归集名称");
       return;
     }
-    if (suiteDialogMode === "update" && selectedSuite && !selectedSuiteLoaded) {
+    if (
+      shouldConfirmRegressionSuiteOverwrite({
+        mode: suiteDialogMode,
+        hasSelectedSuite: Boolean(selectedSuite),
+        selectedSuiteLoaded,
+      })
+    ) {
       const confirmed = window.confirm("当前本机用例已修改，保存会覆盖服务端回归集中的 cases。确认继续？");
       if (!confirmed) return;
     }
@@ -930,7 +941,10 @@ export default function DecisionTreeEditorPanel({
     setDeletingSuiteId(suite.suite_id);
     try {
       await deleteSkillRegressionSuite(skillId, suite.suite_id);
-      const shouldClearSelected = selectedSuiteIdRef.current === suite.suite_id;
+      const shouldClearSelected = shouldClearDeletedRegressionSuiteSelection({
+        currentSuiteId: selectedSuiteIdRef.current,
+        deletedSuiteId: suite.suite_id,
+      });
       setRegressionSuites((items) => items.filter((item) => item.suite_id !== suite.suite_id));
       if (shouldClearSelected) {
         setSelectedSuiteId("");

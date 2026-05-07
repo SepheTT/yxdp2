@@ -12,6 +12,8 @@ import {
   loadedSuiteStatusText,
   chooseRegressionSuiteToLoad,
   mergeRegressionSuiteList,
+  shouldClearDeletedRegressionSuiteSelection,
+  shouldConfirmRegressionSuiteOverwrite,
   shouldReplaceBatchCasesOnSuiteSwitch,
   sortRegressionSuites,
 } from "./regressionGateUtils";
@@ -180,11 +182,79 @@ void (async () => {
       true,
     );
     assert.equal(
+      shouldReplaceBatchCasesOnSuiteSwitch({
+        currentSuiteId: "",
+        hasLocalBatchCasesEdit: true,
+        selectedSuiteLoaded: false,
+      }),
+      false,
+    );
+    assert.equal(
       shouldReplaceBatchCasesOnSuiteSwitch({ currentSuiteId: "suite-1", selectedSuiteLoaded: true }),
       true,
     );
     assert.equal(
       shouldReplaceBatchCasesOnSuiteSwitch({ currentSuiteId: "suite-1", selectedSuiteLoaded: false }),
+      false,
+    );
+    assert.equal(
+      shouldReplaceBatchCasesOnSuiteSwitch({
+        currentSuiteId: "suite-1",
+        hasLocalBatchCasesEdit: true,
+        selectedSuiteLoaded: false,
+      }),
+      false,
+    );
+  });
+
+  await test("suite overwrite confirm is required only for dirty update mode", () => {
+    assert.equal(
+      shouldConfirmRegressionSuiteOverwrite({
+        mode: "update",
+        hasSelectedSuite: true,
+        selectedSuiteLoaded: false,
+      }),
+      true,
+    );
+    assert.equal(
+      shouldConfirmRegressionSuiteOverwrite({
+        mode: "update",
+        hasSelectedSuite: true,
+        selectedSuiteLoaded: true,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldConfirmRegressionSuiteOverwrite({
+        mode: "create",
+        hasSelectedSuite: false,
+        selectedSuiteLoaded: false,
+      }),
+      false,
+    );
+    assert.equal(
+      shouldConfirmRegressionSuiteOverwrite({
+        mode: "update",
+        hasSelectedSuite: false,
+        selectedSuiteLoaded: false,
+      }),
+      false,
+    );
+  });
+
+  await test("suite deletion only clears the currently selected suite", () => {
+    assert.equal(
+      shouldClearDeletedRegressionSuiteSelection({
+        currentSuiteId: "suite-1",
+        deletedSuiteId: "suite-1",
+      }),
+      true,
+    );
+    assert.equal(
+      shouldClearDeletedRegressionSuiteSelection({
+        currentSuiteId: "suite-2",
+        deletedSuiteId: "suite-1",
+      }),
       false,
     );
   });

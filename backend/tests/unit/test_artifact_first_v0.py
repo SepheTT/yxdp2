@@ -24,6 +24,7 @@ from app.api.v1.skills_from_blueprint import create_skill_from_weighted_scoring_
 from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
 from app.api.v1.skills import (
     _authoring_bundle_from_row,
+    _assert_regression_suite_gate_passed,
     _raise_regression_suite_constraint_error,
     delete_regression_suite,
     draft_decision_tree_light_edit_from_text,
@@ -2142,6 +2143,134 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             result = asyncio.run(_run())
         self.assertEqual(result["data"]["status"], "published")
         self.assertTrue(any("INSERT INTO skill_versions" in sql for sql, _params in captured))
+
+    def test_skill_builder_acceptance_chain_saves_gated_version_and_diff(self):
+        base_row = self._decision_tree_base_row()
+        suite_cases = [
+            {
+                "name": "ventilation",
+                "parsed_text": "患者机械通气治疗。",
+                "expected": {"outcome": "建议考虑 PPI/SUP 预防"},
+            }
+        ]
+
+        create_writes: list[tuple[str, tuple]] = []
+        with patch("app.api.v1.skills.uuid.uuid4", return_value="suite-acceptance"), patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[base_row, None],
+        ), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): create_writes.append((sql, params)),
+        ):
+            created_suite = asyncio.run(
+                save_regression_suite(
+                    "skill-ppi",
+                    _FakeRequest(
+                        {
+                            "suite_name": "Phase 8a acceptance",
+                            "archetype": "decision_tree",
+                            "cases": suite_cases,
+                            "is_default": False,
+                        }
+                    ),
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+            )
+        self.assertEqual(created_suite["data"]["suite_id"], "suite-acceptance")
+        self.assertFalse(created_suite["data"]["is_default"])
+        self.assertEqual(len(create_writes), 1)
+        self.assertIn("INSERT INTO skill_regression_suites", create_writes[0][0])
+
+        suite_row = {
+            "suite_id": "suite-acceptance",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "Phase 8a acceptance",
+            "cases_json": json.dumps(suite_cases, ensure_ascii=False),
+            "is_default": False,
+            "created_by": "admin",
+            "created_at": "created",
+        }
+        default_writes: list[tuple[str, tuple]] = []
+        with patch("app.api.v1.skills.fetch_one", return_value=suite_row), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): default_writes.append((sql, params)),
+        ):
+            default_suite = asyncio.run(
+                update_regression_suite(
+                    "skill-ppi",
+                    "suite-acceptance",
+                    _FakeRequest({"is_default": True}),
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+            )
+        self.assertTrue(default_suite["data"]["is_default"])
+        self.assertEqual(len(default_writes), 2)
+        self.assertIn("SET is_default = FALSE", default_writes[0][0])
+        self.assertTrue(default_writes[1][1][2])
+
+        gate_suite_row = {**suite_row, "is_default": True}
+        save_writes: list[tuple[str, tuple]] = []
+        with patch("app.api.v1.skills.uuid.uuid4", return_value="version-acceptance"), patch(
+            "app.api.v1.skills._assert_regression_suite_gate_passed",
+            wraps=_assert_regression_suite_gate_passed,
+        ) as gate_spy, patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                base_row,
+                gate_suite_row,
+                {"skill_id": "skill-ppi", "status": "published", "archived_at": None},
+                {"skill_version_id": "base-version"},
+            ],
+        ), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): save_writes.append((sql, params)),
+        ):
+            saved_version = asyncio.run(
+                save_decision_tree_light_edit(
+                    "skill-ppi",
+                    _FakeRequest(
+                        {
+                            "base_version_id": "base-version",
+                            "regression_suite_id": "suite-acceptance",
+                            "criteria": [
+                                {
+                                    "id": "active_gi_bleeding",
+                                    "label": "活动性消化道出血信号",
+                                    "keywords": ["活动性消化道出血", "黑便"],
+                                }
+                            ],
+                            "release_note": "Phase 8a acceptance gate passed",
+                            "publish": True,
+                        }
+                    ),
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+            )
+        gate_spy.assert_called_once()
+        self.assertEqual(gate_spy.call_args.kwargs["suite_id"], "suite-acceptance")
+        self.assertEqual(saved_version["data"]["skill_version_id"], "version-acceptance")
+        version_insert = next(item for item in save_writes if "INSERT INTO skill_versions" in item[0])
+        self.assertEqual(version_insert[1][0], "version-acceptance")
+        self.assertEqual(version_insert[1][15], "Phase 8a acceptance gate passed")
+
+        target_bundle = json.loads(version_insert[1][12])
+        target_row = self._decision_tree_base_row(target_bundle)
+        target_row["skill_version_id"] = "version-acceptance"
+        with patch("app.api.v1.skills.fetch_one", side_effect=[base_row, target_row]):
+            diff = get_archetype_version_diff(
+                "skill-ppi",
+                base_version_id="base-version",
+                target_version_id="version-acceptance",
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+        self.assertEqual(diff["data"]["archetype"], "decision_tree")
+        self.assertGreater(diff["data"]["total_changes"], 0)
+        self.assertTrue(any(item["path"].endswith(".label") for item in diff["data"]["changes"]))
 
     def test_decision_tree_preview_route_runs_without_persisting(self):
         result = self._preview_decision_tree(

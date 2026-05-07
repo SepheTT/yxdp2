@@ -100,12 +100,39 @@ export function chooseRegressionSuiteToLoad(
 
 export function shouldReplaceBatchCasesOnSuiteSwitch({
   currentSuiteId,
+  hasLocalBatchCasesEdit = false,
   selectedSuiteLoaded,
 }: {
   currentSuiteId: string;
+  hasLocalBatchCasesEdit?: boolean;
   selectedSuiteLoaded: boolean;
 }): boolean {
-  return !currentSuiteId || selectedSuiteLoaded;
+  if (!currentSuiteId) {
+    return !hasLocalBatchCasesEdit;
+  }
+  return selectedSuiteLoaded;
+}
+
+export function shouldConfirmRegressionSuiteOverwrite({
+  mode,
+  hasSelectedSuite,
+  selectedSuiteLoaded,
+}: {
+  mode: "create" | "update";
+  hasSelectedSuite: boolean;
+  selectedSuiteLoaded: boolean;
+}): boolean {
+  return mode === "update" && hasSelectedSuite && !selectedSuiteLoaded;
+}
+
+export function shouldClearDeletedRegressionSuiteSelection({
+  currentSuiteId,
+  deletedSuiteId,
+}: {
+  currentSuiteId: string;
+  deletedSuiteId: string;
+}): boolean {
+  return currentSuiteId === deletedSuiteId;
 }
 
 export function mergeRegressionSuiteList(

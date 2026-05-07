@@ -39,6 +39,8 @@ import {
   groupDiffChanges,
   loadedSuiteStatusText,
   mergeRegressionSuiteList,
+  shouldClearDeletedRegressionSuiteSelection,
+  shouldConfirmRegressionSuiteOverwrite,
   shouldReplaceBatchCasesOnSuiteSwitch,
   sortRegressionSuites,
 } from "./regressionGateUtils";
@@ -513,6 +515,7 @@ export default function WeightedScoringEditorPanel({
   const [gradeDrafts, setGradeDrafts] = useState<GradeRuleDraft[]>(() => gradeDraftsFromConfig(config));
   const [valuesText, setValuesText] = useState(defaultValuesText);
   const [batchCasesText, setBatchCasesText] = useState(defaultBatchCasesText);
+  const batchCasesTextRef = useRef(defaultBatchCasesText());
   const [previewing, setPreviewing] = useState(false);
   const [batching, setBatching] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -555,8 +558,13 @@ export default function WeightedScoringEditorPanel({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const stored = window.localStorage.getItem(batchCaseStorageKey);
-    setBatchCasesText(stored || defaultBatchCasesText());
+    const nextText = stored || defaultBatchCasesText();
+    setBatchCasesText(nextText);
   }, [batchCaseStorageKey]);
+
+  useEffect(() => {
+    batchCasesTextRef.current = batchCasesText;
+  }, [batchCasesText]);
 
   const refreshRegressionSuites = useCallback(async () => {
     const requestId = regressionSuitesRequestRef.current + 1;
@@ -576,6 +584,7 @@ export default function WeightedScoringEditorPanel({
         if (
           shouldReplaceBatchCasesOnSuiteSwitch({
             currentSuiteId: current,
+            hasLocalBatchCasesEdit: !current && batchCasesTextRef.current !== defaultBatchCasesText(),
             selectedSuiteLoaded: selectedSuiteLoadedRef.current,
           })
         ) {
@@ -848,7 +857,13 @@ export default function WeightedScoringEditorPanel({
       showToast?.("error", "请填写回归集名称");
       return;
     }
-    if (suiteDialogMode === "update" && selectedSuite && !selectedSuiteLoaded) {
+    if (
+      shouldConfirmRegressionSuiteOverwrite({
+        mode: suiteDialogMode,
+        hasSelectedSuite: Boolean(selectedSuite),
+        selectedSuiteLoaded,
+      })
+    ) {
       const confirmed = window.confirm("当前本机用例已修改，保存会覆盖服务端回归集中的 cases。确认继续？");
       if (!confirmed) return;
     }
@@ -911,7 +926,10 @@ export default function WeightedScoringEditorPanel({
     setDeletingSuiteId(suite.suite_id);
     try {
       await deleteSkillRegressionSuite(skillId, suite.suite_id);
-      const shouldClearSelected = selectedSuiteIdRef.current === suite.suite_id;
+      const shouldClearSelected = shouldClearDeletedRegressionSuiteSelection({
+        currentSuiteId: selectedSuiteIdRef.current,
+        deletedSuiteId: suite.suite_id,
+      });
       setRegressionSuites((items) => items.filter((item) => item.suite_id !== suite.suite_id));
       if (shouldClearSelected) {
         setSelectedSuiteId("");
