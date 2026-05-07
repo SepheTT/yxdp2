@@ -10,6 +10,9 @@ import {
   formatSuiteUpdatedAt,
   groupDiffChanges,
   loadedSuiteStatusText,
+  chooseRegressionSuiteToLoad,
+  mergeRegressionSuiteList,
+  sortRegressionSuites,
 } from "./regressionGateUtils";
 
 let passed = 0;
@@ -137,6 +140,35 @@ void (async () => {
   await test("suite updated-at formatter keeps empty and invalid values stable", () => {
     assert.equal(formatSuiteUpdatedAt(), "");
     assert.equal(formatSuiteUpdatedAt("not-a-date"), "not-a-date");
+  });
+
+  await test("suite helpers keep default first and choose current before default", () => {
+    const suites = [
+      {
+        suite_id: "suite-old",
+        skill_id: "skill-1",
+        archetype: "decision_tree",
+        suite_name: "Old",
+        cases: [],
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+      {
+        suite_id: "suite-default",
+        skill_id: "skill-1",
+        archetype: "decision_tree",
+        suite_name: "Default",
+        cases: [],
+        is_default: true,
+        updated_at: "2025-01-01T00:00:00Z",
+      },
+    ];
+    assert.equal(sortRegressionSuites(suites)[0].suite_id, "suite-default");
+    assert.equal(chooseRegressionSuiteToLoad(suites, "")?.suite_id, "suite-default");
+    assert.equal(chooseRegressionSuiteToLoad(suites, "suite-old")?.suite_id, "suite-old");
+    const merged = mergeRegressionSuiteList(suites, { ...suites[0], suite_name: "Old updated", is_default: true });
+    assert.equal(merged.length, 2);
+    assert.equal(merged[0].suite_name, "Old updated");
+    assert.equal(merged[1].is_default, false);
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

@@ -1921,11 +1921,19 @@ skill_regression_suites = Table(
     Column("archetype", String(40), nullable=False),
     Column("suite_name", String(160), nullable=False),
     Column("cases_json", Text, nullable=False),
+    Column("is_default", Boolean, nullable=False, server_default="false"),
     Column("created_by", String),
     Column("updated_by", String),
     Column("created_at", String, nullable=False),
     Column("updated_at", String, nullable=False),
     Index("idx_skill_regression_suites_skill", "skill_id", "archetype"),
+    Index(
+        "uq_skill_regression_suites_default",
+        "skill_id",
+        "archetype",
+        unique=True,
+        postgresql_where=text("is_default = true"),
+    ),
 )
 
 
@@ -2096,6 +2104,75 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS agent_policy_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_status VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_error_text TEXT",
+        "ALTER TABLE skill_regression_suites ADD COLUMN IF NOT EXISTS is_default BOOLEAN DEFAULT FALSE",
+        "UPDATE skill_regression_suites SET is_default = FALSE WHERE is_default IS NULL",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN is_default SET DEFAULT FALSE",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN is_default SET NOT NULL",
+        """UPDATE skill_regression_suites
+           SET is_default = FALSE
+           WHERE archetype IS NULL
+              OR archetype NOT IN ('decision_tree', 'weighted_scoring')""",
+        """UPDATE skill_regression_suites
+           SET archetype = 'decision_tree'
+           WHERE archetype IS NULL
+              OR archetype NOT IN ('decision_tree', 'weighted_scoring')""",
+        """UPDATE skill_regression_suites
+           SET suite_name = LEFT(COALESCE(NULLIF(TRIM(suite_name), ''), '未命名回归集'), 160)""",
+        """DO $$
+           DECLARE
+               renamed_count INTEGER;
+           BEGIN
+               LOOP
+                   WITH duplicated AS (
+                       SELECT suite_id
+                       FROM (
+                           SELECT
+                               suite_id,
+                               COUNT(*) OVER (
+                                   PARTITION BY skill_id, archetype, LOWER(suite_name)
+                               ) AS duplicate_count
+                           FROM skill_regression_suites
+                       ) ranked
+                       WHERE duplicate_count > 1
+                   )
+                   UPDATE skill_regression_suites suites
+                   SET suite_name = LEFT(
+                       COALESCE(NULLIF(TRIM(suites.suite_name), ''), '未命名回归集'),
+                       120
+                   ) || ' [' || LEFT(suites.suite_id, 36) || ']'
+                   FROM duplicated
+                   WHERE suites.suite_id = duplicated.suite_id;
+                   GET DIAGNOSTICS renamed_count = ROW_COUNT;
+                   EXIT WHEN renamed_count = 0;
+               END LOOP;
+           END $$""",
+        """WITH ranked AS (
+               SELECT
+                   suite_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY skill_id, archetype
+                       ORDER BY updated_at DESC, suite_id ASC
+                   ) AS rn
+               FROM skill_regression_suites
+               WHERE is_default = TRUE
+           )
+           UPDATE skill_regression_suites suites
+           SET is_default = FALSE
+           FROM ranked
+           WHERE suites.suite_id = ranked.suite_id AND ranked.rn > 1""",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN archetype TYPE VARCHAR(40)",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN suite_name TYPE VARCHAR(160)",
+        "ALTER TABLE skill_regression_suites DROP CONSTRAINT IF EXISTS ck_skill_regression_suites_archetype",
+        """ALTER TABLE skill_regression_suites
+           ADD CONSTRAINT ck_skill_regression_suites_archetype
+           CHECK (archetype IN ('decision_tree', 'weighted_scoring'))""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_regression_suites_default
+           ON skill_regression_suites(skill_id, archetype)
+           WHERE is_default = true""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_regression_suites_name_ci
+           ON skill_regression_suites(skill_id, archetype, LOWER(suite_name))""",
+        """CREATE INDEX IF NOT EXISTS idx_skill_regression_suites_name
+           ON skill_regression_suites(skill_id, archetype, suite_name)""",
         # Deep Agents runtime: general_runs
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",

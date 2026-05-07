@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Download, Loader2, PlayCircle, RotateCcw, Save, Trash2, Upload, XCircle } from "lucide-react";
+import { CheckCircle2, Download, Loader2, PlayCircle, RotateCcw, Save, Star, Trash2, Upload, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 import type {
@@ -28,14 +31,18 @@ import {
   previewDecisionTree,
   previewDecisionTreeBatch,
   saveDecisionTreeVersion,
+  updateSkillRegressionSuite,
 } from "@/lib/api";
 import {
   buildReleaseNote,
+  chooseRegressionSuiteToLoad,
   diffKindLabel,
   evaluateRegressionGate,
   formatSuiteUpdatedAt,
   groupDiffChanges,
   loadedSuiteStatusText,
+  mergeRegressionSuiteList,
+  sortRegressionSuites,
 } from "./regressionGateUtils";
 
 type ToastFn = (type: "success" | "error", text: string) => void;
@@ -415,8 +422,15 @@ export default function DecisionTreeEditorPanel({
   const [regressionSuites, setRegressionSuites] = useState<SkillRegressionSuite[]>([]);
   const [regressionSuitesStatus, setRegressionSuitesStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [selectedSuiteId, setSelectedSuiteId] = useState("");
+  const selectedSuiteIdRef = useRef("");
+  const regressionSuitesRequestRef = useRef(0);
   const [savingSuite, setSavingSuite] = useState(false);
   const [deletingSuiteId, setDeletingSuiteId] = useState("");
+  const [suiteDialogOpen, setSuiteDialogOpen] = useState(false);
+  const [suiteDialogMode, setSuiteDialogMode] = useState<"create" | "update">("create");
+  const [suiteDialogName, setSuiteDialogName] = useState("");
+  const [suiteDialogDefault, setSuiteDialogDefault] = useState(false);
+  const [defaultingSuiteId, setDefaultingSuiteId] = useState("");
   const [releaseNote, setReleaseNote] = useState("");
   const [lastVersionDiff, setLastVersionDiff] = useState<ArchetypeVersionDiff | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
@@ -467,19 +481,35 @@ export default function DecisionTreeEditorPanel({
   }, [batchCaseStorageKey]);
 
   const refreshRegressionSuites = useCallback(async () => {
+    const requestId = regressionSuitesRequestRef.current + 1;
+    regressionSuitesRequestRef.current = requestId;
     setRegressionSuitesStatus("loading");
     try {
       const suites = await listSkillRegressionSuites(skillId, "decision_tree");
-      setRegressionSuites(suites);
-      setSelectedSuiteId((current) =>
-        current && suites.some((suite) => suite.suite_id === current) ? current : "",
-      );
+      if (regressionSuitesRequestRef.current !== requestId) return;
+      const orderedSuites = sortRegressionSuites(suites);
+      setRegressionSuites(orderedSuites);
+      const current = selectedSuiteIdRef.current;
+      const suiteToLoad = chooseRegressionSuiteToLoad(orderedSuites, current) || chooseRegressionSuiteToLoad(orderedSuites, "");
+      if (!suiteToLoad) {
+        setSelectedSuiteId("");
+      } else if (suiteToLoad.suite_id !== current) {
+        setSelectedSuiteId(suiteToLoad.suite_id);
+        setBatchCasesText(JSON.stringify(suiteToLoad.cases, null, 2));
+        setBatchResult(null);
+        setBatchResultSnapshot("");
+      }
       setRegressionSuitesStatus("loaded");
     } catch (err) {
+      if (regressionSuitesRequestRef.current !== requestId) return;
       setRegressionSuitesStatus("error");
       showToast?.("error", err instanceof Error ? err.message : "读取回归集失败");
     }
   }, [showToast, skillId]);
+
+  useEffect(() => {
+    selectedSuiteIdRef.current = selectedSuiteId;
+  }, [selectedSuiteId]);
 
   useEffect(() => {
     void refreshRegressionSuites();
@@ -802,32 +832,79 @@ export default function DecisionTreeEditorPanel({
     }
   }, [batchCaseStorageKey, batchCasesText, parsedBatchCases.error, showToast]);
 
+  const handleOpenRegressionSuiteDialog = useCallback(() => {
+    if (parsedBatchCases.error) {
+      showToast?.("error", parsedBatchCases.error);
+      return;
+    }
+    const mode = selectedSuite ? "update" : "create";
+    setSuiteDialogMode(mode);
+    setSuiteDialogName(selectedSuite?.suite_name || `PPI/SUP 回归集 ${new Date().toISOString().slice(0, 10)}`);
+    setSuiteDialogDefault(Boolean(selectedSuite?.is_default) || regressionSuites.length === 0);
+    setSuiteDialogOpen(true);
+  }, [parsedBatchCases.error, regressionSuites.length, selectedSuite, showToast]);
+
   const handleSaveRegressionSuite = useCallback(async () => {
     if (parsedBatchCases.error) {
       showToast?.("error", parsedBatchCases.error);
       return;
     }
-    const suiteName = window.prompt("回归集名称", `PPI/SUP 回归集 ${new Date().toISOString().slice(0, 10)}`);
-    if (!suiteName?.trim()) return;
+    const suiteName = suiteDialogName.trim();
+    if (!suiteName) {
+      showToast?.("error", "请填写回归集名称");
+      return;
+    }
     setSavingSuite(true);
     try {
-      const suite = await createSkillRegressionSuite(skillId, {
-        suite_name: suiteName.trim(),
-        archetype: "decision_tree",
-        cases: parsedBatchCases.cases as unknown as Array<Record<string, unknown>>,
-      });
-      setRegressionSuites((items) => [suite, ...items.filter((item) => item.suite_id !== suite.suite_id)]);
+      const cases = parsedBatchCases.cases as unknown as Array<Record<string, unknown>>;
+      const suite =
+        suiteDialogMode === "update" && selectedSuite
+          ? await updateSkillRegressionSuite(skillId, selectedSuite.suite_id, {
+              suite_name: suiteName,
+              cases,
+              is_default: suiteDialogDefault,
+            })
+          : await createSkillRegressionSuite(skillId, {
+              suite_name: suiteName,
+              archetype: "decision_tree",
+              cases,
+              is_default: suiteDialogDefault,
+            });
+      setRegressionSuites((items) => mergeRegressionSuiteList(items, suite));
       setSelectedSuiteId(suite.suite_id);
       setBatchCasesText(JSON.stringify(suite.cases, null, 2));
       setBatchResult(null);
       setBatchResultSnapshot("");
-      showToast?.("success", "回归集已保存到服务端");
+      setSuiteDialogOpen(false);
+      showToast?.("success", suiteDialogMode === "update" ? "回归集已更新" : "回归集已保存到服务端");
     } catch (err) {
       showToast?.("error", err instanceof Error ? err.message : "保存回归集失败");
     } finally {
       setSavingSuite(false);
     }
-  }, [parsedBatchCases.cases, parsedBatchCases.error, showToast, skillId]);
+  }, [
+    parsedBatchCases.cases,
+    parsedBatchCases.error,
+    selectedSuite,
+    showToast,
+    skillId,
+    suiteDialogDefault,
+    suiteDialogMode,
+    suiteDialogName,
+  ]);
+
+  const handleSetDefaultRegressionSuite = useCallback(async (suite: SkillRegressionSuite) => {
+    setDefaultingSuiteId(suite.suite_id);
+    try {
+      const updated = await updateSkillRegressionSuite(skillId, suite.suite_id, { is_default: true });
+      setRegressionSuites((items) => mergeRegressionSuiteList(items, updated));
+      showToast?.("success", "默认回归门禁已更新");
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "设置默认回归集失败");
+    } finally {
+      setDefaultingSuiteId("");
+    }
+  }, [showToast, skillId]);
 
   const handleDeleteRegressionSuite = useCallback(async (suite: SkillRegressionSuite) => {
     const confirmed = window.confirm(`删除服务端回归集「${suite.suite_name}」？本机用例不会被删除。`);
@@ -1304,7 +1381,7 @@ export default function DecisionTreeEditorPanel({
                 variant="outline"
                 className="h-8"
                 disabled={savingSuite || Boolean(parsedBatchCases.error)}
-                onClick={handleSaveRegressionSuite}
+                onClick={handleOpenRegressionSuiteDialog}
               >
                 {savingSuite ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />}
                 保存服务端
@@ -1381,12 +1458,29 @@ export default function DecisionTreeEditorPanel({
                         </div>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
+                        {suite.is_default ? <Badge variant="success">默认</Badge> : null}
                         <Badge variant={statusText === "已加载" ? "success" : statusText === "已修改" ? "warning" : "secondary"}>
                           {statusText}
                         </Badge>
                         <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => handleLoadRegressionSuite(suite)}>
                           加载
                         </Button>
+                        {!suite.is_default ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2"
+                            title="设为默认保存门禁"
+                            disabled={defaultingSuiteId === suite.suite_id}
+                            onClick={() => void handleSetDefaultRegressionSuite(suite)}
+                          >
+                            {defaultingSuiteId === suite.suite_id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Star className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        ) : null}
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1407,6 +1501,43 @@ export default function DecisionTreeEditorPanel({
               暂无服务端回归集；本机保存的用例只保存在浏览器，不参与保存门禁。
             </div>
           )}
+
+          <Dialog open={suiteDialogOpen} onOpenChange={setSuiteDialogOpen}>
+            <DialogContent className="max-w-md">
+              <DialogHeader>
+                <DialogTitle>{suiteDialogMode === "update" ? "更新服务端回归集" : "保存服务端回归集"}</DialogTitle>
+                <DialogDescription>
+                  {suiteDialogMode === "update"
+                    ? "将当前批量验证用例覆盖到已选回归集，保存后需重新运行批量验证。"
+                    : "创建新的服务端回归集；本机用例不会被删除。"}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="decision-tree-suite-name">回归集名称</Label>
+                  <Input
+                    id="decision-tree-suite-name"
+                    value={suiteDialogName}
+                    maxLength={160}
+                    onChange={(event) => setSuiteDialogName(event.target.value)}
+                  />
+                </div>
+                <Label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={suiteDialogDefault} onCheckedChange={(value) => setSuiteDialogDefault(value === true)} />
+                  设为默认保存门禁
+                </Label>
+              </div>
+              <DialogFooter>
+                <Button variant="outline" onClick={() => setSuiteDialogOpen(false)} disabled={savingSuite}>
+                  取消
+                </Button>
+                <Button onClick={() => void handleSaveRegressionSuite()} disabled={savingSuite || !suiteDialogName.trim()}>
+                  {savingSuite ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />}
+                  {suiteDialogMode === "update" ? "更新" : "保存"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {batchResult ? (
             <div className="space-y-3 rounded-md border border-border p-3">

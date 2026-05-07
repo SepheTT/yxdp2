@@ -541,6 +541,7 @@ export type SkillRegressionSuite = {
   archetype: "decision_tree" | "weighted_scoring" | string;
   suite_name: string;
   cases: Array<Record<string, unknown>>;
+  is_default?: boolean;
   created_by?: string;
   updated_by?: string;
   created_at?: string;
@@ -551,6 +552,13 @@ export type CreateSkillRegressionSuitePayload = {
   suite_name: string;
   archetype: "decision_tree" | "weighted_scoring";
   cases: Array<Record<string, unknown>>;
+  is_default?: boolean;
+};
+
+export type UpdateSkillRegressionSuitePayload = {
+  suite_name?: string;
+  cases?: Array<Record<string, unknown>>;
+  is_default?: boolean;
 };
 
 export type ArchetypeVersionDiff = {
@@ -1898,6 +1906,17 @@ export async function createSkillRegressionSuite(
 ): Promise<SkillRegressionSuite> {
   return requestJson<SkillRegressionSuite>(`/skills/${skillId}/regression-suites`, {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateSkillRegressionSuite(
+  skillId: string,
+  suiteId: string,
+  payload: UpdateSkillRegressionSuitePayload,
+): Promise<SkillRegressionSuite> {
+  return requestJson<SkillRegressionSuite>(`/skills/${skillId}/regression-suites/${suiteId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 }

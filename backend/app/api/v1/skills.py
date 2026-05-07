@@ -143,6 +143,12 @@ _REGRESSION_SUITE_ALLOWED_FIELDS = {
     "suite_name",
     "archetype",
     "cases",
+    "is_default",
+}
+_REGRESSION_SUITE_UPDATE_ALLOWED_FIELDS = {
+    "suite_name",
+    "cases",
+    "is_default",
 }
 _WEIGHTED_SCORING_PREVIEW_JSON_MAX_BYTES = 32 * 1024
 _WEIGHTED_SCORING_PREVIEW_JSON_MAX_DEPTH = 6
@@ -317,6 +323,13 @@ class _RegressionSuiteSaveRequest(_DecisionTreeEditModel):
     suite_name: str = Field(..., min_length=1, max_length=160)
     archetype: str
     cases: list[dict[str, Any]] = Field(..., min_length=1, max_length=20)
+    is_default: bool = False
+
+
+class _RegressionSuiteUpdateRequest(_DecisionTreeEditModel):
+    suite_name: Optional[str] = Field(default=None, min_length=1, max_length=160)
+    cases: Optional[list[dict[str, Any]]] = Field(default=None, min_length=1, max_length=20)
+    is_default: Optional[bool] = None
 
 
 class _WeightedScoringPreviewExpected(_DecisionTreeEditModel):
@@ -1942,11 +1955,73 @@ def _regression_suite_response(row: dict[str, Any]) -> dict[str, Any]:
         "archetype": row.get("archetype"),
         "suite_name": row.get("suite_name"),
         "cases": cases if isinstance(cases, list) else [],
+        "is_default": bool(row.get("is_default")),
         "created_by": row.get("created_by"),
         "updated_by": row.get("updated_by"),
         "created_at": row.get("created_at"),
         "updated_at": row.get("updated_at"),
     }
+
+
+def _normalized_regression_suite_name(value: str) -> str:
+    suite_name = str(value or "").strip()
+    if not suite_name:
+        raise HTTPException(status_code=422, detail={"code": "regression_suite_name_required"})
+    return suite_name
+
+
+def _assert_regression_suite_name_available(
+    conn: Any,
+    skill_id: str,
+    archetype: str,
+    suite_name: str,
+    *,
+    exclude_suite_id: str | None = None,
+) -> None:
+    params: tuple[Any, ...]
+    sql = """
+        SELECT suite_id
+        FROM skill_regression_suites
+        WHERE skill_id = %s
+          AND archetype = %s
+          AND LOWER(suite_name) = LOWER(%s)
+        """
+    params = (skill_id, archetype, suite_name)
+    if exclude_suite_id:
+        sql += " AND suite_id <> %s"
+        params = (skill_id, archetype, suite_name, exclude_suite_id)
+    row = fetch_one(conn, sql, params)
+    if row:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "regression_suite_name_conflict", "suite_name": suite_name},
+        )
+
+
+def _clear_default_regression_suite(conn: Any, skill_id: str, archetype: str) -> None:
+    execute(
+        conn,
+        """
+        UPDATE skill_regression_suites
+        SET is_default = FALSE
+        WHERE skill_id = %s AND archetype = %s AND is_default = TRUE
+        """,
+        (skill_id, archetype),
+    )
+
+
+def _raise_regression_suite_constraint_error(exc: Exception, *, suite_name: str) -> None:
+    message = str(exc).lower()
+    if "uq_skill_regression_suites_name_ci" in message:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "regression_suite_name_conflict", "suite_name": suite_name},
+        ) from exc
+    if "uq_skill_regression_suites_default" in message:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "regression_suite_default_conflict"},
+        ) from exc
 
 
 def _load_regression_suite(conn: Any, skill_id: str, suite_id: str, *, archetype: str | None = None) -> dict[str, Any]:
@@ -2320,7 +2395,7 @@ def list_regression_suites(
         SELECT *
         FROM skill_regression_suites
         {where}
-        ORDER BY updated_at DESC, suite_name ASC
+        ORDER BY is_default DESC, updated_at DESC, suite_name ASC
         """,
         params,
     )
@@ -2348,6 +2423,7 @@ async def save_regression_suite(
             detail={"code": "invalid_regression_suite_request", "errors": exc.errors()},
         ) from exc
     archetype = _supported_regression_archetype(payload.archetype)
+    suite_name = _normalized_regression_suite_name(payload.suite_name)
     cases = _validate_regression_suite_cases(archetype, payload.cases)
     skill_row = _load_published_authoring_row_for_skill(conn, skill_id)
     try:
@@ -2370,38 +2446,136 @@ async def save_regression_suite(
                 "suite_archetype": archetype,
             },
         )
+    _assert_regression_suite_name_available(conn, skill_id, archetype, suite_name)
     now = utc_now_iso()
     suite_id = str(uuid.uuid4())
-    execute(
-        conn,
-        """
-        INSERT INTO skill_regression_suites(
-          suite_id, skill_id, archetype, suite_name, cases_json,
-          created_by, updated_by, created_at, updated_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        """,
-        (
-            suite_id,
-            skill_id,
-            archetype,
-            payload.suite_name.strip(),
-            dumps_json(cases),
-            current_user.user_id,
-            current_user.user_id,
-            now,
-            now,
-        ),
-    )
+    if payload.is_default:
+        _clear_default_regression_suite(conn, skill_id, archetype)
+    try:
+        execute(
+            conn,
+            """
+            INSERT INTO skill_regression_suites(
+              suite_id, skill_id, archetype, suite_name, cases_json, is_default,
+              created_by, updated_by, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                suite_id,
+                skill_id,
+                archetype,
+                suite_name,
+                dumps_json(cases),
+                payload.is_default,
+                current_user.user_id,
+                current_user.user_id,
+                now,
+                now,
+            ),
+        )
+    except Exception as exc:
+        _raise_regression_suite_constraint_error(exc, suite_name=suite_name)
+        raise
     return ok(
         {
             "suite_id": suite_id,
             "skill_id": skill_id,
             "archetype": archetype,
-            "suite_name": payload.suite_name.strip(),
+            "suite_name": suite_name,
             "cases": cases,
+            "is_default": payload.is_default,
             "created_by": current_user.user_id,
             "updated_by": current_user.user_id,
             "created_at": now,
+            "updated_at": now,
+        }
+    )
+
+
+@router.patch("/{skill_id}/regression-suites/{suite_id}")
+async def update_regression_suite(
+    skill_id: str,
+    suite_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted((set(body) - _REGRESSION_SUITE_UPDATE_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS))
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    if not body:
+        raise HTTPException(status_code=400, detail={"code": "regression_suite_update_no_changes"})
+    try:
+        payload = _RegressionSuiteUpdateRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_regression_suite_request", "errors": exc.errors()},
+        ) from exc
+
+    suite = _load_regression_suite(conn, skill_id, suite_id)
+    archetype = _supported_regression_archetype(str(suite.get("archetype") or ""))
+    suite_name = str(suite.get("suite_name") or "")
+    if "suite_name" in body:
+        if payload.suite_name is None:
+            raise HTTPException(status_code=422, detail={"code": "regression_suite_name_required"})
+        suite_name = _normalized_regression_suite_name(payload.suite_name)
+        _assert_regression_suite_name_available(conn, skill_id, archetype, suite_name, exclude_suite_id=suite_id)
+
+    cases = loads_json(suite.get("cases_json"), [])
+    if not isinstance(cases, list):
+        cases = []
+    if "cases" in body:
+        if payload.cases is None:
+            raise HTTPException(status_code=422, detail={"code": "invalid_regression_suite_cases"})
+        cases = _validate_regression_suite_cases(archetype, payload.cases)
+
+    is_default = bool(suite.get("is_default"))
+    if "is_default" in body:
+        is_default = bool(payload.is_default)
+    if is_default:
+        _clear_default_regression_suite(conn, skill_id, archetype)
+
+    now = utc_now_iso()
+    try:
+        execute(
+            conn,
+            """
+            UPDATE skill_regression_suites
+            SET suite_name = %s,
+                cases_json = %s,
+                is_default = %s,
+                updated_by = %s,
+                updated_at = %s
+            WHERE skill_id = %s AND suite_id = %s
+            """,
+            (
+                suite_name,
+                dumps_json(cases),
+                is_default,
+                current_user.user_id,
+                now,
+                skill_id,
+                suite_id,
+            ),
+        )
+    except Exception as exc:
+        _raise_regression_suite_constraint_error(exc, suite_name=suite_name)
+        raise
+    return ok(
+        {
+            "suite_id": suite_id,
+            "skill_id": skill_id,
+            "archetype": archetype,
+            "suite_name": suite_name,
+            "cases": cases,
+            "is_default": is_default,
+            "created_by": suite.get("created_by"),
+            "updated_by": current_user.user_id,
+            "created_at": suite.get("created_at"),
             "updated_at": now,
         }
     )

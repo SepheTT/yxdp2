@@ -74,6 +74,40 @@ export function loadedSuiteStatusText(
   return selectedSuiteLoaded ? "已加载" : "已修改";
 }
 
+export function sortRegressionSuites(suites: SkillRegressionSuite[]): SkillRegressionSuite[] {
+  return [...suites].sort((left, right) => {
+    if (Boolean(left.is_default) !== Boolean(right.is_default)) {
+      return left.is_default ? -1 : 1;
+    }
+    const leftTime = Date.parse(left.updated_at || "");
+    const rightTime = Date.parse(right.updated_at || "");
+    if (!Number.isNaN(leftTime) || !Number.isNaN(rightTime)) {
+      return (Number.isNaN(rightTime) ? 0 : rightTime) - (Number.isNaN(leftTime) ? 0 : leftTime);
+    }
+    return String(left.suite_name || "").localeCompare(String(right.suite_name || ""), "zh-CN");
+  });
+}
+
+export function chooseRegressionSuiteToLoad(
+  suites: SkillRegressionSuite[],
+  currentSuiteId: string,
+): SkillRegressionSuite | null {
+  if (currentSuiteId) {
+    return suites.find((suite) => suite.suite_id === currentSuiteId) || null;
+  }
+  return suites.find((suite) => suite.is_default) || null;
+}
+
+export function mergeRegressionSuiteList(
+  suites: SkillRegressionSuite[],
+  suite: SkillRegressionSuite,
+): SkillRegressionSuite[] {
+  const remaining = suites
+    .filter((item) => item.suite_id !== suite.suite_id)
+    .map((item) => (suite.is_default ? { ...item, is_default: false } : item));
+  return sortRegressionSuites([suite, ...remaining]);
+}
+
 export function formatSuiteUpdatedAt(value?: string): string {
   if (!value) return "";
   const date = new Date(value);
