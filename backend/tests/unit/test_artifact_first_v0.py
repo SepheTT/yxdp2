@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -14,6 +16,9 @@ from app.api.v1.review_artifacts import (
     _validate_content_json,
     render_artifact_markdown,
 )
+from app.api.v1.skills_from_blueprint import derive_chat_draft_skill_payload
+from app.api.v1.skills_from_blueprint import create_skill_from_chat_draft
+from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.workflow import _select_skill_path
 from app.skill_runtime.archetypes import (
@@ -21,6 +26,7 @@ from app.skill_runtime.archetypes import (
     compile_linear_artifact_blueprint,
 )
 from app.skill_runtime.blueprints import BLUEPRINT_REGISTRY
+from app.schemas.auth import CurrentUser
 
 
 class _FakeLLM:
@@ -31,6 +37,14 @@ class _FakeLLM:
     def call_structured(self, **kwargs):
         self.calls.append(kwargs)
         return {"content_json": self.content_json}, {"model_name": "unit-test-model"}
+
+
+class _FakeRequest:
+    def __init__(self, body):
+        self._body = body
+
+    async def json(self):
+        return self._body
 
 
 class ArtifactFirstV0Tests(unittest.TestCase):
@@ -135,6 +149,144 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(len(compiled["sections"]), len(blueprint["sections"]))
         self.assertIn("重点关注：抗栓治疗、肝肾功能", compiled["sections"][0]["instructions"])
         self.assertIn("场景侧重：神经内科/卒中（neurology）", compiled["sections"][0]["instructions"])
+
+    def test_chat_draft_derives_linear_artifact_template_parameters(self):
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        draft = derive_chat_draft_skill_payload(
+            conversation_text="我想做一个脑卒中住院药历，重点看抗栓治疗、肝肾功能、出院带药和随访。",
+            blueprint=blueprint,
+        )
+
+        self.assertEqual(draft["name"], "脑卒中住院药历生成")
+        params = draft["template_parameters"]
+        self.assertEqual(params["specialty_focus"], "neurology")
+        self.assertIn("肝肾功能", params["attention_points"])
+        self.assertIn("出院带药与随访", params["attention_points"])
+
+    def test_chat_draft_explicit_attention_points_merge_with_inferred_points(self):
+        blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
+        draft = derive_chat_draft_skill_payload(
+            conversation_text="心衰患者住院药历，需要关注剂量调整和监测计划。",
+            blueprint=blueprint,
+            template_parameters={"attention_points": ["药物相互作用"]},
+        )
+
+        params = draft["template_parameters"]
+        self.assertEqual(params["specialty_focus"], "cardiology")
+        self.assertEqual(params["attention_points"][0], "药物相互作用")
+        self.assertIn("用药调整建议", params["attention_points"])
+
+    def _assert_chat_draft_route_rejects(self, body, *, status_code: int, code: str):
+        async def _run():
+            return await create_skill_from_chat_draft(
+                _FakeRequest(body),
+                conn=None,
+                current_user=CurrentUser(
+                    user_id="admin",
+                    role="admin",
+                    display_name="admin",
+                    auth_method="test",
+                    access_profile="standard",
+                    is_clinical_reviewer=True,
+                ),
+            )
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, status_code)
+        detail = raised.exception.detail
+        self.assertIsInstance(detail, dict)
+        self.assertEqual(detail.get("code"), code)
+
+    def test_chat_draft_route_rejects_non_object_body(self):
+        self._assert_chat_draft_route_rejects(
+            [],
+            status_code=400,
+            code="invalid_body",
+        )
+
+    def test_chat_draft_route_rejects_forbidden_fields(self):
+        self._assert_chat_draft_route_rejects(
+            {"conversation_text": "创建住院药历", "status": "published"},
+            status_code=400,
+            code="unsupported_field",
+        )
+
+    def test_chat_draft_route_rejects_non_inpatient_artifact_kind(self):
+        self._assert_chat_draft_route_rejects(
+            {"conversation_text": "创建用药点评报告", "target_artifact_kind": "medication_review_report"},
+            status_code=400,
+            code="unsupported_chat_draft_artifact_kind",
+        )
+
+    def test_chat_draft_route_rejects_empty_conversation_text(self):
+        self._assert_chat_draft_route_rejects(
+            {"conversation_text": "   "},
+            status_code=400,
+            code="chat_draft_text_required",
+        )
+
+    def test_chat_draft_route_rejects_empty_string_conversation_text_with_required_code(self):
+        self._assert_chat_draft_route_rejects(
+            {"conversation_text": ""},
+            status_code=400,
+            code="chat_draft_text_required",
+        )
+
+    def test_chat_draft_route_rejects_missing_conversation_text_with_required_code(self):
+        self._assert_chat_draft_route_rejects(
+            {},
+            status_code=400,
+            code="chat_draft_text_required",
+        )
+
+    def test_chat_draft_route_rejects_too_long_conversation_text(self):
+        self._assert_chat_draft_route_rejects(
+            {"conversation_text": "x" * (CHAT_DRAFT_MAX_LENGTH + 1)},
+            status_code=400,
+            code="chat_draft_text_too_long",
+        )
+
+    def test_chat_draft_authoring_bundle_records_derivation_method(self):
+        from app.api.v1.skills_from_blueprint import _persist_linear_artifact_skill
+
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        with patch("app.api.v1.skills_from_blueprint.execute", side_effect=_fake_execute), patch(
+            "app.api.v1.skills_from_blueprint.fetch_one",
+            return_value=None,
+        ):
+            result = _persist_linear_artifact_skill(
+                conn=object(),
+                current_user=CurrentUser(
+                    user_id="admin",
+                    role="admin",
+                    display_name="admin",
+                    auth_method="test",
+                    access_profile="standard",
+                    is_clinical_reviewer=True,
+                ),
+                artifact_kind="inpatient_medication_record",
+                blueprint=BLUEPRINT_REGISTRY["inpatient_medication_record"],
+                name="住院药历生成",
+                description="desc",
+                template_parameters={},
+                authoring_source="chat_solidified_linear_artifact_v1",
+                logic_notes="notes",
+                release_note="release",
+                derivation_method={"method": "keyword_heuristic", "builder": "chat_solidified_v1"},
+            )
+
+        self.assertEqual(result["status"], "published")
+        version_insert = next(item for item in captured if "INSERT INTO skill_versions" in item[0])
+        authoring_bundle_json = version_insert[1][12]
+        authoring_bundle = json.loads(authoring_bundle_json)
+        extension = next(item for item in authoring_bundle["local_extensions"] if item["id"] == "derivation_method")
+        self.assertEqual(extension["content"]["method"], "keyword_heuristic")
+        self.assertEqual(extension["content"]["builder"], "chat_solidified_v1")
 
     def test_from_blueprint_authoring_bundle_is_linear_artifact_v1(self):
         from app.api.v1.skills_from_blueprint import _authoring_bundle

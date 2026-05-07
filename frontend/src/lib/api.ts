@@ -304,12 +304,25 @@ export type CreateSkillFromBlueprintPayload = {
   };
 };
 
+export type CreateSkillFromChatDraftPayload = {
+  target_artifact_kind?: string;
+  conversation_text: string;
+  name?: string;
+  description?: string;
+  template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
+};
+
 export type CreateSkillFromBlueprintResult = {
   skill_id: string;
   skill_version_id: string;
   skill_code: string;
   artifact_kind: string;
   status: string;
+  derived?: {
+    name?: string;
+    description?: string;
+    template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
+  };
 };
 
 export type ReviewKbEvidenceChunkPreview = {
@@ -1496,6 +1509,15 @@ export async function createSkillFromBlueprint(
   payload: CreateSkillFromBlueprintPayload,
 ): Promise<CreateSkillFromBlueprintResult> {
   return requestJson<CreateSkillFromBlueprintResult>("/skills/from-blueprint", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSkillFromChatDraft(
+  payload: CreateSkillFromChatDraftPayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-chat-draft", {
     method: "POST",
     body: JSON.stringify(payload),
   });

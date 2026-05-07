@@ -21,13 +21,15 @@ export type ProductTypeOption = {
   };
 };
 
+export const PHASE1_INPATIENT_PRODUCT_OPTION: ProductTypeOption = {
+  artifactKind: "inpatient_medication_record",
+  title: "住院药历",
+  description: "从病历生成结构化住院药历初稿。",
+  enabled: true,
+};
+
 const OPTIONS: ProductTypeOption[] = [
-  {
-    artifactKind: "inpatient_medication_record",
-    title: "住院药历",
-    description: "从病历生成结构化住院药历初稿。",
-    enabled: true,
-  },
+  PHASE1_INPATIENT_PRODUCT_OPTION,
   {
     artifactKind: "medication_review_report",
     title: "用药点评审查报告",
@@ -58,9 +60,13 @@ const SPECIALTY_OPTIONS = [
 
 export default function ProductTypeSelector({
   creating,
+  draftText,
+  onCreateFromDraft,
   onSelect,
 }: {
   creating?: boolean;
+  draftText?: string;
+  onCreateFromDraft?: (option: ProductTypeOption) => void;
   onSelect: (option: ProductTypeOption) => void;
 }) {
   const [specialtyFocus, setSpecialtyFocus] = useState("general_inpatient_pharmacy");
@@ -76,6 +82,7 @@ export default function ProductTypeSelector({
       allow_section_toggle: false,
     };
   }, [attentionText, specialtyFocus]);
+  const hasDraftText = Boolean(draftText?.trim());
 
   return (
     <div className="space-y-3">
@@ -133,6 +140,18 @@ export default function ProductTypeSelector({
               >
                 {creating ? "创建中..." : option.enabled === false ? "实测中" : "创建这个 skill"}
               </Button>
+              {option.enabled !== false && onCreateFromDraft ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  disabled={creating || !hasDraftText}
+                  onClick={() => onCreateFromDraft({ ...option, templateParameters })}
+                >
+                  根据当前描述固化
+                </Button>
+              ) : null}
             </CardContent>
           </Card>
         ))}
