@@ -32,16 +32,15 @@ import {
 } from "@/lib/api";
 import {
   buildReleaseNote,
-  chooseRegressionSuiteToLoad,
   diffKindLabel,
   evaluateRegressionGate,
   formatSuiteUpdatedAt,
   groupDiffChanges,
   loadedSuiteStatusText,
   mergeRegressionSuiteList,
+  planRegressionSuiteAutoLoad,
   shouldClearDeletedRegressionSuiteSelection,
   shouldConfirmRegressionSuiteOverwrite,
-  shouldReplaceBatchCasesOnSuiteSwitch,
   sortRegressionSuites,
 } from "./regressionGateUtils";
 
@@ -576,20 +575,25 @@ export default function WeightedScoringEditorPanel({
       const orderedSuites = sortRegressionSuites(suites);
       setRegressionSuites(orderedSuites);
       const current = selectedSuiteIdRef.current;
-      const suiteToLoad = chooseRegressionSuiteToLoad(orderedSuites, current) || chooseRegressionSuiteToLoad(orderedSuites, "");
-      if (!suiteToLoad) {
+      const autoLoadPlan = planRegressionSuiteAutoLoad({
+        suites: orderedSuites,
+        currentSuiteId: current,
+        hasLocalBatchCasesEdit: batchCasesTextRef.current !== defaultBatchCasesText(),
+        selectedSuiteLoaded: selectedSuiteLoadedRef.current,
+      });
+      if (!autoLoadPlan.suiteToLoad && autoLoadPlan.shouldClearSelection) {
         setSelectedSuiteId("");
-      } else if (suiteToLoad.suite_id !== current) {
+        if (autoLoadPlan.shouldPreserveBatchCases) {
+          showToast?.("error", "服务端回归集已变化，本机用例已保留；请确认后重新加载。");
+        }
+        setBatchResult(null);
+        setBatchResultSnapshot("");
+      } else if (autoLoadPlan.suiteToLoad && autoLoadPlan.shouldChangeSelection) {
+        const suiteToLoad = autoLoadPlan.suiteToLoad;
         setSelectedSuiteId(suiteToLoad.suite_id);
-        if (
-          shouldReplaceBatchCasesOnSuiteSwitch({
-            currentSuiteId: current,
-            hasLocalBatchCasesEdit: !current && batchCasesTextRef.current !== defaultBatchCasesText(),
-            selectedSuiteLoaded: selectedSuiteLoadedRef.current,
-          })
-        ) {
+        if (autoLoadPlan.shouldReplaceBatchCases) {
           setBatchCasesText(JSON.stringify(suiteToLoad.cases, null, 2));
-        } else {
+        } else if (autoLoadPlan.shouldPreserveBatchCases) {
           showToast?.("error", "服务端回归集已变化，本机用例已保留；请确认后重新加载。");
         }
         setBatchResult(null);

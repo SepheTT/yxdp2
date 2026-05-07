@@ -135,6 +135,52 @@ export function shouldClearDeletedRegressionSuiteSelection({
   return currentSuiteId === deletedSuiteId;
 }
 
+export type RegressionSuiteAutoLoadPlan = {
+  suiteToLoad: SkillRegressionSuite | null;
+  shouldClearSelection: boolean;
+  shouldChangeSelection: boolean;
+  shouldReplaceBatchCases: boolean;
+  shouldPreserveBatchCases: boolean;
+};
+
+export function planRegressionSuiteAutoLoad({
+  suites,
+  currentSuiteId,
+  hasLocalBatchCasesEdit = false,
+  selectedSuiteLoaded,
+}: {
+  suites: SkillRegressionSuite[];
+  currentSuiteId: string;
+  hasLocalBatchCasesEdit?: boolean;
+  selectedSuiteLoaded: boolean;
+}): RegressionSuiteAutoLoadPlan {
+  const suiteToLoad = chooseRegressionSuiteToLoad(suites, currentSuiteId) || chooseRegressionSuiteToLoad(suites, "");
+  if (!suiteToLoad) {
+    return {
+      suiteToLoad: null,
+      shouldClearSelection: Boolean(currentSuiteId),
+      shouldChangeSelection: false,
+      shouldReplaceBatchCases: false,
+      shouldPreserveBatchCases: Boolean(currentSuiteId) && hasLocalBatchCasesEdit,
+    };
+  }
+  const shouldChangeSelection = suiteToLoad.suite_id !== currentSuiteId;
+  const shouldReplaceBatchCases =
+    shouldChangeSelection &&
+    shouldReplaceBatchCasesOnSuiteSwitch({
+      currentSuiteId,
+      hasLocalBatchCasesEdit,
+      selectedSuiteLoaded,
+    });
+  return {
+    suiteToLoad,
+    shouldClearSelection: false,
+    shouldChangeSelection,
+    shouldReplaceBatchCases,
+    shouldPreserveBatchCases: shouldChangeSelection && !shouldReplaceBatchCases,
+  };
+}
+
 export function mergeRegressionSuiteList(
   suites: SkillRegressionSuite[],
   suite: SkillRegressionSuite,

@@ -12,6 +12,7 @@ import {
   loadedSuiteStatusText,
   chooseRegressionSuiteToLoad,
   mergeRegressionSuiteList,
+  planRegressionSuiteAutoLoad,
   shouldClearDeletedRegressionSuiteSelection,
   shouldConfirmRegressionSuiteOverwrite,
   shouldReplaceBatchCasesOnSuiteSwitch,
@@ -256,6 +257,127 @@ void (async () => {
         deletedSuiteId: "suite-1",
       }),
       false,
+    );
+  });
+
+  await test("suite auto-load plan centralizes default fallback and local case preservation", () => {
+    const suites = [
+      {
+        suite_id: "suite-current",
+        skill_id: "skill-1",
+        archetype: "decision_tree" as const,
+        suite_name: "Current",
+        cases: [],
+        is_default: false,
+      },
+      {
+        suite_id: "suite-default",
+        skill_id: "skill-1",
+        archetype: "decision_tree" as const,
+        suite_name: "Default",
+        cases: [],
+        is_default: true,
+      },
+    ];
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites,
+        currentSuiteId: "suite-current",
+        selectedSuiteLoaded: false,
+      }),
+      {
+        suiteToLoad: suites[0],
+        shouldClearSelection: false,
+        shouldChangeSelection: false,
+        shouldReplaceBatchCases: false,
+        shouldPreserveBatchCases: false,
+      },
+    );
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites,
+        currentSuiteId: "suite-current",
+        selectedSuiteLoaded: true,
+      }),
+      {
+        suiteToLoad: suites[0],
+        shouldClearSelection: false,
+        shouldChangeSelection: false,
+        shouldReplaceBatchCases: false,
+        shouldPreserveBatchCases: false,
+      },
+    );
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites,
+        currentSuiteId: "missing-suite",
+        selectedSuiteLoaded: true,
+      }),
+      {
+        suiteToLoad: suites[1],
+        shouldClearSelection: false,
+        shouldChangeSelection: true,
+        shouldReplaceBatchCases: true,
+        shouldPreserveBatchCases: false,
+      },
+    );
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites,
+        currentSuiteId: "",
+        hasLocalBatchCasesEdit: true,
+        selectedSuiteLoaded: false,
+      }),
+      {
+        suiteToLoad: suites[1],
+        shouldClearSelection: false,
+        shouldChangeSelection: true,
+        shouldReplaceBatchCases: false,
+        shouldPreserveBatchCases: true,
+      },
+    );
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites: [],
+        currentSuiteId: "",
+        selectedSuiteLoaded: false,
+      }),
+      {
+        suiteToLoad: null,
+        shouldClearSelection: false,
+        shouldChangeSelection: false,
+        shouldReplaceBatchCases: false,
+        shouldPreserveBatchCases: false,
+      },
+    );
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites: [suites[0]],
+        currentSuiteId: "missing-suite",
+        selectedSuiteLoaded: true,
+      }),
+      {
+        suiteToLoad: null,
+        shouldClearSelection: true,
+        shouldChangeSelection: false,
+        shouldReplaceBatchCases: false,
+        shouldPreserveBatchCases: false,
+      },
+    );
+    assert.deepEqual(
+      planRegressionSuiteAutoLoad({
+        suites: [],
+        currentSuiteId: "suite-current",
+        hasLocalBatchCasesEdit: true,
+        selectedSuiteLoaded: true,
+      }),
+      {
+        suiteToLoad: null,
+        shouldClearSelection: true,
+        shouldChangeSelection: false,
+        shouldReplaceBatchCases: false,
+        shouldPreserveBatchCases: true,
+      },
     );
   });
 

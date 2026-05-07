@@ -1319,6 +1319,41 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         row["skill_name"] = "集采药品综合评价评分"
         return row
 
+    def _skill_builder_fetch_one(
+        self,
+        *,
+        base_row: dict,
+        skill_id: str,
+        suite_row: dict | None = None,
+        target_row: dict | None = None,
+        current_published_version_id: str = "base-version",
+        skill_status: str = "published",
+        skill_archived_at: str | None = None,
+        name_conflict_row: dict | None = None,
+    ):
+        def _fake_fetch_one(_conn, sql, params=()):
+            compact = " ".join(str(sql).split())
+            if "LOWER(suite_name) = LOWER(%s)" in compact:
+                return name_conflict_row
+            if "FROM skill_regression_suites" in compact and "WHERE skill_id = %s AND suite_id = %s" in compact:
+                if suite_row is None:
+                    raise AssertionError("Unexpected _load_regression_suite call without suite_row fixture")
+                return suite_row
+            if "FROM skill_versions sv" in compact and "JOIN skills s ON s.skill_id = sv.skill_id" in compact:
+                version_id = str(params[1]) if len(params) > 1 else ""
+                if target_row is not None and version_id == str(target_row.get("skill_version_id") or ""):
+                    return target_row
+                return base_row
+            if "SELECT skill_id, status, archived_at FROM skills" in compact:
+                return {"skill_id": skill_id, "status": skill_status, "archived_at": skill_archived_at}
+            if "SELECT skill_version_id FROM skill_versions" in compact and "is_published = 1" in compact:
+                return {"skill_version_id": current_published_version_id}
+            if compact == "SELECT skill_id FROM skills WHERE skill_id = %s":
+                return {"skill_id": skill_id}
+            raise AssertionError(f"Unexpected fetch_one SQL in skill-builder acceptance test: {compact}")
+
+        return _fake_fetch_one
+
     def _admin_user(self) -> CurrentUser:
         return CurrentUser(
             user_id="admin",
@@ -2155,9 +2190,10 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         ]
 
         create_writes: list[tuple[str, tuple]] = []
+        create_fetch_one = self._skill_builder_fetch_one(base_row=base_row, skill_id="skill-ppi")
         with patch("app.api.v1.skills.uuid.uuid4", return_value="suite-acceptance"), patch(
             "app.api.v1.skills.fetch_one",
-            side_effect=[base_row, None],
+            side_effect=create_fetch_one,
         ), patch(
             "app.api.v1.skills.execute",
             side_effect=lambda _conn, sql, params=(): create_writes.append((sql, params)),
@@ -2193,7 +2229,8 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             "created_at": "created",
         }
         default_writes: list[tuple[str, tuple]] = []
-        with patch("app.api.v1.skills.fetch_one", return_value=suite_row), patch(
+        default_fetch_one = self._skill_builder_fetch_one(base_row=base_row, skill_id="skill-ppi", suite_row=suite_row)
+        with patch("app.api.v1.skills.fetch_one", side_effect=default_fetch_one), patch(
             "app.api.v1.skills.execute",
             side_effect=lambda _conn, sql, params=(): default_writes.append((sql, params)),
         ):
@@ -2213,17 +2250,17 @@ class ArtifactFirstV0Tests(unittest.TestCase):
 
         gate_suite_row = {**suite_row, "is_default": True}
         save_writes: list[tuple[str, tuple]] = []
+        save_fetch_one = self._skill_builder_fetch_one(
+            base_row=base_row,
+            skill_id="skill-ppi",
+            suite_row=gate_suite_row,
+        )
         with patch("app.api.v1.skills.uuid.uuid4", return_value="version-acceptance"), patch(
             "app.api.v1.skills._assert_regression_suite_gate_passed",
             wraps=_assert_regression_suite_gate_passed,
         ) as gate_spy, patch(
             "app.api.v1.skills.fetch_one",
-            side_effect=[
-                base_row,
-                gate_suite_row,
-                {"skill_id": "skill-ppi", "status": "published", "archived_at": None},
-                {"skill_version_id": "base-version"},
-            ],
+            side_effect=save_fetch_one,
         ), patch(
             "app.api.v1.skills.execute",
             side_effect=lambda _conn, sql, params=(): save_writes.append((sql, params)),
@@ -2260,7 +2297,12 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         target_bundle = json.loads(version_insert[1][12])
         target_row = self._decision_tree_base_row(target_bundle)
         target_row["skill_version_id"] = "version-acceptance"
-        with patch("app.api.v1.skills.fetch_one", side_effect=[base_row, target_row]):
+        diff_fetch_one = self._skill_builder_fetch_one(
+            base_row=base_row,
+            skill_id="skill-ppi",
+            target_row=target_row,
+        )
+        with patch("app.api.v1.skills.fetch_one", side_effect=diff_fetch_one):
             diff = get_archetype_version_diff(
                 "skill-ppi",
                 base_version_id="base-version",
@@ -2271,6 +2313,269 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(diff["data"]["archetype"], "decision_tree")
         self.assertGreater(diff["data"]["total_changes"], 0)
         self.assertTrue(any(item["path"].endswith(".label") for item in diff["data"]["changes"]))
+
+    def test_skill_builder_weighted_scoring_acceptance_chain_saves_gated_version_and_diff(self):
+        base_row = self._weighted_scoring_base_row()
+        suite_cases = [
+            {
+                "name": "high score",
+                "values": {
+                    "drug_profile": {
+                        "consistency_evaluation_passed": True,
+                        "safety": {"serious_adverse_reaction_signal": "未见明确严重风险信号"},
+                        "special_population": {"risk_level": "老年/肝肾功能异常/妊娠等人群说明充分"},
+                    },
+                    "guideline": {"recommendation_level": "强推荐或一线选择"},
+                    "procurement": {"supply_stability_level": "近 12 月供应稳定"},
+                    "price": {"decrease_percent": 35},
+                },
+                "expected": {"grade": "优先纳入", "total_score_gte": 90},
+            }
+        ]
+
+        create_writes: list[tuple[str, tuple]] = []
+        create_fetch_one = self._skill_builder_fetch_one(base_row=base_row, skill_id="skill-score")
+        with patch("app.api.v1.skills.uuid.uuid4", return_value="suite-score-acceptance"), patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=create_fetch_one,
+        ), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): create_writes.append((sql, params)),
+        ):
+            created_suite = asyncio.run(
+                save_regression_suite(
+                    "skill-score",
+                    _FakeRequest(
+                        {
+                            "suite_name": "Phase 8b weighted acceptance",
+                            "archetype": "weighted_scoring",
+                            "cases": suite_cases,
+                            "is_default": False,
+                        }
+                    ),
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+            )
+        self.assertEqual(created_suite["data"]["suite_id"], "suite-score-acceptance")
+        self.assertFalse(created_suite["data"]["is_default"])
+        self.assertEqual(len(create_writes), 1)
+        self.assertIn("INSERT INTO skill_regression_suites", create_writes[0][0])
+
+        suite_row = {
+            "suite_id": "suite-score-acceptance",
+            "skill_id": "skill-score",
+            "archetype": "weighted_scoring",
+            "suite_name": "Phase 8b weighted acceptance",
+            "cases_json": json.dumps(suite_cases, ensure_ascii=False),
+            "is_default": False,
+            "created_by": "admin",
+            "created_at": "created",
+        }
+        default_writes: list[tuple[str, tuple]] = []
+        default_fetch_one = self._skill_builder_fetch_one(base_row=base_row, skill_id="skill-score", suite_row=suite_row)
+        with patch("app.api.v1.skills.fetch_one", side_effect=default_fetch_one), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): default_writes.append((sql, params)),
+        ):
+            default_suite = asyncio.run(
+                update_regression_suite(
+                    "skill-score",
+                    "suite-score-acceptance",
+                    _FakeRequest({"is_default": True}),
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+            )
+        self.assertTrue(default_suite["data"]["is_default"])
+        self.assertEqual(len(default_writes), 2)
+        self.assertIn("SET is_default = FALSE", default_writes[0][0])
+        self.assertTrue(default_writes[1][1][2])
+
+        gate_suite_row = {**suite_row, "is_default": True}
+        save_writes: list[tuple[str, tuple]] = []
+        save_fetch_one = self._skill_builder_fetch_one(
+            base_row=base_row,
+            skill_id="skill-score",
+            suite_row=gate_suite_row,
+        )
+        with patch("app.api.v1.skills.uuid.uuid4", return_value="weighted-version-acceptance"), patch(
+            "app.api.v1.skills._assert_regression_suite_gate_passed",
+            wraps=_assert_regression_suite_gate_passed,
+        ) as gate_spy, patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=save_fetch_one,
+        ), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): save_writes.append((sql, params)),
+        ):
+            saved_version = asyncio.run(
+                save_weighted_scoring_light_edit(
+                    "skill-score",
+                    _FakeRequest(
+                        {
+                            "base_version_id": "base-version",
+                            "regression_suite_id": "suite-score-acceptance",
+                            "value_sources": [
+                                {
+                                    "source_id": "guideline_recommendation_level",
+                                    "label": "指南推荐强度（院内复核）",
+                                }
+                            ],
+                            "release_note": "Phase 8b weighted acceptance gate passed",
+                            "publish": True,
+                        }
+                    ),
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+            )
+        gate_spy.assert_called_once()
+        self.assertEqual(gate_spy.call_args.kwargs["suite_id"], "suite-score-acceptance")
+        self.assertEqual(saved_version["data"]["skill_version_id"], "weighted-version-acceptance")
+        version_insert = next(item for item in save_writes if "INSERT INTO skill_versions" in item[0])
+        self.assertEqual(version_insert[1][0], "weighted-version-acceptance")
+        self.assertEqual(version_insert[1][15], "Phase 8b weighted acceptance gate passed")
+
+        target_bundle = json.loads(version_insert[1][12])
+        target_row = self._weighted_scoring_base_row(target_bundle)
+        target_row["skill_version_id"] = "weighted-version-acceptance"
+        diff_fetch_one = self._skill_builder_fetch_one(
+            base_row=base_row,
+            skill_id="skill-score",
+            target_row=target_row,
+        )
+        with patch("app.api.v1.skills.fetch_one", side_effect=diff_fetch_one):
+            diff = get_archetype_version_diff(
+                "skill-score",
+                base_version_id="base-version",
+                target_version_id="weighted-version-acceptance",
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+        self.assertEqual(diff["data"]["archetype"], "weighted_scoring")
+        self.assertGreater(diff["data"]["total_changes"], 0)
+        self.assertTrue(any(item["path"].startswith("value_sources.") for item in diff["data"]["changes"]))
+        self.assertTrue(
+            any(
+                item["path"].endswith(".label") and item["after"] == "指南推荐强度（院内复核）"
+                for item in diff["data"]["changes"]
+            )
+        )
+
+    def test_skill_builder_acceptance_gate_failure_blocks_version_insert(self):
+        captured: list[tuple[str, tuple]] = []
+        suite_row = {
+            "suite_id": "suite-acceptance-fail",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "acceptance fail",
+            "cases_json": json.dumps(
+                [
+                    {
+                        "name": "wrong expectation",
+                        "parsed_text": "患者机械通气治疗。",
+                        "expected": {"outcome": "暂不支持常规预防性 PPI"},
+                    }
+                ],
+                ensure_ascii=False,
+            ),
+        }
+        fetch_one = self._skill_builder_fetch_one(
+            base_row=self._decision_tree_base_row(),
+            skill_id="skill-ppi",
+            suite_row=suite_row,
+        )
+        with patch("app.api.v1.skills.fetch_one", side_effect=fetch_one), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): captured.append((sql, params)),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(
+                    save_decision_tree_light_edit(
+                        "skill-ppi",
+                        _FakeRequest(
+                            {
+                                "base_version_id": "base-version",
+                                "regression_suite_id": "suite-acceptance-fail",
+                                "criteria": [
+                                    {
+                                        "id": "active_gi_bleeding",
+                                        "label": "活动性消化道出血信号",
+                                        "keywords": ["活动性消化道出血"],
+                                    }
+                                ],
+                            }
+                        ),
+                        conn=object(),
+                        current_user=self._admin_user(),
+                    )
+                )
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_gate_failed")
+        self.assertFalse(captured)
+
+    def test_skill_builder_acceptance_no_suite_save_semantics_are_explicit(self):
+        cases = [
+            (
+                "decision_tree",
+                "skill-ppi",
+                self._decision_tree_base_row(),
+                save_decision_tree_light_edit,
+                {
+                    "base_version_id": "base-version",
+                    "criteria": [
+                        {
+                            "id": "active_gi_bleeding",
+                            "label": "活动性消化道出血信号",
+                            "keywords": ["活动性消化道出血", "黑便"],
+                        }
+                    ],
+                    "release_note": "No suite acceptance decision tree",
+                },
+                "decision-nosuite-version",
+            ),
+            (
+                "weighted_scoring",
+                "skill-score",
+                self._weighted_scoring_base_row(),
+                save_weighted_scoring_light_edit,
+                {
+                    "base_version_id": "base-version",
+                    "value_sources": [
+                        {"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}
+                    ],
+                    "release_note": "No suite acceptance weighted scoring",
+                },
+                "weighted-nosuite-version",
+            ),
+        ]
+        for archetype, skill_id, base_row, handler, body, version_id in cases:
+            with self.subTest(archetype=archetype):
+                captured: list[tuple[str, tuple]] = []
+                fetch_one = self._skill_builder_fetch_one(base_row=base_row, skill_id=skill_id)
+                with patch("app.api.v1.skills.uuid.uuid4", return_value=version_id), patch(
+                    "app.api.v1.skills._assert_regression_suite_gate_passed",
+                    wraps=_assert_regression_suite_gate_passed,
+                ) as gate_spy, patch(
+                    "app.api.v1.skills.fetch_one",
+                    side_effect=fetch_one,
+                ), patch(
+                    "app.api.v1.skills.execute",
+                    side_effect=lambda _conn, sql, params=(): captured.append((sql, params)),
+                ):
+                    result = asyncio.run(
+                        handler(
+                            skill_id,
+                            _FakeRequest(body),
+                            conn=object(),
+                            current_user=self._admin_user(),
+                        )
+                    )
+                gate_spy.assert_called_once()
+                self.assertIsNone(gate_spy.call_args.kwargs["suite_id"])
+                self.assertEqual(result["data"]["skill_version_id"], version_id)
+                self.assertTrue(any("INSERT INTO skill_versions" in sql for sql, _params in captured))
 
     def test_decision_tree_preview_route_runs_without_persisting(self):
         result = self._preview_decision_tree(
