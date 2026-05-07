@@ -423,22 +423,23 @@ Archetype 的优势：
         "id": "sup_major_risk_factors",
         "label": "SUP 主要高危因素",
         "aggregation": {"operator": "count_true"},
-        "criterion_ids": ["mechanical_ventilation_gt_48h", "coagulopathy", "history_gi_bleeding"]
+        "criterion_ids": ["mechanical_ventilation_present", "coagulopathy", "history_gi_bleeding"]
       },
       {
         "id": "sup_minor_risk_factors",
         "label": "SUP 次要高危因素",
         "aggregation": {"operator": "count_true"},
-        "criterion_ids": ["sepsis", "icu_stay_gt_7d", "high_dose_glucocorticoid"]
+        "criterion_ids": ["sepsis_or_shock", "icu_stay", "high_dose_glucocorticoid"]
       }
     ],
     "criteria": [
       {
-        "id": "mechanical_ventilation_gt_48h",
-        "label": "机械通气超过 48 小时",
+        "id": "mechanical_ventilation_present",
+        "label": "机械通气或预计机械通气超过 48 小时",
         "evidence_source": "patient_facts",
         "data_path": "patient_facts.course_events",
-        "availability": "requires_text_scan"
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及机械通气，具体时长需人工复核。"
       },
       {
         "id": "coagulopathy",
@@ -455,18 +456,20 @@ Archetype 的优势：
         "availability": "derived"
       },
       {
-        "id": "sepsis",
-        "label": "脓毒症或严重感染",
+        "id": "sepsis_or_shock",
+        "label": "脓毒症、感染性休克或严重感染",
         "evidence_source": "patient_facts",
-        "data_path": "patient_facts.clinical_flags.has_pneumonia_or_infection_signal",
-        "availability": "derived"
+        "data_path": "patient_facts.clinical_flags.sepsis_or_shock",
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及脓毒症、感染性休克、休克或严重感染，需人工复核。"
       },
       {
-        "id": "icu_stay_gt_7d",
-        "label": "ICU 住院超过 7 天",
+        "id": "icu_stay",
+        "label": "ICU/重症监护场景",
         "evidence_source": "patient_facts",
-        "data_path": "patient_facts.course_events",
-        "availability": "requires_text_scan"
+        "data_path": "patient_facts.clinical_flags.icu_stay",
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及 ICU、重症监护或重症医学科，不判断 ICU 天数。"
       },
       {
         "id": "high_dose_glucocorticoid",

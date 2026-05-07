@@ -237,6 +237,25 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertTrue(output.get("degraded"))
         self.assertEqual(result["report"]["final_outcome"], "insufficient_info")
 
+    def test_decision_tree_suffix_negation_does_not_trigger_active_bleeding(self):
+        result = generate_artifact_from_blueprint(
+            self._decision_tree_state("查体提示消化道出血阴性，凝血功能异常否认，机械通气阴性。")
+        )
+
+        content = (result.get("platform_document_outputs") or [])[0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        criteria = next(section for section in content["sections"] if section["section_id"] == "criteria_results")
+        self.assertNotEqual(summary["data"]["matched_branch"], "已出现消化道出血相关信息")
+        self.assertTrue(all(row["result"] == "未命中" for row in criteria["data"]["rows"]))
+
+    def test_decision_tree_uncertain_negation_preserved_as_positive(self):
+        result = generate_artifact_from_blueprint(self._decision_tree_state("不能排除消化道出血，需进一步评估。"))
+
+        content = (result.get("platform_document_outputs") or [])[0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["matched_branch"], "已出现消化道出血相关信息")
+        self.assertEqual(summary["data"]["outcome"], "需要治疗性评估")
+
     def test_decision_tree_empty_text_is_degraded_insufficient_info(self):
         result = generate_artifact_from_blueprint(self._decision_tree_state(""))
 
@@ -264,6 +283,44 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         content = (result.get("platform_document_outputs") or [])[0]["output"]
         summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
         self.assertEqual(summary["data"]["outcome"], "建议考虑 PPI/SUP 预防")
+
+    def test_decision_tree_single_minor_factor_does_not_meet_ppi_threshold(self):
+        result = generate_artifact_from_blueprint(self._decision_tree_state("患者入住 ICU，需评估 SUP 预防。"))
+
+        content = (result.get("platform_document_outputs") or [])[0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["outcome"], "暂不支持常规预防性 PPI")
+        self.assertEqual(summary["data"]["matched_groups"], "未达到聚合阈值")
+
+    def test_decision_tree_two_minor_factors_meet_ppi_threshold(self):
+        result = generate_artifact_from_blueprint(self._decision_tree_state("患者入住 ICU，并使用大剂量激素治疗。"))
+
+        content = (result.get("platform_document_outputs") or [])[0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["outcome"], "建议考虑 PPI/SUP 预防")
+        self.assertIn("SUP 次要危险因素", summary["data"]["matched_groups"])
+
+    def test_decision_tree_structured_signal_bypasses_no_parsed_text_degrade(self):
+        result = generate_artifact_from_blueprint(
+            self._decision_tree_state(
+                "",
+                patient_facts={"clinical_flags": {"mechanical_ventilation": True}},
+            )
+        )
+
+        output = (result.get("platform_document_outputs") or [])[0]
+        content = output["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(content["_meta"]["degraded_reason"], "decision_tree_keyword_scan_demo")
+        self.assertEqual(summary["data"]["outcome"], "建议考虑 PPI/SUP 预防")
+
+    def test_decision_tree_id_collision_rejected(self):
+        bundle = build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1")
+        bundle["archetype_config"]["evidence_groups"][0]["id"] = "active_gi_bleeding"
+
+        with self.assertRaises(ValueError) as raised:
+            compile_decision_tree_blueprint(bundle)
+        self.assertIn("decision_tree_id_collision", str(raised.exception))
 
     def test_chat_draft_derives_linear_artifact_template_parameters(self):
         blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]

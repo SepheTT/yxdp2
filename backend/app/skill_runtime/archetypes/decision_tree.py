@@ -382,7 +382,8 @@ def _keyword_affirmed(compact_sentence: str, keyword: str) -> bool:
         if index < 0:
             return False
         prefix = compact_sentence[max(0, index - 8):index]
-        if not _has_negation_prefix(prefix):
+        suffix = compact_sentence[index + len(keyword):index + len(keyword) + 4]
+        if not _has_negation_prefix(prefix) and not _has_negation_suffix(suffix):
             return True
         start = index + len(keyword)
 
@@ -394,6 +395,10 @@ def _has_negation_prefix(prefix: str) -> bool:
         token in prefix
         for token in ("无明显", "未发现", "未进行", "未见", "否认", "排除", "没有", "未", "无", "阴性")
     )
+
+
+def _has_negation_suffix(suffix: str) -> bool:
+    return any(token in suffix for token in ("阴性", "否认", "未见", "排除"))
 
 
 def _get_path(data: Any, path: str) -> Any:
