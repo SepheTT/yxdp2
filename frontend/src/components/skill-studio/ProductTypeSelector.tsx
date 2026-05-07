@@ -11,6 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export type ProductTypeOption = {
   artifactKind: string;
+  archetype?: "linear_artifact" | "decision_tree";
+  templateId?: string;
   title: string;
   description: string;
   enabled?: boolean;
@@ -23,6 +25,7 @@ export type ProductTypeOption = {
 
 export const PHASE1_INPATIENT_PRODUCT_OPTION: ProductTypeOption = {
   artifactKind: "inpatient_medication_record",
+  archetype: "linear_artifact",
   title: "住院药历",
   description: "从病历生成结构化住院药历初稿。",
   enabled: true,
@@ -30,6 +33,14 @@ export const PHASE1_INPATIENT_PRODUCT_OPTION: ProductTypeOption = {
 
 const OPTIONS: ProductTypeOption[] = [
   PHASE1_INPATIENT_PRODUCT_OPTION,
+  {
+    artifactKind: "clinical_decision_tree_report",
+    archetype: "decision_tree",
+    templateId: "ppi_sup_decision_tree_v1",
+    title: "PPI/SUP 决策树",
+    description: "按 SUP 高危因素判断是否建议 PPI 预防，并输出复评动作。",
+    enabled: true,
+  },
   {
     artifactKind: "medication_review_report",
     title: "用药点评审查报告",
@@ -89,9 +100,9 @@ export default function ProductTypeSelector({
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-foreground">选择产物类型</h2>
-          <p className="text-xs text-muted-foreground">快速创建 linear_artifact 临床方法，参数会写入 skill 的模板配置。</p>
+          <p className="text-xs text-muted-foreground">快速创建 artifact-first 临床方法，先支持住院药历与 PPI/SUP 决策树。</p>
         </div>
-        <Badge variant="secondary">Phase 1</Badge>
+        <Badge variant="secondary">Phase 3a</Badge>
       </div>
       <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
         <div className="space-y-1.5">
@@ -131,6 +142,11 @@ export default function ProductTypeSelector({
             </CardHeader>
             <CardContent className="space-y-3">
               <p className="min-h-[40px] text-xs leading-5 text-muted-foreground">{option.description}</p>
+              {option.archetype === "decision_tree" ? (
+                <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                  条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
+                </div>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
@@ -140,7 +156,7 @@ export default function ProductTypeSelector({
               >
                 {creating ? "创建中..." : option.enabled === false ? "实测中" : "创建这个 skill"}
               </Button>
-              {option.enabled !== false && onCreateFromDraft ? (
+              {option.enabled !== false && option.archetype !== "decision_tree" && onCreateFromDraft ? (
                 <Button
                   type="button"
                   variant="outline"

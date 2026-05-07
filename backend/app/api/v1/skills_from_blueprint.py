@@ -14,7 +14,9 @@ from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
 from app.skill_runtime.archetypes import (
+    build_decision_tree_authoring_bundle,
     build_linear_artifact_authoring_bundle,
+    decision_tree_template,
     normalize_template_parameters,
 )
 from app.skill_runtime.blueprints import get_blueprint, list_blueprints
@@ -54,6 +56,12 @@ class CreateSkillFromChatDraftRequest(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     template_parameters: Optional[dict[str, Any]] = None
+
+
+class CreateSkillFromDecisionTreeTemplateRequest(BaseModel):
+    template_id: str = "ppi_sup_decision_tree_v1"
+    name: Optional[str] = None
+    description: Optional[str] = None
 
 
 def _unique_skill_code(conn: Any, artifact_kind: str) -> str:
@@ -160,37 +168,24 @@ def derive_chat_draft_skill_payload(
     }
 
 
-def _persist_linear_artifact_skill(
+def _persist_artifact_skill(
     *,
     conn: Any,
     current_user: CurrentUser,
     artifact_kind: str,
-    blueprint: dict[str, Any],
+    authoring_bundle: dict[str, Any],
     name: str,
     description: str,
-    template_parameters: dict[str, Any],
     authoring_source: str,
     logic_notes: str,
     release_note: str,
-    derivation_method: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     now = utc_now_iso()
     skill_id = str(uuid.uuid4())
     version_id = str(uuid.uuid4())
     skill_code = _unique_skill_code(conn, artifact_kind)
-    authoring_bundle = build_linear_artifact_authoring_bundle(
-        blueprint=blueprint,
-        template_parameters=template_parameters,
-    )
-    if derivation_method:
-        authoring_bundle.setdefault("local_extensions", []).append(
-            {
-                "id": "derivation_method",
-                "applies_to": "template_parameters",
-                "content": derivation_method,
-            }
-        )
     compile_hash = hashlib.sha256(dumps_json(authoring_bundle).encode("utf-8")).hexdigest()
+    archetype = str(authoring_bundle.get("archetype") or "artifact")
     execute(
         conn,
         """
@@ -231,11 +226,11 @@ def _persist_linear_artifact_skill(
             version_id,
             skill_id,
             "v1",
-            description or str(blueprint.get("description") or name),
+            description or str(authoring_bundle.get("description") or name),
             logic_notes,
             dumps_json({}),
             dumps_json({}),
-            dumps_json({"rules": [], "artifact_first": True, "builder_version": "archetype_v1", "archetype": "linear_artifact"}),
+            dumps_json({"rules": [], "artifact_first": True, "builder_version": "archetype_v1", "archetype": archetype}),
             "valid",
             dumps_json([]),
             compile_hash,
@@ -252,7 +247,80 @@ def _persist_linear_artifact_skill(
         "skill_version_id": version_id,
         "skill_code": skill_code,
         "artifact_kind": artifact_kind,
+        "archetype": archetype,
         "status": "published",
+    }
+
+
+def _persist_linear_artifact_skill(
+    *,
+    conn: Any,
+    current_user: CurrentUser,
+    artifact_kind: str,
+    blueprint: dict[str, Any],
+    name: str,
+    description: str,
+    template_parameters: dict[str, Any],
+    authoring_source: str,
+    logic_notes: str,
+    release_note: str,
+    derivation_method: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    authoring_bundle = build_linear_artifact_authoring_bundle(
+        blueprint=blueprint,
+        template_parameters=template_parameters,
+    )
+    if derivation_method:
+        authoring_bundle.setdefault("local_extensions", []).append(
+            {
+                "id": "derivation_method",
+                "applies_to": "template_parameters",
+                "content": derivation_method,
+            }
+        )
+    return _persist_artifact_skill(
+        conn=conn,
+        current_user=current_user,
+        artifact_kind=artifact_kind,
+        authoring_bundle=authoring_bundle,
+        name=name,
+        description=description,
+        authoring_source=authoring_source,
+        logic_notes=logic_notes,
+        release_note=release_note,
+    )
+
+
+def _persist_decision_tree_skill(
+    *,
+    conn: Any,
+    current_user: CurrentUser,
+    template_id: str,
+    name: str | None = None,
+    description: str | None = None,
+) -> dict[str, Any]:
+    template = decision_tree_template(template_id)
+    title = str(name or template["title"]).strip()
+    desc = str(description or template["description"]).strip()
+    authoring_bundle = build_decision_tree_authoring_bundle(
+        template_id=template_id,
+        name=title,
+        description=desc,
+    )
+    result = _persist_artifact_skill(
+        conn=conn,
+        current_user=current_user,
+        artifact_kind=str(template["artifact_kind"]),
+        authoring_bundle=authoring_bundle,
+        name=title,
+        description=desc,
+        authoring_source="decision_tree_archetype_v1",
+        logic_notes="skill-builder phase3a decision_tree archetype",
+        release_note="skill-builder phase3a decision_tree published skill",
+    )
+    return {
+        **result,
+        "template_id": template_id,
     }
 
 
@@ -366,3 +434,31 @@ async def create_skill_from_chat_draft(
         **result,
         "derived": draft,
     })
+
+
+@router.post("/from-decision-tree-template")
+async def create_skill_from_decision_tree_template(
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    allowed = {"template_id", "name", "description"}
+    unsupported = sorted((set(body) - allowed) | (set(body) & _FORBIDDEN_BODY_FIELDS))
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    payload = CreateSkillFromDecisionTreeTemplateRequest.model_validate(body)
+    template_id = str(payload.template_id or "").strip() or "ppi_sup_decision_tree_v1"
+    try:
+        result = _persist_decision_tree_skill(
+            conn=conn,
+            current_user=current_user,
+            template_id=template_id,
+            name=payload.name,
+            description=payload.description,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": str(exc)}) from exc
+    return ok(result)

@@ -312,12 +312,20 @@ export type CreateSkillFromChatDraftPayload = {
   template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
 };
 
+export type CreateSkillFromDecisionTreeTemplatePayload = {
+  template_id?: string;
+  name?: string;
+  description?: string;
+};
+
 export type CreateSkillFromBlueprintResult = {
   skill_id: string;
   skill_version_id: string;
   skill_code: string;
   artifact_kind: string;
+  archetype?: string;
   status: string;
+  template_id?: string;
   derived?: {
     name?: string;
     description?: string;
@@ -1518,6 +1526,15 @@ export async function createSkillFromChatDraft(
   payload: CreateSkillFromChatDraftPayload,
 ): Promise<CreateSkillFromBlueprintResult> {
   return requestJson<CreateSkillFromBlueprintResult>("/skills/from-chat-draft", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSkillFromDecisionTreeTemplate(
+  payload: CreateSkillFromDecisionTreeTemplatePayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-decision-tree-template", {
     method: "POST",
     body: JSON.stringify(payload),
   });

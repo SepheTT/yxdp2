@@ -1025,13 +1025,14 @@ function artifactKindLabel(value?: string | null): string {
   if (value === "medication_review_report") return "用药点评审查报告";
   if (value === "treatment_plan_assessment") return "治疗方案综合评估";
   if (value === "medication_reconciliation") return "用药重整";
+  if (value === "clinical_decision_tree_report") return "PPI/SUP 决策树报告";
   if (value === "care_monitoring_plan") return "个性化监护计划";
   return value || "Artifact";
 }
 
 function artifactStatusLabel(value?: string | null): string {
   if (value === "completed" || value === "succeeded" || value === "ready") return "已生成";
-  if (value === "degraded") return "需复核（本地保底）";
+  if (value === "degraded") return "需复核";
   if (value === "confirmed" || value === "approved") return "已确认";
   if (value === "blocked") return "已阻断";
   if (value === "failed") return "失败";

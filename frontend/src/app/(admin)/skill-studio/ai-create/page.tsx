@@ -31,6 +31,7 @@ import {
   STUDIO_AI_CREATE_API,
   createSkillFromBlueprint,
   createSkillFromChatDraft,
+  createSkillFromDecisionTreeTemplate,
   getUserId,
   getAuthToken,
   getFeatureFlags,
@@ -390,14 +391,27 @@ function AICreatePageInner() {
     setStreamError(null);
     setCreatingBlueprintKind(option.artifactKind);
     try {
-      const result = await createSkillFromBlueprint({
-        target_artifact_kind: option.artifactKind,
-        name: option.title,
-        description: option.description,
-        template_parameters: option.templateParameters,
-      });
+      const result = option.archetype === "decision_tree"
+        ? await createSkillFromDecisionTreeTemplate({
+            template_id: option.templateId,
+            name: option.title,
+            description: option.description,
+          })
+        : await createSkillFromBlueprint({
+            target_artifact_kind: option.artifactKind,
+            name: option.title,
+            description: option.description,
+            template_parameters: option.templateParameters,
+          });
       updateSkillSession(result.skill_id);
-      setSolidifySummary(null);
+      setSolidifySummary(
+        option.archetype === "decision_tree"
+          ? "已创建 PPI/SUP 决策树 skill。该版本使用结构化条件和分支判断生成 artifact，请在右侧编辑器确认说明后再运行。"
+          : null
+      );
+      if (option.archetype === "decision_tree") {
+        toast.success("已创建 PPI/SUP 决策树 skill");
+      }
       setEditorRefreshTrigger((n) => n + 1);
     } catch (err) {
       setStreamError(err instanceof Error ? err.message : "创建 artifact-first skill 失败");

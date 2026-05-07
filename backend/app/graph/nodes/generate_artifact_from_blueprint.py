@@ -11,7 +11,10 @@ from app.core.database import utc_now_iso
 from app.graph.state import GraphState
 from app.llm.client import get_llm_client
 from app.skill_runtime.archetypes import (
+    compile_decision_tree_blueprint,
     compile_linear_artifact_blueprint,
+    generate_decision_tree_content,
+    is_decision_tree_bundle,
     is_linear_artifact_bundle,
 )
 from app.skill_runtime.blueprints._common import (
@@ -41,6 +44,8 @@ def _blueprint_for_state(state: GraphState, review_type: str) -> dict[str, Any]:
     bundle = authoring_bundle.get(review_type) or {}
     blueprint = bundle.get("artifact_blueprint") if isinstance(bundle, dict) else None
     if not isinstance(blueprint, dict):
+        if is_decision_tree_bundle(bundle):
+            return compile_decision_tree_blueprint(bundle)
         if is_linear_artifact_bundle(bundle):
             return compile_linear_artifact_blueprint(bundle)
         raise ValueError("artifact_blueprint_missing")
@@ -378,6 +383,7 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
     raw_generated: dict[str, Any] = {}
     output_error = False
     used_local_fallback = False
+    degraded_reason = ""
     llm_context = {
         "artifact_blueprint": blueprint,
         "patient_facts": state.get("patient_facts") or {},
@@ -389,22 +395,25 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
         "source_id": state.get("run_id"),
     }
     try:
-        parsed, llm_meta = get_llm_client().call_structured(
-            task_name="generate_artifact_from_blueprint",
-            context=llm_context,
-            output_model=ArtifactGenerationResult,
-            deterministic=False,
-        )
-        raw_generated = parsed.get("content_json") if isinstance(parsed, dict) else {}
-        if not isinstance(raw_generated, dict):
-            raise ValueError("artifact_generation_non_object")
-        if not _has_sections(raw_generated):
-            artifact_kind = str(blueprint.get("artifact_kind") or "").strip()
-            if artifact_kind not in LOCAL_FALLBACK_ARTIFACT_KINDS:
-                raise ValueError(f"artifact_generation_empty_sections:{artifact_kind or 'unknown_artifact_kind'}")
-            logger.warning("artifact generation returned no sections; using local fallback")
-            used_local_fallback = True
-            raw_generated = _local_fallback_generated_content(blueprint=blueprint, state=state)
+        if str(blueprint.get("archetype") or "").strip() == "decision_tree":
+            raw_generated = generate_decision_tree_content(blueprint=blueprint, state=state)
+        else:
+            parsed, llm_meta = get_llm_client().call_structured(
+                task_name="generate_artifact_from_blueprint",
+                context=llm_context,
+                output_model=ArtifactGenerationResult,
+                deterministic=False,
+            )
+            raw_generated = parsed.get("content_json") if isinstance(parsed, dict) else {}
+            if not isinstance(raw_generated, dict):
+                raise ValueError("artifact_generation_non_object")
+            if not _has_sections(raw_generated):
+                artifact_kind = str(blueprint.get("artifact_kind") or "").strip()
+                if artifact_kind not in LOCAL_FALLBACK_ARTIFACT_KINDS:
+                    raise ValueError(f"artifact_generation_empty_sections:{artifact_kind or 'unknown_artifact_kind'}")
+                logger.warning("artifact generation returned no sections; using local fallback")
+                used_local_fallback = True
+                raw_generated = _local_fallback_generated_content(blueprint=blueprint, state=state)
     except Exception as exc:  # noqa: BLE001
         logger.warning("artifact generation failed: %s", exc)
         output_error = True
@@ -421,12 +430,19 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
         llm_meta=llm_meta,
     )
     structural_warnings = list(warnings)
+    generated_warnings = raw_generated.get("_warnings") if isinstance(raw_generated.get("_warnings"), list) else []
+    for warning in generated_warnings:
+        if isinstance(warning, dict):
+            content["_warnings"].append(warning)
+    degraded_reason = str(raw_generated.get("_degraded_reason") or "").strip()
     if output_error:
         content["_warnings"].append({"code": "artifact_generation_failed", "section_id": ""})
         content["raw_output"] = raw_generated.get("raw_output") or "artifact generation failed"
     elif used_local_fallback:
         content["_warnings"].append({"code": "artifact_generation_used_local_fallback", "section_id": ""})
         content.setdefault("_meta", {})["degraded_reason"] = "local_fallback"
+    elif degraded_reason:
+        content.setdefault("_meta", {})["degraded_reason"] = degraded_reason
 
     meta_bundle = state.get("skill_meta_bundle") or {}
     skill_id = str((meta_bundle.get(review_type) or {}).get("skill_id") or state.get("current_skill_id") or "")
@@ -438,7 +454,7 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
             "title": str(blueprint.get("title") or ""),
             "output": content,
             "error": output_error,
-            "degraded": used_local_fallback,
+            "degraded": bool(used_local_fallback or degraded_reason),
         }
     )
 
@@ -448,10 +464,17 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
             "overall_summary": "artifact 生成失败：JSON 无法构造合法结构。",
             "overall_risk_level": "high",
         }
-    elif used_local_fallback:
+    elif used_local_fallback or degraded_reason:
+        summary = (
+            f"{blueprint.get('title') or 'Artifact'} 输入信息不足，请补充病历文本后重新运行。"
+            if degraded_reason == "decision_tree_no_parsed_text"
+            else f"{blueprint.get('title') or 'Artifact'} 使用关键词决策树演示生成，请医生/药师重点复核。"
+            if degraded_reason == "decision_tree_keyword_scan_demo"
+            else f"{blueprint.get('title') or 'Artifact'} 使用本地保底结构生成，请医生/药师重点复核。"
+        )
         state["report"] = {
             "final_outcome": "insufficient_info",
-            "overall_summary": f"{blueprint.get('title') or 'Artifact'} 使用本地保底结构生成，请医生/药师重点复核。",
+            "overall_summary": summary,
             "overall_risk_level": "medium",
         }
     elif structural_warnings:

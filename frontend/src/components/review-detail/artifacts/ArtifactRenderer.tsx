@@ -104,6 +104,16 @@ function NarrativeBlock({ data }: { data: unknown }) {
   return <p className="whitespace-pre-wrap text-sm leading-7 text-foreground">{text(value)}</p>;
 }
 
+function degradedBannerText(reason: string): string {
+  if (reason === "decision_tree_no_parsed_text") {
+    return "未读取到病历文本，决策树未能评估。请补充病历文本后重新运行。";
+  }
+  if (reason === "decision_tree_keyword_scan_demo") {
+    return "本结果由 PPI/SUP 决策树关键词扫描生成（开发演示），请按原始病历复核所有命中条件后再使用。";
+  }
+  return "本 artifact 使用本地保底结构生成，原始模型输出未形成完整章节。请按原始病历逐项复核后再使用。";
+}
+
 function SectionBlock({ section }: { section: SectionRecord }) {
   const type = String(section.block_type || "narrative");
   return (
@@ -141,7 +151,7 @@ export default function ArtifactRenderer({ artifact }: { artifact: CaseReviewArt
     <div className="space-y-3">
       {degradedReason ? (
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
-          本 artifact 使用本地保底结构生成，原始模型输出未形成完整章节。请按原始病历逐项复核后再使用。
+          {degradedBannerText(degradedReason)}
         </div>
       ) : null}
       {warnings.length ? (

@@ -18,11 +18,14 @@ from app.api.v1.review_artifacts import (
 )
 from app.api.v1.skills_from_blueprint import derive_chat_draft_skill_payload
 from app.api.v1.skills_from_blueprint import create_skill_from_chat_draft
+from app.api.v1.skills_from_blueprint import create_skill_from_decision_tree_template
 from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.workflow import _select_skill_path
 from app.skill_runtime.archetypes import (
+    build_decision_tree_authoring_bundle,
     build_linear_artifact_authoring_bundle,
+    compile_decision_tree_blueprint,
     compile_linear_artifact_blueprint,
 )
 from app.skill_runtime.blueprints import BLUEPRINT_REGISTRY
@@ -149,6 +152,118 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(len(compiled["sections"]), len(blueprint["sections"]))
         self.assertIn("重点关注：抗栓治疗、肝肾功能", compiled["sections"][0]["instructions"])
         self.assertIn("场景侧重：神经内科/卒中（neurology）", compiled["sections"][0]["instructions"])
+
+    def test_decision_tree_bundle_compiles_to_blueprint_shape(self):
+        bundle = build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1")
+
+        self.assertEqual(bundle["builder_version"], "archetype_v1")
+        self.assertEqual(bundle["archetype"], "decision_tree")
+        self.assertEqual(bundle["artifact_kind"], "clinical_decision_tree_report")
+
+        compiled = compile_decision_tree_blueprint(bundle)
+        self.assertEqual(compiled["generation_strategy"], "decision_tree_deterministic")
+        self.assertEqual(compiled["archetype"], "decision_tree")
+        self.assertIn("decision_tree_config", compiled)
+        self.assertEqual(compiled["sections"][0]["section_id"], "decision_summary")
+
+    def test_generate_artifact_accepts_decision_tree_authoring_bundle(self):
+        bundle = build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1")
+        state = {
+            "run_id": "run-ppi",
+            "case_id": "case-ppi",
+            "current_case_skill_run_id": "csr-ppi",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-ppi",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {
+                "medication_analysis_case_review": bundle
+            },
+            "patient_facts": {},
+            "parsed_text": "患者入住 ICU，感染性休克，予机械通气治疗，凝血功能异常，需评估 SUP 预防。",
+        }
+
+        result = generate_artifact_from_blueprint(state)
+
+        outputs = result.get("platform_document_outputs") or []
+        self.assertEqual(len(outputs), 1)
+        self.assertEqual(outputs[0]["artifact_kind"], "clinical_decision_tree_report")
+        self.assertFalse(outputs[0].get("error"))
+        self.assertTrue(outputs[0].get("degraded"))
+        self.assertEqual(result["report"]["final_outcome"], "insufficient_info")
+        content = outputs[0]["output"]
+        self.assertEqual(content["_meta"]["degraded_reason"], "decision_tree_keyword_scan_demo")
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["outcome"], "建议考虑 PPI/SUP 预防")
+        actions = next(section for section in content["sections"] if section["section_id"] == "recommended_actions")
+        self.assertTrue(any("PPI" in item for item in actions["data"]["items"]))
+
+    def _decision_tree_state(self, parsed_text: str, patient_facts: dict | None = None) -> dict:
+        return {
+            "run_id": "run-ppi",
+            "case_id": "case-ppi",
+            "current_case_skill_run_id": "csr-ppi",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-ppi",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {
+                "medication_analysis_case_review": build_decision_tree_authoring_bundle(
+                    template_id="ppi_sup_decision_tree_v1"
+                )
+            },
+            "patient_facts": patient_facts or {},
+            "parsed_text": parsed_text,
+        }
+
+    def test_decision_tree_negated_text_does_not_trigger_active_bleeding(self):
+        result = generate_artifact_from_blueprint(
+            self._decision_tree_state("患者无活动性消化道出血，无机械通气，无凝血异常，未进入ICU。")
+        )
+
+        output = (result.get("platform_document_outputs") or [])[0]
+        content = output["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        criteria = next(section for section in content["sections"] if section["section_id"] == "criteria_results")
+        self.assertEqual(summary["data"]["outcome"], "暂不支持常规预防性 PPI")
+        self.assertNotEqual(summary["data"]["matched_branch"], "已出现消化道出血相关信息")
+        self.assertTrue(all(row["result"] == "未命中" for row in criteria["data"]["rows"]))
+        self.assertTrue(output.get("degraded"))
+        self.assertEqual(result["report"]["final_outcome"], "insufficient_info")
+
+    def test_decision_tree_empty_text_is_degraded_insufficient_info(self):
+        result = generate_artifact_from_blueprint(self._decision_tree_state(""))
+
+        output = (result.get("platform_document_outputs") or [])[0]
+        content = output["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertTrue(output.get("degraded"))
+        self.assertEqual(content["_meta"]["degraded_reason"], "decision_tree_no_parsed_text")
+        self.assertEqual(summary["data"]["outcome"], "信息不足，无法判断 PPI/SUP 适应证")
+        self.assertEqual(result["report"]["final_outcome"], "insufficient_info")
+
+    def test_decision_tree_active_bleeding_takes_priority_over_ppi_branch(self):
+        result = generate_artifact_from_blueprint(
+            self._decision_tree_state("患者有活动性消化道出血，同时机械通气并存在凝血功能异常。")
+        )
+
+        content = (result.get("platform_document_outputs") or [])[0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["matched_branch"], "已出现消化道出血相关信息")
+        self.assertEqual(summary["data"]["outcome"], "需要治疗性评估")
+
+    def test_decision_tree_single_major_factor_meets_ppi_threshold(self):
+        result = generate_artifact_from_blueprint(self._decision_tree_state("患者机械通气治疗，需评估 SUP 预防。"))
+
+        content = (result.get("platform_document_outputs") or [])[0]["output"]
+        summary = next(section for section in content["sections"] if section["section_id"] == "decision_summary")
+        self.assertEqual(summary["data"]["outcome"], "建议考虑 PPI/SUP 预防")
 
     def test_chat_draft_derives_linear_artifact_template_parameters(self):
         blueprint = BLUEPRINT_REGISTRY["inpatient_medication_record"]
@@ -287,6 +402,79 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         extension = next(item for item in authoring_bundle["local_extensions"] if item["id"] == "derivation_method")
         self.assertEqual(extension["content"]["method"], "keyword_heuristic")
         self.assertEqual(extension["content"]["builder"], "chat_solidified_v1")
+
+    def test_decision_tree_template_route_creates_published_skill(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await create_skill_from_decision_tree_template(
+                _FakeRequest({"template_id": "ppi_sup_decision_tree_v1"}),
+                conn=object(),
+                current_user=CurrentUser(
+                    user_id="admin",
+                    role="admin",
+                    display_name="admin",
+                    auth_method="test",
+                    access_profile="standard",
+                    is_clinical_reviewer=True,
+                ),
+            )
+
+        with patch("app.api.v1.skills_from_blueprint.execute", side_effect=_fake_execute), patch(
+            "app.api.v1.skills_from_blueprint.fetch_one",
+            return_value=None,
+        ):
+            result = asyncio.run(_run())
+
+        self.assertEqual(result["data"]["status"], "published")
+        self.assertEqual(result["data"]["archetype"], "decision_tree")
+        version_insert = next(item for item in captured if "INSERT INTO skill_versions" in item[0])
+        authoring_bundle = json.loads(version_insert[1][12])
+        self.assertEqual(authoring_bundle["archetype"], "decision_tree")
+        self.assertEqual(authoring_bundle["source_template"]["template_id"], "ppi_sup_decision_tree_v1")
+
+    def test_decision_tree_template_route_rejects_forbidden_fields(self):
+        async def _run():
+            return await create_skill_from_decision_tree_template(
+                _FakeRequest({"template_id": "ppi_sup_decision_tree_v1", "status": "published"}),
+                conn=None,
+                current_user=CurrentUser(
+                    user_id="admin",
+                    role="admin",
+                    display_name="admin",
+                    auth_method="test",
+                    access_profile="standard",
+                    is_clinical_reviewer=True,
+                ),
+            )
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unsupported_field")
+
+    def test_decision_tree_template_route_rejects_unknown_template(self):
+        async def _run():
+            return await create_skill_from_decision_tree_template(
+                _FakeRequest({"template_id": "unknown_tree"}),
+                conn=None,
+                current_user=CurrentUser(
+                    user_id="admin",
+                    role="admin",
+                    display_name="admin",
+                    auth_method="test",
+                    access_profile="standard",
+                    is_clinical_reviewer=True,
+                ),
+            )
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unsupported_decision_tree_template:unknown_tree")
 
     def test_from_blueprint_authoring_bundle_is_linear_artifact_v1(self):
         from app.api.v1.skills_from_blueprint import _authoring_bundle

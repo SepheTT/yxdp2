@@ -605,6 +605,50 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertTrue(meta.get("emits_artifact"))
         self.assertEqual(meta.get("runtime_bundle_source"), "linear_artifact_archetype")
 
+    def test_load_skill_version_preserves_decision_tree_archetype_bundle(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+        from app.skill_runtime.archetypes import build_decision_tree_authoring_bundle
+
+        authoring_bundle = build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1")
+        row = {
+            "skill_id": "skill-tree",
+            "skill_code": "ppi-tree",
+            "skill_version_id": "ver-tree",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [], "artifact_first": True}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "medication_analysis",
+            "bound_doc_count": 1,
+            "runtime_bundle_json": None,
+            "authoring_bundle_json": json.dumps(authoring_bundle, ensure_ascii=False),
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+            "reasoning_schema_json": None,
+            "clinical_intent": "PPI/SUP 决策树",
+            "logic_notes": "",
+            "output_object_types_json": json.dumps(["review_artifact"]),
+        }
+        state = {"review_types": ["medication_analysis_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        bundle = out.get("skill_authoring_bundle", {}).get("medication_analysis_case_review", {})
+        self.assertEqual(bundle.get("builder_version"), "archetype_v1")
+        self.assertEqual(bundle.get("archetype"), "decision_tree")
+        self.assertFalse(out.get("flags", {}).get("blocked", False))
+        meta = out.get("skill_meta_bundle", {}).get("medication_analysis_case_review", {})
+        self.assertEqual(meta.get("reasoning_mode"), "artifact_only")
+        self.assertTrue(meta.get("emits_artifact"))
+        self.assertEqual(meta.get("runtime_bundle_source"), "decision_tree_archetype")
+
     def test_load_skill_version_falls_back_to_chart_qc_presets_when_platform_fields_missing(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
 
