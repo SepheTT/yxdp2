@@ -111,6 +111,9 @@ function degradedBannerText(reason: string): string {
   if (reason === "decision_tree_keyword_scan_demo") {
     return "本结果由 PPI/SUP 决策树关键词扫描生成（开发演示），请按原始病历复核所有命中条件后再使用。";
   }
+  if (reason === "weighted_scoring_no_input_values") {
+    return "未提供可评分字段，无法形成可靠综合评价。请补充药品资料、价格或院内采购记录后重新运行。";
+  }
   return "本 artifact 使用本地保底结构生成，原始模型输出未形成完整章节。请按原始病历逐项复核后再使用。";
 }
 

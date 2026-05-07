@@ -44,6 +44,7 @@ import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
+import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -290,6 +291,8 @@ export default function InlineSkillEditor({
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
   const isDecisionTree = selectedVersion?.authoring_bundle?.archetype === "decision_tree";
+  const isWeightedScoring = selectedVersion?.authoring_bundle?.archetype === "weighted_scoring";
+  const usesDedicatedArchetypeEditor = isDecisionTree || isWeightedScoring;
 
   useEffect(() => {
     const packageId = selectedVersion?.package_id;
@@ -414,15 +417,17 @@ export default function InlineSkillEditor({
             variant="outline"
             size="sm"
             onClick={handleSave}
-            disabled={saving || publishing || isDecisionTree}
+            disabled={saving || publishing || usesDedicatedArchetypeEditor}
             className={`h-7 text-xs ${
-              isDirty && !saving && !isDecisionTree
+              isDirty && !saving && !usesDedicatedArchetypeEditor
                 ? "border-warning-border text-warning-fg hover:bg-warning-bg"
                 : ""
             }`}
             title={
               isDecisionTree
                 ? "决策树版本请在“决策树”页签保存，避免误走通用 Prompt 版本路径"
+                : isWeightedScoring
+                  ? "加权评分版本请在“加权评分”页签预览，避免误走通用 Prompt 版本路径"
                 : isDirty
                   ? "有未保存的修改"
                   : "所有修改已同步"
@@ -430,22 +435,24 @@ export default function InlineSkillEditor({
           >
             {saving ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            ) : isDirty && !isDecisionTree ? (
+            ) : isDirty && !usesDedicatedArchetypeEditor ? (
               <Save className="h-3 w-3 mr-1" />
             ) : (
               <Check className="h-3 w-3 mr-1 text-success-fg" />
             )}
-            {isDecisionTree ? "专用保存" : isDirty ? "保存" : "已同步"}
+            {usesDedicatedArchetypeEditor ? "专用保存" : isDirty ? "保存" : "已同步"}
           </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={handlePublish}
-            disabled={publishing || saving || !selectedVersionId}
+            disabled={publishing || saving || !selectedVersionId || isWeightedScoring}
             className="h-7 text-xs"
             title={
               !selectedVersionId
                 ? "请先选择一个版本"
+                : isWeightedScoring
+                  ? "加权评分版本仅在“加权评分”页签预览，不需要走通用发布按钮"
                 : isMedicalStrict
                   ? "医学模式需先通过 Sandbox 验证才能发布"
                   : isDirty
@@ -479,6 +486,9 @@ export default function InlineSkillEditor({
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
               {isDecisionTree && (
                 <TabsTrigger value="decision-tree" className="text-xs">决策树</TabsTrigger>
+              )}
+              {isWeightedScoring && (
+                <TabsTrigger value="weighted-scoring" className="text-xs">加权评分</TabsTrigger>
               )}
               <TabsTrigger value="authoring" className="text-xs">平台草稿</TabsTrigger>
               <TabsTrigger value="fields" className="text-xs">字段</TabsTrigger>
@@ -542,6 +552,16 @@ export default function InlineSkillEditor({
                   onSaved={async (versionId) => {
                     await loadData({ nextVersionId: versionId });
                   }}
+                />
+              </TabsContent>
+            )}
+
+            {isWeightedScoring && (
+              <TabsContent value="weighted-scoring" className="mt-3">
+                <WeightedScoringEditorPanel
+                  skillId={skillId}
+                  version={selectedVersion}
+                  showToast={showToast}
                 />
               </TabsContent>
             )}

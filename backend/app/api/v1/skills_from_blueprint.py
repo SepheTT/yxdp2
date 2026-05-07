@@ -16,8 +16,10 @@ from app.schemas.common import ok
 from app.skill_runtime.archetypes import (
     build_decision_tree_authoring_bundle,
     build_linear_artifact_authoring_bundle,
+    build_weighted_scoring_authoring_bundle,
     decision_tree_template,
     normalize_template_parameters,
+    weighted_scoring_template,
 )
 from app.skill_runtime.blueprints import get_blueprint, list_blueprints
 
@@ -60,6 +62,12 @@ class CreateSkillFromChatDraftRequest(BaseModel):
 
 class CreateSkillFromDecisionTreeTemplateRequest(BaseModel):
     template_id: str = "ppi_sup_decision_tree_v1"
+    name: Optional[str] = None
+    description: Optional[str] = None
+
+
+class CreateSkillFromWeightedScoringTemplateRequest(BaseModel):
+    template_id: str = "centralized_procurement_weighted_scoring_v1"
     name: Optional[str] = None
     description: Optional[str] = None
 
@@ -324,6 +332,39 @@ def _persist_decision_tree_skill(
     }
 
 
+def _persist_weighted_scoring_skill(
+    *,
+    conn: Any,
+    current_user: CurrentUser,
+    template_id: str,
+    name: str | None = None,
+    description: str | None = None,
+) -> dict[str, Any]:
+    template = weighted_scoring_template(template_id)
+    title = str(name or template["title"]).strip()
+    desc = str(description or template["description"]).strip()
+    authoring_bundle = build_weighted_scoring_authoring_bundle(
+        template_id=template_id,
+        name=title,
+        description=desc,
+    )
+    result = _persist_artifact_skill(
+        conn=conn,
+        current_user=current_user,
+        artifact_kind=str(template["artifact_kind"]),
+        authoring_bundle=authoring_bundle,
+        name=title,
+        description=desc,
+        authoring_source="weighted_scoring_archetype_v1",
+        logic_notes="skill-builder phase4a weighted_scoring archetype",
+        release_note="skill-builder phase4a weighted_scoring published skill",
+    )
+    return {
+        **result,
+        "template_id": template_id,
+    }
+
+
 @router.get("/blueprints")
 def list_artifact_blueprints(
     current_user: CurrentUser = Depends(require_role("viewer")),
@@ -453,6 +494,34 @@ async def create_skill_from_decision_tree_template(
     template_id = str(payload.template_id or "").strip() or "ppi_sup_decision_tree_v1"
     try:
         result = _persist_decision_tree_skill(
+            conn=conn,
+            current_user=current_user,
+            template_id=template_id,
+            name=payload.name,
+            description=payload.description,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": str(exc)}) from exc
+    return ok(result)
+
+
+@router.post("/from-weighted-scoring-template")
+async def create_skill_from_weighted_scoring_template(
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    allowed = {"template_id", "name", "description"}
+    unsupported = sorted((set(body) - allowed) | (set(body) & _FORBIDDEN_BODY_FIELDS))
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    payload = CreateSkillFromWeightedScoringTemplateRequest.model_validate(body)
+    template_id = str(payload.template_id or "").strip() or "centralized_procurement_weighted_scoring_v1"
+    try:
+        result = _persist_weighted_scoring_skill(
             conn=conn,
             current_user=current_user,
             template_id=template_id,

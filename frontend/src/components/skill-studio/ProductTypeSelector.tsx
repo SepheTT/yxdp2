@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 export type ProductTypeOption = {
   artifactKind: string;
-  archetype?: "linear_artifact" | "decision_tree";
+  archetype?: "linear_artifact" | "decision_tree" | "weighted_scoring";
   templateId?: string;
   title: string;
   description: string;
@@ -39,6 +39,14 @@ const OPTIONS: ProductTypeOption[] = [
     templateId: "ppi_sup_decision_tree_v1",
     title: "PPI/SUP 决策树",
     description: "按 SUP 高危因素判断是否建议 PPI 预防，并输出复评动作。",
+    enabled: true,
+  },
+  {
+    artifactKind: "drug_procurement_evaluation_report",
+    archetype: "weighted_scoring",
+    templateId: "centralized_procurement_weighted_scoring_v1",
+    title: "集采药品综合评分",
+    description: "按临床价值、安全性、供应与经济性计算药品综合评分。",
     enabled: true,
   },
   {
@@ -147,6 +155,11 @@ export default function ProductTypeSelector({
                   条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
                 </div>
               ) : null}
+              {option.archetype === "weighted_scoring" ? (
+                <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                  指标：一致性评价、指南推荐、安全性、供应稳定性、降价幅度；输出：总分、等级、明细依据。
+                </div>
+              ) : null}
               <Button
                 type="button"
                 size="sm"
@@ -156,7 +169,7 @@ export default function ProductTypeSelector({
               >
                 {creating ? "创建中..." : option.enabled === false ? "实测中" : "创建这个 skill"}
               </Button>
-              {option.enabled !== false && option.archetype !== "decision_tree" && onCreateFromDraft ? (
+              {option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (
                 <Button
                   type="button"
                   variant="outline"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import logging
 import uuid
 from typing import Any, Optional
@@ -11,7 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Reques
 logger = logging.getLogger(__name__)
 
 from pydantic import BaseModel as _BaseModel
-from pydantic import Field, ValidationError
+from pydantic import Field, ValidationError, field_validator
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
@@ -55,7 +56,7 @@ from app.services.local_skill_package_service import (
 )
 from app.services.portable_method_package_export_service import export_portable_method_package
 from app.services.workflow_service import list_available_skills_for_workflow
-from app.skill_runtime.archetypes import compile_decision_tree_blueprint, is_decision_tree_bundle
+from app.skill_runtime.archetypes import compile_decision_tree_blueprint, is_decision_tree_bundle, is_weighted_scoring_bundle
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
@@ -98,6 +99,46 @@ _DECISION_TREE_PREVIEW_BATCH_ALLOWED_FIELDS = {
     "actions",
     "reassessment",
 }
+_DECISION_TREE_DRAFT_ALLOWED_FIELDS = {
+    "base_version_id",
+    "draft_text",
+}
+_WEIGHTED_SCORING_PREVIEW_ALLOWED_FIELDS = {
+    "base_version_id",
+    "version_id",
+    "values",
+    "patient_facts",
+    "parsed_text",
+}
+_WEIGHTED_SCORING_PREVIEW_JSON_MAX_BYTES = 32 * 1024
+_WEIGHTED_SCORING_PREVIEW_JSON_MAX_DEPTH = 6
+
+
+def _json_depth(value: Any, *, depth: int = 0) -> int:
+    max_depth = depth + 1
+    stack: list[tuple[Any, int]] = [(value, depth + 1)]
+    while stack:
+        current, current_depth = stack.pop()
+        max_depth = max(max_depth, current_depth)
+        if isinstance(current, dict):
+            stack.extend((item, current_depth + 1) for item in current.values())
+        elif isinstance(current, list):
+            stack.extend((item, current_depth + 1) for item in current)
+    return max_depth
+
+
+def _validate_weighted_scoring_preview_json(value: dict[str, Any]) -> dict[str, Any]:
+    try:
+        encoded = json.dumps(value, ensure_ascii=False)
+    except RecursionError as exc:
+        raise ValueError("weighted_scoring_preview_json_too_deep") from exc
+    except (TypeError, ValueError) as exc:
+        raise ValueError("weighted_scoring_preview_json_invalid") from exc
+    if len(encoded.encode("utf-8")) > _WEIGHTED_SCORING_PREVIEW_JSON_MAX_BYTES:
+        raise ValueError("weighted_scoring_preview_json_too_large")
+    if _json_depth(value) > _WEIGHTED_SCORING_PREVIEW_JSON_MAX_DEPTH:
+        raise ValueError("weighted_scoring_preview_json_too_deep")
+    return value
 
 
 class _DecisionTreeEditModel(_BaseModel):
@@ -162,6 +203,24 @@ class _DecisionTreePreviewBatchRequest(_DecisionTreeEditModel):
     criteria: list[_DecisionTreeCriterionEdit] = Field(default_factory=list)
     actions: list[_DecisionTreeActionEdit] = Field(default_factory=list)
     reassessment: Optional[_DecisionTreeReassessmentEdit] = None
+
+
+class _DecisionTreeDraftFromTextRequest(_DecisionTreeEditModel):
+    base_version_id: str
+    draft_text: str = Field(..., min_length=1, max_length=12000)
+
+
+class _WeightedScoringPreviewRequest(_DecisionTreeEditModel):
+    base_version_id: Optional[str] = None
+    version_id: Optional[str] = None
+    values: dict[str, Any] = Field(default_factory=dict)
+    patient_facts: dict[str, Any] = Field(default_factory=dict)
+    parsed_text: str = Field(default="", max_length=20000)
+
+    @field_validator("values", "patient_facts")
+    @classmethod
+    def _limit_preview_json(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_weighted_scoring_preview_json(value)
 
 
 def _has_expected_assertions(expected: _DecisionTreePreviewExpected | None) -> bool:
@@ -672,14 +731,20 @@ def _load_decision_tree_base_version(conn: Any, skill_id: str, version_id: str) 
     return row
 
 
-def _authoring_bundle_from_row(row: dict[str, Any]) -> dict[str, Any]:
+def _authoring_bundle_from_row(row: dict[str, Any], *, expected_archetype: str = "decision_tree") -> dict[str, Any]:
+    if expected_archetype not in {"decision_tree", "weighted_scoring"}:
+        raise HTTPException(status_code=400, detail={"code": f"unknown_expected_archetype:{expected_archetype}"})
     raw = row.get("authoring_bundle_json")
     if isinstance(raw, dict):
         bundle = raw
     else:
         bundle = loads_json(raw, {}) if isinstance(raw, str) or raw is None else {}
-    if not isinstance(bundle, dict) or not is_decision_tree_bundle(bundle):
+    if not isinstance(bundle, dict):
+        raise HTTPException(status_code=400, detail={"code": f"not_{expected_archetype}_skill"})
+    if expected_archetype == "decision_tree" and not is_decision_tree_bundle(bundle):
         raise HTTPException(status_code=400, detail={"code": "not_decision_tree_skill"})
+    if expected_archetype == "weighted_scoring" and not is_weighted_scoring_bundle(bundle):
+        raise HTTPException(status_code=400, detail={"code": "not_weighted_scoring_skill"})
     return copy.deepcopy(bundle)
 
 
@@ -1073,6 +1138,140 @@ def _decision_tree_expectation_failures(
     return failures
 
 
+def _merge_limited_keywords(existing: list[Any], additions: list[str]) -> list[str]:
+    merged: list[str] = []
+    for raw in list(existing or []) + additions:
+        item = str(raw or "").strip()
+        if item and item not in merged:
+            merged.append(item[:40])
+    return merged[:24]
+
+
+def _sentence_with_any(text: str, keywords: list[str]) -> str:
+    for sentence in [item.strip() for item in text.replace("\n", "。").split("。") if item.strip()]:
+        if any(keyword in sentence for keyword in keywords):
+            return sentence[:500]
+    return ""
+
+
+def _draft_decision_tree_edits_from_text(bundle: dict[str, Any], draft_text: str) -> dict[str, Any]:
+    config = bundle.get("archetype_config") if isinstance(bundle.get("archetype_config"), dict) else {}
+    text = str(draft_text or "")
+    compact = "".join(text.split())
+    keyword_hints = {
+        "active_gi_bleeding": ["柏油样便", "便血", "呕血", "黑便", "消化道出血"],
+        "mechanical_ventilation_present": ["机械通气", "呼吸机", "有创通气", "气管插管"],
+        "coagulopathy": ["凝血异常", "凝血功能障碍", "INR", "血小板减少", "凝血酶原时间延长"],
+        "history_gi_bleeding": ["消化道出血史", "溃疡出血史", "既往黑便"],
+        "sepsis_or_shock": ["脓毒症", "感染性休克", "休克", "严重感染"],
+        "icu_stay": ["ICU", "重症监护", "重症医学科"],
+        "high_dose_glucocorticoid": ["大剂量激素", "糖皮质激素", "甲泼尼龙", "地塞米松", "氢化可的松"],
+    }
+    criteria_edits: list[dict[str, Any]] = []
+    for criterion in config.get("criteria") or []:
+        if not isinstance(criterion, dict):
+            continue
+        criterion_id = str(criterion.get("id") or "")
+        additions = [item for item in keyword_hints.get(criterion_id, []) if item in compact]
+        if not additions:
+            continue
+        keywords = _merge_limited_keywords(criterion.get("keywords") or [], additions)
+        if keywords != criterion.get("keywords"):
+            criteria_edits.append(
+                {
+                    "id": criterion_id,
+                    "label": str(criterion.get("label") or criterion_id),
+                    "keywords": keywords,
+                }
+            )
+
+    reassessment_sentence = _sentence_with_any(text, ["每日", "复评", "停用", "停药", "转出 ICU", "风险因素解除"])
+    reassessment = None
+    if reassessment_sentence:
+        reassessment = {
+            "instruction": f"{reassessment_sentence}。AI 起草内容仅作草稿，请医生/药师按本院 SOP 复核后保存。"
+        }
+
+    return {
+        "criteria": criteria_edits,
+        "actions": [],
+        "reassessment": reassessment,
+        "draft_meta": {
+            "method": "decision_tree_keyword_draft_v1",
+            "source": "draft_text",
+            "requires_doctor_confirmation": True,
+        },
+    }
+
+
+def _weighted_scoring_preview_state(
+    *,
+    skill_id: str,
+    bundle: dict[str, Any],
+    review_type: str,
+    values: dict[str, Any],
+    parsed_text: str,
+) -> dict[str, Any]:
+    review_type = str(review_type or "").strip() or "medication_analysis_case_review"
+    return {
+        "run_id": "weighted-scoring-preview",
+        "case_id": "weighted-scoring-preview-case",
+        "current_case_skill_run_id": "weighted-scoring-preview-csr",
+        "review_types": [review_type],
+        "current_skill_id": skill_id,
+        "skill_meta_bundle": {
+            review_type: {
+                "skill_id": skill_id,
+                "output_object_types": ["review_artifact"],
+                "runtime_bundle_source": "weighted_scoring_archetype",
+            }
+        },
+        "skill_authoring_bundle": {review_type: bundle},
+        "patient_facts": values,
+        "parsed_text": parsed_text,
+    }
+
+
+def _weighted_scoring_preview_data(
+    *,
+    skill_id: str,
+    base_version_id: str,
+    bundle: dict[str, Any],
+    review_type: str,
+    values: dict[str, Any],
+    parsed_text: str,
+) -> dict[str, Any]:
+    from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
+
+    state = _weighted_scoring_preview_state(
+        skill_id=skill_id,
+        bundle=bundle,
+        review_type=review_type,
+        values=values,
+        parsed_text=parsed_text,
+    )
+    result_state = generate_artifact_from_blueprint(state)
+    outputs = result_state.get("platform_document_outputs") or []
+    output = outputs[0] if outputs and isinstance(outputs[0], dict) else {}
+    content = output.get("output") if isinstance(output.get("output"), dict) else {}
+    meta = content.get("_meta") if isinstance(content.get("_meta"), dict) else {}
+    warnings = content.get("_warnings") if isinstance(content.get("_warnings"), list) else []
+    return {
+        "skill_id": skill_id,
+        "base_version_id": base_version_id,
+        "artifact_kind": output.get("artifact_kind") or bundle.get("artifact_kind"),
+        "title": output.get("title") or bundle.get("title"),
+        "content": content,
+        "degraded": bool(output.get("degraded")),
+        "degraded_reason": str(meta.get("degraded_reason") or ""),
+        "warnings": [dict(item) for item in warnings if isinstance(item, dict)],
+        "summary": _structured_fields_from_section(content, "scoring_summary"),
+        "indicator_scores": _rows_from_section(content, "indicator_scores"),
+        "value_sources": _rows_from_section(content, "value_sources"),
+        "recommended_actions": _recommendation_items_from_section(content, "recommended_actions"),
+    }
+
+
 @router.post("/{skill_id}/decision-tree-version")
 async def save_decision_tree_light_edit(
     skill_id: str,
@@ -1259,6 +1458,101 @@ async def preview_decision_tree_light_edit_batch(
             "results": results,
             "edited": edited_counts,
         }
+    )
+
+
+@router.post("/{skill_id}/decision-tree-draft-from-text")
+async def draft_decision_tree_light_edit_from_text(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted(
+        (set(body) - _DECISION_TREE_DRAFT_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS)
+    )
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _DecisionTreeDraftFromTextRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_decision_tree_draft_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row)
+    draft = _draft_decision_tree_edits_from_text(bundle, payload.draft_text)
+    validation_payload = _DecisionTreePreviewRequest.model_validate(
+        {
+            "base_version_id": base_version_id,
+            "criteria": draft["criteria"],
+            "actions": draft["actions"],
+            "reassessment": draft["reassessment"],
+            "parsed_text": "",
+            "patient_facts": {},
+        }
+    )
+    _, edited_counts = _apply_decision_tree_light_edit(
+        bundle,
+        validation_payload,
+        edited_by=current_user.user_id,
+        require_changes=False,
+        annotate_extension=False,
+    )
+    return ok(
+        {
+            "skill_id": skill_id,
+            "base_version_id": base_version_id,
+            "draft": draft,
+            "edited": edited_counts,
+            "requires_doctor_confirmation": True,
+        }
+    )
+
+
+@router.post("/{skill_id}/weighted-scoring-preview")
+async def preview_weighted_scoring(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    _ = current_user
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted((set(body) - _WEIGHTED_SCORING_PREVIEW_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS))
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _WeightedScoringPreviewRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_weighted_scoring_preview_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or payload.version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row, expected_archetype="weighted_scoring")
+    values = payload.values if payload.values else payload.patient_facts
+    return ok(
+        _weighted_scoring_preview_data(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            bundle=bundle,
+            review_type=str(base_row.get("applicable_review_type") or ""),
+            values=values,
+            parsed_text=payload.parsed_text,
+        )
     )
 
 

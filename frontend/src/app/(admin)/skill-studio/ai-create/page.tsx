@@ -32,6 +32,7 @@ import {
   createSkillFromBlueprint,
   createSkillFromChatDraft,
   createSkillFromDecisionTreeTemplate,
+  createSkillFromWeightedScoringTemplate,
   getUserId,
   getAuthToken,
   getFeatureFlags,
@@ -397,20 +398,30 @@ function AICreatePageInner() {
             name: option.title,
             description: option.description,
           })
-        : await createSkillFromBlueprint({
-            target_artifact_kind: option.artifactKind,
-            name: option.title,
-            description: option.description,
-            template_parameters: option.templateParameters,
-          });
+        : option.archetype === "weighted_scoring"
+          ? await createSkillFromWeightedScoringTemplate({
+              template_id: option.templateId,
+              name: option.title,
+              description: option.description,
+            })
+          : await createSkillFromBlueprint({
+              target_artifact_kind: option.artifactKind,
+              name: option.title,
+              description: option.description,
+              template_parameters: option.templateParameters,
+            });
       updateSkillSession(result.skill_id);
       setSolidifySummary(
         option.archetype === "decision_tree"
-          ? "已创建 PPI/SUP 决策树 skill。该版本使用结构化条件和分支判断生成 artifact，请在右侧编辑器确认说明后再运行。"
+          ? "已创建 PPI/SUP 决策树 skill。该版本通过关键词扫描 + 决策分支生成结果（开发演示），请在右侧编辑器确认说明后再运行。"
+          : option.archetype === "weighted_scoring"
+            ? "已创建集采药品综合评分 skill。该版本使用确定性加权评分生成 artifact，请在右侧评分页签用结构化样例预览后再运行。"
           : null
       );
       if (option.archetype === "decision_tree") {
         toast.success("已创建 PPI/SUP 决策树 skill");
+      } else if (option.archetype === "weighted_scoring") {
+        toast.success("已创建集采药品综合评分 skill");
       }
       setEditorRefreshTrigger((n) => n + 1);
     } catch (err) {

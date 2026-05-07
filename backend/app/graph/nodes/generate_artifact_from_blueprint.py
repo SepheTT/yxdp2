@@ -13,9 +13,12 @@ from app.llm.client import get_llm_client
 from app.skill_runtime.archetypes import (
     compile_decision_tree_blueprint,
     compile_linear_artifact_blueprint,
+    compile_weighted_scoring_blueprint,
     generate_decision_tree_content,
+    generate_weighted_scoring_content,
     is_decision_tree_bundle,
     is_linear_artifact_bundle,
+    is_weighted_scoring_bundle,
 )
 from app.skill_runtime.blueprints._common import (
     BLOCK_NARRATIVE,
@@ -46,6 +49,8 @@ def _blueprint_for_state(state: GraphState, review_type: str) -> dict[str, Any]:
     if not isinstance(blueprint, dict):
         if is_decision_tree_bundle(bundle):
             return compile_decision_tree_blueprint(bundle)
+        if is_weighted_scoring_bundle(bundle):
+            return compile_weighted_scoring_blueprint(bundle)
         if is_linear_artifact_bundle(bundle):
             return compile_linear_artifact_blueprint(bundle)
         raise ValueError("artifact_blueprint_missing")
@@ -397,6 +402,8 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
     try:
         if str(blueprint.get("archetype") or "").strip() == "decision_tree":
             raw_generated = generate_decision_tree_content(blueprint=blueprint, state=state)
+        elif str(blueprint.get("archetype") or "").strip() == "weighted_scoring":
+            raw_generated = generate_weighted_scoring_content(blueprint=blueprint, state=state)
         else:
             parsed, llm_meta = get_llm_client().call_structured(
                 task_name="generate_artifact_from_blueprint",
@@ -470,6 +477,8 @@ def generate_artifact_from_blueprint(state: GraphState) -> GraphState:
             if degraded_reason == "decision_tree_no_parsed_text"
             else f"{blueprint.get('title') or 'Artifact'} 使用关键词决策树演示生成，请医生/药师重点复核。"
             if degraded_reason == "decision_tree_keyword_scan_demo"
+            else f"{blueprint.get('title') or 'Artifact'} 未提供可评分字段，请补充资料后重新运行。"
+            if degraded_reason == "weighted_scoring_no_input_values"
             else f"{blueprint.get('title') or 'Artifact'} 使用本地保底结构生成，请医生/药师重点复核。"
         )
         state["report"] = {

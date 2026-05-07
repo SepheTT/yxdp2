@@ -71,6 +71,7 @@ import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
+import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -196,6 +197,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
   const isDecisionTree = selectedVersion?.authoring_bundle?.archetype === "decision_tree";
+  const isWeightedScoring = selectedVersion?.authoring_bundle?.archetype === "weighted_scoring";
+  const usesDedicatedArchetypeEditor = isDecisionTree || isWeightedScoring;
 
   useEffect(() => {
     const packageId = selectedVersion?.package_id;
@@ -724,13 +727,15 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             onBackClick={requestLeaveEditor}
             hasUnsavedChanges={hasUnsavedDraftChanges}
             isMedicalStrict={isMedicalStrict}
-            saveDisabled={isDecisionTree}
+            saveDisabled={usesDedicatedArchetypeEditor}
             saveDisabledReason={
               isDecisionTree
                 ? "决策树版本请在“决策树”页签保存，避免误走通用 Prompt 版本路径"
+                : isWeightedScoring
+                  ? "加权评分版本请在“加权评分”页签预览，避免误走通用 Prompt 版本路径"
                 : undefined
             }
-            saveLabel={isDecisionTree ? "专用保存" : undefined}
+            saveLabel={usesDedicatedArchetypeEditor ? "专用保存" : undefined}
           />
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -741,6 +746,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <TabsTrigger value="prompt">提示词</TabsTrigger>
                     {isDecisionTree && (
                       <TabsTrigger value="decision-tree">决策树</TabsTrigger>
+                    )}
+                    {isWeightedScoring && (
+                      <TabsTrigger value="weighted-scoring">加权评分</TabsTrigger>
                     )}
                     <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
@@ -815,6 +823,16 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                           setSelectedVersionId(versionId);
                           await loadData(versionId);
                         }}
+                      />
+                    </TabsContent>
+                  )}
+
+                  {isWeightedScoring && (
+                    <TabsContent value="weighted-scoring" className="mt-4">
+                      <WeightedScoringEditorPanel
+                        skillId={skillId}
+                        version={selectedVersion ?? null}
+                        showToast={showToast}
                       />
                     </TabsContent>
                   )}

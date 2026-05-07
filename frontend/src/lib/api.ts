@@ -336,6 +336,12 @@ export type CreateSkillFromDecisionTreeTemplatePayload = {
   description?: string;
 };
 
+export type CreateSkillFromWeightedScoringTemplatePayload = {
+  template_id?: string;
+  name?: string;
+  description?: string;
+};
+
 export type DecisionTreeCriterionEditPayload = {
   id: string;
   label?: string;
@@ -459,6 +465,52 @@ export type DecisionTreePreviewBatchResult = {
     actions?: number;
     reassessment?: number;
   };
+};
+
+export type DecisionTreeDraftFromTextPayload = {
+  base_version_id: string;
+  draft_text: string;
+};
+
+export type DecisionTreeDraftFromTextResult = {
+  skill_id: string;
+  base_version_id: string;
+  requires_doctor_confirmation?: boolean;
+  draft: {
+    criteria?: DecisionTreeCriterionEditPayload[];
+    actions?: DecisionTreeActionEditPayload[];
+    reassessment?: {
+      instruction?: string;
+    } | null;
+    draft_meta?: Record<string, unknown>;
+  };
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type WeightedScoringPreviewPayload = {
+  base_version_id: string;
+  values?: Record<string, unknown>;
+  patient_facts?: Record<string, unknown>;
+  parsed_text?: string;
+};
+
+export type WeightedScoringPreviewResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  content?: Record<string, unknown>;
+  degraded?: boolean;
+  degraded_reason?: string;
+  warnings?: Array<Record<string, unknown>>;
+  summary?: Record<string, unknown>;
+  indicator_scores?: Array<Record<string, unknown>>;
+  value_sources?: Array<Record<string, unknown>>;
+  recommended_actions?: string[];
 };
 
 export type CreateSkillFromBlueprintResult = {
@@ -1683,6 +1735,15 @@ export async function createSkillFromDecisionTreeTemplate(
   });
 }
 
+export async function createSkillFromWeightedScoringTemplate(
+  payload: CreateSkillFromWeightedScoringTemplatePayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-weighted-scoring-template", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function saveDecisionTreeVersion(
   skillId: string,
   payload: SaveDecisionTreeVersionPayload,
@@ -1708,6 +1769,26 @@ export async function previewDecisionTreeBatch(
   payload: DecisionTreePreviewBatchPayload,
 ): Promise<DecisionTreePreviewBatchResult> {
   return requestJson<DecisionTreePreviewBatchResult>(`/skills/${skillId}/decision-tree-preview-batch`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function draftDecisionTreeFromText(
+  skillId: string,
+  payload: DecisionTreeDraftFromTextPayload,
+): Promise<DecisionTreeDraftFromTextResult> {
+  return requestJson<DecisionTreeDraftFromTextResult>(`/skills/${skillId}/decision-tree-draft-from-text`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewWeightedScoring(
+  skillId: string,
+  payload: WeightedScoringPreviewPayload,
+): Promise<WeightedScoringPreviewResult> {
+  return requestJson<WeightedScoringPreviewResult>(`/skills/${skillId}/weighted-scoring-preview`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

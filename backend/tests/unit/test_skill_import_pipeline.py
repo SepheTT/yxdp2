@@ -649,6 +649,143 @@ class SkillImportPipelineTests(unittest.TestCase):
         self.assertTrue(meta.get("emits_artifact"))
         self.assertEqual(meta.get("runtime_bundle_source"), "decision_tree_archetype")
 
+    def test_load_skill_version_preserves_weighted_scoring_archetype_bundle(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+        from app.skill_runtime.archetypes import build_weighted_scoring_authoring_bundle
+
+        authoring_bundle = build_weighted_scoring_authoring_bundle(
+            template_id="centralized_procurement_weighted_scoring_v1"
+        )
+        row = {
+            "skill_id": "skill-score",
+            "skill_code": "drug-score",
+            "skill_version_id": "ver-score",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [], "artifact_first": True}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "medication_analysis",
+            "bound_doc_count": 1,
+            "runtime_bundle_json": None,
+            "authoring_bundle_json": json.dumps(authoring_bundle, ensure_ascii=False),
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+            "reasoning_schema_json": None,
+            "clinical_intent": "集采药品综合评分",
+            "logic_notes": "",
+            "output_object_types_json": json.dumps(["review_artifact"]),
+        }
+        state = {"review_types": ["medication_analysis_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        bundle = out.get("skill_authoring_bundle", {}).get("medication_analysis_case_review", {})
+        self.assertEqual(bundle.get("builder_version"), "archetype_v1")
+        self.assertEqual(bundle.get("archetype"), "weighted_scoring")
+        meta = out.get("skill_meta_bundle", {}).get("medication_analysis_case_review", {})
+        self.assertEqual(meta.get("reasoning_mode"), "artifact_only")
+        self.assertTrue(meta.get("emits_artifact"))
+        self.assertEqual(meta.get("runtime_bundle_source"), "weighted_scoring_archetype")
+
+    def test_load_skill_version_archetype_bundle_wins_over_artifact_contract_metadata(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+        from app.skill_runtime.archetypes import build_weighted_scoring_authoring_bundle
+
+        authoring_bundle = build_weighted_scoring_authoring_bundle(
+            template_id="centralized_procurement_weighted_scoring_v1"
+        )
+        row = {
+            "skill_id": "skill-score",
+            "skill_code": "drug-score",
+            "skill_version_id": "ver-score",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps(
+                {
+                    "rules": [],
+                    "artifact": {"artifact_kind": "drug_procurement_evaluation_report"},
+                }
+            ),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "medication_analysis",
+            "bound_doc_count": 1,
+            "runtime_bundle_json": None,
+            "authoring_bundle_json": json.dumps(authoring_bundle, ensure_ascii=False),
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+            "reasoning_schema_json": None,
+            "clinical_intent": "集采药品综合评分",
+            "logic_notes": "",
+            "output_object_types_json": json.dumps(["review_artifact"]),
+        }
+        state = {"review_types": ["medication_analysis_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch(
+                "app.graph.nodes.load_skill_version.resolve_case_skill_resources",
+                return_value={"skill_config": {"artifact_contract": {"emits_artifact": True}}},
+            ),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        meta = out.get("skill_meta_bundle", {}).get("medication_analysis_case_review", {})
+        self.assertEqual(meta.get("reasoning_mode"), "artifact_only")
+        self.assertEqual(meta.get("runtime_bundle_source"), "weighted_scoring_archetype")
+        self.assertNotIn("reasoning_schema", meta)
+
+    def test_load_skill_version_archetype_bundle_wins_over_reasoning_schema_metadata(self) -> None:
+        from app.graph.nodes.load_skill_version import load_skill_version
+        from app.skill_runtime.archetypes import build_weighted_scoring_authoring_bundle
+
+        authoring_bundle = build_weighted_scoring_authoring_bundle(
+            template_id="centralized_procurement_weighted_scoring_v1"
+        )
+        row = {
+            "skill_id": "skill-score",
+            "skill_code": "drug-score",
+            "skill_version_id": "ver-score",
+            "version_label": "v1",
+            "compiled_dsl_json": json.dumps({"rules": [], "artifact_first": True}),
+            "validation_result": "pass",
+            "skill_scope": "case",
+            "capability_type": "medication_analysis",
+            "bound_doc_count": 1,
+            "runtime_bundle_json": None,
+            "authoring_bundle_json": json.dumps(authoring_bundle, ensure_ascii=False),
+            "section_schema_json": None,
+            "facts_contract_json": None,
+            "report_template_json": None,
+            "authoring_meta_json": None,
+            "reasoning_schema_json": json.dumps({"reasoning_units": [{"unit_id": "legacy"}]}),
+            "clinical_intent": "集采药品综合评分",
+            "logic_notes": "",
+            "output_object_types_json": json.dumps(["review_artifact"]),
+        }
+        state = {"review_types": ["medication_analysis_case_review"], "runtime_options": {}}
+        with (
+            patch("app.graph.nodes.load_skill_version._find_selected_published_skill", return_value=None),
+            patch("app.graph.nodes.load_skill_version._find_auto_published_skill", return_value=row),
+            patch("app.graph.nodes.load_skill_version.resolve_case_skill_resources", return_value={"skill_config": {}}),
+            patch("app.graph.domain_profile.build_domain_profile", return_value=_DummyDomainProfile()),
+        ):
+            out = load_skill_version(state, object())
+
+        meta = out.get("skill_meta_bundle", {}).get("medication_analysis_case_review", {})
+        self.assertEqual(meta.get("reasoning_mode"), "artifact_only")
+        self.assertEqual(meta.get("runtime_bundle_source"), "weighted_scoring_archetype")
+        self.assertNotIn("reasoning_schema", meta)
+
     def test_load_skill_version_preserves_edited_decision_tree_archetype_bundle(self) -> None:
         from app.graph.nodes.load_skill_version import load_skill_version
         from app.skill_runtime.archetypes import build_decision_tree_authoring_bundle

@@ -17,11 +17,12 @@ import type {
   SaveDecisionTreeVersionPayload,
   SkillVersion,
 } from "@/lib/api";
-import { previewDecisionTree, previewDecisionTreeBatch, saveDecisionTreeVersion } from "@/lib/api";
+import { draftDecisionTreeFromText, previewDecisionTree, previewDecisionTreeBatch, saveDecisionTreeVersion } from "@/lib/api";
 
 type ToastFn = (type: "success" | "error", text: string) => void;
 
 const BATCH_CASE_STORAGE_KEY_PREFIX = "skill-builder:decision-tree:batch-cases";
+const AI_DRAFT_TEXT_MAX_LENGTH = 12000;
 
 const DEFAULT_BATCH_CASES: DecisionTreePreviewBatchCase[] = [
   {
@@ -346,12 +347,15 @@ export default function DecisionTreeEditorPanel({
   const [criteriaDraft, setCriteriaDraft] = useState<CriterionDraft[]>([]);
   const [actionsDraft, setActionsDraft] = useState<ActionDraft[]>([]);
   const [reassessmentInstruction, setReassessmentInstruction] = useState("");
+  const [aiDraftText, setAiDraftText] = useState("");
+  const [drafting, setDrafting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [previewText, setPreviewText] = useState("");
   const [previewing, setPreviewing] = useState(false);
   const [previewResult, setPreviewResult] = useState<DecisionTreePreviewResult | null>(null);
   const [previewResultSnapshot, setPreviewResultSnapshot] = useState("");
   const previewPayloadSnapshotRef = useRef("");
+  const aiDraftSnapshotRef = useRef("");
   const [batchCasesText, setBatchCasesText] = useState(defaultBatchCasesText);
   const [batchPreviewing, setBatchPreviewing] = useState(false);
   const [batchResult, setBatchResult] = useState<DecisionTreePreviewBatchResult | null>(null);
@@ -365,6 +369,7 @@ export default function DecisionTreeEditorPanel({
       setCriteriaDraft([]);
       setActionsDraft([]);
       setReassessmentInstruction("");
+      setAiDraftText("");
       setPreviewText("");
       setPreviewResult(null);
       setPreviewResultSnapshot("");
@@ -380,6 +385,7 @@ export default function DecisionTreeEditorPanel({
     );
     setActionsDraft(config.actions.map((item) => ({ ...item })));
     setReassessmentInstruction(config.reassessment?.instruction ?? "");
+    setAiDraftText("");
     setPreviewText("");
     setPreviewResult(null);
     setPreviewResultSnapshot("");
@@ -454,10 +460,24 @@ export default function DecisionTreeEditorPanel({
   }, [payload, parsedBatchCases]);
   const batchPayloadSnapshot = useMemo(() => (batchPayload ? payloadSnapshot(batchPayload) : ""), [batchPayload]);
   const batchSkipped = batchResult?.skipped ?? 0;
+  const aiDraftTextTooLong = aiDraftText.length > AI_DRAFT_TEXT_MAX_LENGTH;
+  const aiDraftSnapshot = useMemo(
+    () =>
+      payloadSnapshot({
+        base_version_id: version?.skill_version_id || "",
+        draft_text: aiDraftText,
+        payload,
+      }),
+    [aiDraftText, payload, version?.skill_version_id],
+  );
 
   useEffect(() => {
     previewPayloadSnapshotRef.current = previewPayloadSnapshot;
   }, [previewPayloadSnapshot]);
+
+  useEffect(() => {
+    aiDraftSnapshotRef.current = aiDraftSnapshot;
+  }, [aiDraftSnapshot]);
 
   useEffect(() => {
     batchPayloadSnapshotRef.current = batchPayloadSnapshot;
@@ -519,6 +539,61 @@ export default function DecisionTreeEditorPanel({
       setSaving(false);
     }
   }, [hasValidationErrors, onSaved, payload, showToast, skillId, version]);
+
+  const handleAIDraft = useCallback(async () => {
+    if (!version?.skill_version_id || !aiDraftText.trim()) {
+      showToast?.("error", "请先粘贴 SOP/指南文本");
+      return;
+    }
+    if (aiDraftTextTooLong) {
+      showToast?.("error", `AI 草稿文本不能超过 ${AI_DRAFT_TEXT_MAX_LENGTH} 字符`);
+      return;
+    }
+    const requestSnapshot = aiDraftSnapshot;
+    setDrafting(true);
+    try {
+      const result = await draftDecisionTreeFromText(skillId, {
+        base_version_id: version.skill_version_id,
+        draft_text: aiDraftText,
+      });
+      if (aiDraftSnapshotRef.current !== requestSnapshot) {
+        showToast?.("error", "草稿已变化，请重新应用 AI 草稿。");
+        return;
+      }
+      const draft = result.draft || {};
+      const criteriaEdits = draft.criteria || [];
+      const actionEdits = draft.actions || [];
+      setCriteriaDraft((items) =>
+        items.map((item) => {
+          const edit = criteriaEdits.find((candidate) => candidate.id === item.id);
+          if (!edit) return item;
+          return {
+            ...item,
+            label: edit.label ?? item.label,
+            keywordsText: (edit.keywords ?? normalizeKeywords(item.keywordsText)).join("，"),
+          };
+        }),
+      );
+      setActionsDraft((items) =>
+        items.map((item) => {
+          const edit = actionEdits.find((candidate) => candidate.id === item.id);
+          return edit ? { ...item, label: edit.label ?? item.label, text: edit.text ?? item.text } : item;
+        }),
+      );
+      if (draft.reassessment?.instruction) {
+        setReassessmentInstruction(draft.reassessment.instruction);
+      }
+      setPreviewResult(null);
+      setPreviewResultSnapshot("");
+      setBatchResult(null);
+      setBatchResultSnapshot("");
+      showToast?.("success", `AI 草稿已应用：${result.edited?.criteria ?? 0} 条条件更新`);
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "AI 草稿生成失败");
+    } finally {
+      setDrafting(false);
+    }
+  }, [aiDraftSnapshot, aiDraftText, aiDraftTextTooLong, showToast, skillId, version?.skill_version_id]);
 
   const handlePreview = useCallback(async () => {
     if (!previewPayload || hasValidationErrors || previewTextTooLong) {
@@ -659,6 +734,41 @@ export default function DecisionTreeEditorPanel({
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
           Phase 3b-lite 是受限编辑器，不是拖拽画布。保存会创建新的已发布版本，旧版本不会被原地改写。
         </div>
+        <section className="space-y-3 rounded-md border border-border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-medium">AI 起草补全</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                根据 SOP/指南文本补充当前模板的关键词和复评说明；只改本页草稿，不自动保存。
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8"
+              disabled={drafting || !aiDraftText.trim() || aiDraftTextTooLong}
+              onClick={handleAIDraft}
+              title={aiDraftTextTooLong ? `AI 草稿文本不能超过 ${AI_DRAFT_TEXT_MAX_LENGTH} 字符` : undefined}
+            >
+              {drafting ? (
+                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <PlayCircle className="mr-1 h-3.5 w-3.5" />
+              )}
+              应用到草稿
+            </Button>
+          </div>
+          <Textarea
+            rows={4}
+            value={aiDraftText}
+            maxLength={AI_DRAFT_TEXT_MAX_LENGTH}
+            placeholder="粘贴本院 SOP 或指南摘录，例如：活动性消化道出血、柏油样便、机械通气、每日复评停药条件..."
+            onChange={(event) => setAiDraftText(event.target.value)}
+          />
+          <p className={`text-xs ${aiDraftTextTooLong ? "text-destructive" : "text-muted-foreground"}`}>
+            {aiDraftText.length}/{AI_DRAFT_TEXT_MAX_LENGTH}
+          </p>
+        </section>
         {hasValidationErrors ? (
           <div className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
             有 {Object.keys(validationErrors).length} 处字段未通过校验，请修正后再保存。
