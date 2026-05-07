@@ -45,6 +45,7 @@ import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
 import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
+import { skillVersionArchetype } from "./archetypeBundle";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -290,8 +291,9 @@ export default function InlineSkillEditor({
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
-  const isDecisionTree = selectedVersion?.authoring_bundle?.archetype === "decision_tree";
-  const isWeightedScoring = selectedVersion?.authoring_bundle?.archetype === "weighted_scoring";
+  const selectedVersionArchetype = skillVersionArchetype(selectedVersion);
+  const isDecisionTree = selectedVersionArchetype === "decision_tree";
+  const isWeightedScoring = selectedVersionArchetype === "weighted_scoring";
   const usesDedicatedArchetypeEditor = isDecisionTree || isWeightedScoring;
 
   useEffect(() => {

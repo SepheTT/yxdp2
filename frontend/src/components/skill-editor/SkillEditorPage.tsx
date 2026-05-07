@@ -72,6 +72,7 @@ import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
 import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
+import { skillVersionArchetype } from "./archetypeBundle";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -196,8 +197,9 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
-  const isDecisionTree = selectedVersion?.authoring_bundle?.archetype === "decision_tree";
-  const isWeightedScoring = selectedVersion?.authoring_bundle?.archetype === "weighted_scoring";
+  const selectedVersionArchetype = skillVersionArchetype(selectedVersion);
+  const isDecisionTree = selectedVersionArchetype === "decision_tree";
+  const isWeightedScoring = selectedVersionArchetype === "weighted_scoring";
   const usesDedicatedArchetypeEditor = isDecisionTree || isWeightedScoring;
 
   useEffect(() => {
@@ -820,7 +822,6 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         showToast={showToast}
                         onSaved={async (versionId) => {
                           selectedVersionIdRef.current = versionId;
-                          setSelectedVersionId(versionId);
                           await loadData(versionId);
                         }}
                       />
@@ -835,7 +836,6 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         showToast={showToast}
                         onSaved={async (versionId) => {
                           selectedVersionIdRef.current = versionId;
-                          setSelectedVersionId(versionId);
                           await loadData(versionId);
                         }}
                       />

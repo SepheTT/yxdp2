@@ -43,6 +43,7 @@ import {
   shouldConfirmRegressionSuiteOverwrite,
   sortRegressionSuites,
 } from "./regressionGateUtils";
+import { readSkillVersionAuthoringBundle } from "./archetypeBundle";
 
 type WeightedScoringEditorPanelProps = {
   skillId: string;
@@ -146,7 +147,7 @@ function payloadSnapshot(value: unknown): string {
 }
 
 function readWeightedScoringConfig(version: SkillVersion | null): Record<string, unknown> | null {
-  const bundle = asRecord(version?.authoring_bundle);
+  const bundle = readSkillVersionAuthoringBundle(version);
   if (bundle.archetype !== "weighted_scoring") {
     return null;
   }

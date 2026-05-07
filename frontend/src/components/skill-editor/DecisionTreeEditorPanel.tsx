@@ -46,6 +46,7 @@ import {
   shouldConfirmRegressionSuiteOverwrite,
   sortRegressionSuites,
 } from "./regressionGateUtils";
+import { readSkillVersionAuthoringBundle } from "./archetypeBundle";
 
 type ToastFn = (type: "success" | "error", text: string) => void;
 
@@ -202,7 +203,7 @@ function normalizeKeywords(text: string): string[] {
 }
 
 function readDecisionTreeConfig(version: SkillVersion | null): DecisionTreeConfig | null {
-  const bundle = asRecord(version?.authoring_bundle);
+  const bundle = readSkillVersionAuthoringBundle(version);
   if (bundle.archetype !== "decision_tree") {
     return null;
   }

@@ -1005,6 +1005,7 @@ export type SkillVersion = {
   skill_config?: Record<string, unknown> | null;
   runtime_bundle?: Record<string, unknown> | null;
   authoring_bundle?: Record<string, unknown> | null;
+  authoring_bundle_json?: string | Record<string, unknown> | null;
   entry_shell_policy?: EntryShellPolicy | null;
   preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
