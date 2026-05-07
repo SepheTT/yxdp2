@@ -13,6 +13,7 @@ from app.services.clinical_method_bundle_service import resolve_clinical_runtime
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
 from app.services.skill_normalizer.registry import get_review_type_entry
 from app.services.skill_version_resolver import resolve_version_for_run
+from app.skill_runtime.archetypes import DECISION_TREE_ARCHETYPE, LINEAR_ARTIFACT_ARCHETYPE
 from app.skill_runtime.education_artifacts import (
     EDUCATION_UNIT_TYPE,
     unit_type_for_artifact_kind,
@@ -335,7 +336,15 @@ def _is_linear_artifact_authoring_bundle(value: Any) -> bool:
     return (
         isinstance(value, dict)
         and str(value.get("builder_version") or "").strip() == "archetype_v1"
-        and str(value.get("archetype") or "").strip() == "linear_artifact"
+        and str(value.get("archetype") or "").strip() == LINEAR_ARTIFACT_ARCHETYPE
+    )
+
+
+def _is_decision_tree_authoring_bundle(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and str(value.get("builder_version") or "").strip() == "archetype_v1"
+        and str(value.get("archetype") or "").strip() == DECISION_TREE_ARCHETYPE
     )
 
 
@@ -876,16 +885,23 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
             skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
             skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
             skill_meta_bundle[review_type]["runtime_bundle_source"] = "artifact_contract"
-        elif _is_review_artifact_output(row.get("output_object_types_json")) or _is_linear_artifact_authoring_bundle(
-            resolved_authoring_bundle
+        elif (
+            _is_review_artifact_output(row.get("output_object_types_json"))
+            or _is_linear_artifact_authoring_bundle(resolved_authoring_bundle)
+            or _is_decision_tree_authoring_bundle(resolved_authoring_bundle)
         ):
             is_linear_artifact = _is_linear_artifact_authoring_bundle(resolved_authoring_bundle)
+            is_decision_tree = _is_decision_tree_authoring_bundle(resolved_authoring_bundle)
             skill_meta_bundle[review_type]["reasoning_mode"] = "artifact_only"
             skill_meta_bundle[review_type]["emits_artifact"] = True
             skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
             skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
             skill_meta_bundle[review_type]["runtime_bundle_source"] = (
-                "linear_artifact_archetype" if is_linear_artifact else "review_artifact_output"
+                "linear_artifact_archetype"
+                if is_linear_artifact
+                else "decision_tree_archetype"
+                if is_decision_tree
+                else "review_artifact_output"
             )
         elif actionable_rule_count > 0:
             skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
