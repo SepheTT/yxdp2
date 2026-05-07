@@ -463,6 +463,28 @@ PY
 
   log "执行自动验收: skill-runtime 镜像"
   docker image inspect skill-runtime:latest >/dev/null
+
+  # bundle 完整性校验：DB 中已发布 skill 的 bundle 必须在磁盘上真实存在且非空。
+  # 这一步 warn-only：缺失不阻断 deploy，但醒目提示运维同步 bundle。
+  if [[ -x "$ROOT_DIR/scripts/validate-bundles.sh" ]]; then
+    log "执行自动验收: skill bundle 完整性"
+    if "$ROOT_DIR/scripts/validate-bundles.sh"; then
+      log "skill bundle 校验通过"
+    else
+      warn ""
+      warn "================================================================"
+      warn "⚠️  发现 skill bundle 残缺/缺失"
+      warn ""
+      warn "上面 validate-bundles 输出列出了具体问题。"
+      warn "deploy 不会因此终止，但相关 skill 在用户调用时无法产出真实文件。"
+      warn ""
+      warn "修复："
+      warn "  ./scripts/sync-bundles.sh <bundles.tar.gz>"
+      warn "  或"
+      warn "  ./scripts/sync-bundles.sh <data-export-dir>"
+      warn "================================================================"
+    fi
+  fi
 }
 
 # ──────────────────────────────────────────
