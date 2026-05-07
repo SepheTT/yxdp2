@@ -24,6 +24,7 @@ from app.api.v1.skills_from_blueprint import create_skill_from_weighted_scoring_
 from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
 from app.api.v1.skills import (
     _authoring_bundle_from_row,
+    _raise_regression_suite_constraint_error,
     delete_regression_suite,
     draft_decision_tree_light_edit_from_text,
     get_archetype_version_diff,
@@ -1052,7 +1053,7 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             result = asyncio.run(_rename())
         self.assertEqual(result["data"]["suite_name"], "Renamed")
         self.assertEqual(result["data"]["cases"][0]["name"], "kept")
-        self.assertEqual(len(captured), 2)
+        self.assertEqual(len(captured), 1)
 
         async def _unset_default():
             return await update_regression_suite(
@@ -1072,6 +1073,58 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertFalse(result["data"]["is_default"])
         self.assertEqual(len(captured), 1)
         self.assertEqual(captured[0][1][2], False)
+
+    def test_regression_suite_update_route_sets_default_with_clear_transition(self):
+        suite_row = {
+            "suite_id": "suite-1",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "Smoke",
+            "cases_json": json.dumps(
+                [{"name": "kept", "parsed_text": "患者机械通气治疗。", "expected": {"outcome": "建议考虑 PPI/SUP 预防"}}],
+                ensure_ascii=False,
+            ),
+            "is_default": False,
+            "created_by": "admin",
+            "created_at": "created",
+        }
+
+        async def _set_default():
+            return await update_regression_suite(
+                "skill-ppi",
+                "suite-1",
+                _FakeRequest({"is_default": True}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        captured: list[tuple[str, tuple]] = []
+        with patch("app.api.v1.skills.fetch_one", return_value=suite_row), patch(
+            "app.api.v1.skills.execute",
+            side_effect=lambda _conn, sql, params=(): captured.append((sql, params)),
+        ):
+            result = asyncio.run(_set_default())
+        self.assertTrue(result["data"]["is_default"])
+        self.assertEqual(len(captured), 2)
+        self.assertIn("SET is_default = FALSE", captured[0][0])
+        self.assertEqual(captured[0][1], ("skill-ppi", "decision_tree"))
+        self.assertTrue(captured[1][1][2])
+
+    def test_regression_suite_constraint_error_prefers_pg_constraint_name(self):
+        class _Diag:
+            constraint_name = "uq_skill_regression_suites_name_ci"
+
+        class _UniqueViolation(Exception):
+            diag = _Diag()
+
+            def __str__(self):
+                return "duplicate key value violates unique constraint"
+
+        with self.assertRaises(HTTPException) as raised:
+            _raise_regression_suite_constraint_error(_UniqueViolation(), suite_name="Smoke")
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_name_conflict")
+        self.assertEqual(raised.exception.detail.get("suite_name"), "Smoke")
 
     def test_regression_suite_update_route_rejects_missing_suite_without_execute(self):
         captured: list[tuple[str, tuple]] = []

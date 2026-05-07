@@ -98,6 +98,16 @@ export function chooseRegressionSuiteToLoad(
   return suites.find((suite) => suite.is_default) || null;
 }
 
+export function shouldReplaceBatchCasesOnSuiteSwitch({
+  currentSuiteId,
+  selectedSuiteLoaded,
+}: {
+  currentSuiteId: string;
+  selectedSuiteLoaded: boolean;
+}): boolean {
+  return !currentSuiteId || selectedSuiteLoaded;
+}
+
 export function mergeRegressionSuiteList(
   suites: SkillRegressionSuite[],
   suite: SkillRegressionSuite,

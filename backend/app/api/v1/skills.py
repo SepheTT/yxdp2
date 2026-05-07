@@ -2011,7 +2011,8 @@ def _clear_default_regression_suite(conn: Any, skill_id: str, archetype: str) ->
 
 
 def _raise_regression_suite_constraint_error(exc: Exception, *, suite_name: str) -> None:
-    message = str(exc).lower()
+    constraint_name = str(getattr(getattr(exc, "diag", None), "constraint_name", "") or "").lower()
+    message = f"{constraint_name} {exc}".lower()
     if "uq_skill_regression_suites_name_ci" in message:
         raise HTTPException(
             status_code=409,
@@ -2533,10 +2534,11 @@ async def update_regression_suite(
             raise HTTPException(status_code=422, detail={"code": "invalid_regression_suite_cases"})
         cases = _validate_regression_suite_cases(archetype, payload.cases)
 
-    is_default = bool(suite.get("is_default"))
+    existing_is_default = bool(suite.get("is_default"))
+    is_default = existing_is_default
     if "is_default" in body:
         is_default = bool(payload.is_default)
-    if is_default:
+    if is_default and not existing_is_default:
         _clear_default_regression_suite(conn, skill_id, archetype)
 
     now = utc_now_iso()

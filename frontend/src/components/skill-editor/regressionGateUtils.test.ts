@@ -12,6 +12,7 @@ import {
   loadedSuiteStatusText,
   chooseRegressionSuiteToLoad,
   mergeRegressionSuiteList,
+  shouldReplaceBatchCasesOnSuiteSwitch,
   sortRegressionSuites,
 } from "./regressionGateUtils";
 
@@ -86,9 +87,10 @@ void (async () => {
     const suite = {
       suite_id: "suite-1",
       skill_id: "skill-1",
-      archetype: "decision_tree",
+      archetype: "decision_tree" as const,
       suite_name: "Smoke",
       cases: [],
+      is_default: false,
     };
     assert.equal(loadedSuiteStatusText(suite, "suite-1", true), "已加载");
     assert.equal(loadedSuiteStatusText(suite, "suite-1", false), "已修改");
@@ -147,15 +149,16 @@ void (async () => {
       {
         suite_id: "suite-old",
         skill_id: "skill-1",
-        archetype: "decision_tree",
+        archetype: "decision_tree" as const,
         suite_name: "Old",
         cases: [],
+        is_default: false,
         updated_at: "2026-01-01T00:00:00Z",
       },
       {
         suite_id: "suite-default",
         skill_id: "skill-1",
-        archetype: "decision_tree",
+        archetype: "decision_tree" as const,
         suite_name: "Default",
         cases: [],
         is_default: true,
@@ -169,6 +172,21 @@ void (async () => {
     assert.equal(merged.length, 2);
     assert.equal(merged[0].suite_name, "Old updated");
     assert.equal(merged[1].is_default, false);
+  });
+
+  await test("suite auto-load only replaces batch cases when there is no local edit", () => {
+    assert.equal(
+      shouldReplaceBatchCasesOnSuiteSwitch({ currentSuiteId: "", selectedSuiteLoaded: false }),
+      true,
+    );
+    assert.equal(
+      shouldReplaceBatchCasesOnSuiteSwitch({ currentSuiteId: "suite-1", selectedSuiteLoaded: true }),
+      true,
+    );
+    assert.equal(
+      shouldReplaceBatchCasesOnSuiteSwitch({ currentSuiteId: "suite-1", selectedSuiteLoaded: false }),
+      false,
+    );
   });
 
   console.log(`\n${passed} passed, ${failed} failed`);

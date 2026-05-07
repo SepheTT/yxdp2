@@ -42,6 +42,7 @@ import {
   groupDiffChanges,
   loadedSuiteStatusText,
   mergeRegressionSuiteList,
+  shouldReplaceBatchCasesOnSuiteSwitch,
   sortRegressionSuites,
 } from "./regressionGateUtils";
 
@@ -423,6 +424,7 @@ export default function DecisionTreeEditorPanel({
   const [regressionSuitesStatus, setRegressionSuitesStatus] = useState<"loading" | "loaded" | "error">("loading");
   const [selectedSuiteId, setSelectedSuiteId] = useState("");
   const selectedSuiteIdRef = useRef("");
+  const selectedSuiteLoadedRef = useRef(false);
   const regressionSuitesRequestRef = useRef(0);
   const [savingSuite, setSavingSuite] = useState(false);
   const [deletingSuiteId, setDeletingSuiteId] = useState("");
@@ -495,7 +497,16 @@ export default function DecisionTreeEditorPanel({
         setSelectedSuiteId("");
       } else if (suiteToLoad.suite_id !== current) {
         setSelectedSuiteId(suiteToLoad.suite_id);
-        setBatchCasesText(JSON.stringify(suiteToLoad.cases, null, 2));
+        if (
+          shouldReplaceBatchCasesOnSuiteSwitch({
+            currentSuiteId: current,
+            selectedSuiteLoaded: selectedSuiteLoadedRef.current,
+          })
+        ) {
+          setBatchCasesText(JSON.stringify(suiteToLoad.cases, null, 2));
+        } else {
+          showToast?.("error", "服务端回归集已变化，本机用例已保留；请确认后重新加载。");
+        }
         setBatchResult(null);
         setBatchResultSnapshot("");
       }
@@ -510,10 +521,6 @@ export default function DecisionTreeEditorPanel({
   useEffect(() => {
     selectedSuiteIdRef.current = selectedSuiteId;
   }, [selectedSuiteId]);
-
-  useEffect(() => {
-    void refreshRegressionSuites();
-  }, [refreshRegressionSuites, version?.skill_version_id]);
 
   useEffect(() => {
     setLastVersionDiff(null);
@@ -638,6 +645,12 @@ export default function DecisionTreeEditorPanel({
   const selectedSuiteCasesSnapshot = selectedSuite ? payloadSnapshot(selectedSuite.cases) : "";
   const currentBatchCasesSnapshot = parsedBatchCases.error ? "" : payloadSnapshot(parsedBatchCases.cases);
   const selectedSuiteLoaded = Boolean(selectedSuite && currentBatchCasesSnapshot === selectedSuiteCasesSnapshot);
+  useEffect(() => {
+    selectedSuiteLoadedRef.current = selectedSuiteLoaded;
+  }, [selectedSuiteLoaded]);
+  useEffect(() => {
+    void refreshRegressionSuites();
+  }, [refreshRegressionSuites, version?.skill_version_id]);
   const regressionGate = useMemo(
     () =>
       evaluateRegressionGate({
@@ -854,6 +867,10 @@ export default function DecisionTreeEditorPanel({
       showToast?.("error", "请填写回归集名称");
       return;
     }
+    if (suiteDialogMode === "update" && selectedSuite && !selectedSuiteLoaded) {
+      const confirmed = window.confirm("当前本机用例已修改，保存会覆盖服务端回归集中的 cases。确认继续？");
+      if (!confirmed) return;
+    }
     setSavingSuite(true);
     try {
       const cases = parsedBatchCases.cases as unknown as Array<Record<string, unknown>>;
@@ -886,6 +903,7 @@ export default function DecisionTreeEditorPanel({
     parsedBatchCases.cases,
     parsedBatchCases.error,
     selectedSuite,
+    selectedSuiteLoaded,
     showToast,
     skillId,
     suiteDialogDefault,
@@ -912,13 +930,13 @@ export default function DecisionTreeEditorPanel({
     setDeletingSuiteId(suite.suite_id);
     try {
       await deleteSkillRegressionSuite(skillId, suite.suite_id);
+      const shouldClearSelected = selectedSuiteIdRef.current === suite.suite_id;
       setRegressionSuites((items) => items.filter((item) => item.suite_id !== suite.suite_id));
-      setSelectedSuiteId((current) => {
-        if (current !== suite.suite_id) return current;
+      if (shouldClearSelected) {
+        setSelectedSuiteId("");
         setBatchResult(null);
         setBatchResultSnapshot("");
-        return "";
-      });
+      }
       showToast?.("success", "服务端回归集已删除");
     } catch (err) {
       showToast?.("error", err instanceof Error ? err.message : "删除回归集失败");

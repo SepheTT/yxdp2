@@ -535,13 +535,15 @@ export type SaveWeightedScoringVersionPayload = Omit<
   regression_suite_id?: string;
 };
 
+export type SkillRegressionArchetype = "decision_tree" | "weighted_scoring";
+
 export type SkillRegressionSuite = {
   suite_id: string;
   skill_id: string;
-  archetype: "decision_tree" | "weighted_scoring" | string;
+  archetype: SkillRegressionArchetype;
   suite_name: string;
   cases: Array<Record<string, unknown>>;
-  is_default?: boolean;
+  is_default: boolean;
   created_by?: string;
   updated_by?: string;
   created_at?: string;
@@ -550,7 +552,7 @@ export type SkillRegressionSuite = {
 
 export type CreateSkillRegressionSuitePayload = {
   suite_name: string;
-  archetype: "decision_tree" | "weighted_scoring";
+  archetype: SkillRegressionArchetype;
   cases: Array<Record<string, unknown>>;
   is_default?: boolean;
 };
@@ -565,7 +567,7 @@ export type ArchetypeVersionDiff = {
   skill_id: string;
   base_version_id: string;
   target_version_id: string;
-  archetype: "decision_tree" | "weighted_scoring" | string;
+  archetype: SkillRegressionArchetype;
   total_changes: number;
   summary: Record<string, number>;
   changes: Array<{

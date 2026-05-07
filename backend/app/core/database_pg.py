@@ -2117,7 +2117,8 @@ def init_pg_tables() -> None:
            WHERE archetype IS NULL
               OR archetype NOT IN ('decision_tree', 'weighted_scoring')""",
         """UPDATE skill_regression_suites
-           SET suite_name = LEFT(COALESCE(NULLIF(TRIM(suite_name), ''), '未命名回归集'), 160)""",
+           SET suite_name = LEFT(COALESCE(NULLIF(TRIM(suite_name), ''), '未命名回归集'), 160)
+           WHERE suite_name IS DISTINCT FROM LEFT(COALESCE(NULLIF(TRIM(suite_name), ''), '未命名回归集'), 160)""",
         """DO $$
            DECLARE
                renamed_count INTEGER;
