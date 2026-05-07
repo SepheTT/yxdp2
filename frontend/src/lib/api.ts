@@ -383,6 +383,32 @@ export type DecisionTreePreviewPayload = {
   };
 };
 
+export type DecisionTreePreviewExpected = {
+  matched_branch?: string;
+  outcome?: string;
+  risk_level?: string;
+  degraded_reason?: string;
+  matched_groups_contains?: string;
+  criteria?: Record<string, string | boolean>;
+};
+
+export type DecisionTreePreviewBatchCase = {
+  name: string;
+  parsed_text: string;
+  patient_facts?: Record<string, unknown>;
+  expected?: DecisionTreePreviewExpected;
+};
+
+export type DecisionTreePreviewBatchPayload = {
+  base_version_id: string;
+  cases: DecisionTreePreviewBatchCase[];
+  criteria?: DecisionTreeCriterionEditPayload[];
+  actions?: DecisionTreeActionEditPayload[];
+  reassessment?: {
+    instruction?: string;
+  };
+};
+
 export type DecisionTreePreviewResult = {
   skill_id: string;
   base_version_id: string;
@@ -397,6 +423,37 @@ export type DecisionTreePreviewResult = {
   criteria_results?: Array<Record<string, unknown>>;
   risk_groups?: Array<Record<string, unknown>>;
   recommended_actions?: string[];
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type DecisionTreePreviewBatchResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped?: number;
+  results: Array<{
+    index: number;
+    name: string;
+    status?: "passed" | "failed" | "skipped" | string;
+    passed: boolean;
+    failures?: Array<Record<string, unknown>>;
+    expected?: DecisionTreePreviewExpected;
+    summary?: Record<string, unknown>;
+    criteria_results?: Array<Record<string, unknown>>;
+    risk_groups?: Array<Record<string, unknown>>;
+    recommended_actions?: string[];
+    degraded?: boolean;
+    degraded_reason?: string;
+    warnings?: Array<Record<string, unknown>>;
+  }>;
   edited?: {
     criteria?: number;
     actions?: number;
@@ -1641,6 +1698,16 @@ export async function previewDecisionTree(
   payload: DecisionTreePreviewPayload,
 ): Promise<DecisionTreePreviewResult> {
   return requestJson<DecisionTreePreviewResult>(`/skills/${skillId}/decision-tree-preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewDecisionTreeBatch(
+  skillId: string,
+  payload: DecisionTreePreviewBatchPayload,
+): Promise<DecisionTreePreviewBatchResult> {
+  return requestJson<DecisionTreePreviewBatchResult>(`/skills/${skillId}/decision-tree-preview-batch`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

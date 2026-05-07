@@ -90,6 +90,14 @@ _DECISION_TREE_PREVIEW_ALLOWED_FIELDS = {
     "actions",
     "reassessment",
 }
+_DECISION_TREE_PREVIEW_BATCH_ALLOWED_FIELDS = {
+    "base_version_id",
+    "version_id",
+    "cases",
+    "criteria",
+    "actions",
+    "reassessment",
+}
 
 
 class _DecisionTreeEditModel(_BaseModel):
@@ -129,6 +137,41 @@ class _DecisionTreePreviewRequest(_DecisionTreeEditModel):
     criteria: list[_DecisionTreeCriterionEdit] = Field(default_factory=list)
     actions: list[_DecisionTreeActionEdit] = Field(default_factory=list)
     reassessment: Optional[_DecisionTreeReassessmentEdit] = None
+
+
+class _DecisionTreePreviewExpected(_DecisionTreeEditModel):
+    matched_branch: Optional[str] = None
+    outcome: Optional[str] = None
+    risk_level: Optional[str] = None
+    degraded_reason: Optional[str] = None
+    matched_groups_contains: Optional[str] = None
+    criteria: dict[str, Any] = Field(default_factory=dict)
+
+
+class _DecisionTreePreviewCase(_DecisionTreeEditModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    parsed_text: str = Field(default="", max_length=20000)
+    patient_facts: dict[str, Any] = Field(default_factory=dict)
+    expected: Optional[_DecisionTreePreviewExpected] = None
+
+
+class _DecisionTreePreviewBatchRequest(_DecisionTreeEditModel):
+    base_version_id: Optional[str] = None
+    version_id: Optional[str] = None
+    cases: list[_DecisionTreePreviewCase] = Field(..., min_length=1, max_length=20)
+    criteria: list[_DecisionTreeCriterionEdit] = Field(default_factory=list)
+    actions: list[_DecisionTreeActionEdit] = Field(default_factory=list)
+    reassessment: Optional[_DecisionTreeReassessmentEdit] = None
+
+
+def _has_expected_assertions(expected: _DecisionTreePreviewExpected | None) -> bool:
+    if expected is None:
+        return False
+    dumped = expected.model_dump(exclude_none=True)
+    criteria = dumped.get("criteria")
+    if isinstance(criteria, dict) and not criteria:
+        dumped.pop("criteria", None)
+    return bool(dumped)
 
 
 def _raise_for_value_error(exc: ValueError) -> None:
@@ -886,8 +929,148 @@ def _recommendation_items_from_section(content: dict[str, Any], section_id: str)
         if isinstance(section, dict) and section.get("section_id") == section_id:
             data = section.get("data") if isinstance(section.get("data"), dict) else {}
             items = data.get("items")
-            return [str(item) for item in items if item is not None and str(item).strip()] if isinstance(items, list) else []
+            return [item.strip() for item in items if isinstance(item, str) and item.strip()] if isinstance(items, list) else []
     return []
+
+
+def _decision_tree_preview_data(
+    *,
+    skill_id: str,
+    base_version_id: str,
+    preview_bundle: dict[str, Any],
+    review_type: str,
+    parsed_text: str,
+    patient_facts: dict[str, Any],
+    edited_counts: dict[str, int],
+) -> dict[str, Any]:
+    from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
+
+    state = _decision_tree_preview_state(
+        skill_id=skill_id,
+        bundle=preview_bundle,
+        review_type=review_type,
+        parsed_text=parsed_text,
+        patient_facts=patient_facts,
+    )
+    result_state = generate_artifact_from_blueprint(state)
+    outputs = result_state.get("platform_document_outputs") or []
+    output = outputs[0] if outputs and isinstance(outputs[0], dict) else {}
+    content = output.get("output") if isinstance(output.get("output"), dict) else {}
+    report = result_state.get("report") if isinstance(result_state.get("report"), dict) else {}
+    warnings = content.get("_warnings") if isinstance(content.get("_warnings"), list) else []
+    meta = content.get("_meta") if isinstance(content.get("_meta"), dict) else {}
+    return {
+        "skill_id": skill_id,
+        "base_version_id": base_version_id,
+        "artifact_kind": output.get("artifact_kind") or preview_bundle.get("artifact_kind"),
+        "title": output.get("title") or preview_bundle.get("title"),
+        "content": content,
+        "report": report,
+        "degraded": bool(output.get("degraded")),
+        "degraded_reason": str(meta.get("degraded_reason") or ""),
+        "warnings": [dict(item) for item in warnings if isinstance(item, dict)],
+        "summary": _structured_fields_from_section(content, "decision_summary"),
+        "criteria_results": _rows_from_section(content, "criteria_results"),
+        "risk_groups": _rows_from_section(content, "risk_groups"),
+        "recommended_actions": _recommendation_items_from_section(content, "recommended_actions"),
+        "edited": edited_counts,
+    }
+
+
+def _expected_criterion_result(value: Any) -> str:
+    if isinstance(value, bool):
+        return "命中" if value else "未命中"
+    return str(value or "").strip()
+
+
+def _decision_tree_expectation_failures(
+    *,
+    expected: _DecisionTreePreviewExpected | None,
+    preview: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if expected is None:
+        return []
+
+    summary = preview.get("summary") if isinstance(preview.get("summary"), dict) else {}
+    criteria_rows = preview.get("criteria_results") if isinstance(preview.get("criteria_results"), list) else []
+    failures: list[dict[str, Any]] = []
+
+    for field in ("matched_branch", "outcome", "risk_level"):
+        expected_value = getattr(expected, field)
+        if expected_value is None:
+            continue
+        actual = str(summary.get(field) or "")
+        if actual != expected_value:
+            failures.append({"field": field, "expected": expected_value, "actual": actual})
+
+    if expected.degraded_reason is not None:
+        actual = str(preview.get("degraded_reason") or "")
+        if actual != expected.degraded_reason:
+            failures.append({"field": "degraded_reason", "expected": expected.degraded_reason, "actual": actual})
+
+    if expected.matched_groups_contains:
+        actual = str(summary.get("matched_groups") or "")
+        if expected.matched_groups_contains not in actual:
+            failures.append(
+                {
+                    "field": "matched_groups",
+                    "expected_contains": expected.matched_groups_contains,
+                    "actual": actual,
+                }
+            )
+
+    for criterion_key, raw_expected in expected.criteria.items():
+        expected_result = _expected_criterion_result(raw_expected)
+        exact_matches = [
+            item
+            for item in criteria_rows
+            if isinstance(item, dict)
+            and (
+                str(item.get("criterion_id") or "") == criterion_key
+                or str(item.get("id") or "") == criterion_key
+                or str(item.get("criterion") or "") == criterion_key
+            )
+        ]
+        contains_matches = [
+            item
+            for item in criteria_rows
+            if isinstance(item, dict) and criterion_key in str(item.get("criterion") or "")
+        ]
+        if len(exact_matches) == 1:
+            row = exact_matches[0]
+        elif len(exact_matches) > 1:
+            failures.append(
+                {
+                    "field": f"criteria.{criterion_key}",
+                    "expected": expected_result,
+                    "actual": "ambiguous_exact_match",
+                }
+            )
+            continue
+        elif len(contains_matches) == 1:
+            row = contains_matches[0]
+        elif len(contains_matches) > 1:
+            failures.append(
+                {
+                    "field": f"criteria.{criterion_key}",
+                    "expected": expected_result,
+                    "actual": "ambiguous_contains_match",
+                }
+            )
+            continue
+        else:
+            row = None
+        actual = str(row.get("result") or "") if isinstance(row, dict) else ""
+        if not row or actual != expected_result:
+            failures.append(
+                {
+                    "field": f"criteria.{criterion_key}",
+                    "expected": expected_result,
+                    "actual": actual or "missing",
+                }
+            )
+
+    return failures
 
 
 @router.post("/{skill_id}/decision-tree-version")
@@ -978,37 +1161,102 @@ async def preview_decision_tree_light_edit(
         annotate_extension=False,
     )
 
-    from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
-
-    state = _decision_tree_preview_state(
-        skill_id=skill_id,
-        bundle=preview_bundle,
-        review_type=str(base_row.get("applicable_review_type") or ""),
-        parsed_text=payload.parsed_text,
-        patient_facts=payload.patient_facts,
+    return ok(
+        _decision_tree_preview_data(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            preview_bundle=preview_bundle,
+            review_type=str(base_row.get("applicable_review_type") or ""),
+            parsed_text=payload.parsed_text,
+            patient_facts=payload.patient_facts,
+            edited_counts=edited_counts,
+        )
     )
-    result_state = generate_artifact_from_blueprint(state)
-    outputs = result_state.get("platform_document_outputs") or []
-    output = outputs[0] if outputs and isinstance(outputs[0], dict) else {}
-    content = output.get("output") if isinstance(output.get("output"), dict) else {}
-    report = result_state.get("report") if isinstance(result_state.get("report"), dict) else {}
-    warnings = content.get("_warnings") if isinstance(content.get("_warnings"), list) else []
-    meta = content.get("_meta") if isinstance(content.get("_meta"), dict) else {}
+
+
+@router.post("/{skill_id}/decision-tree-preview-batch")
+async def preview_decision_tree_light_edit_batch(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted(
+        (set(body) - _DECISION_TREE_PREVIEW_BATCH_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS)
+    )
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _DecisionTreePreviewBatchRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_decision_tree_preview_batch_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or payload.version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row)
+    preview_bundle, edited_counts = _apply_decision_tree_light_edit(
+        bundle,
+        payload,
+        edited_by=current_user.user_id,
+        require_changes=False,
+        annotate_extension=False,
+    )
+    review_type = str(base_row.get("applicable_review_type") or "")
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(payload.cases):
+        preview = _decision_tree_preview_data(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            preview_bundle=preview_bundle,
+            review_type=review_type,
+            parsed_text=item.parsed_text,
+            patient_facts=item.patient_facts,
+            edited_counts=edited_counts,
+        )
+        has_expected = _has_expected_assertions(item.expected)
+        failures = _decision_tree_expectation_failures(expected=item.expected, preview=preview) if has_expected else []
+        status = "failed" if failures else "passed"
+        if not has_expected:
+            status = "skipped"
+        results.append(
+            {
+                "index": index,
+                "name": item.name,
+                "status": status,
+                "passed": status == "passed",
+                "failures": failures,
+                "expected": item.expected.model_dump(exclude_none=True) if item.expected else {},
+                "summary": preview["summary"],
+                "criteria_results": preview["criteria_results"],
+                "risk_groups": preview["risk_groups"],
+                "recommended_actions": preview["recommended_actions"],
+                "degraded": preview["degraded"],
+                "degraded_reason": preview["degraded_reason"],
+                "warnings": preview["warnings"],
+            }
+        )
+
+    passed = sum(1 for item in results if item.get("status") == "passed")
+    skipped = sum(1 for item in results if item.get("status") == "skipped")
+    total = len(results)
     return ok(
         {
             "skill_id": skill_id,
             "base_version_id": base_version_id,
-            "artifact_kind": output.get("artifact_kind") or preview_bundle.get("artifact_kind"),
-            "title": output.get("title") or preview_bundle.get("title"),
-            "content": content,
-            "report": report,
-            "degraded": bool(output.get("degraded")),
-            "degraded_reason": str(meta.get("degraded_reason") or ""),
-            "warnings": [dict(item) for item in warnings if isinstance(item, dict)],
-            "summary": _structured_fields_from_section(content, "decision_summary"),
-            "criteria_results": _rows_from_section(content, "criteria_results"),
-            "risk_groups": _rows_from_section(content, "risk_groups"),
-            "recommended_actions": _recommendation_items_from_section(content, "recommended_actions"),
+            "artifact_kind": preview_bundle.get("artifact_kind"),
+            "title": preview_bundle.get("title"),
+            "total": total,
+            "passed": passed,
+            "failed": sum(1 for item in results if item.get("status") == "failed"),
+            "skipped": skipped,
+            "results": results,
             "edited": edited_counts,
         }
     )

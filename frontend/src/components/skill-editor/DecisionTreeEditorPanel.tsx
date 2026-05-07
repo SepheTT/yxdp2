@@ -1,17 +1,93 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, PlayCircle, Save } from "lucide-react";
+import { CheckCircle2, Download, Loader2, PlayCircle, RotateCcw, Save, Upload, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import type { DecisionTreePreviewPayload, DecisionTreePreviewResult, SaveDecisionTreeVersionPayload, SkillVersion } from "@/lib/api";
-import { previewDecisionTree, saveDecisionTreeVersion } from "@/lib/api";
+import type {
+  DecisionTreePreviewBatchCase,
+  DecisionTreePreviewBatchPayload,
+  DecisionTreePreviewBatchResult,
+  DecisionTreePreviewPayload,
+  DecisionTreePreviewResult,
+  SaveDecisionTreeVersionPayload,
+  SkillVersion,
+} from "@/lib/api";
+import { previewDecisionTree, previewDecisionTreeBatch, saveDecisionTreeVersion } from "@/lib/api";
 
 type ToastFn = (type: "success" | "error", text: string) => void;
+
+const BATCH_CASE_STORAGE_KEY_PREFIX = "skill-builder:decision-tree:batch-cases";
+
+const DEFAULT_BATCH_CASES: DecisionTreePreviewBatchCase[] = [
+  {
+    name: "活动性出血优先治疗性评估",
+    parsed_text: "患者有活动性消化道出血，同时机械通气并存在凝血功能异常。",
+    expected: {
+      matched_branch: "已出现消化道出血相关信息",
+      outcome: "需要治疗性评估",
+      criteria: { 活动性消化道出血: true },
+    },
+  },
+  {
+    name: "单个主要危险因素触发 SUP 预防",
+    parsed_text: "患者机械通气治疗，需评估 SUP 预防。",
+    expected: {
+      matched_branch: "达到 SUP 高危预防条件",
+      outcome: "建议考虑 PPI/SUP 预防",
+      matched_groups_contains: "SUP 主要危险因素",
+      criteria: { 机械通气: true },
+    },
+  },
+  {
+    name: "单个次要危险因素不触发",
+    parsed_text: "患者入住 ICU，需评估 SUP 预防。",
+    expected: {
+      matched_branch: "未达到常规预防条件",
+      outcome: "暂不支持常规预防性 PPI",
+    },
+  },
+  {
+    name: "两个次要危险因素触发",
+    parsed_text: "患者入住 ICU，并使用大剂量激素治疗。",
+    expected: {
+      matched_branch: "达到 SUP 高危预防条件",
+      outcome: "建议考虑 PPI/SUP 预防",
+      matched_groups_contains: "SUP 次要危险因素",
+    },
+  },
+  {
+    name: "否定句不误触发活动性出血",
+    parsed_text: "患者无活动性消化道出血，无机械通气，无凝血异常，未进入ICU。",
+    expected: {
+      matched_branch: "未达到常规预防条件",
+      outcome: "暂不支持常规预防性 PPI",
+      criteria: { 活动性消化道出血: false },
+    },
+  },
+  {
+    name: "空文本降级",
+    parsed_text: "",
+    expected: {
+      outcome: "信息不足，无法判断 PPI/SUP 适应证",
+      degraded_reason: "decision_tree_no_parsed_text",
+    },
+  },
+  {
+    name: "结构化事实绕过空文本降级",
+    parsed_text: "",
+    patient_facts: { clinical_flags: { mechanical_ventilation: true } },
+    expected: {
+      matched_branch: "达到 SUP 高危预防条件",
+      outcome: "建议考虑 PPI/SUP 预防",
+      degraded_reason: "decision_tree_keyword_scan_demo",
+    },
+  },
+];
 
 type DecisionTreeCriterion = {
   id: string;
@@ -164,6 +240,50 @@ function payloadSnapshot(payload: unknown): string {
   return JSON.stringify(payload);
 }
 
+function defaultBatchCasesText(): string {
+  return JSON.stringify(DEFAULT_BATCH_CASES, null, 2);
+}
+
+function parseBatchCases(text: string): { cases: DecisionTreePreviewBatchCase[]; error?: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { cases: [], error: "测试集 JSON 格式不正确" };
+  }
+  if (!Array.isArray(parsed)) {
+    return { cases: [], error: "测试集必须是数组" };
+  }
+  if (parsed.length === 0) {
+    return { cases: [], error: "至少保留 1 个测试病例" };
+  }
+  if (parsed.length > 20) {
+    return { cases: [], error: "一次最多运行 20 个测试病例" };
+  }
+  for (const [index, item] of parsed.entries()) {
+    if (!item || typeof item !== "object") {
+      return { cases: [], error: `第 ${index + 1} 个病例必须是对象` };
+    }
+    const record = item as Record<string, unknown>;
+    if (!String(record.name ?? "").trim()) {
+      return { cases: [], error: `第 ${index + 1} 个病例缺少 name` };
+    }
+    if (typeof (record.parsed_text ?? "") !== "string") {
+      return { cases: [], error: `第 ${index + 1} 个病例 parsed_text 必须是字符串` };
+    }
+    if (String(record.parsed_text ?? "").length > 20000) {
+      return { cases: [], error: `第 ${index + 1} 个病例 parsed_text 超过 20000 字符` };
+    }
+    if (
+      "patient_facts" in record &&
+      (!record.patient_facts || typeof record.patient_facts !== "object" || Array.isArray(record.patient_facts))
+    ) {
+      return { cases: [], error: `第 ${index + 1} 个病例 patient_facts 必须是对象` };
+    }
+  }
+  return { cases: parsed as DecisionTreePreviewBatchCase[] };
+}
+
 function conditionSummary(condition: unknown): string {
   if (!condition || typeof condition !== "object") {
     return String(condition ?? "");
@@ -232,6 +352,13 @@ export default function DecisionTreeEditorPanel({
   const [previewResult, setPreviewResult] = useState<DecisionTreePreviewResult | null>(null);
   const [previewResultSnapshot, setPreviewResultSnapshot] = useState("");
   const previewPayloadSnapshotRef = useRef("");
+  const [batchCasesText, setBatchCasesText] = useState(defaultBatchCasesText);
+  const [batchPreviewing, setBatchPreviewing] = useState(false);
+  const [batchResult, setBatchResult] = useState<DecisionTreePreviewBatchResult | null>(null);
+  const [batchResultSnapshot, setBatchResultSnapshot] = useState("");
+  const batchPayloadSnapshotRef = useRef("");
+  const batchImportInputRef = useRef<HTMLInputElement | null>(null);
+  const batchCaseStorageKey = `${BATCH_CASE_STORAGE_KEY_PREFIX}:${skillId}:v1`;
 
   useEffect(() => {
     if (!config) {
@@ -241,6 +368,8 @@ export default function DecisionTreeEditorPanel({
       setPreviewText("");
       setPreviewResult(null);
       setPreviewResultSnapshot("");
+      setBatchResult(null);
+      setBatchResultSnapshot("");
       return;
     }
     setCriteriaDraft(
@@ -254,7 +383,22 @@ export default function DecisionTreeEditorPanel({
     setPreviewText("");
     setPreviewResult(null);
     setPreviewResultSnapshot("");
+    setBatchResult(null);
+    setBatchResultSnapshot("");
   }, [config, version?.skill_version_id]);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(batchCaseStorageKey);
+      if (stored) {
+        setBatchCasesText(stored);
+      } else {
+        setBatchCasesText(defaultBatchCasesText());
+      }
+    } catch {
+      /* ignore localStorage errors */
+    }
+  }, [batchCaseStorageKey]);
 
   const payload = useMemo<SaveDecisionTreeVersionPayload | null>(() => {
     if (!version || !config) {
@@ -294,7 +438,30 @@ export default function DecisionTreeEditorPanel({
   }, [payload, previewText]);
 
   const previewPayloadSnapshot = useMemo(() => (previewPayload ? payloadSnapshot(previewPayload) : ""), [previewPayload]);
-  previewPayloadSnapshotRef.current = previewPayloadSnapshot;
+
+  const parsedBatchCases = useMemo(() => parseBatchCases(batchCasesText), [batchCasesText]);
+  const batchPayload = useMemo<DecisionTreePreviewBatchPayload | null>(() => {
+    if (!payload || parsedBatchCases.error) {
+      return null;
+    }
+    return {
+      base_version_id: payload.base_version_id,
+      cases: parsedBatchCases.cases,
+      criteria: payload.criteria,
+      actions: payload.actions,
+      reassessment: payload.reassessment,
+    };
+  }, [payload, parsedBatchCases]);
+  const batchPayloadSnapshot = useMemo(() => (batchPayload ? payloadSnapshot(batchPayload) : ""), [batchPayload]);
+  const batchSkipped = batchResult?.skipped ?? 0;
+
+  useEffect(() => {
+    previewPayloadSnapshotRef.current = previewPayloadSnapshot;
+  }, [previewPayloadSnapshot]);
+
+  useEffect(() => {
+    batchPayloadSnapshotRef.current = batchPayloadSnapshot;
+  }, [batchPayloadSnapshot]);
 
   const validationErrors = useMemo(
     () => validateDrafts(criteriaDraft, actionsDraft, reassessmentInstruction),
@@ -331,6 +498,7 @@ export default function DecisionTreeEditorPanel({
   const previewStale = Boolean(
     previewResult && previewResultSnapshot && previewPayloadSnapshot !== previewResultSnapshot,
   );
+  const batchStale = Boolean(batchResult && batchResultSnapshot && batchPayloadSnapshot !== batchResultSnapshot);
 
   const handleSave = useCallback(async () => {
     if (!payload || !version) {
@@ -374,6 +542,86 @@ export default function DecisionTreeEditorPanel({
       setPreviewing(false);
     }
   }, [hasValidationErrors, previewPayload, previewPayloadSnapshot, previewTextTooLong, showToast, skillId]);
+
+  const handleBatchPreview = useCallback(async () => {
+    if (!batchPayload || hasValidationErrors || parsedBatchCases.error) {
+      showToast?.("error", parsedBatchCases.error || "请先修正决策树字段错误");
+      return;
+    }
+    const requestSnapshot = batchPayloadSnapshot;
+    setBatchPreviewing(true);
+    try {
+      const result = await previewDecisionTreeBatch(skillId, batchPayload);
+      if (batchPayloadSnapshotRef.current !== requestSnapshot) {
+        showToast?.("error", "测试集或草稿已变化，请重新运行批量验证");
+        return;
+      }
+      setBatchResult(result);
+      setBatchResultSnapshot(requestSnapshot);
+      const allSkipped = (result.skipped ?? 0) === result.total;
+      showToast?.(
+        result.failed > 0 || allSkipped ? "error" : "success",
+        allSkipped ? `批量验证完成：${result.total} 个病例未设置 expected` : `批量验证完成：${result.passed}/${result.total} 通过`,
+      );
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "批量验证失败");
+    } finally {
+      setBatchPreviewing(false);
+    }
+  }, [batchPayload, batchPayloadSnapshot, hasValidationErrors, parsedBatchCases.error, showToast, skillId]);
+
+  const handleSaveBatchCasesLocal = useCallback(() => {
+    if (parsedBatchCases.error) {
+      showToast?.("error", parsedBatchCases.error);
+      return;
+    }
+    try {
+      window.localStorage.setItem(batchCaseStorageKey, batchCasesText);
+      showToast?.("success", "批量测试集已保存到本机浏览器");
+    } catch {
+      showToast?.("error", "保存测试集失败");
+    }
+  }, [batchCaseStorageKey, batchCasesText, parsedBatchCases.error, showToast]);
+
+  const handleRestoreDefaultBatchCases = useCallback(() => {
+    setBatchCasesText(defaultBatchCasesText());
+    setBatchResult(null);
+    setBatchResultSnapshot("");
+  }, []);
+
+  const handleExportBatchCases = useCallback(() => {
+    const blob = new Blob([batchCasesText], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "ppi-sup-decision-tree-batch-cases.json";
+    anchor.click();
+    URL.revokeObjectURL(url);
+  }, [batchCasesText]);
+
+  const handleImportBatchCases = useCallback(async (file: File | null | undefined) => {
+    if (!file) {
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = parseBatchCases(text);
+      if (parsed.error) {
+        showToast?.("error", parsed.error);
+        return;
+      }
+      setBatchCasesText(JSON.stringify(parsed.cases, null, 2));
+      setBatchResult(null);
+      setBatchResultSnapshot("");
+      showToast?.("success", "批量测试集已导入");
+    } catch {
+      showToast?.("error", "导入测试集失败");
+    } finally {
+      if (batchImportInputRef.current) {
+        batchImportInputRef.current.value = "";
+      }
+    }
+  }, [showToast]);
 
   if (!config || !version) {
     return (
@@ -661,6 +909,152 @@ export default function DecisionTreeEditorPanel({
                     ))}
                   </ul>
                 </div>
+              </div>
+            </div>
+          ) : null}
+        </section>
+
+        <Separator />
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-medium">批量验证</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                使用当前草稿字段运行一组回归病例，不保存版本、不写 review_artifact。测试集保存在本机浏览器。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8"
+                disabled={batchPreviewing || hasValidationErrors || Boolean(parsedBatchCases.error)}
+                title={parsedBatchCases.error || (hasValidationErrors ? "请先修正字段错误" : undefined)}
+                onClick={handleBatchPreview}
+              >
+                {batchPreviewing ? (
+                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <PlayCircle className="mr-1 h-3.5 w-3.5" />
+                )}
+                运行批量验证
+              </Button>
+              <Button size="sm" variant="outline" className="h-8" onClick={handleSaveBatchCasesLocal}>
+                <Save className="mr-1 h-3.5 w-3.5" />
+                保存本机
+              </Button>
+              <Button size="sm" variant="outline" className="h-8" onClick={handleExportBatchCases}>
+                <Download className="mr-1 h-3.5 w-3.5" />
+                导出
+              </Button>
+              <Button size="sm" variant="outline" className="h-8" onClick={() => batchImportInputRef.current?.click()}>
+                <Upload className="mr-1 h-3.5 w-3.5" />
+                导入
+              </Button>
+              <Button size="sm" variant="ghost" className="h-8" onClick={handleRestoreDefaultBatchCases}>
+                <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                恢复内置
+              </Button>
+            </div>
+          </div>
+          <input
+            ref={batchImportInputRef}
+            type="file"
+            accept="application/json,.json"
+            className="hidden"
+            onChange={(event) => handleImportBatchCases(event.target.files?.[0])}
+          />
+          <Textarea
+            rows={9}
+            value={batchCasesText}
+            className="font-mono text-xs"
+            onChange={(event) => setBatchCasesText(event.target.value)}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              {parsedBatchCases.error
+                ? parsedBatchCases.error
+                : `${parsedBatchCases.cases.length} 个病例，最多 20 个；每例 parsed_text 最多 20000 字符。`}
+            </span>
+            {batchResult ? (
+              <span className={batchResult.failed > 0 ? "text-destructive" : "text-emerald-700"}>
+                {batchResult.passed}/{batchResult.total} 通过
+              </span>
+            ) : null}
+          </div>
+          {parsedBatchCases.error ? <p className="text-xs text-destructive">{parsedBatchCases.error}</p> : null}
+
+          {batchResult ? (
+            <div className="space-y-3 rounded-md border border-border p-3">
+              {batchStale ? (
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                  当前草稿或测试集已变化，下方为上一次批量验证结果。请重新运行后再参考。
+                </div>
+              ) : null}
+              <div className="grid gap-2 md:grid-cols-3">
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">总病例</div>
+                  <div className="mt-1 text-base font-semibold">{batchResult.total}</div>
+                </div>
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">通过</div>
+                  <div className="mt-1 text-base font-semibold text-emerald-700">{batchResult.passed}</div>
+                </div>
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">失败</div>
+                  <div className="mt-1 text-base font-semibold text-destructive">{batchResult.failed}</div>
+                </div>
+              </div>
+              {batchSkipped > 0 ? (
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                  {batchSkipped} 个病例未设置 expected，已标记为 skipped，不计入通过。
+                </div>
+              ) : null}
+              <div className="max-h-80 space-y-2 overflow-auto pr-1">
+                {batchResult.results.map((item) => (
+                  <div key={`${item.index}-${item.name}`} className="rounded-md border border-border p-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {item.status === "skipped" ? (
+                          <Badge variant="outline">SKIP</Badge>
+                        ) : item.passed ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                        ) : (
+                          <XCircle className="h-4 w-4 shrink-0 text-destructive" />
+                        )}
+                        <span className="font-medium">{item.name}</span>
+                        {item.degraded_reason ? <Badge variant="outline">{item.degraded_reason}</Badge> : null}
+                      </div>
+                      <Badge variant={item.status === "skipped" ? "outline" : item.passed ? "secondary" : "destructive"}>
+                        {item.status === "skipped" ? "跳过" : item.passed ? "通过" : "失败"}
+                      </Badge>
+                    </div>
+                    <div className="mt-2 grid gap-2 md:grid-cols-3">
+                      <div className="rounded bg-muted/50 px-2 py-1">
+                        <span className="text-muted-foreground">分支：</span>
+                        {displayText(item.summary?.matched_branch)}
+                      </div>
+                      <div className="rounded bg-muted/50 px-2 py-1">
+                        <span className="text-muted-foreground">结论：</span>
+                        {displayText(item.summary?.outcome)}
+                      </div>
+                      <div className="rounded bg-muted/50 px-2 py-1">
+                        <span className="text-muted-foreground">证据组：</span>
+                        {displayText(item.summary?.matched_groups)}
+                      </div>
+                    </div>
+                    {item.failures && item.failures.length > 0 ? (
+                      <ul className="mt-2 space-y-1 text-destructive">
+                        {item.failures.map((failure, failureIndex) => (
+                          <li key={failureIndex}>
+                            {displayText(failure.field)} 期望 {displayText(failure.expected ?? failure.expected_contains)}，实际 {displayText(failure.actual)}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ))}
               </div>
             </div>
           ) : null}
