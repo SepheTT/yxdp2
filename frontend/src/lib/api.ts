@@ -363,6 +363,7 @@ export type SaveDecisionTreeVersionPayload = {
   };
   release_note?: string;
   publish?: boolean;
+  regression_suite_id?: string;
 };
 
 export type SaveDecisionTreeVersionResult = {
@@ -531,6 +532,41 @@ export type SaveWeightedScoringVersionPayload = Omit<
 > & {
   release_note?: string;
   publish?: boolean;
+  regression_suite_id?: string;
+};
+
+export type SkillRegressionSuite = {
+  suite_id: string;
+  skill_id: string;
+  archetype: "decision_tree" | "weighted_scoring" | string;
+  suite_name: string;
+  cases: Array<Record<string, unknown>>;
+  created_by?: string;
+  updated_by?: string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type CreateSkillRegressionSuitePayload = {
+  suite_name: string;
+  archetype: "decision_tree" | "weighted_scoring";
+  cases: Array<Record<string, unknown>>;
+};
+
+export type ArchetypeVersionDiff = {
+  skill_id: string;
+  base_version_id: string;
+  target_version_id: string;
+  archetype: "decision_tree" | "weighted_scoring" | string;
+  total_changes: number;
+  summary: Record<string, number>;
+  changes: Array<{
+    path: string;
+    label: string;
+    before?: unknown;
+    after?: unknown;
+    kind: string;
+  }>;
 };
 
 export type SaveWeightedScoringVersionResult = {
@@ -1843,6 +1879,46 @@ export async function previewDecisionTreeBatch(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function listSkillRegressionSuites(
+  skillId: string,
+  archetype?: "decision_tree" | "weighted_scoring",
+): Promise<SkillRegressionSuite[]> {
+  return requestJson<SkillRegressionSuite[]>(
+    withQuery(`/skills/${skillId}/regression-suites`, {
+      archetype,
+    }),
+  );
+}
+
+export async function createSkillRegressionSuite(
+  skillId: string,
+  payload: CreateSkillRegressionSuitePayload,
+): Promise<SkillRegressionSuite> {
+  return requestJson<SkillRegressionSuite>(`/skills/${skillId}/regression-suites`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteSkillRegressionSuite(skillId: string, suiteId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/skills/${skillId}/regression-suites/${suiteId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getArchetypeVersionDiff(
+  skillId: string,
+  baseVersionId: string,
+  targetVersionId: string,
+): Promise<ArchetypeVersionDiff> {
+  return requestJson<ArchetypeVersionDiff>(
+    withQuery(`/skills/${skillId}/archetype-version-diff`, {
+      base_version_id: baseVersionId,
+      target_version_id: targetVersionId,
+    }),
+  );
 }
 
 export async function draftDecisionTreeFromText(

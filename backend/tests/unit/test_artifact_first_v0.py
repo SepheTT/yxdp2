@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import sys
 import unittest
@@ -23,11 +24,15 @@ from app.api.v1.skills_from_blueprint import create_skill_from_weighted_scoring_
 from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
 from app.api.v1.skills import (
     _authoring_bundle_from_row,
+    delete_regression_suite,
     draft_decision_tree_light_edit_from_text,
+    get_archetype_version_diff,
+    list_regression_suites,
     preview_decision_tree_light_edit,
     preview_decision_tree_light_edit_batch,
     preview_weighted_scoring,
     preview_weighted_scoring_batch,
+    save_regression_suite,
     save_decision_tree_light_edit,
     save_weighted_scoring_light_edit,
 )
@@ -745,6 +750,141 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 400)
         self.assertEqual(raised.exception.detail.get("code"), "unsupported_weighted_scoring_template:unknown_scoring")
 
+    def test_regression_suite_route_saves_and_lists_cases(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _save():
+            return await save_regression_suite(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "suite_name": "PPI smoke",
+                        "archetype": "decision_tree",
+                        "cases": [
+                            {
+                                "name": "ventilation",
+                                "parsed_text": "患者机械通气治疗。",
+                                "expected": {"outcome": "建议考虑 PPI/SUP 预防"},
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._decision_tree_base_row()), patch(
+            "app.api.v1.skills.execute",
+            side_effect=_fake_execute,
+        ):
+            saved = asyncio.run(_save())
+
+        self.assertEqual(saved["data"]["archetype"], "decision_tree")
+        self.assertEqual(saved["data"]["cases"][0]["name"], "ventilation")
+        insert = next(item for item in captured if "INSERT INTO skill_regression_suites" in item[0])
+        self.assertEqual(insert[1][3], "PPI smoke")
+
+        fetch_all_calls: list[tuple[str, tuple]] = []
+
+        def _fake_fetch_all(_conn, sql, params=()):
+            fetch_all_calls.append((sql, params))
+            return [
+                {
+                    "suite_id": "suite-1",
+                    "skill_id": "skill-ppi",
+                    "archetype": "decision_tree",
+                    "suite_name": "PPI smoke",
+                    "cases_json": json.dumps(saved["data"]["cases"], ensure_ascii=False),
+                    "created_by": "admin",
+                    "updated_by": "admin",
+                    "created_at": "now",
+                    "updated_at": "now",
+                }
+            ]
+
+        with patch("app.api.v1.skills.fetch_all", side_effect=_fake_fetch_all):
+            listed = list_regression_suites("skill-ppi", archetype="decision_tree", conn=object(), current_user=self._admin_user())
+        self.assertEqual(listed["data"][0]["suite_name"], "PPI smoke")
+        self.assertEqual(fetch_all_calls[0][1], ("skill-ppi", "decision_tree"))
+
+    def test_regression_suite_route_filters_and_rejects_unsupported_archetype(self):
+        with self.assertRaises(HTTPException) as raised:
+            list_regression_suites("skill-ppi", archetype="linear_artifact", conn=object(), current_user=self._admin_user())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unsupported_regression_suite_archetype")
+
+    def test_regression_suite_route_deletes_only_bound_skill_suite(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            return_value={"suite_id": "suite-1", "skill_id": "skill-ppi", "archetype": "decision_tree", "cases_json": "[]"},
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            result = delete_regression_suite("skill-ppi", "suite-1", conn=object(), current_user=self._admin_user())
+        self.assertTrue(result["data"]["deleted"])
+        self.assertEqual(len(captured), 1)
+        self.assertIn("DELETE FROM skill_regression_suites", captured[0][0])
+        self.assertEqual(captured[0][1], ("skill-ppi", "suite-1"))
+
+        captured.clear()
+        with patch("app.api.v1.skills.fetch_one", return_value=None), patch(
+            "app.api.v1.skills.execute",
+            side_effect=_fake_execute,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                delete_regression_suite("other-skill", "suite-1", conn=object(), current_user=self._admin_user())
+        self.assertEqual(raised.exception.status_code, 404)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_not_found")
+        self.assertFalse(captured)
+
+    def test_regression_suite_route_rejects_archetype_skill_mismatch(self):
+        async def _run():
+            return await save_regression_suite(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "suite_name": "wrong archetype",
+                        "archetype": "weighted_scoring",
+                        "cases": [{"name": "weighted case", "values": {}, "expected": {"grade": "数据不足"}}],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._decision_tree_base_row()):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_archetype_skill_mismatch")
+
+    def test_regression_suite_route_rejects_invalid_cases(self):
+        async def _run():
+            return await save_regression_suite(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "suite_name": "bad",
+                        "archetype": "decision_tree",
+                        "cases": [{"name": "nested", "expected": {"outcome": "x", "data_path": "evil"}}],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value={"skill_id": "skill-ppi"}):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(raised.exception.detail.get("code"), "invalid_regression_suite_cases")
+
     def _decision_tree_base_row(self, bundle: dict | None = None) -> dict:
         return {
             "skill_version_id": "base-version",
@@ -1441,6 +1581,159 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(raised.exception.detail, "skill_drift_repair_required")
         self.assertFalse(captured)
 
+    def test_decision_tree_light_edit_route_regression_gate_blocks_failed_suite(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        suite_row = {
+            "suite_id": "suite-ppi",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "PPI gate",
+            "cases_json": json.dumps(
+                [
+                    {
+                        "name": "wrong expected",
+                        "parsed_text": "患者机械通气治疗。",
+                        "expected": {"outcome": "暂不支持常规预防性 PPI"},
+                    }
+                ],
+                ensure_ascii=False,
+            ),
+        }
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "regression_suite_id": "suite-ppi",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", side_effect=[self._decision_tree_base_row(), suite_row]), patch(
+            "app.api.v1.skills.execute",
+            side_effect=_fake_execute,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_gate_failed")
+        self.assertFalse(captured)
+
+    def test_decision_tree_light_edit_route_regression_gate_blocks_unasserted_suite(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        suite_row = {
+            "suite_id": "suite-skipped",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "PPI skipped",
+            "cases_json": json.dumps([{"name": "no assertions", "parsed_text": "患者机械通气治疗。"}], ensure_ascii=False),
+        }
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "regression_suite_id": "suite-skipped",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", side_effect=[self._decision_tree_base_row(), suite_row]), patch(
+            "app.api.v1.skills.execute",
+            side_effect=_fake_execute,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail.get("code"), "regression_suite_gate_not_asserted")
+        self.assertFalse(captured)
+
+    def test_decision_tree_light_edit_route_regression_gate_passes_before_insert(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        suite_row = {
+            "suite_id": "suite-pass",
+            "skill_id": "skill-ppi",
+            "archetype": "decision_tree",
+            "suite_name": "PPI pass",
+            "cases_json": json.dumps(
+                [
+                    {
+                        "name": "ventilation",
+                        "parsed_text": "患者机械通气治疗。",
+                        "expected": {"outcome": "建议考虑 PPI/SUP 预防"},
+                    }
+                ],
+                ensure_ascii=False,
+            ),
+        }
+
+        async def _run():
+            return await save_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "regression_suite_id": "suite-pass",
+                        "criteria": [
+                            {
+                                "id": "active_gi_bleeding",
+                                "label": "活动性消化道出血信号",
+                                "keywords": ["活动性消化道出血"],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._decision_tree_base_row(),
+                suite_row,
+                {"skill_id": "skill-ppi", "status": "published", "archived_at": None},
+                {"skill_version_id": "base-version"},
+            ],
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            result = asyncio.run(_run())
+        self.assertEqual(result["data"]["status"], "published")
+        self.assertTrue(any("INSERT INTO skill_versions" in sql for sql, _params in captured))
+
     def test_decision_tree_preview_route_runs_without_persisting(self):
         result = self._preview_decision_tree(
             {
@@ -2080,6 +2373,168 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 409)
         self.assertEqual(raised.exception.detail.get("code"), "weighted_scoring_base_version_not_current")
         self.assertFalse(captured)
+
+    def test_weighted_scoring_light_edit_route_regression_gate_blocks_failed_suite(self):
+        suite_row = {
+            "suite_id": "suite-score",
+            "skill_id": "skill-score",
+            "archetype": "weighted_scoring",
+            "suite_name": "score gate",
+            "cases_json": json.dumps(
+                [
+                    {
+                        "name": "wrong expected",
+                        "values": {},
+                        "expected": {"grade": "优先纳入"},
+                    }
+                ],
+                ensure_ascii=False,
+            ),
+        }
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "regression_suite_id": "suite-score",
+                "value_sources": [{"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}],
+            },
+            status_code=409,
+            code="regression_suite_gate_failed",
+            fetch_one_side_effect=[self._weighted_scoring_base_row(), suite_row],
+        )
+
+    def test_weighted_scoring_light_edit_route_rejects_regression_suite_archetype_mismatch(self):
+        suite_row = {
+            "suite_id": "suite-decision",
+            "skill_id": "skill-score",
+            "archetype": "decision_tree",
+            "suite_name": "wrong gate",
+            "cases_json": json.dumps(
+                [{"name": "dt", "parsed_text": "患者机械通气治疗。", "expected": {"outcome": "建议考虑 PPI/SUP 预防"}}],
+                ensure_ascii=False,
+            ),
+        }
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "regression_suite_id": "suite-decision",
+                "value_sources": [{"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}],
+            },
+            status_code=400,
+            code="regression_suite_archetype_mismatch",
+            fetch_one_side_effect=[self._weighted_scoring_base_row(), suite_row],
+        )
+
+    def test_archetype_version_diff_reports_decision_tree_and_weighted_scoring_changes(self):
+        decision_target = build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1")
+        decision_target["archetype_config"]["criteria"][0]["label"] = "活动性消化道出血信号"
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[self._decision_tree_base_row(), self._decision_tree_base_row(decision_target)],
+        ):
+            decision_diff = get_archetype_version_diff(
+                "skill-ppi",
+                base_version_id="base-version",
+                target_version_id="target-version",
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+        self.assertEqual(decision_diff["data"]["archetype"], "decision_tree")
+        self.assertTrue(any(item["path"].endswith(".label") for item in decision_diff["data"]["changes"]))
+
+        weighted_target = build_weighted_scoring_authoring_bundle(template_id="centralized_procurement_weighted_scoring_v1")
+        weighted_target["archetype_config"]["value_sources"][0]["label"] = "指南推荐强度（院内复核）"
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[self._weighted_scoring_base_row(), self._weighted_scoring_base_row(weighted_target)],
+        ):
+            weighted_diff = get_archetype_version_diff(
+                "skill-score",
+                base_version_id="base-version",
+                target_version_id="target-version",
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+        self.assertEqual(weighted_diff["data"]["archetype"], "weighted_scoring")
+        self.assertTrue(any(item["path"].startswith("value_sources.") for item in weighted_diff["data"]["changes"]))
+
+    def test_archetype_version_diff_reports_added_and_removed_nested_items(self):
+        decision_base = build_decision_tree_authoring_bundle(template_id="ppi_sup_decision_tree_v1")
+        decision_target = copy.deepcopy(decision_base)
+        removed_criterion_id = decision_target["archetype_config"]["criteria"][0]["id"]
+        decision_target["archetype_config"]["criteria"] = decision_target["archetype_config"]["criteria"][1:]
+        decision_target["archetype_config"]["criteria"].append(
+            {"id": "new_local_factor", "label": "新增院内因素", "keywords": ["院内新增"]}
+        )
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[self._decision_tree_base_row(decision_base), self._decision_tree_base_row(decision_target)],
+        ):
+            decision_diff = get_archetype_version_diff(
+                "skill-ppi",
+                base_version_id="base-version",
+                target_version_id="target-version",
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+        decision_changes = {item["path"]: item for item in decision_diff["data"]["changes"]}
+        self.assertEqual(decision_changes[f"criteria.{removed_criterion_id}.label"]["kind"], "removed")
+        self.assertEqual(decision_changes["criteria.new_local_factor.label"]["kind"], "added")
+
+        weighted_base = build_weighted_scoring_authoring_bundle(template_id="centralized_procurement_weighted_scoring_v1")
+        weighted_target = copy.deepcopy(weighted_base)
+        clinical_children = weighted_target["archetype_config"]["indicators"][0]["children"]
+        guideline_rule = clinical_children[1]["scoring_rule"]
+        guideline_rule["levels"].append({"label": "新增推荐等级", "points": 4})
+        cost_rule = weighted_target["archetype_config"]["indicators"][2]["children"][1]["scoring_rule"]
+        cost_rule["rules"].append({"when": {"field": "price_decrease_percent", "gte": 50}, "points": 10})
+        weighted_target["archetype_config"]["normalization"]["grade_rules"].append({"gte": 95, "grade": "重点优先"})
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[self._weighted_scoring_base_row(weighted_base), self._weighted_scoring_base_row(weighted_target)],
+        ):
+            weighted_diff = get_archetype_version_diff(
+                "skill-score",
+                base_version_id="base-version",
+                target_version_id="target-version",
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+        weighted_changes = {item["path"]: item for item in weighted_diff["data"]["changes"]}
+        self.assertEqual(weighted_changes["rules.guideline_recommendation.levels.3.label"]["kind"], "added")
+        self.assertEqual(weighted_changes["rules.cost_effectiveness.rules.3.points"]["kind"], "added")
+        self.assertEqual(weighted_changes["normalization.grade_rules.3.grade"]["kind"], "added")
+
+    def test_archetype_version_diff_rejects_unsupported_and_mismatched_archetypes(self):
+        linear_row = self._decision_tree_base_row(
+            build_linear_artifact_authoring_bundle(blueprint=BLUEPRINT_REGISTRY["inpatient_medication_record"])
+        )
+        with patch("app.api.v1.skills.fetch_one", side_effect=[linear_row, linear_row]):
+            with self.assertRaises(HTTPException) as unsupported:
+                get_archetype_version_diff(
+                    "skill-linear",
+                    base_version_id="base-version",
+                    target_version_id="target-version",
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+        self.assertEqual(unsupported.exception.status_code, 400)
+        self.assertEqual(unsupported.exception.detail.get("code"), "unsupported_archetype_diff")
+
+        weighted_as_ppi = self._decision_tree_base_row(
+            build_weighted_scoring_authoring_bundle(template_id="centralized_procurement_weighted_scoring_v1")
+        )
+        with patch("app.api.v1.skills.fetch_one", side_effect=[self._decision_tree_base_row(), weighted_as_ppi]):
+            with self.assertRaises(HTTPException) as mismatch:
+                get_archetype_version_diff(
+                    "skill-ppi",
+                    base_version_id="base-version",
+                    target_version_id="target-version",
+                    conn=object(),
+                    current_user=self._admin_user(),
+                )
+        self.assertEqual(mismatch.exception.status_code, 400)
+        self.assertEqual(mismatch.exception.detail.get("code"), "archetype_diff_mismatch")
 
     def test_authoring_bundle_from_row_rejects_unknown_expected_archetype(self):
         with self.assertRaises(HTTPException) as raised:

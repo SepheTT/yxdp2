@@ -12,10 +12,17 @@ import { Textarea } from "@/components/ui/textarea";
 import type {
   SaveWeightedScoringVersionPayload,
   SkillVersion,
+  SkillRegressionSuite,
   WeightedScoringPreviewBatchResult,
   WeightedScoringPreviewResult,
 } from "@/lib/api";
-import { previewWeightedScoring, previewWeightedScoringBatch, saveWeightedScoringVersion } from "@/lib/api";
+import {
+  createSkillRegressionSuite,
+  listSkillRegressionSuites,
+  previewWeightedScoring,
+  previewWeightedScoringBatch,
+  saveWeightedScoringVersion,
+} from "@/lib/api";
 
 type WeightedScoringEditorPanelProps = {
   skillId: string;
@@ -323,6 +330,42 @@ function buildEditPayload(
   };
 }
 
+function summarizeWeightedChanges(
+  payload: SaveWeightedScoringVersionPayload | null,
+  baseline: SaveWeightedScoringVersionPayload | null,
+): string[] {
+  if (!payload || !baseline) return [];
+  const changes: string[] = [];
+  const baseSources = new Map((baseline.value_sources || []).map((item) => [item.source_id, item]));
+  for (const item of payload.value_sources || []) {
+    if (item.label !== baseSources.get(item.source_id)?.label) changes.push(`字段 ${item.source_id} 名称`);
+  }
+  const baseIndicators = new Map((baseline.indicators || []).map((item) => [item.id, item]));
+  for (const item of payload.indicators || []) {
+    const before = baseIndicators.get(item.id);
+    if (!before) continue;
+    if (item.label !== before.label) changes.push(`指标 ${item.id} 名称`);
+    if (item.weight !== before.weight) changes.push(`指标 ${item.id} 权重`);
+  }
+  const baseRules = new Map((baseline.rules || []).map((item) => [item.indicator_id, item]));
+  for (const item of payload.rules || []) {
+    const before = baseRules.get(item.indicator_id);
+    if (!before) continue;
+    if (JSON.stringify(item.levels || []) !== JSON.stringify(before.levels || [])) changes.push(`规则 ${item.indicator_id} rubric`);
+    if (JSON.stringify(item.rules || []) !== JSON.stringify(before.rules || [])) changes.push(`规则 ${item.indicator_id} 条件分`);
+    if (item.default_points !== before.default_points) changes.push(`规则 ${item.indicator_id} 默认分`);
+  }
+  if (JSON.stringify(payload.normalization || {}) !== JSON.stringify(baseline.normalization || {})) {
+    changes.push("等级阈值");
+  }
+  return changes;
+}
+
+function weightedReleaseNote(changes: string[]): string {
+  if (!changes.length) return "skill-builder phase5 weighted_scoring light edit";
+  return `skill-builder phase5 weighted_scoring light edit: ${changes.slice(0, 6).join("；")}`;
+}
+
 function validateDrafts(
   sourceDrafts: SourceDraft[],
   indicatorDrafts: IndicatorDraft[],
@@ -419,7 +462,7 @@ function parseBatchCases(text: string): ParsedBatchCases {
       name,
       ...(values ? { values } : {}),
       ...(patientFacts ? { patient_facts: patientFacts } : {}),
-      ...(parsedText ? { parsed_text: parsedText } : {}),
+      parsed_text: parsedText,
       ...(item.expected && typeof item.expected === "object" && !Array.isArray(item.expected)
         ? { expected: item.expected as Record<string, unknown> }
         : {}),
@@ -458,6 +501,10 @@ export default function WeightedScoringEditorPanel({
   const [previewResultSnapshot, setPreviewResultSnapshot] = useState("");
   const [batchResult, setBatchResult] = useState<WeightedScoringPreviewBatchResult | null>(null);
   const [batchResultSnapshot, setBatchResultSnapshot] = useState("");
+  const [regressionSuites, setRegressionSuites] = useState<SkillRegressionSuite[]>([]);
+  const [selectedSuiteId, setSelectedSuiteId] = useState("");
+  const [savingSuite, setSavingSuite] = useState(false);
+  const [releaseNote, setReleaseNote] = useState("");
   const previewPayloadSnapshotRef = useRef("");
   const batchPayloadSnapshotRef = useRef("");
   const batchCaseStorageKey = `${BATCH_CASE_STORAGE_KEY_PREFIX}:${skillId}:v1`;
@@ -471,6 +518,7 @@ export default function WeightedScoringEditorPanel({
     setPreviewResultSnapshot("");
     setBatchResult(null);
     setBatchResultSnapshot("");
+    setReleaseNote("");
   }, [config, version?.skill_version_id]);
 
   useEffect(() => {
@@ -478,6 +526,22 @@ export default function WeightedScoringEditorPanel({
     const stored = window.localStorage.getItem(batchCaseStorageKey);
     setBatchCasesText(stored || defaultBatchCasesText());
   }, [batchCaseStorageKey]);
+
+  const refreshRegressionSuites = useCallback(async () => {
+    try {
+      const suites = await listSkillRegressionSuites(skillId, "weighted_scoring");
+      setRegressionSuites(suites);
+      setSelectedSuiteId((current) =>
+        current && suites.some((suite) => suite.suite_id === current) ? current : "",
+      );
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "读取回归集失败");
+    }
+  }, [showToast, skillId]);
+
+  useEffect(() => {
+    void refreshRegressionSuites();
+  }, [refreshRegressionSuites, version?.skill_version_id]);
 
   const parsedValues = useMemo(() => parseValues(valuesText), [valuesText]);
   const parsedBatchCases = useMemo(() => parseBatchCases(batchCasesText), [batchCasesText]);
@@ -525,6 +589,26 @@ export default function WeightedScoringEditorPanel({
   );
   const previewStale = Boolean(previewResult && previewResultSnapshot && previewPayloadSnapshot !== previewResultSnapshot);
   const batchStale = Boolean(batchResult && batchResultSnapshot && batchPayloadSnapshot !== batchResultSnapshot);
+  const draftChangeSummary = useMemo(() => summarizeWeightedChanges(editPayload, baselinePayload), [baselinePayload, editPayload]);
+  const selectedSuite = regressionSuites.find((suite) => suite.suite_id === selectedSuiteId) || null;
+  const selectedSuiteCasesSnapshot = selectedSuite ? payloadSnapshot(selectedSuite.cases) : "";
+  const currentBatchCasesSnapshot = parsedBatchCases.error ? "" : payloadSnapshot(parsedBatchCases.cases);
+  const selectedSuiteLoaded = Boolean(selectedSuite && currentBatchCasesSnapshot === selectedSuiteCasesSnapshot);
+  const regressionGateRequired = regressionSuites.length > 0;
+  const regressionGatePassed = Boolean(
+    !regressionGateRequired ||
+      (selectedSuiteLoaded &&
+        batchResult &&
+        !batchStale &&
+        batchResultSnapshot === batchPayloadSnapshot &&
+        batchResult.failed === 0 &&
+        batchResult.passed > 0),
+  );
+  const regressionGateMessage = !regressionGateRequired
+    ? "暂无服务端回归集，保存不强制门禁。"
+    : regressionGatePassed
+      ? `回归门禁已通过：${batchResult?.passed}/${batchResult?.total} 通过。`
+      : "保存前需加载一个已保存回归集，并用当前草稿运行到 0 失败。";
 
   useEffect(() => {
     previewPayloadSnapshotRef.current = previewPayloadSnapshot;
@@ -614,9 +698,19 @@ export default function WeightedScoringEditorPanel({
       showToast?.("error", "评分配置没有变化");
       return;
     }
+    if (!regressionGatePassed) {
+      showToast?.("error", regressionGateMessage);
+      return;
+    }
     setSaving(true);
     try {
-      const result = await saveWeightedScoringVersion(skillId, editPayload);
+      const automaticReleaseNote = weightedReleaseNote(draftChangeSummary);
+      const manualReleaseNote = releaseNote.trim();
+      const result = await saveWeightedScoringVersion(skillId, {
+        ...editPayload,
+        release_note: manualReleaseNote ? `${manualReleaseNote}\n${automaticReleaseNote}` : automaticReleaseNote,
+        ...(selectedSuiteId ? { regression_suite_id: selectedSuiteId } : {}),
+      });
       showToast?.("success", `加权评分已保存为新版本: ${result.version_id.slice(0, 8)}`);
       await onSaved?.(result.version_id);
     } catch (err) {
@@ -624,7 +718,20 @@ export default function WeightedScoringEditorPanel({
     } finally {
       setSaving(false);
     }
-  }, [editPayload, hasValidationErrors, isDirty, onSaved, showToast, skillId, version]);
+  }, [
+    draftChangeSummary,
+    editPayload,
+    hasValidationErrors,
+    isDirty,
+    onSaved,
+    regressionGateMessage,
+    regressionGatePassed,
+    releaseNote,
+    selectedSuiteId,
+    showToast,
+    skillId,
+    version,
+  ]);
 
   const saveBatchCasesLocal = useCallback(() => {
     if (parsedBatchCases.error) {
@@ -634,6 +741,41 @@ export default function WeightedScoringEditorPanel({
     window.localStorage.setItem(batchCaseStorageKey, batchCasesText);
     showToast?.("success", "批量验证用例已保存到本机");
   }, [batchCaseStorageKey, batchCasesText, parsedBatchCases.error, showToast]);
+
+  const handleSaveRegressionSuite = useCallback(async () => {
+    if (parsedBatchCases.error) {
+      showToast?.("error", parsedBatchCases.error);
+      return;
+    }
+    const suiteName = window.prompt("回归集名称", `加权评分回归集 ${new Date().toISOString().slice(0, 10)}`);
+    if (!suiteName?.trim()) return;
+    setSavingSuite(true);
+    try {
+      const suite = await createSkillRegressionSuite(skillId, {
+        suite_name: suiteName.trim(),
+        archetype: "weighted_scoring",
+        cases: parsedBatchCases.cases as Array<Record<string, unknown>>,
+      });
+      setRegressionSuites((items) => [suite, ...items.filter((item) => item.suite_id !== suite.suite_id)]);
+      setSelectedSuiteId(suite.suite_id);
+      setBatchCasesText(JSON.stringify(suite.cases, null, 2));
+      setBatchResult(null);
+      setBatchResultSnapshot("");
+      showToast?.("success", "回归集已保存到服务端");
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "保存回归集失败");
+    } finally {
+      setSavingSuite(false);
+    }
+  }, [parsedBatchCases.cases, parsedBatchCases.error, showToast, skillId]);
+
+  const handleLoadRegressionSuite = useCallback((suite: SkillRegressionSuite | null) => {
+    if (!suite) return;
+    setSelectedSuiteId(suite.suite_id);
+    setBatchCasesText(JSON.stringify(suite.cases, null, 2));
+    setBatchResult(null);
+    setBatchResultSnapshot("");
+  }, []);
 
   const resetBatchCases = useCallback(() => {
     setBatchCasesText(defaultBatchCasesText());
@@ -669,7 +811,13 @@ export default function WeightedScoringEditorPanel({
         </div>
 
         <section className="flex flex-wrap items-center gap-2">
-          <Button size="sm" className="h-8" disabled={saving || hasValidationErrors || !isDirty} onClick={handleSave}>
+          <Button
+            size="sm"
+            className="h-8"
+            disabled={saving || hasValidationErrors || !isDirty || !regressionGatePassed}
+            title={hasValidationErrors ? validationErrors[0] : !regressionGatePassed ? regressionGateMessage : undefined}
+            onClick={handleSave}
+          >
             {saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />}
             保存评分版本
           </Button>
@@ -678,6 +826,24 @@ export default function WeightedScoringEditorPanel({
             恢复当前版本
           </Button>
           {validationErrors.length ? <span className="text-xs text-destructive">{validationErrors[0]}</span> : null}
+        </section>
+
+        <div className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">草稿差异：</span>
+          {draftChangeSummary.length ? draftChangeSummary.slice(0, 6).join("；") : "暂无修改"}
+        </div>
+
+        <section className="space-y-2 rounded-md border border-border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">版本说明</h3>
+            <span className="text-xs text-muted-foreground">留空则使用自动差异摘要</span>
+          </div>
+          <Textarea
+            rows={2}
+            value={releaseNote}
+            placeholder="例如：调整指南推荐分值边界；保留自动差异摘要作为附注"
+            onChange={(event) => setReleaseNote(event.target.value)}
+          />
         </section>
 
         <section className="grid gap-4 xl:grid-cols-2">
@@ -972,6 +1138,32 @@ export default function WeightedScoringEditorPanel({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-medium">批量验证</h3>
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="h-8 rounded-md border border-input bg-background px-2 text-xs"
+                value={selectedSuiteId}
+                onChange={(event) => {
+                  const suite = regressionSuites.find((item) => item.suite_id === event.target.value) || null;
+                  if (suite) handleLoadRegressionSuite(suite);
+                  else setSelectedSuiteId("");
+                }}
+              >
+                <option value="">未选择回归集</option>
+                {regressionSuites.map((suite) => (
+                  <option key={suite.suite_id} value={suite.suite_id}>
+                    {suite.suite_name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8"
+                disabled={savingSuite || Boolean(parsedBatchCases.error)}
+                onClick={handleSaveRegressionSuite}
+              >
+                {savingSuite ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />}
+                保存服务端
+              </Button>
               <Button size="sm" variant="outline" className="h-8" onClick={saveBatchCasesLocal}>
                 <Save className="mr-1 h-3.5 w-3.5" />
                 保存用例集
@@ -994,6 +1186,9 @@ export default function WeightedScoringEditorPanel({
           </div>
           <Textarea rows={12} value={batchCasesText} className="font-mono text-xs" onChange={(event) => setBatchCasesText(event.target.value)} />
           {parsedBatchCases.error ? <p className="text-xs text-destructive">{parsedBatchCases.error}</p> : null}
+          <p className={`text-xs ${regressionGatePassed ? "text-emerald-700" : regressionGateRequired ? "text-destructive" : "text-muted-foreground"}`}>
+            {regressionGateMessage}
+          </p>
         </section>
 
         {batchResult ? (

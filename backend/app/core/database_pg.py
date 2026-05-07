@@ -1911,6 +1911,24 @@ skill_eval_feedback = Table(
 )
 
 
+# ─── Skill Regression Suite Tables ───────────────────────────────────
+
+skill_regression_suites = Table(
+    "skill_regression_suites",
+    metadata,
+    Column("suite_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False),
+    Column("archetype", String, nullable=False),
+    Column("suite_name", String(160), nullable=False),
+    Column("cases_json", Text, nullable=False),
+    Column("created_by", String),
+    Column("updated_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_skill_regression_suites_skill", "skill_id", "archetype"),
+)
+
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)

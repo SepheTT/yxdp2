@@ -16,7 +16,7 @@ from pydantic import Field, ValidationError, field_validator
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
-from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
 from app.schemas.common import ok
 from app.services.kb_service import recommend_kb_docs_for_skill
 from app.schemas.skills import (
@@ -73,6 +73,7 @@ _DECISION_TREE_EDIT_ALLOWED_FIELDS = {
     "reassessment",
     "release_note",
     "publish",
+    "regression_suite_id",
 }
 _DECISION_TREE_EDIT_FORBIDDEN_FIELDS = {
     "applicable_review_type",
@@ -136,6 +137,12 @@ _WEIGHTED_SCORING_EDIT_ALLOWED_FIELDS = {
     "normalization",
     "release_note",
     "publish",
+    "regression_suite_id",
+}
+_REGRESSION_SUITE_ALLOWED_FIELDS = {
+    "suite_name",
+    "archetype",
+    "cases",
 }
 _WEIGHTED_SCORING_PREVIEW_JSON_MAX_BYTES = 32 * 1024
 _WEIGHTED_SCORING_PREVIEW_JSON_MAX_DEPTH = 6
@@ -195,6 +202,7 @@ class _DecisionTreeLightEditRequest(_DecisionTreeEditModel):
     reassessment: Optional[_DecisionTreeReassessmentEdit] = None
     release_note: Optional[str] = None
     publish: bool = True
+    regression_suite_id: Optional[str] = None
 
 
 class _DecisionTreePreviewRequest(_DecisionTreeEditModel):
@@ -302,6 +310,13 @@ class _WeightedScoringLightEditRequest(_DecisionTreeEditModel):
     normalization: Optional[_WeightedScoringNormalizationEdit] = None
     release_note: Optional[str] = None
     publish: bool = True
+    regression_suite_id: Optional[str] = None
+
+
+class _RegressionSuiteSaveRequest(_DecisionTreeEditModel):
+    suite_name: str = Field(..., min_length=1, max_length=160)
+    archetype: str
+    cases: list[dict[str, Any]] = Field(..., min_length=1, max_length=20)
 
 
 class _WeightedScoringPreviewExpected(_DecisionTreeEditModel):
@@ -1880,6 +1895,569 @@ def _weighted_scoring_preview_data(
     }
 
 
+def _supported_regression_archetype(value: str) -> str:
+    archetype = str(value or "").strip()
+    if archetype not in {"decision_tree", "weighted_scoring"}:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_regression_suite_archetype"})
+    return archetype
+
+
+def _archetype_from_authoring_row(row: dict[str, Any]) -> str:
+    raw = row.get("authoring_bundle_json")
+    bundle = loads_json(raw, {}) if isinstance(raw, str) or raw is None else raw
+    if not isinstance(bundle, dict):
+        raise HTTPException(status_code=400, detail={"code": "unsupported_archetype_diff"})
+    if is_decision_tree_bundle(bundle):
+        return "decision_tree"
+    if is_weighted_scoring_bundle(bundle):
+        return "weighted_scoring"
+    raise HTTPException(status_code=400, detail={"code": "unsupported_archetype_diff"})
+
+
+def _validate_regression_suite_cases(archetype: str, cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    try:
+        if archetype == "decision_tree":
+            payload = _DecisionTreePreviewBatchRequest.model_validate(
+                {"base_version_id": "suite-validation", "cases": cases}
+            )
+            return [item.model_dump(exclude_none=True) for item in payload.cases]
+        if archetype == "weighted_scoring":
+            payload = _WeightedScoringPreviewBatchRequest.model_validate(
+                {"base_version_id": "suite-validation", "cases": cases}
+            )
+            return [item.model_dump(exclude_none=True) for item in payload.cases]
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_regression_suite_cases", "errors": exc.errors()},
+        ) from exc
+    raise HTTPException(status_code=400, detail={"code": "unsupported_regression_suite_archetype"})
+
+
+def _regression_suite_response(row: dict[str, Any]) -> dict[str, Any]:
+    cases = loads_json(row.get("cases_json"), [])
+    return {
+        "suite_id": row.get("suite_id"),
+        "skill_id": row.get("skill_id"),
+        "archetype": row.get("archetype"),
+        "suite_name": row.get("suite_name"),
+        "cases": cases if isinstance(cases, list) else [],
+        "created_by": row.get("created_by"),
+        "updated_by": row.get("updated_by"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+def _load_regression_suite(conn: Any, skill_id: str, suite_id: str, *, archetype: str | None = None) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT *
+        FROM skill_regression_suites
+        WHERE skill_id = %s AND suite_id = %s
+        """,
+        (skill_id, suite_id),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail={"code": "regression_suite_not_found"})
+    if archetype is not None and str(row.get("archetype") or "") != archetype:
+        raise HTTPException(status_code=400, detail={"code": "regression_suite_archetype_mismatch"})
+    return row
+
+
+def _load_latest_authoring_row_for_skill(conn: Any, skill_id: str) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT
+          sv.*,
+          s.skill_name,
+          s.status AS skill_status,
+          s.archived_at AS skill_archived_at,
+          s.applicable_review_type
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_id = %s
+        ORDER BY sv.is_published DESC, sv.created_at DESC
+        LIMIT 1
+        """,
+        (skill_id,),
+    )
+    if not row:
+        raise HTTPException(status_code=404, detail={"code": "skill_not_found"})
+    return row
+
+
+def _decision_tree_batch_result_from_cases(
+    *,
+    skill_id: str,
+    base_version_id: str,
+    preview_bundle: dict[str, Any],
+    review_type: str,
+    cases: list[_DecisionTreePreviewCase],
+    edited_counts: dict[str, int],
+) -> dict[str, Any]:
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(cases):
+        preview = _decision_tree_preview_data(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            preview_bundle=preview_bundle,
+            review_type=review_type,
+            parsed_text=item.parsed_text,
+            patient_facts=item.patient_facts,
+            edited_counts=edited_counts,
+        )
+        has_expected = _has_expected_assertions(item.expected)
+        failures = _decision_tree_expectation_failures(expected=item.expected, preview=preview) if has_expected else []
+        status = "failed" if failures else "passed"
+        if not has_expected:
+            status = "skipped"
+        results.append(
+            {
+                "index": index,
+                "name": item.name,
+                "status": status,
+                "passed": status == "passed",
+                "failures": failures,
+                "expected": item.expected.model_dump(exclude_none=True) if item.expected else {},
+                "summary": preview["summary"],
+                "criteria_results": preview["criteria_results"],
+                "risk_groups": preview["risk_groups"],
+                "recommended_actions": preview["recommended_actions"],
+                "degraded": preview["degraded"],
+                "degraded_reason": preview["degraded_reason"],
+                "warnings": preview["warnings"],
+            }
+        )
+    passed = sum(1 for item in results if item.get("status") == "passed")
+    skipped = sum(1 for item in results if item.get("status") == "skipped")
+    return {
+        "skill_id": skill_id,
+        "base_version_id": base_version_id,
+        "artifact_kind": preview_bundle.get("artifact_kind"),
+        "title": preview_bundle.get("title"),
+        "total": len(results),
+        "passed": passed,
+        "failed": sum(1 for item in results if item.get("status") == "failed"),
+        "skipped": skipped,
+        "results": results,
+        "edited": edited_counts,
+    }
+
+
+def _weighted_scoring_batch_result_from_cases(
+    *,
+    skill_id: str,
+    base_version_id: str,
+    preview_bundle: dict[str, Any],
+    review_type: str,
+    cases: list[_WeightedScoringPreviewCase],
+    edited_counts: dict[str, int],
+) -> dict[str, Any]:
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(cases):
+        values = item.values if item.values else item.patient_facts
+        preview = _weighted_scoring_preview_data(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            bundle=preview_bundle,
+            review_type=review_type,
+            values=values,
+            parsed_text=item.parsed_text,
+        )
+        has_expected = _has_weighted_scoring_expected_assertions(item.expected)
+        failures = _weighted_scoring_expectation_failures(expected=item.expected, preview=preview) if has_expected else []
+        status = "failed" if failures else "passed"
+        if not has_expected:
+            status = "skipped"
+        results.append(
+            {
+                "index": index,
+                "name": item.name,
+                "status": status,
+                "passed": status == "passed",
+                "failures": failures,
+                "expected": item.expected.model_dump(exclude_none=True) if item.expected else {},
+                "summary": preview["summary"],
+                "indicator_scores": preview["indicator_scores"],
+                "value_sources": preview["value_sources"],
+                "recommended_actions": preview["recommended_actions"],
+                "degraded": preview["degraded"],
+                "degraded_reason": preview["degraded_reason"],
+                "warnings": preview["warnings"],
+            }
+        )
+    passed = sum(1 for item in results if item.get("status") == "passed")
+    skipped = sum(1 for item in results if item.get("status") == "skipped")
+    return {
+        "skill_id": skill_id,
+        "base_version_id": base_version_id,
+        "artifact_kind": preview_bundle.get("artifact_kind"),
+        "title": preview_bundle.get("title"),
+        "total": len(results),
+        "passed": passed,
+        "failed": sum(1 for item in results if item.get("status") == "failed"),
+        "skipped": skipped,
+        "results": results,
+        "edited": edited_counts,
+    }
+
+
+def _assert_regression_suite_gate_passed(
+    conn: Any,
+    *,
+    skill_id: str,
+    suite_id: str | None,
+    archetype: str,
+    base_version_id: str,
+    preview_bundle: dict[str, Any],
+    review_type: str,
+    edited_counts: dict[str, int],
+) -> dict[str, Any] | None:
+    if not suite_id:
+        return None
+    suite = _load_regression_suite(conn, skill_id, suite_id, archetype=archetype)
+    cases = _validate_regression_suite_cases(
+        archetype,
+        loads_json(suite.get("cases_json"), []),
+    )
+    if archetype == "decision_tree":
+        payload = _DecisionTreePreviewBatchRequest.model_validate(
+            {"base_version_id": base_version_id, "cases": cases}
+        )
+        result = _decision_tree_batch_result_from_cases(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            preview_bundle=preview_bundle,
+            review_type=review_type,
+            cases=payload.cases,
+            edited_counts=edited_counts,
+        )
+    else:
+        payload = _WeightedScoringPreviewBatchRequest.model_validate(
+            {"base_version_id": base_version_id, "cases": cases}
+        )
+        result = _weighted_scoring_batch_result_from_cases(
+            skill_id=skill_id,
+            base_version_id=base_version_id,
+            preview_bundle=preview_bundle,
+            review_type=review_type,
+            cases=payload.cases,
+            edited_counts=edited_counts,
+        )
+    if int(result.get("failed") or 0) > 0:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "regression_suite_gate_failed", "suite_id": suite_id, "result": result},
+        )
+    if int(result.get("passed") or 0) <= 0:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "regression_suite_gate_not_asserted", "suite_id": suite_id, "result": result},
+        )
+    return result
+
+
+def _append_change(
+    changes: list[dict[str, Any]],
+    *,
+    path: str,
+    label: str,
+    before: Any,
+    after: Any,
+) -> None:
+    if before != after:
+        if before is None and after is not None:
+            kind = "added"
+        elif before is not None and after is None:
+            kind = "removed"
+        else:
+            kind = "changed"
+        changes.append({"path": path, "label": label, "before": before, "after": after, "kind": kind})
+
+
+def _indexed_pairs(
+    before_items: Any,
+    after_items: Any,
+) -> list[tuple[int, dict[str, Any] | None, dict[str, Any] | None]]:
+    before_list = before_items if isinstance(before_items, list) else []
+    after_list = after_items if isinstance(after_items, list) else []
+    pairs: list[tuple[int, dict[str, Any] | None, dict[str, Any] | None]] = []
+    for index in range(max(len(before_list), len(after_list))):
+        before = before_list[index] if index < len(before_list) and isinstance(before_list[index], dict) else None
+        after = after_list[index] if index < len(after_list) and isinstance(after_list[index], dict) else None
+        pairs.append((index, before, after))
+    return pairs
+
+
+def _diff_decision_tree_bundles(base_bundle: dict[str, Any], target_bundle: dict[str, Any]) -> list[dict[str, Any]]:
+    base_config = base_bundle.get("archetype_config") if isinstance(base_bundle.get("archetype_config"), dict) else {}
+    target_config = target_bundle.get("archetype_config") if isinstance(target_bundle.get("archetype_config"), dict) else {}
+    changes: list[dict[str, Any]] = []
+    base_criteria = {str(item.get("id") or ""): item for item in base_config.get("criteria") or [] if isinstance(item, dict)}
+    target_criteria = {str(item.get("id") or ""): item for item in target_config.get("criteria") or [] if isinstance(item, dict)}
+    for criterion_id in sorted(set(base_criteria) | set(target_criteria)):
+        before = base_criteria.get(criterion_id, {})
+        after = target_criteria.get(criterion_id, {})
+        _append_change(changes, path=f"criteria.{criterion_id}.label", label=f"条件 {criterion_id} 名称", before=before.get("label"), after=after.get("label"))
+        _append_change(changes, path=f"criteria.{criterion_id}.keywords", label=f"条件 {criterion_id} 关键词", before=before.get("keywords"), after=after.get("keywords"))
+    base_actions = {str(item.get("id") or ""): item for item in base_config.get("actions") or [] if isinstance(item, dict)}
+    target_actions = {str(item.get("id") or ""): item for item in target_config.get("actions") or [] if isinstance(item, dict)}
+    for action_id in sorted(set(base_actions) | set(target_actions)):
+        before = base_actions.get(action_id, {})
+        after = target_actions.get(action_id, {})
+        _append_change(changes, path=f"actions.{action_id}.label", label=f"动作 {action_id} 标题", before=before.get("label"), after=after.get("label"))
+        _append_change(changes, path=f"actions.{action_id}.text", label=f"动作 {action_id} 说明", before=before.get("text"), after=after.get("text"))
+    base_reassessment = base_config.get("reassessment") if isinstance(base_config.get("reassessment"), dict) else {}
+    target_reassessment = target_config.get("reassessment") if isinstance(target_config.get("reassessment"), dict) else {}
+    _append_change(
+        changes,
+        path="reassessment.instruction",
+        label="复评说明",
+        before=base_reassessment.get("instruction"),
+        after=target_reassessment.get("instruction"),
+    )
+    return changes
+
+
+def _diff_weighted_scoring_bundles(base_bundle: dict[str, Any], target_bundle: dict[str, Any]) -> list[dict[str, Any]]:
+    base_config = base_bundle.get("archetype_config") if isinstance(base_bundle.get("archetype_config"), dict) else {}
+    target_config = target_bundle.get("archetype_config") if isinstance(target_bundle.get("archetype_config"), dict) else {}
+    changes: list[dict[str, Any]] = []
+    base_sources = {str(item.get("source_id") or ""): item for item in base_config.get("value_sources") or [] if isinstance(item, dict)}
+    target_sources = {str(item.get("source_id") or ""): item for item in target_config.get("value_sources") or [] if isinstance(item, dict)}
+    for source_id in sorted(set(base_sources) | set(target_sources)):
+        _append_change(
+            changes,
+            path=f"value_sources.{source_id}.label",
+            label=f"字段 {source_id} 名称",
+            before=base_sources.get(source_id, {}).get("label"),
+            after=target_sources.get(source_id, {}).get("label"),
+        )
+    base_indicators = {str(item.get("id") or ""): item for item in _weighted_scoring_iter_indicators(base_config.get("indicators") or [])}
+    target_indicators = {str(item.get("id") or ""): item for item in _weighted_scoring_iter_indicators(target_config.get("indicators") or [])}
+    for indicator_id in sorted(set(base_indicators) | set(target_indicators)):
+        before = base_indicators.get(indicator_id, {})
+        after = target_indicators.get(indicator_id, {})
+        _append_change(changes, path=f"indicators.{indicator_id}.label", label=f"指标 {indicator_id} 名称", before=before.get("label"), after=after.get("label"))
+        _append_change(changes, path=f"indicators.{indicator_id}.weight", label=f"指标 {indicator_id} 权重", before=before.get("weight"), after=after.get("weight"))
+        before_rule = before.get("scoring_rule") if isinstance(before.get("scoring_rule"), dict) else {}
+        after_rule = after.get("scoring_rule") if isinstance(after.get("scoring_rule"), dict) else {}
+        for index, before_level, after_level in _indexed_pairs(before_rule.get("levels"), after_rule.get("levels")):
+            _append_change(
+                changes,
+                path=f"rules.{indicator_id}.levels.{index}.label",
+                label=f"{indicator_id} rubric {index + 1} 名称",
+                before=before_level.get("label") if before_level else None,
+                after=after_level.get("label") if after_level else None,
+            )
+            _append_change(
+                changes,
+                path=f"rules.{indicator_id}.levels.{index}.points",
+                label=f"{indicator_id} rubric {index + 1} 分值",
+                before=before_level.get("points") if before_level else None,
+                after=after_level.get("points") if after_level else None,
+            )
+        for index, before_rule_item, after_rule_item in _indexed_pairs(before_rule.get("rules"), after_rule.get("rules")):
+            _append_change(
+                changes,
+                path=f"rules.{indicator_id}.rules.{index}.points",
+                label=f"{indicator_id} 条件 {index + 1} 分值",
+                before=before_rule_item.get("points") if before_rule_item else None,
+                after=after_rule_item.get("points") if after_rule_item else None,
+            )
+        _append_change(changes, path=f"rules.{indicator_id}.default_points", label=f"{indicator_id} 默认分", before=before_rule.get("default_points"), after=after_rule.get("default_points"))
+    base_grade_rules = (base_config.get("normalization") or {}).get("grade_rules") if isinstance(base_config.get("normalization"), dict) else []
+    target_grade_rules = (target_config.get("normalization") or {}).get("grade_rules") if isinstance(target_config.get("normalization"), dict) else []
+    for index, before, after in _indexed_pairs(base_grade_rules, target_grade_rules):
+        _append_change(
+            changes,
+            path=f"normalization.grade_rules.{index}.grade",
+            label=f"等级规则 {index + 1} 名称",
+            before=before.get("grade") if before else None,
+            after=after.get("grade") if after else None,
+        )
+        _append_change(
+            changes,
+            path=f"normalization.grade_rules.{index}.gte",
+            label=f"等级规则 {index + 1} gte",
+            before=before.get("gte") if before else None,
+            after=after.get("gte") if after else None,
+        )
+        _append_change(
+            changes,
+            path=f"normalization.grade_rules.{index}.lt",
+            label=f"等级规则 {index + 1} lt",
+            before=before.get("lt") if before else None,
+            after=after.get("lt") if after else None,
+        )
+    return changes
+
+
+@router.get("/{skill_id}/regression-suites")
+def list_regression_suites(
+    skill_id: str,
+    archetype: Optional[str] = Query(default=None),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    _ = current_user
+    params: tuple[Any, ...]
+    where = "WHERE skill_id = %s"
+    params = (skill_id,)
+    if archetype:
+        normalized = _supported_regression_archetype(archetype)
+        where += " AND archetype = %s"
+        params = (skill_id, normalized)
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT *
+        FROM skill_regression_suites
+        {where}
+        ORDER BY updated_at DESC, suite_name ASC
+        """,
+        params,
+    )
+    return ok([_regression_suite_response(row) for row in rows])
+
+
+@router.post("/{skill_id}/regression-suites")
+async def save_regression_suite(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted((set(body) - _REGRESSION_SUITE_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS))
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _RegressionSuiteSaveRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_regression_suite_request", "errors": exc.errors()},
+        ) from exc
+    archetype = _supported_regression_archetype(payload.archetype)
+    cases = _validate_regression_suite_cases(archetype, payload.cases)
+    skill_row = _load_latest_authoring_row_for_skill(conn, skill_id)
+    try:
+        skill_archetype = _archetype_from_authoring_row(skill_row)
+    except HTTPException as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "regression_suite_archetype_skill_mismatch",
+                "skill_archetype": "unsupported",
+                "suite_archetype": archetype,
+            },
+        ) from exc
+    if skill_archetype != archetype:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "regression_suite_archetype_skill_mismatch",
+                "skill_archetype": skill_archetype,
+                "suite_archetype": archetype,
+            },
+        )
+    now = utc_now_iso()
+    suite_id = str(uuid.uuid4())
+    execute(
+        conn,
+        """
+        INSERT INTO skill_regression_suites(
+          suite_id, skill_id, archetype, suite_name, cases_json,
+          created_by, updated_by, created_at, updated_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            suite_id,
+            skill_id,
+            archetype,
+            payload.suite_name.strip(),
+            dumps_json(cases),
+            current_user.user_id,
+            current_user.user_id,
+            now,
+            now,
+        ),
+    )
+    return ok(
+        {
+            "suite_id": suite_id,
+            "skill_id": skill_id,
+            "archetype": archetype,
+            "suite_name": payload.suite_name.strip(),
+            "cases": cases,
+            "created_by": current_user.user_id,
+            "updated_by": current_user.user_id,
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
+
+
+@router.delete("/{skill_id}/regression-suites/{suite_id}")
+def delete_regression_suite(
+    skill_id: str,
+    suite_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    _ = current_user
+    _load_regression_suite(conn, skill_id, suite_id)
+    execute(
+        conn,
+        "DELETE FROM skill_regression_suites WHERE skill_id = %s AND suite_id = %s",
+        (skill_id, suite_id),
+    )
+    return ok({"skill_id": skill_id, "suite_id": suite_id, "deleted": True})
+
+
+@router.get("/{skill_id}/archetype-version-diff")
+def get_archetype_version_diff(
+    skill_id: str,
+    base_version_id: str = Query(...),
+    target_version_id: str = Query(...),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    _ = current_user
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    target_row = _load_decision_tree_base_version(conn, skill_id, target_version_id)
+    archetype = _archetype_from_authoring_row(base_row)
+    if _archetype_from_authoring_row(target_row) != archetype:
+        raise HTTPException(status_code=400, detail={"code": "archetype_diff_mismatch"})
+    base_bundle = _authoring_bundle_from_row(base_row, expected_archetype=archetype)
+    target_bundle = _authoring_bundle_from_row(target_row, expected_archetype=archetype)
+    if archetype == "decision_tree":
+        changes = _diff_decision_tree_bundles(base_bundle, target_bundle)
+    else:
+        changes = _diff_weighted_scoring_bundles(base_bundle, target_bundle)
+    summary: dict[str, int] = {}
+    for item in changes:
+        section = str(item.get("path") or "").split(".", 1)[0] or "other"
+        summary[section] = summary.get(section, 0) + 1
+    return ok(
+        {
+            "skill_id": skill_id,
+            "base_version_id": base_version_id,
+            "target_version_id": target_version_id,
+            "archetype": archetype,
+            "total_changes": len(changes),
+            "summary": summary,
+            "changes": changes,
+        }
+    )
+
+
 @router.post("/{skill_id}/decision-tree-version")
 async def save_decision_tree_light_edit(
     skill_id: str,
@@ -1911,6 +2489,16 @@ async def save_decision_tree_light_edit(
         bundle,
         payload,
         edited_by=current_user.user_id,
+    )
+    _assert_regression_suite_gate_passed(
+        conn,
+        skill_id=skill_id,
+        suite_id=payload.regression_suite_id,
+        archetype="decision_tree",
+        base_version_id=base_version_id,
+        preview_bundle=edited_bundle,
+        review_type=str(base_row.get("applicable_review_type") or ""),
+        edited_counts=edited_counts,
     )
     version_id = _persist_decision_tree_edited_version(
         conn,
@@ -2016,56 +2604,15 @@ async def preview_decision_tree_light_edit_batch(
         annotate_extension=False,
     )
     review_type = str(base_row.get("applicable_review_type") or "")
-    results: list[dict[str, Any]] = []
-    for index, item in enumerate(payload.cases):
-        preview = _decision_tree_preview_data(
+    return ok(
+        _decision_tree_batch_result_from_cases(
             skill_id=skill_id,
             base_version_id=base_version_id,
             preview_bundle=preview_bundle,
             review_type=review_type,
-            parsed_text=item.parsed_text,
-            patient_facts=item.patient_facts,
+            cases=payload.cases,
             edited_counts=edited_counts,
         )
-        has_expected = _has_expected_assertions(item.expected)
-        failures = _decision_tree_expectation_failures(expected=item.expected, preview=preview) if has_expected else []
-        status = "failed" if failures else "passed"
-        if not has_expected:
-            status = "skipped"
-        results.append(
-            {
-                "index": index,
-                "name": item.name,
-                "status": status,
-                "passed": status == "passed",
-                "failures": failures,
-                "expected": item.expected.model_dump(exclude_none=True) if item.expected else {},
-                "summary": preview["summary"],
-                "criteria_results": preview["criteria_results"],
-                "risk_groups": preview["risk_groups"],
-                "recommended_actions": preview["recommended_actions"],
-                "degraded": preview["degraded"],
-                "degraded_reason": preview["degraded_reason"],
-                "warnings": preview["warnings"],
-            }
-        )
-
-    passed = sum(1 for item in results if item.get("status") == "passed")
-    skipped = sum(1 for item in results if item.get("status") == "skipped")
-    total = len(results)
-    return ok(
-        {
-            "skill_id": skill_id,
-            "base_version_id": base_version_id,
-            "artifact_kind": preview_bundle.get("artifact_kind"),
-            "title": preview_bundle.get("title"),
-            "total": total,
-            "passed": passed,
-            "failed": sum(1 for item in results if item.get("status") == "failed"),
-            "skipped": skipped,
-            "results": results,
-            "edited": edited_counts,
-        }
     )
 
 
@@ -2206,54 +2753,15 @@ async def preview_weighted_scoring_batch(
         annotate_extension=False,
     )
     review_type = str(base_row.get("applicable_review_type") or "")
-    results: list[dict[str, Any]] = []
-    for index, item in enumerate(payload.cases):
-        values = item.values if item.values else item.patient_facts
-        preview = _weighted_scoring_preview_data(
+    return ok(
+        _weighted_scoring_batch_result_from_cases(
             skill_id=skill_id,
             base_version_id=base_version_id,
-            bundle=preview_bundle,
+            preview_bundle=preview_bundle,
             review_type=review_type,
-            values=values,
-            parsed_text=item.parsed_text,
+            cases=payload.cases,
+            edited_counts=edited_counts,
         )
-        has_expected = _has_weighted_scoring_expected_assertions(item.expected)
-        failures = _weighted_scoring_expectation_failures(expected=item.expected, preview=preview) if has_expected else []
-        status = "failed" if failures else "passed"
-        if not has_expected:
-            status = "skipped"
-        results.append(
-            {
-                "index": index,
-                "name": item.name,
-                "status": status,
-                "passed": status == "passed",
-                "failures": failures,
-                "expected": item.expected.model_dump(exclude_none=True) if item.expected else {},
-                "summary": preview["summary"],
-                "indicator_scores": preview["indicator_scores"],
-                "value_sources": preview["value_sources"],
-                "recommended_actions": preview["recommended_actions"],
-                "degraded": preview["degraded"],
-                "degraded_reason": preview["degraded_reason"],
-                "warnings": preview["warnings"],
-            }
-        )
-    passed = sum(1 for item in results if item.get("status") == "passed")
-    skipped = sum(1 for item in results if item.get("status") == "skipped")
-    return ok(
-        {
-            "skill_id": skill_id,
-            "base_version_id": base_version_id,
-            "artifact_kind": preview_bundle.get("artifact_kind"),
-            "title": preview_bundle.get("title"),
-            "total": len(results),
-            "passed": passed,
-            "failed": sum(1 for item in results if item.get("status") == "failed"),
-            "skipped": skipped,
-            "results": results,
-            "edited": edited_counts,
-        }
     )
 
 
@@ -2288,6 +2796,16 @@ async def save_weighted_scoring_light_edit(
         bundle,
         payload,
         edited_by=current_user.user_id,
+    )
+    _assert_regression_suite_gate_passed(
+        conn,
+        skill_id=skill_id,
+        suite_id=payload.regression_suite_id,
+        archetype="weighted_scoring",
+        base_version_id=base_version_id,
+        preview_bundle=edited_bundle,
+        review_type=str(base_row.get("applicable_review_type") or ""),
+        edited_counts=edited_counts,
     )
     version_id = _persist_weighted_scoring_edited_version(
         conn,
