@@ -6,6 +6,11 @@
 #   ./scripts/sync-bundles.sh <bundles.tar.gz>
 #   ./scripts/sync-bundles.sh <data-export-dir>     # 自动找 storage.tar.gz
 #
+# 在源端 (Mac) 打 tar 的推荐姿势 (避免 AppleDouble ._* 元数据)：
+#   COPYFILE_DISABLE=1 tar -czf /tmp/bundles.tar.gz \
+#     --exclude='.tmp' --exclude='.DS_Store' --exclude='._*' \
+#     -C <yxdp2_repo>/storage bundles/
+#
 # 安全特性:
 #   - 只覆盖 bundles/ 目录，不动 PostgreSQL / Qdrant / Redis
 #   - 现有 bundles/ 自动备份为 bundles.bak.<timestamp>/
@@ -89,6 +94,13 @@ fi
 
 log "搬运 $SRC → $TARGET"
 sudo cp -a "$SRC/." "$TARGET/"
+
+# 清理 macOS AppleDouble / .DS_Store 残留（如果源端是 Mac 直接 tar 出来的）
+appledouble_count=$(sudo find "$TARGET" \( -name '._*' -o -name '.DS_Store' \) -type f 2>/dev/null | wc -l | tr -d ' ')
+if (( appledouble_count > 0 )); then
+  log "清理 $appledouble_count 个 macOS 元数据文件 (._* / .DS_Store)"
+  sudo find "$TARGET" \( -name '._*' -o -name '.DS_Store' \) -type f -delete
+fi
 
 log "修权限：chown 1000:1000 + chmod a+rX"
 sudo chown -R 1000:1000 "$TARGET"
