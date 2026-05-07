@@ -833,6 +833,11 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         skillId={skillId}
                         version={selectedVersion ?? null}
                         showToast={showToast}
+                        onSaved={async (versionId) => {
+                          selectedVersionIdRef.current = versionId;
+                          setSelectedVersionId(versionId);
+                          await loadData(versionId);
+                        }}
                       />
                     </TabsContent>
                   )}

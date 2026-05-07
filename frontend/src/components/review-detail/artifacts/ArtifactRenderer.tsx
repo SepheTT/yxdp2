@@ -117,6 +117,22 @@ function degradedBannerText(reason: string): string {
   return "本 artifact 使用本地保底结构生成，原始模型输出未形成完整章节。请按原始病历逐项复核后再使用。";
 }
 
+function warningBannerText(code: string): string {
+  if (code === "weighted_scoring_text_scan_requires_review") {
+    return "部分评分来自文本关键词扫描，请按指南原文、药品资料或采购记录人工复核。";
+  }
+  if (code === "weighted_scoring_partial_input_values") {
+    return "部分评分字段缺失，当前评分可能偏保守，请补充结构化资料后复核。";
+  }
+  if (code === "weighted_scoring_local_extensions_ignored") {
+    return "本院扩展规则尚未参与当前评分，当前结果未计入本地扩展。";
+  }
+  if (code === "weighted_scoring_no_input_values") {
+    return "未提供可评分字段，请补充资料后重新运行。";
+  }
+  return code || "生成过程中产生提示，请人工复核。";
+}
+
 function SectionBlock({ section }: { section: SectionRecord }) {
   const type = String(section.block_type || "narrative");
   return (
@@ -140,7 +156,9 @@ export default function ArtifactRenderer({ artifact }: { artifact: CaseReviewArt
   const meta = asRecord(content._meta);
   const degradedReason = typeof meta.degraded_reason === "string" ? meta.degraded_reason : "";
   const warnings = Array.isArray(content._warnings) ? content._warnings : [];
-  const showWarningSummary = warnings.length > 0 && !degradedReason;
+  const warningTexts = warnings
+    .map((warning) => warningBannerText(String(asRecord(warning).code || "")))
+    .filter(Boolean);
   const sections = Array.isArray(content.sections)
     ? (content.sections.filter((item) => typeof item === "object" && item !== null) as SectionRecord[])
     : [];
@@ -158,9 +176,14 @@ export default function ArtifactRenderer({ artifact }: { artifact: CaseReviewArt
           {degradedBannerText(degradedReason)}
         </div>
       ) : null}
-      {showWarningSummary ? (
+      {warningTexts.length ? (
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-          {warnings.length} 条生成提示，请人工复核。
+          <div className="font-medium">{warningTexts.length} 条生成提示，请人工复核。</div>
+          <ul className="mt-1 list-disc space-y-1 pl-4 leading-5">
+            {warningTexts.map((item, index) => (
+              <li key={`${item}-${index}`}>{item}</li>
+            ))}
+          </ul>
         </div>
       ) : null}
       {sections.map((section, index) => (

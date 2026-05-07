@@ -1,24 +1,109 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, PlayCircle } from "lucide-react";
+import { CheckCircle2, Loader2, PlayCircle, RotateCcw, Save, XCircle } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import type { SkillVersion, WeightedScoringPreviewResult } from "@/lib/api";
-import { previewWeightedScoring } from "@/lib/api";
+import type {
+  SaveWeightedScoringVersionPayload,
+  SkillVersion,
+  WeightedScoringPreviewBatchResult,
+  WeightedScoringPreviewResult,
+} from "@/lib/api";
+import { previewWeightedScoring, previewWeightedScoringBatch, saveWeightedScoringVersion } from "@/lib/api";
 
 type WeightedScoringEditorPanelProps = {
   skillId: string;
   version: SkillVersion | null;
+  onSaved?: (versionId: string) => void | Promise<void>;
   showToast?: (type: "success" | "error", message: string) => void;
+};
+
+type SourceDraft = { source_id: string; label: string };
+type IndicatorDraft = { id: string; label: string; weight: string; depth: number; isLeaf: boolean };
+type LevelDraft = { original_label: string; label: string; points: string };
+type ConditionalRuleDraft = { index: number; points: string };
+type RuleDraft = {
+  indicator_id: string;
+  label: string;
+  type: string;
+  levels: LevelDraft[];
+  rules: ConditionalRuleDraft[];
+  default_points: string;
+};
+type GradeRuleDraft = { index: number; gte: string; lt: string; grade: string };
+type ParsedBatchCases = {
+  cases: Array<{
+    name: string;
+    values?: Record<string, unknown>;
+    patient_facts?: Record<string, unknown>;
+    parsed_text?: string;
+    expected?: Record<string, unknown>;
+  }>;
+  error?: string;
 };
 
 const PREVIEW_JSON_MAX_BYTES = 32 * 1024;
 const PREVIEW_JSON_MAX_DEPTH = 6;
+const BATCH_CASE_STORAGE_KEY_PREFIX = "skill-builder:weighted-scoring:batch-cases";
+
+const DEFAULT_BATCH_CASES = [
+  {
+    name: "高价值且供应稳定",
+    values: {
+      drug_profile: {
+        consistency_evaluation_passed: true,
+        safety: { serious_adverse_reaction_signal: "未见明确严重风险信号" },
+        special_population: { risk_level: "老年/肝肾功能异常/妊娠等人群说明充分" },
+      },
+      guideline: { recommendation_level: "强推荐或一线选择" },
+      procurement: { supply_stability_level: "近 12 月供应稳定" },
+      price: { decrease_percent: 35 },
+    },
+    expected: { grade: "优先纳入", total_score_gte: 90 },
+  },
+  {
+    name: "低推荐且经济性弱",
+    values: {
+      drug_profile: {
+        consistency_evaluation_passed: false,
+        safety: { serious_adverse_reaction_signal: "存在明显禁用或高危风险" },
+        special_population: { risk_level: "说明缺失或风险不可接受" },
+      },
+      guideline: { recommendation_level: "不推荐或证据不足" },
+      procurement: { supply_stability_level: "频繁短缺" },
+      price: { decrease_percent: 5 },
+    },
+    expected: { grade: "暂不推荐", total_score_lte: 20 },
+  },
+  {
+    name: "部分字段缺失",
+    values: {
+      drug_profile: { consistency_evaluation_passed: true },
+      price: { decrease_percent: 12 },
+    },
+    expected: { warnings_contains: "weighted_scoring_partial_input_values" },
+  },
+  {
+    name: "无结构化输入",
+    values: {},
+    expected: {
+      grade: "数据不足",
+      total_score: "未评估",
+      degraded_reason: "weighted_scoring_no_input_values",
+    },
+  },
+  {
+    name: "文本扫描字段",
+    parsed_text: "指南强推荐作为一线选择，未见明确严重风险信号，老年/肝肾功能异常/妊娠等人群说明充分。",
+    expected: { warnings_contains: "weighted_scoring_text_scan_requires_review" },
+  },
+];
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
@@ -27,6 +112,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 function displayText(value: unknown, fallback = "未填写"): string {
   const text = String(value ?? "").trim();
   return text || fallback;
+}
+
+function payloadSnapshot(value: unknown): string {
+  return JSON.stringify(value);
 }
 
 function readWeightedScoringConfig(version: SkillVersion | null): Record<string, unknown> | null {
@@ -39,33 +128,45 @@ function readWeightedScoringConfig(version: SkillVersion | null): Record<string,
 }
 
 function defaultValuesText(): string {
-  return JSON.stringify(
-    {
-      drug_profile: {
-        consistency_evaluation_passed: true,
-        safety: { serious_adverse_reaction_signal: "未见明确严重风险信号" },
-        special_population: { risk_level: "老年/肝肾功能异常/妊娠等人群说明充分" },
-      },
-      guideline: { recommendation_level: "强推荐或一线选择" },
-      procurement: { supply_stability_level: "近 12 月供应稳定" },
-      price: { decrease_percent: 35 },
-    },
-    null,
-    2,
-  );
+  return JSON.stringify(DEFAULT_BATCH_CASES[0].values, null, 2);
 }
 
-function jsonDepth(value: unknown, depth = 0): number {
-  if (Array.isArray(value)) {
-    if (!value.length) return depth + 1;
-    return Math.max(...value.map((item) => jsonDepth(item, depth + 1)));
+function defaultBatchCasesText(): string {
+  return JSON.stringify(DEFAULT_BATCH_CASES, null, 2);
+}
+
+function jsonDepth(value: unknown): number {
+  let maxDepth = 1;
+  const stack: Array<{ value: unknown; depth: number }> = [{ value, depth: 1 }];
+  while (stack.length) {
+    const item = stack.pop();
+    if (!item) break;
+    maxDepth = Math.max(maxDepth, item.depth);
+    if (Array.isArray(item.value)) {
+      item.value.forEach((child) => stack.push({ value: child, depth: item.depth + 1 }));
+    } else if (item.value && typeof item.value === "object") {
+      Object.values(item.value as Record<string, unknown>).forEach((child) =>
+        stack.push({ value: child, depth: item.depth + 1 }),
+      );
+    }
   }
-  if (value && typeof value === "object") {
-    const entries = Object.values(value as Record<string, unknown>);
-    if (!entries.length) return depth + 1;
-    return Math.max(...entries.map((item) => jsonDepth(item, depth + 1)));
+  return maxDepth;
+}
+
+function validatePreviewObject(value: Record<string, unknown>, label: string): string | undefined {
+  let serialized = "";
+  try {
+    serialized = JSON.stringify(value);
+  } catch {
+    return `${label} 嵌套过深，请控制在 6 层以内`;
   }
-  return depth + 1;
+  if (new TextEncoder().encode(serialized).length > PREVIEW_JSON_MAX_BYTES) {
+    return `${label} 过大，请控制在 32KB 以内`;
+  }
+  if (jsonDepth(value) > PREVIEW_JSON_MAX_DEPTH) {
+    return `${label} 嵌套过深，请控制在 6 层以内`;
+  }
+  return undefined;
 }
 
 function parseValues(text: string): { values: Record<string, unknown>; error?: string } {
@@ -78,67 +179,376 @@ function parseValues(text: string): { values: Record<string, unknown>; error?: s
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { values: {}, error: "结构化输入必须是对象" };
   }
-  let serialized = "";
-  try {
-    serialized = JSON.stringify(parsed);
-  } catch {
-    return { values: {}, error: "结构化输入嵌套过深，请控制在 6 层以内" };
-  }
-  const byteLength = new TextEncoder().encode(serialized).length;
-  if (byteLength > PREVIEW_JSON_MAX_BYTES) {
-    return { values: {}, error: "结构化输入过大，请控制在 32KB 以内" };
-  }
-  try {
-    if (jsonDepth(parsed) > PREVIEW_JSON_MAX_DEPTH) {
-      return { values: {}, error: "结构化输入嵌套过深，请控制在 6 层以内" };
+  const values = parsed as Record<string, unknown>;
+  return { values, error: validatePreviewObject(values, "结构化输入") };
+}
+
+function numericText(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "";
+  return String(value);
+}
+
+function flattenIndicators(items: unknown[], depth = 0): IndicatorDraft[] {
+  const result: IndicatorDraft[] = [];
+  for (const raw of items) {
+    const item = asRecord(raw);
+    const children = Array.isArray(item.children) ? item.children : [];
+    result.push({
+      id: displayText(item.id, ""),
+      label: displayText(item.label ?? item.id, ""),
+      weight: children.length ? "" : numericText(item.weight),
+      depth,
+      isLeaf: children.length === 0,
+    });
+    if (children.length) {
+      result.push(...flattenIndicators(children, depth + 1));
     }
-  } catch {
-    return { values: {}, error: "结构化输入嵌套过深，请控制在 6 层以内" };
   }
-  return { values: parsed as Record<string, unknown> };
+  return result;
+}
+
+function ruleDraftsFromIndicators(items: unknown[]): RuleDraft[] {
+  const result: RuleDraft[] = [];
+  for (const raw of items) {
+    const item = asRecord(raw);
+    const children = Array.isArray(item.children) ? item.children : [];
+    if (children.length) {
+      result.push(...ruleDraftsFromIndicators(children));
+      continue;
+    }
+    const rule = asRecord(item.scoring_rule);
+    const type = displayText(rule.type, "");
+    result.push({
+      indicator_id: displayText(item.id, ""),
+      label: displayText(item.label ?? item.id, ""),
+      type,
+      levels: Array.isArray(rule.levels)
+        ? rule.levels.map((level) => {
+            const record = asRecord(level);
+            const label = displayText(record.label, "");
+            return { original_label: label, label, points: numericText(record.points) };
+          })
+        : [],
+      rules: Array.isArray(rule.rules)
+        ? rule.rules.map((conditional, index) => {
+            const record = asRecord(conditional);
+            return { index, points: numericText(record.points) };
+          })
+        : [],
+      default_points: numericText(rule.default_points),
+    });
+  }
+  return result;
+}
+
+function sourceDraftsFromConfig(config: Record<string, unknown> | null): SourceDraft[] {
+  const sources = Array.isArray(config?.value_sources) ? config.value_sources : [];
+  return sources.map((raw) => {
+    const item = asRecord(raw);
+    return { source_id: displayText(item.source_id, ""), label: displayText(item.label ?? item.source_id, "") };
+  });
+}
+
+function indicatorDraftsFromConfig(config: Record<string, unknown> | null): IndicatorDraft[] {
+  const indicators = Array.isArray(config?.indicators) ? config.indicators : [];
+  return flattenIndicators(indicators);
+}
+
+function ruleDraftsFromConfig(config: Record<string, unknown> | null): RuleDraft[] {
+  const indicators = Array.isArray(config?.indicators) ? config.indicators : [];
+  return ruleDraftsFromIndicators(indicators);
+}
+
+function gradeDraftsFromConfig(config: Record<string, unknown> | null): GradeRuleDraft[] {
+  const normalization = asRecord(config?.normalization);
+  const rules = Array.isArray(normalization.grade_rules) ? normalization.grade_rules : [];
+  return rules.map((raw, index) => {
+    const item = asRecord(raw);
+    return {
+      index,
+      gte: numericText(item.gte),
+      lt: numericText(item.lt),
+      grade: displayText(item.grade, ""),
+    };
+  });
+}
+
+function toNumber(value: string): number {
+  return Number(value.trim());
+}
+
+function buildEditPayload(
+  baseVersionId: string,
+  sourceDrafts: SourceDraft[],
+  indicatorDrafts: IndicatorDraft[],
+  ruleDrafts: RuleDraft[],
+  gradeDrafts: GradeRuleDraft[],
+): SaveWeightedScoringVersionPayload {
+  return {
+    base_version_id: baseVersionId,
+    value_sources: sourceDrafts.map((item) => ({ source_id: item.source_id, label: item.label })),
+    indicators: indicatorDrafts.map((item) => ({
+      id: item.id,
+      label: item.label,
+      ...(item.isLeaf ? { weight: toNumber(item.weight) } : {}),
+    })),
+    rules: ruleDrafts.map((item) => ({
+      indicator_id: item.indicator_id,
+      ...(item.type === "rubric"
+        ? {
+            levels: item.levels.map((level) => ({
+              label: level.original_label,
+              new_label: level.label,
+              points: toNumber(level.points),
+            })),
+          }
+        : {}),
+      ...(item.type === "conditional_points"
+        ? {
+            rules: item.rules.map((rule) => ({ index: rule.index, points: toNumber(rule.points) })),
+            default_points: toNumber(item.default_points || "0"),
+          }
+        : {}),
+    })),
+    normalization: {
+      grade_rules: gradeDrafts.map((item) => ({
+        index: item.index,
+        ...(item.gte.trim() ? { gte: toNumber(item.gte) } : {}),
+        ...(item.lt.trim() ? { lt: toNumber(item.lt) } : {}),
+        grade: item.grade,
+      })),
+    },
+    publish: true,
+    release_note: "skill-builder phase4c-lite weighted_scoring light edit",
+  };
+}
+
+function validateDrafts(
+  sourceDrafts: SourceDraft[],
+  indicatorDrafts: IndicatorDraft[],
+  ruleDrafts: RuleDraft[],
+  gradeDrafts: GradeRuleDraft[],
+  maxScore: number,
+): string[] {
+  const errors: string[] = [];
+  sourceDrafts.forEach((item) => {
+    if (!item.label.trim()) errors.push(`${item.source_id} 字段名称不能为空`);
+    if (item.label.length > 120) errors.push(`${item.source_id} 字段名称过长`);
+  });
+  let weightSum = 0;
+  indicatorDrafts.forEach((item) => {
+    if (!item.label.trim()) errors.push(`${item.id} 指标名称不能为空`);
+    if (item.label.length > 120) errors.push(`${item.id} 指标名称过长`);
+    if (item.isLeaf) {
+      const value = toNumber(item.weight);
+      if (!Number.isFinite(value) || value <= 0) errors.push(`${item.id} 权重必须大于 0`);
+      if (Number.isFinite(value)) weightSum += value;
+    }
+  });
+  if (Math.abs(weightSum - maxScore) > 0.001) {
+    errors.push(`叶子指标权重总和必须等于 ${maxScore}`);
+  }
+  ruleDrafts.forEach((rule) => {
+    const levelLabels = new Set<string>();
+    rule.levels.forEach((level) => {
+      if (!level.label.trim()) errors.push(`${rule.indicator_id} rubric 名称不能为空`);
+      if (level.label.trim() && levelLabels.has(level.label.trim())) errors.push(`${rule.indicator_id} rubric 名称不能重复`);
+      levelLabels.add(level.label.trim());
+      const points = toNumber(level.points);
+      if (!Number.isFinite(points) || points < 0 || points > 10) errors.push(`${rule.indicator_id} rubric 分值必须在 0-10`);
+    });
+    rule.rules.forEach((item) => {
+      const points = toNumber(item.points);
+      if (!Number.isFinite(points) || points < 0 || points > 10) errors.push(`${rule.indicator_id} 条件分值必须在 0-10`);
+    });
+    if (rule.default_points.trim()) {
+      const points = toNumber(rule.default_points);
+      if (!Number.isFinite(points) || points < 0 || points > 10) errors.push(`${rule.indicator_id} 默认分值必须在 0-10`);
+    }
+  });
+  gradeDrafts.forEach((item) => {
+    if (!item.grade.trim()) errors.push(`等级规则 ${item.index + 1} 名称不能为空`);
+    if (item.gte.trim() && !Number.isFinite(toNumber(item.gte))) errors.push(`等级规则 ${item.index + 1} gte 必须是数字`);
+    if (item.lt.trim() && !Number.isFinite(toNumber(item.lt))) errors.push(`等级规则 ${item.index + 1} lt 必须是数字`);
+    if (!item.gte.trim() && !item.lt.trim()) errors.push(`等级规则 ${item.index + 1} 必须保留 gte 或 lt`);
+  });
+  return errors;
+}
+
+function parseBatchCases(text: string): ParsedBatchCases {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { cases: [], error: "批量病例 JSON 格式不正确" };
+  }
+  if (!Array.isArray(parsed)) {
+    return { cases: [], error: "批量病例必须是数组" };
+  }
+  if (parsed.length < 1 || parsed.length > 20) {
+    return { cases: [], error: "批量病例数量需为 1-20 个" };
+  }
+  const cases: ParsedBatchCases["cases"] = [];
+  for (const [index, raw] of parsed.entries()) {
+    const item = asRecord(raw);
+    const name = displayText(item.name, "").trim();
+    if (!name || name.length > 120) {
+      return { cases: [], error: `第 ${index + 1} 个病例 name 必须为 1-120 字符` };
+    }
+    const parsedText = String(item.parsed_text ?? "");
+    if (parsedText.length > 20000) {
+      return { cases: [], error: `第 ${index + 1} 个病例 parsed_text 超过 20000 字符` };
+    }
+    const values = item.values === undefined ? undefined : asRecord(item.values);
+    const patientFacts = item.patient_facts === undefined ? undefined : asRecord(item.patient_facts);
+    if (item.values !== undefined && Object.keys(values ?? {}).length === 0 && (item.values === null || typeof item.values !== "object" || Array.isArray(item.values))) {
+      return { cases: [], error: `第 ${index + 1} 个病例 values 必须是对象` };
+    }
+    if (
+      item.patient_facts !== undefined &&
+      Object.keys(patientFacts ?? {}).length === 0 &&
+      (item.patient_facts === null || typeof item.patient_facts !== "object" || Array.isArray(item.patient_facts))
+    ) {
+      return { cases: [], error: `第 ${index + 1} 个病例 patient_facts 必须是对象` };
+    }
+    const valuesError = values ? validatePreviewObject(values, `第 ${index + 1} 个病例 values`) : undefined;
+    if (valuesError) return { cases: [], error: valuesError };
+    const patientFactsError = patientFacts ? validatePreviewObject(patientFacts, `第 ${index + 1} 个病例 patient_facts`) : undefined;
+    if (patientFactsError) return { cases: [], error: patientFactsError };
+    cases.push({
+      name,
+      ...(values ? { values } : {}),
+      ...(patientFacts ? { patient_facts: patientFacts } : {}),
+      ...(parsedText ? { parsed_text: parsedText } : {}),
+      ...(item.expected && typeof item.expected === "object" && !Array.isArray(item.expected)
+        ? { expected: item.expected as Record<string, unknown> }
+        : {}),
+    });
+  }
+  return { cases };
+}
+
+function warningCodeText(code: unknown): string {
+  const value = String(code ?? "");
+  if (value === "weighted_scoring_text_scan_requires_review") return "文本扫描需人工复核";
+  if (value === "weighted_scoring_partial_input_values") return "部分字段缺失";
+  if (value === "weighted_scoring_local_extensions_ignored") return "本院扩展未生效";
+  if (value === "weighted_scoring_no_input_values") return "无可评分字段";
+  return value || "未知提示";
 }
 
 export default function WeightedScoringEditorPanel({
   skillId,
   version,
+  onSaved,
   showToast,
 }: WeightedScoringEditorPanelProps) {
   const config = useMemo(() => readWeightedScoringConfig(version), [version]);
+  const maxScore = Number(asRecord(config?.normalization).max_score ?? 100);
+  const [sourceDrafts, setSourceDrafts] = useState<SourceDraft[]>(() => sourceDraftsFromConfig(config));
+  const [indicatorDrafts, setIndicatorDrafts] = useState<IndicatorDraft[]>(() => indicatorDraftsFromConfig(config));
+  const [ruleDrafts, setRuleDrafts] = useState<RuleDraft[]>(() => ruleDraftsFromConfig(config));
+  const [gradeDrafts, setGradeDrafts] = useState<GradeRuleDraft[]>(() => gradeDraftsFromConfig(config));
   const [valuesText, setValuesText] = useState(defaultValuesText);
+  const [batchCasesText, setBatchCasesText] = useState(defaultBatchCasesText);
   const [previewing, setPreviewing] = useState(false);
+  const [batching, setBatching] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [previewResult, setPreviewResult] = useState<WeightedScoringPreviewResult | null>(null);
   const [previewResultSnapshot, setPreviewResultSnapshot] = useState("");
+  const [batchResult, setBatchResult] = useState<WeightedScoringPreviewBatchResult | null>(null);
+  const [batchResultSnapshot, setBatchResultSnapshot] = useState("");
+  const previewPayloadSnapshotRef = useRef("");
+  const batchPayloadSnapshotRef = useRef("");
+  const batchCaseStorageKey = `${BATCH_CASE_STORAGE_KEY_PREFIX}:${skillId}:v1`;
+
+  useEffect(() => {
+    setSourceDrafts(sourceDraftsFromConfig(config));
+    setIndicatorDrafts(indicatorDraftsFromConfig(config));
+    setRuleDrafts(ruleDraftsFromConfig(config));
+    setGradeDrafts(gradeDraftsFromConfig(config));
+    setPreviewResult(null);
+    setPreviewResultSnapshot("");
+    setBatchResult(null);
+    setBatchResultSnapshot("");
+  }, [config, version?.skill_version_id]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const stored = window.localStorage.getItem(batchCaseStorageKey);
+    setBatchCasesText(stored || defaultBatchCasesText());
+  }, [batchCaseStorageKey]);
+
   const parsedValues = useMemo(() => parseValues(valuesText), [valuesText]);
-  const previewPayload = useMemo(() => {
-    if (!version?.skill_version_id || parsedValues.error) return null;
-    return {
-      base_version_id: version.skill_version_id,
-      values: parsedValues.values,
-    };
-  }, [parsedValues.error, parsedValues.values, version?.skill_version_id]);
-  const previewPayloadSnapshot = useMemo(() => {
-    if (!previewPayload) return `invalid:${version?.skill_version_id || ""}:${valuesText}`;
-    return JSON.stringify(previewPayload);
-  }, [previewPayload, valuesText, version?.skill_version_id]);
-  const previewPayloadSnapshotRef = useRef(previewPayloadSnapshot);
-  const valueSources = Array.isArray(config?.value_sources) ? config.value_sources : [];
-  const indicators = Array.isArray(config?.indicators) ? config.indicators : [];
-  const previewStale = Boolean(
-    previewResult && previewResultSnapshot && previewPayloadSnapshot !== previewResultSnapshot,
+  const parsedBatchCases = useMemo(() => parseBatchCases(batchCasesText), [batchCasesText]);
+  const editPayload = useMemo<SaveWeightedScoringVersionPayload | null>(() => {
+    if (!version?.skill_version_id || !config) return null;
+    return buildEditPayload(version.skill_version_id, sourceDrafts, indicatorDrafts, ruleDrafts, gradeDrafts);
+  }, [config, gradeDrafts, indicatorDrafts, ruleDrafts, sourceDrafts, version?.skill_version_id]);
+  const baselinePayload = useMemo<SaveWeightedScoringVersionPayload | null>(() => {
+    if (!version?.skill_version_id || !config) return null;
+    return buildEditPayload(
+      version.skill_version_id,
+      sourceDraftsFromConfig(config),
+      indicatorDraftsFromConfig(config),
+      ruleDraftsFromConfig(config),
+      gradeDraftsFromConfig(config),
+    );
+  }, [config, version?.skill_version_id]);
+  const validationErrors = useMemo(
+    () => validateDrafts(sourceDrafts, indicatorDrafts, ruleDrafts, gradeDrafts, Number.isFinite(maxScore) ? maxScore : 100),
+    [gradeDrafts, indicatorDrafts, maxScore, ruleDrafts, sourceDrafts],
   );
+  const hasValidationErrors = validationErrors.length > 0;
+  const isDirty = Boolean(editPayload && baselinePayload && payloadSnapshot(editPayload) !== payloadSnapshot(baselinePayload));
+  const previewPayload = useMemo(() => {
+    if (!editPayload || parsedValues.error) return null;
+    const { release_note, publish, ...editable } = editPayload;
+    void release_note;
+    void publish;
+    return { ...editable, values: parsedValues.values };
+  }, [editPayload, parsedValues.error, parsedValues.values]);
+  const batchPayload = useMemo(() => {
+    if (!editPayload || parsedBatchCases.error) return null;
+    const { release_note, publish, ...editable } = editPayload;
+    void release_note;
+    void publish;
+    return { ...editable, cases: parsedBatchCases.cases };
+  }, [editPayload, parsedBatchCases]);
+  const previewPayloadSnapshot = useMemo(
+    () => (previewPayload ? payloadSnapshot(previewPayload) : `invalid:${version?.skill_version_id || ""}:${valuesText}`),
+    [previewPayload, valuesText, version?.skill_version_id],
+  );
+  const batchPayloadSnapshot = useMemo(
+    () => (batchPayload ? payloadSnapshot(batchPayload) : `invalid:${version?.skill_version_id || ""}:${batchCasesText}`),
+    [batchCasesText, batchPayload, version?.skill_version_id],
+  );
+  const previewStale = Boolean(previewResult && previewResultSnapshot && previewPayloadSnapshot !== previewResultSnapshot);
+  const batchStale = Boolean(batchResult && batchResultSnapshot && batchPayloadSnapshot !== batchResultSnapshot);
 
   useEffect(() => {
     previewPayloadSnapshotRef.current = previewPayloadSnapshot;
   }, [previewPayloadSnapshot]);
 
   useEffect(() => {
-    setPreviewResult(null);
-    setPreviewResultSnapshot("");
-  }, [skillId, version?.skill_version_id]);
+    batchPayloadSnapshotRef.current = batchPayloadSnapshot;
+  }, [batchPayloadSnapshot]);
+
+  const resetDrafts = useCallback(() => {
+    setSourceDrafts(sourceDraftsFromConfig(config));
+    setIndicatorDrafts(indicatorDraftsFromConfig(config));
+    setRuleDrafts(ruleDraftsFromConfig(config));
+    setGradeDrafts(gradeDraftsFromConfig(config));
+    showToast?.("success", "已恢复当前版本评分配置");
+  }, [config, showToast]);
 
   const handlePreview = useCallback(async () => {
     if (!previewPayload || parsedValues.error) {
       showToast?.("error", parsedValues.error || "缺少版本信息");
+      return;
+    }
+    if (hasValidationErrors) {
+      showToast?.("error", "请先修正评分配置错误");
       return;
     }
     const requestSnapshot = previewPayloadSnapshot;
@@ -146,24 +556,90 @@ export default function WeightedScoringEditorPanel({
     try {
       const result = await previewWeightedScoring(skillId, previewPayload);
       if (previewPayloadSnapshotRef.current !== requestSnapshot) {
-        showToast?.("error", "结构化输入已变化，请重新运行评分预览。");
+        showToast?.("error", "评分配置或结构化输入已变化，请重新运行评分预览。");
         return;
       }
       setPreviewResult(result);
       setPreviewResultSnapshot(requestSnapshot);
       const score = displayText(result.summary?.total_score, "0");
       const grade = displayText(result.summary?.grade, "未分级");
-      if (result.degraded_reason === "weighted_scoring_no_input_values") {
-        showToast?.("error", "未提供可评分字段，请补充资料后重新运行。");
-      } else {
-        showToast?.("success", `评分预览完成：${score} 分，${grade}`);
-      }
+      showToast?.(result.degraded_reason ? "error" : "success", `评分预览完成：${score}，${grade}`);
     } catch (err) {
       showToast?.("error", err instanceof Error ? err.message : "评分预览失败");
     } finally {
       setPreviewing(false);
     }
-  }, [parsedValues.error, previewPayload, previewPayloadSnapshot, showToast, skillId]);
+  }, [hasValidationErrors, parsedValues.error, previewPayload, previewPayloadSnapshot, showToast, skillId]);
+
+  const handleBatchPreview = useCallback(async () => {
+    if (!batchPayload || parsedBatchCases.error) {
+      showToast?.("error", parsedBatchCases.error || "批量病例无效");
+      return;
+    }
+    if (hasValidationErrors) {
+      showToast?.("error", "请先修正评分配置错误");
+      return;
+    }
+    const requestSnapshot = batchPayloadSnapshot;
+    setBatching(true);
+    try {
+      const result = await previewWeightedScoringBatch(skillId, batchPayload);
+      if (batchPayloadSnapshotRef.current !== requestSnapshot) {
+        showToast?.("error", "评分配置或批量病例已变化，请重新运行批量验证。");
+        return;
+      }
+      setBatchResult(result);
+      setBatchResultSnapshot(requestSnapshot);
+      if (result.failed > 0) {
+        showToast?.("error", `批量验证完成：${result.failed}/${result.total} 未通过`);
+      } else if ((result.skipped ?? 0) === result.total) {
+        showToast?.("error", `批量验证完成：${result.total} 个病例均未设置 expected`);
+      } else {
+        showToast?.("success", `批量验证完成：${result.passed}/${result.total} 通过`);
+      }
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "批量验证失败");
+    } finally {
+      setBatching(false);
+    }
+  }, [batchPayload, batchPayloadSnapshot, hasValidationErrors, parsedBatchCases.error, showToast, skillId]);
+
+  const handleSave = useCallback(async () => {
+    if (!editPayload || !version) return;
+    if (hasValidationErrors) {
+      showToast?.("error", "请先修正评分配置错误");
+      return;
+    }
+    if (!isDirty) {
+      showToast?.("error", "评分配置没有变化");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await saveWeightedScoringVersion(skillId, editPayload);
+      showToast?.("success", `加权评分已保存为新版本: ${result.version_id.slice(0, 8)}`);
+      await onSaved?.(result.version_id);
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "加权评分保存失败");
+    } finally {
+      setSaving(false);
+    }
+  }, [editPayload, hasValidationErrors, isDirty, onSaved, showToast, skillId, version]);
+
+  const saveBatchCasesLocal = useCallback(() => {
+    if (parsedBatchCases.error) {
+      showToast?.("error", parsedBatchCases.error);
+      return;
+    }
+    window.localStorage.setItem(batchCaseStorageKey, batchCasesText);
+    showToast?.("success", "批量验证用例已保存到本机");
+  }, [batchCaseStorageKey, batchCasesText, parsedBatchCases.error, showToast]);
+
+  const resetBatchCases = useCallback(() => {
+    setBatchCasesText(defaultBatchCasesText());
+    window.localStorage.removeItem(batchCaseStorageKey);
+    showToast?.("success", "已恢复内置 smoke cases");
+  }, [batchCaseStorageKey, showToast]);
 
   if (!config || !version) {
     return (
@@ -181,38 +657,252 @@ export default function WeightedScoringEditorPanel({
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between gap-3">
           <CardTitle className="text-sm">加权评分</CardTitle>
-          <Badge variant="secondary">Phase 4a</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant={isDirty ? "warning" : "secondary"}>{isDirty ? "有草稿修改" : "已同步"}</Badge>
+            <Badge variant="secondary">Phase 4b/4c-lite</Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
-          Phase 4a 是确定性评分预览，不保存版本、不写 review_artifact；药事会正式结论需按原始资料复核。
+          受限编辑器只允许修改字段名称、指标名称、权重、分值和等级阈值；批量验证与预览不保存、不写 review_artifact。
         </div>
+
+        <section className="flex flex-wrap items-center gap-2">
+          <Button size="sm" className="h-8" disabled={saving || hasValidationErrors || !isDirty} onClick={handleSave}>
+            {saving ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Save className="mr-1 h-3.5 w-3.5" />}
+            保存评分版本
+          </Button>
+          <Button size="sm" variant="outline" className="h-8" disabled={saving} onClick={resetDrafts}>
+            <RotateCcw className="mr-1 h-3.5 w-3.5" />
+            恢复当前版本
+          </Button>
+          {validationErrors.length ? <span className="text-xs text-destructive">{validationErrors[0]}</span> : null}
+        </section>
+
+        <section className="grid gap-4 xl:grid-cols-2">
+          <div className="space-y-3">
+            <h3 className="text-sm font-medium">数据字段</h3>
+            <div className="max-h-64 overflow-auto rounded-md border border-border">
+              {sourceDrafts.map((source, index) => (
+                <div key={source.source_id} className="grid gap-2 border-b border-border px-3 py-2 text-xs last:border-b-0">
+                  <div className="text-muted-foreground">{source.source_id}</div>
+                  <Input
+                    value={source.label}
+                    className="h-8 text-xs"
+                    onChange={(event) =>
+                      setSourceDrafts((items) =>
+                        items.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, label: event.target.value } : item,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="text-sm font-medium">指标与权重</h3>
+            <div className="max-h-64 overflow-auto rounded-md border border-border">
+              {indicatorDrafts.map((indicator, index) => (
+                <div
+                  key={indicator.id}
+                  className="grid gap-2 border-b border-border px-3 py-2 text-xs last:border-b-0"
+                  style={{ paddingLeft: `${12 + indicator.depth * 16}px` }}
+                >
+                  <div className="text-muted-foreground">{indicator.id}</div>
+                  <div className="grid gap-2 sm:grid-cols-[1fr_96px]">
+                    <Input
+                      value={indicator.label}
+                      className="h-8 text-xs"
+                      onChange={(event) =>
+                        setIndicatorDrafts((items) =>
+                          items.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, label: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                    <Input
+                      value={indicator.weight}
+                      disabled={!indicator.isLeaf}
+                      className="h-8 text-xs"
+                      onChange={(event) =>
+                        setIndicatorDrafts((items) =>
+                          items.map((item, itemIndex) =>
+                            itemIndex === index ? { ...item, weight: event.target.value } : item,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium">评分规则</h3>
+          <div className="max-h-80 overflow-auto rounded-md border border-border">
+            {ruleDrafts.map((rule, ruleIndex) => (
+              <div key={rule.indicator_id} className="space-y-2 border-b border-border px-3 py-2 text-xs last:border-b-0">
+                <div className="font-medium">{rule.label}</div>
+                {rule.type === "rubric" ? (
+                  <div className="space-y-2">
+                    {rule.levels.map((level, levelIndex) => (
+                      <div key={`${rule.indicator_id}-${levelIndex}`} className="grid gap-2 sm:grid-cols-[1fr_96px]">
+                        <Input
+                          value={level.label}
+                          className="h-8 text-xs"
+                          onChange={(event) =>
+                            setRuleDrafts((items) =>
+                              items.map((item, itemIndex) =>
+                                itemIndex === ruleIndex
+                                  ? {
+                                      ...item,
+                                      levels: item.levels.map((inner, innerIndex) =>
+                                        innerIndex === levelIndex ? { ...inner, label: event.target.value } : inner,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                        <Input
+                          value={level.points}
+                          className="h-8 text-xs"
+                          onChange={(event) =>
+                            setRuleDrafts((items) =>
+                              items.map((item, itemIndex) =>
+                                itemIndex === ruleIndex
+                                  ? {
+                                      ...item,
+                                      levels: item.levels.map((inner, innerIndex) =>
+                                        innerIndex === levelIndex ? { ...inner, points: event.target.value } : inner,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {rule.rules.map((item, conditionIndex) => (
+                      <div key={`${rule.indicator_id}-${item.index}`} className="grid grid-cols-[1fr_96px] items-center gap-2">
+                        <span className="text-muted-foreground">条件 {conditionIndex + 1}</span>
+                        <Input
+                          value={item.points}
+                          className="h-8 text-xs"
+                          onChange={(event) =>
+                            setRuleDrafts((items) =>
+                              items.map((draft, draftIndex) =>
+                                draftIndex === ruleIndex
+                                  ? {
+                                      ...draft,
+                                      rules: draft.rules.map((inner, innerIndex) =>
+                                        innerIndex === conditionIndex ? { ...inner, points: event.target.value } : inner,
+                                      ),
+                                    }
+                                  : draft,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
+                    ))}
+                    <div className="grid grid-cols-[1fr_96px] items-center gap-2">
+                      <span className="text-muted-foreground">默认分</span>
+                      <Input
+                        value={rule.default_points}
+                        className="h-8 text-xs"
+                        onChange={(event) =>
+                          setRuleDrafts((items) =>
+                            items.map((item, itemIndex) =>
+                              itemIndex === ruleIndex ? { ...item, default_points: event.target.value } : item,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <h3 className="text-sm font-medium">等级阈值</h3>
+          <div className="grid gap-2 md:grid-cols-3">
+            {gradeDrafts.map((item, index) => (
+              <div key={item.index} className="space-y-2 rounded-md border border-border px-3 py-2 text-xs">
+                <Input
+                  value={item.grade}
+                  className="h-8 text-xs"
+                  onChange={(event) =>
+                    setGradeDrafts((items) =>
+                      items.map((draft, draftIndex) =>
+                        draftIndex === index ? { ...draft, grade: event.target.value } : draft,
+                      ),
+                    )
+                  }
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    placeholder="gte"
+                    value={item.gte}
+                    className="h-8 text-xs"
+                    onChange={(event) =>
+                      setGradeDrafts((items) =>
+                        items.map((draft, draftIndex) =>
+                          draftIndex === index ? { ...draft, gte: event.target.value, lt: "" } : draft,
+                        ),
+                      )
+                    }
+                  />
+                  <Input
+                    placeholder="lt"
+                    value={item.lt}
+                    className="h-8 text-xs"
+                    onChange={(event) =>
+                      setGradeDrafts((items) =>
+                        items.map((draft, draftIndex) =>
+                          draftIndex === index ? { ...draft, lt: event.target.value, gte: "" } : draft,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <Separator />
 
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <h3 className="text-sm font-medium">结构化输入</h3>
+            <h3 className="text-sm font-medium">单例预览</h3>
             <Button
               size="sm"
               className="h-8"
-              disabled={previewing || Boolean(parsedValues.error)}
+              disabled={previewing || hasValidationErrors || Boolean(parsedValues.error)}
               onClick={handlePreview}
-              title={parsedValues.error || undefined}
+              title={parsedValues.error || validationErrors[0] || undefined}
             >
-              {previewing ? (
-                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <PlayCircle className="mr-1 h-3.5 w-3.5" />
-              )}
+              {previewing ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <PlayCircle className="mr-1 h-3.5 w-3.5" />}
               运行评分预览
             </Button>
           </div>
-          <Textarea
-            rows={10}
-            value={valuesText}
-            className="font-mono text-xs"
-            onChange={(event) => setValuesText(event.target.value)}
-          />
+          <Textarea rows={8} value={valuesText} className="font-mono text-xs" onChange={(event) => setValuesText(event.target.value)} />
           {parsedValues.error ? <p className="text-xs text-destructive">{parsedValues.error}</p> : null}
         </section>
 
@@ -220,12 +910,7 @@ export default function WeightedScoringEditorPanel({
           <section className="space-y-3 rounded-md border border-border p-3">
             {previewStale ? (
               <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
-                结构化输入已变化，当前显示的是上一次预览结果。请重新运行评分预览。
-              </div>
-            ) : null}
-            {previewResult.degraded_reason === "weighted_scoring_no_input_values" ? (
-              <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
-                未提供可评分字段，无法形成可靠综合评价。请补充药品资料、价格或院内采购记录后重新运行。
+                评分配置或输入已变化，当前显示的是上一次预览结果。
               </div>
             ) : null}
             <div className="grid gap-2 md:grid-cols-3">
@@ -242,6 +927,15 @@ export default function WeightedScoringEditorPanel({
                 <div className="mt-1 text-base font-semibold">{displayText(previewResult.summary?.completeness)}</div>
               </div>
             </div>
+            {(previewResult.warnings ?? []).length ? (
+              <div className="flex flex-wrap gap-2">
+                {(previewResult.warnings ?? []).map((warning, index) => (
+                  <Badge key={index} variant="warning">
+                    {warningCodeText(warning.code)}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
             <div className="max-h-48 overflow-auto rounded-md border border-border">
               <table className="w-full text-xs">
                 <thead className="bg-muted/60 text-muted-foreground">
@@ -258,9 +952,7 @@ export default function WeightedScoringEditorPanel({
                     <tr key={index} className="border-t border-border">
                       <td className="px-2 py-1">
                         <div>{displayText(row.indicator)}</div>
-                        {row.indicator_id ? (
-                          <div className="mt-0.5 text-[11px] text-muted-foreground">{displayText(row.indicator_id)}</div>
-                        ) : null}
+                        {row.indicator_id ? <div className="mt-0.5 text-[11px] text-muted-foreground">{displayText(row.indicator_id)}</div> : null}
                       </td>
                       <td className="px-2 py-1">{displayText(row.weight)}</td>
                       <td className="px-2 py-1">{displayText(row.points)}</td>
@@ -276,46 +968,98 @@ export default function WeightedScoringEditorPanel({
 
         <Separator />
 
-        <section className="grid gap-3 lg:grid-cols-2">
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium">数据字段</h3>
-            <div className="max-h-56 overflow-auto rounded-md border border-border">
-              {valueSources.map((item, index) => {
-                const source = asRecord(item);
-                return (
-                  <div key={index} className="border-b border-border px-3 py-2 text-xs last:border-b-0">
-                    <div className="font-medium">{displayText(source.label ?? source.source_id)}</div>
-                    <div className="mt-1 text-muted-foreground">{displayText(source.data_path)}</div>
-                  </div>
-                );
-              })}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">批量验证</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" className="h-8" onClick={saveBatchCasesLocal}>
+                <Save className="mr-1 h-3.5 w-3.5" />
+                保存用例集
+              </Button>
+              <Button size="sm" variant="outline" className="h-8" onClick={resetBatchCases}>
+                <RotateCcw className="mr-1 h-3.5 w-3.5" />
+                恢复内置
+              </Button>
+              <Button
+                size="sm"
+                className="h-8"
+                disabled={batching || hasValidationErrors || Boolean(parsedBatchCases.error)}
+                onClick={handleBatchPreview}
+                title={parsedBatchCases.error || validationErrors[0] || undefined}
+              >
+                {batching ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <PlayCircle className="mr-1 h-3.5 w-3.5" />}
+                运行批量验证
+              </Button>
             </div>
           </div>
-          <div className="space-y-2">
-            <h3 className="text-sm font-medium">指标树</h3>
-            <div className="max-h-56 overflow-auto rounded-md border border-border">
-              {indicators.map((item, index) => {
-                const indicator = asRecord(item);
-                const children = Array.isArray(indicator.children) ? indicator.children : [];
-                return (
-                  <div key={index} className="border-b border-border px-3 py-2 text-xs last:border-b-0">
-                    <div className="font-medium">{displayText(indicator.label ?? indicator.id)}</div>
-                    <div className="mt-1 space-y-1 text-muted-foreground">
-                      {children.map((child, childIndex) => {
-                        const childRecord = asRecord(child);
-                        return (
-                          <div key={childIndex}>
-                            {displayText(childRecord.label ?? childRecord.id)} · 权重 {displayText(childRecord.weight)}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <Textarea rows={12} value={batchCasesText} className="font-mono text-xs" onChange={(event) => setBatchCasesText(event.target.value)} />
+          {parsedBatchCases.error ? <p className="text-xs text-destructive">{parsedBatchCases.error}</p> : null}
         </section>
+
+        {batchResult ? (
+          <section className="space-y-3 rounded-md border border-border p-3">
+            {batchStale ? (
+              <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
+                评分配置或用例集已变化，当前显示的是上一次批量验证结果。
+              </div>
+            ) : null}
+            <div className="grid gap-2 md:grid-cols-4">
+              <div className="rounded-md bg-muted/50 p-2 text-xs">
+                <div className="text-muted-foreground">总数</div>
+                <div className="mt-1 text-base font-semibold">{batchResult.total}</div>
+              </div>
+              <div className="rounded-md bg-success-bg/60 p-2 text-xs">
+                <div className="text-muted-foreground">通过</div>
+                <div className="mt-1 text-base font-semibold">{batchResult.passed}</div>
+              </div>
+              <div className="rounded-md bg-danger-bg/60 p-2 text-xs">
+                <div className="text-muted-foreground">失败</div>
+                <div className="mt-1 text-base font-semibold">{batchResult.failed}</div>
+              </div>
+              <div className="rounded-md bg-warning-bg/60 p-2 text-xs">
+                <div className="text-muted-foreground">跳过</div>
+                <div className="mt-1 text-base font-semibold">{batchResult.skipped ?? 0}</div>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {batchResult.results.map((item) => (
+                <details key={`${item.index}-${item.name}`} className="rounded-md border border-border px-3 py-2 text-xs">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+                    <span className="font-medium">{item.name}</span>
+                    <span className="flex items-center gap-2">
+                      {item.status === "passed" ? <CheckCircle2 className="h-3.5 w-3.5 text-success-fg" /> : null}
+                      {item.status === "failed" ? <XCircle className="h-3.5 w-3.5 text-danger-fg" /> : null}
+                      <Badge variant={item.status === "passed" ? "success" : item.status === "failed" ? "danger" : "warning"}>
+                        {item.status === "passed" ? "PASS" : item.status === "failed" ? "FAIL" : "SKIP"}
+                      </Badge>
+                    </span>
+                  </summary>
+                  <div className="mt-3 space-y-2">
+                    <div className="grid gap-2 md:grid-cols-3">
+                      <div>总分：{displayText(item.summary?.total_score)}</div>
+                      <div>等级：{displayText(item.summary?.grade)}</div>
+                      <div>完整性：{displayText(item.summary?.completeness)}</div>
+                    </div>
+                    {(item.warnings ?? []).length ? (
+                      <div className="flex flex-wrap gap-2">
+                        {(item.warnings ?? []).map((warning, index) => (
+                          <Badge key={index} variant="warning">
+                            {warningCodeText(warning.code)}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : null}
+                    {(item.failures ?? []).length ? (
+                      <pre className="max-h-32 overflow-auto rounded-md bg-muted p-2 text-[11px]">
+                        {JSON.stringify(item.failures, null, 2)}
+                      </pre>
+                    ) : null}
+                  </div>
+                </details>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </CardContent>
     </Card>
   );

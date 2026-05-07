@@ -496,6 +496,17 @@ export type WeightedScoringPreviewPayload = {
   values?: Record<string, unknown>;
   patient_facts?: Record<string, unknown>;
   parsed_text?: string;
+  value_sources?: Array<{ source_id: string; label?: string }>;
+  indicators?: Array<{ id: string; label?: string; weight?: number }>;
+  rules?: Array<{
+    indicator_id: string;
+    levels?: Array<{ label: string; new_label?: string; points?: number }>;
+    rules?: Array<{ index: number; points?: number }>;
+    default_points?: number;
+  }>;
+  normalization?: {
+    grade_rules?: Array<{ index: number; gte?: number; lt?: number; grade?: string }>;
+  } | null;
 };
 
 export type WeightedScoringPreviewResult = {
@@ -511,6 +522,66 @@ export type WeightedScoringPreviewResult = {
   indicator_scores?: Array<Record<string, unknown>>;
   value_sources?: Array<Record<string, unknown>>;
   recommended_actions?: string[];
+  edited?: Record<string, number>;
+};
+
+export type SaveWeightedScoringVersionPayload = Omit<
+  WeightedScoringPreviewPayload,
+  "values" | "patient_facts" | "parsed_text"
+> & {
+  release_note?: string;
+  publish?: boolean;
+};
+
+export type SaveWeightedScoringVersionResult = {
+  skill_id: string;
+  skill_version_id: string;
+  version_id: string;
+  status: string;
+  archetype: "weighted_scoring";
+  edited?: Record<string, number>;
+};
+
+export type WeightedScoringPreviewBatchCase = {
+  name: string;
+  values?: Record<string, unknown>;
+  patient_facts?: Record<string, unknown>;
+  parsed_text?: string;
+  expected?: Record<string, unknown>;
+};
+
+export type WeightedScoringPreviewBatchPayload = Omit<
+  SaveWeightedScoringVersionPayload,
+  "release_note" | "publish"
+> & {
+  cases: WeightedScoringPreviewBatchCase[];
+};
+
+export type WeightedScoringPreviewBatchResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped?: number;
+  results: Array<{
+    index: number;
+    name: string;
+    status: "passed" | "failed" | "skipped";
+    passed: boolean;
+    failures?: Array<Record<string, unknown>>;
+    expected?: Record<string, unknown>;
+    summary?: Record<string, unknown>;
+    indicator_scores?: Array<Record<string, unknown>>;
+    value_sources?: Array<Record<string, unknown>>;
+    recommended_actions?: string[];
+    degraded?: boolean;
+    degraded_reason?: string;
+    warnings?: Array<Record<string, unknown>>;
+  }>;
+  edited?: Record<string, number>;
 };
 
 export type CreateSkillFromBlueprintResult = {
@@ -1789,6 +1860,26 @@ export async function previewWeightedScoring(
   payload: WeightedScoringPreviewPayload,
 ): Promise<WeightedScoringPreviewResult> {
   return requestJson<WeightedScoringPreviewResult>(`/skills/${skillId}/weighted-scoring-preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewWeightedScoringBatch(
+  skillId: string,
+  payload: WeightedScoringPreviewBatchPayload,
+): Promise<WeightedScoringPreviewBatchResult> {
+  return requestJson<WeightedScoringPreviewBatchResult>(`/skills/${skillId}/weighted-scoring-preview-batch`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function saveWeightedScoringVersion(
+  skillId: string,
+  payload: SaveWeightedScoringVersionPayload,
+): Promise<SaveWeightedScoringVersionResult> {
+  return requestJson<SaveWeightedScoringVersionResult>(`/skills/${skillId}/weighted-scoring-version`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

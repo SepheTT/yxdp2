@@ -27,7 +27,9 @@ from app.api.v1.skills import (
     preview_decision_tree_light_edit,
     preview_decision_tree_light_edit_batch,
     preview_weighted_scoring,
+    preview_weighted_scoring_batch,
     save_decision_tree_light_edit,
+    save_weighted_scoring_light_edit,
 )
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.workflow import _select_skill_path
@@ -326,6 +328,8 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertNotIn("本地保底", result["report"]["overall_summary"])
         content = output["output"]
         self.assertEqual(content["_meta"]["degraded_reason"], "weighted_scoring_no_input_values")
+        warning_codes = {item.get("code") for item in content["_warnings"]}
+        self.assertNotIn("weighted_scoring_no_input_values", warning_codes)
         summary = next(section for section in content["sections"] if section["section_id"] == "scoring_summary")
         self.assertEqual(summary["data"]["total_score"], "未评估")
         self.assertEqual(summary["data"]["grade"], "数据不足")
@@ -880,6 +884,102 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             "app.api.v1.skills.fetch_one",
             return_value=base_row or self._weighted_scoring_base_row(),
         ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, status_code)
+        detail = raised.exception.detail
+        if isinstance(detail, dict):
+            self.assertEqual(detail.get("code"), code)
+        else:
+            self.assertEqual(detail, code)
+        self.assertFalse(captured)
+        return raised.exception
+
+    def _preview_weighted_scoring_batch(self, body: dict, *, base_row: dict | None = None) -> dict:
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await preview_weighted_scoring_batch(
+                "skill-score",
+                _FakeRequest(body),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            return_value=base_row or self._weighted_scoring_base_row(),
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            result = asyncio.run(_run())
+        self.assertFalse(captured)
+        return result
+
+    def _assert_preview_weighted_scoring_batch_rejects(
+        self,
+        body: dict,
+        *,
+        status_code: int,
+        code: str,
+        base_row: dict | None = None,
+    ) -> HTTPException:
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await preview_weighted_scoring_batch(
+                "skill-score",
+                _FakeRequest(body),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            return_value=base_row or self._weighted_scoring_base_row(),
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, status_code)
+        detail = raised.exception.detail
+        if isinstance(detail, dict):
+            self.assertEqual(detail.get("code"), code)
+        else:
+            self.assertEqual(detail, code)
+        self.assertFalse(captured)
+        return raised.exception
+
+    def _assert_save_weighted_scoring_rejects(
+        self,
+        body: dict,
+        *,
+        status_code: int,
+        code: str,
+        fetch_one_side_effect: list[dict] | None = None,
+    ) -> HTTPException:
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest(body),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        fetch_one_patch = (
+            patch("app.api.v1.skills.fetch_one", side_effect=fetch_one_side_effect)
+            if fetch_one_side_effect is not None
+            else patch("app.api.v1.skills.fetch_one", return_value=self._weighted_scoring_base_row())
+        )
+        with fetch_one_patch, patch("app.api.v1.skills.execute", side_effect=_fake_execute):
             with self.assertRaises(HTTPException) as raised:
                 asyncio.run(_run())
         self.assertEqual(raised.exception.status_code, status_code)
@@ -1518,6 +1618,32 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(data["summary"]["total_score"], "94.0")
         self.assertEqual(len(data["indicator_scores"]), 6)
 
+    def test_weighted_scoring_preview_route_uses_unsaved_rule_edits(self):
+        result = self._preview_weighted_scoring(
+            {
+                "base_version_id": "base-version",
+                "values": {
+                    "drug_profile": {
+                        "consistency_evaluation_passed": True,
+                        "safety": {"serious_adverse_reaction_signal": "未见明确严重风险信号"},
+                        "special_population": {"risk_level": "老年/肝肾功能异常/妊娠等人群说明充分"},
+                    },
+                    "guideline": {"recommendation_level": "强推荐或一线选择"},
+                    "procurement": {"supply_stability_level": "近 12 月供应稳定"},
+                    "price": {"decrease_percent": 35},
+                },
+                "rules": [
+                    {
+                        "indicator_id": "guideline_recommendation",
+                        "levels": [{"label": "强推荐或一线选择", "points": 8}],
+                    }
+                ],
+            }
+        )
+        data = result["data"]
+        self.assertEqual(data["summary"]["total_score"], "90.0")
+        self.assertEqual(data["edited"]["rules"], 1)
+
     def test_weighted_scoring_preview_route_rejects_forbidden_fields(self):
         raised = self._assert_preview_weighted_scoring_rejects(
             {
@@ -1571,6 +1697,389 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             status_code=422,
             code="invalid_weighted_scoring_preview_request",
         )
+
+    def test_weighted_scoring_preview_batch_route_scores_expected_cases_without_persisting(self):
+        result = self._preview_weighted_scoring_batch(
+            {
+                "base_version_id": "base-version",
+                "cases": [
+                    {
+                        "name": "full high score",
+                        "values": {
+                            "drug_profile": {
+                                "consistency_evaluation_passed": True,
+                                "safety": {"serious_adverse_reaction_signal": "未见明确严重风险信号"},
+                                "special_population": {"risk_level": "老年/肝肾功能异常/妊娠等人群说明充分"},
+                            },
+                            "guideline": {"recommendation_level": "强推荐或一线选择"},
+                            "procurement": {"supply_stability_level": "近 12 月供应稳定"},
+                            "price": {"decrease_percent": 35},
+                        },
+                        "expected": {
+                            "grade": "优先纳入",
+                            "total_score_gte": 90,
+                            "indicator_scores": {"cost_effectiveness": {"points": "10/10", "weighted_score": 20}},
+                        },
+                    },
+                    {
+                        "name": "no input",
+                        "values": {},
+                        "expected": {
+                            "grade": "数据不足",
+                            "degraded_reason": "weighted_scoring_no_input_values",
+                            "total_score": "未评估",
+                        },
+                    },
+                    {
+                        "name": "text scan",
+                        "parsed_text": "指南强推荐作为一线选择，未见明确严重风险信号，老年/肝肾功能异常/妊娠等人群说明充分。",
+                        "expected": {"warnings_contains": "weighted_scoring_text_scan_requires_review"},
+                    },
+                    {"name": "skipped case", "values": {}},
+                ],
+            }
+        )
+        data = result["data"]
+        self.assertEqual(data["total"], 4)
+        self.assertEqual(data["passed"], 3)
+        self.assertEqual(data["failed"], 0)
+        self.assertEqual(data["skipped"], 1)
+
+    def test_weighted_scoring_preview_batch_route_reports_expected_failures(self):
+        result = self._preview_weighted_scoring_batch(
+            {
+                "base_version_id": "base-version",
+                "cases": [
+                    {
+                        "name": "wrong expectation",
+                        "values": {},
+                        "expected": {"grade": "优先纳入"},
+                    }
+                ],
+            }
+        )
+        data = result["data"]
+        self.assertEqual(data["failed"], 1)
+        self.assertEqual(data["results"][0]["status"], "failed")
+        self.assertEqual(data["results"][0]["failures"][0]["field"], "grade")
+
+    def test_weighted_scoring_preview_batch_route_rejects_boundary_violations(self):
+        self._assert_preview_weighted_scoring_batch_rejects(
+            {"base_version_id": "base-version", "cases": [], "status": "published"},
+            status_code=400,
+            code="unsupported_field",
+        )
+        self._assert_preview_weighted_scoring_batch_rejects(
+            {"base_version_id": "base-version", "cases": []},
+            status_code=422,
+            code="invalid_weighted_scoring_preview_batch_request",
+        )
+        self._assert_preview_weighted_scoring_batch_rejects(
+            {
+                "base_version_id": "base-version",
+                "cases": [{"name": f"case-{index}"} for index in range(21)],
+            },
+            status_code=422,
+            code="invalid_weighted_scoring_preview_batch_request",
+        )
+        self._assert_preview_weighted_scoring_batch_rejects(
+            {
+                "base_version_id": "base-version",
+                "cases": [{"name": "too long", "parsed_text": "x" * 20001}],
+            },
+            status_code=422,
+            code="invalid_weighted_scoring_preview_batch_request",
+        )
+        self._assert_preview_weighted_scoring_batch_rejects(
+            {
+                "base_version_id": "base-version",
+                "cases": [{"name": "nested extra", "expected": {"grade": "数据不足", "data_path": "evil"}}],
+            },
+            status_code=422,
+            code="invalid_weighted_scoring_preview_batch_request",
+        )
+
+    def test_weighted_scoring_light_edit_route_creates_published_version(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "value_sources": [
+                            {"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}
+                        ],
+                        "rules": [
+                            {
+                                "indicator_id": "guideline_recommendation",
+                                "levels": [{"label": "强推荐或一线选择", "points": 8}],
+                            }
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._weighted_scoring_base_row()), patch(
+            "app.api.v1.skills.execute",
+            side_effect=_fake_execute,
+        ):
+            result = asyncio.run(_run())
+
+        self.assertEqual(result["data"]["status"], "published")
+        self.assertEqual(result["data"]["archetype"], "weighted_scoring")
+        self.assertEqual(result["data"]["edited"]["value_sources"], 1)
+        self.assertEqual(result["data"]["edited"]["rules"], 1)
+        self.assertTrue(any("UPDATE skill_versions SET is_published = 0" in item[0] for item in captured))
+        version_insert = next(item for item in captured if "INSERT INTO skill_versions" in item[0])
+        inserted_bundle = json.loads(version_insert[1][12])
+        inserted_compiled = json.loads(version_insert[1][7])
+        self.assertEqual(inserted_compiled["archetype"], "weighted_scoring")
+        self.assertEqual(json.loads(version_insert[1][13]), ["review_artifact"])
+        source = next(
+            item
+            for item in inserted_bundle["archetype_config"]["value_sources"]
+            if item["source_id"] == "guideline_recommendation_level"
+        )
+        self.assertEqual(source["label"], "指南推荐强度（院内复核）")
+        self.assertTrue(
+            any(item.get("id") == "weighted_scoring_light_edit" for item in inserted_bundle.get("local_extensions") or [])
+        )
+        state = {
+            "run_id": "run-score-edited",
+            "case_id": "case-score-edited",
+            "current_case_skill_run_id": "csr-score-edited",
+            "review_types": ["medication_analysis_case_review"],
+            "skill_meta_bundle": {
+                "medication_analysis_case_review": {
+                    "skill_id": "skill-score",
+                    "output_object_types": ["review_artifact"],
+                }
+            },
+            "skill_authoring_bundle": {"medication_analysis_case_review": inserted_bundle},
+            "patient_facts": {
+                "drug_profile": {
+                    "consistency_evaluation_passed": True,
+                    "safety": {"serious_adverse_reaction_signal": "未见明确严重风险信号"},
+                    "special_population": {"risk_level": "老年/肝肾功能异常/妊娠等人群说明充分"},
+                },
+                "guideline": {"recommendation_level": "强推荐或一线选择"},
+                "procurement": {"supply_stability_level": "近 12 月供应稳定"},
+                "price": {"decrease_percent": 35},
+            },
+            "parsed_text": "",
+        }
+        artifact = generate_artifact_from_blueprint(state)["platform_document_outputs"][0]["output"]
+        warning_codes = {item.get("code") for item in artifact["_warnings"]}
+        self.assertNotIn("weighted_scoring_local_extensions_ignored", warning_codes)
+
+    def test_weighted_scoring_light_edit_route_rejects_forbidden_and_nested_extra_fields(self):
+        async def _run_forbidden():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest({"base_version_id": "base-version", "branches": []}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with self.assertRaises(HTTPException) as raised:
+            asyncio.run(_run_forbidden())
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertEqual(raised.exception.detail.get("code"), "unsupported_field")
+
+        async def _run_nested():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "value_sources": [{"source_id": "guideline_recommendation_level", "data_path": "evil"}],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with self.assertRaises(HTTPException) as nested:
+            asyncio.run(_run_nested())
+        self.assertEqual(nested.exception.status_code, 422)
+        self.assertEqual(nested.exception.detail.get("code"), "invalid_weighted_scoring_edit_request")
+
+    def test_weighted_scoring_light_edit_route_rejects_unknown_and_invalid_edits(self):
+        async def _run_unknown():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest({"base_version_id": "base-version", "indicators": [{"id": "missing", "label": "Missing"}]}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._weighted_scoring_base_row()):
+            with self.assertRaises(HTTPException) as unknown:
+                asyncio.run(_run_unknown())
+        self.assertEqual(unknown.exception.detail.get("code"), "unknown_weighted_scoring_indicator")
+
+        async def _run_invalid_weight():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest({"base_version_id": "base-version", "indicators": [{"id": "cost_effectiveness", "weight": 1}]}),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch("app.api.v1.skills.fetch_one", return_value=self._weighted_scoring_base_row()):
+            with self.assertRaises(HTTPException) as invalid:
+                asyncio.run(_run_invalid_weight())
+        self.assertEqual(invalid.exception.detail.get("code"), "weighted_scoring_indicator_weights_sum_invalid")
+
+    def test_weighted_scoring_light_edit_route_rejects_no_change_and_unknown_nested_edits(self):
+        self._assert_save_weighted_scoring_rejects(
+            {"base_version_id": "base-version"},
+            status_code=400,
+            code="weighted_scoring_no_changes",
+        )
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "rules": [
+                    {
+                        "indicator_id": "guideline_recommendation",
+                        "levels": [{"label": "不存在", "points": 8}],
+                    }
+                ],
+            },
+            status_code=400,
+            code="unknown_weighted_scoring_rubric_level",
+        )
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "rules": [{"indicator_id": "cost_effectiveness", "rules": [{"index": 99, "points": 8}]}],
+            },
+            status_code=400,
+            code="unknown_weighted_scoring_conditional_rule",
+        )
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "normalization": {"grade_rules": [{"index": 99, "grade": "Missing"}]},
+            },
+            status_code=400,
+            code="unknown_weighted_scoring_grade_rule",
+        )
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "rules": [{"indicator_id": "cost_effectiveness", "levels": [{"label": "x", "points": 8}]}],
+            },
+            status_code=400,
+            code="weighted_scoring_rule_not_rubric",
+        )
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "rules": [{"indicator_id": "guideline_recommendation", "rules": [{"index": 0, "points": 8}]}],
+            },
+            status_code=400,
+            code="weighted_scoring_rule_not_conditional_points",
+        )
+
+    def test_weighted_scoring_light_edit_route_rejects_rubric_label_conflict(self):
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "rules": [
+                    {
+                        "indicator_id": "guideline_recommendation",
+                        "levels": [{"label": "强推荐或一线选择", "new_label": "可选或二线选择"}],
+                    }
+                ],
+            },
+            status_code=400,
+            code="weighted_scoring_rubric_level_label_conflict",
+        )
+
+    def test_weighted_scoring_light_edit_route_publish_false_rejects_archived_skill(self):
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "publish": False,
+                "value_sources": [{"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}],
+            },
+            status_code=409,
+            code="skill_archived_must_restore_first",
+            fetch_one_side_effect=[
+                self._weighted_scoring_base_row(),
+                {"skill_id": "skill-score", "status": "archived", "archived_at": None},
+            ],
+        )
+
+    def test_weighted_scoring_light_edit_route_rejects_archived_and_drift_skill(self):
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "value_sources": [{"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}],
+            },
+            status_code=409,
+            code="skill_archived_must_restore_first",
+            fetch_one_side_effect=[
+                self._weighted_scoring_base_row(),
+                {"skill_id": "skill-score", "status": "archived", "archived_at": None},
+            ],
+        )
+        self._assert_save_weighted_scoring_rejects(
+            {
+                "base_version_id": "base-version",
+                "value_sources": [{"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}],
+            },
+            status_code=409,
+            code="skill_drift_repair_required",
+            fetch_one_side_effect=[
+                self._weighted_scoring_base_row(),
+                {"skill_id": "skill-score", "status": "published", "archived_at": "2026-05-07T00:00:00Z"},
+            ],
+        )
+
+    def test_weighted_scoring_light_edit_route_rejects_stale_base_version(self):
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await save_weighted_scoring_light_edit(
+                "skill-score",
+                _FakeRequest(
+                    {
+                        "base_version_id": "base-version",
+                        "value_sources": [
+                            {"source_id": "guideline_recommendation_level", "label": "指南推荐强度（院内复核）"}
+                        ],
+                    }
+                ),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            side_effect=[
+                self._weighted_scoring_base_row(),
+                {"skill_id": "skill-score", "status": "published", "archived_at": None},
+                {"skill_version_id": "newer-version"},
+            ],
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertEqual(raised.exception.detail.get("code"), "weighted_scoring_base_version_not_current")
+        self.assertFalse(captured)
 
     def test_authoring_bundle_from_row_rejects_unknown_expected_archetype(self):
         with self.assertRaises(HTTPException) as raised:

@@ -56,7 +56,12 @@ from app.services.local_skill_package_service import (
 )
 from app.services.portable_method_package_export_service import export_portable_method_package
 from app.services.workflow_service import list_available_skills_for_workflow
-from app.skill_runtime.archetypes import compile_decision_tree_blueprint, is_decision_tree_bundle, is_weighted_scoring_bundle
+from app.skill_runtime.archetypes import (
+    compile_decision_tree_blueprint,
+    compile_weighted_scoring_blueprint,
+    is_decision_tree_bundle,
+    is_weighted_scoring_bundle,
+)
 
 router = APIRouter(prefix="/skills", tags=["skills"])
 
@@ -109,6 +114,28 @@ _WEIGHTED_SCORING_PREVIEW_ALLOWED_FIELDS = {
     "values",
     "patient_facts",
     "parsed_text",
+    "value_sources",
+    "indicators",
+    "rules",
+    "normalization",
+}
+_WEIGHTED_SCORING_PREVIEW_BATCH_ALLOWED_FIELDS = {
+    "base_version_id",
+    "version_id",
+    "cases",
+    "value_sources",
+    "indicators",
+    "rules",
+    "normalization",
+}
+_WEIGHTED_SCORING_EDIT_ALLOWED_FIELDS = {
+    "base_version_id",
+    "value_sources",
+    "indicators",
+    "rules",
+    "normalization",
+    "release_note",
+    "publish",
 }
 _WEIGHTED_SCORING_PREVIEW_JSON_MAX_BYTES = 32 * 1024
 _WEIGHTED_SCORING_PREVIEW_JSON_MAX_DEPTH = 6
@@ -213,6 +240,10 @@ class _DecisionTreeDraftFromTextRequest(_DecisionTreeEditModel):
 class _WeightedScoringPreviewRequest(_DecisionTreeEditModel):
     base_version_id: Optional[str] = None
     version_id: Optional[str] = None
+    value_sources: list["_WeightedScoringValueSourceEdit"] = Field(default_factory=list)
+    indicators: list["_WeightedScoringIndicatorEdit"] = Field(default_factory=list)
+    rules: list["_WeightedScoringRuleEdit"] = Field(default_factory=list)
+    normalization: Optional["_WeightedScoringNormalizationEdit"] = None
     values: dict[str, Any] = Field(default_factory=dict)
     patient_facts: dict[str, Any] = Field(default_factory=dict)
     parsed_text: str = Field(default="", max_length=20000)
@@ -221,6 +252,92 @@ class _WeightedScoringPreviewRequest(_DecisionTreeEditModel):
     @classmethod
     def _limit_preview_json(cls, value: dict[str, Any]) -> dict[str, Any]:
         return _validate_weighted_scoring_preview_json(value)
+
+
+class _WeightedScoringValueSourceEdit(_DecisionTreeEditModel):
+    source_id: str
+    label: Optional[str] = None
+
+
+class _WeightedScoringIndicatorEdit(_DecisionTreeEditModel):
+    id: str
+    label: Optional[str] = None
+    weight: Optional[Any] = None
+
+
+class _WeightedScoringRubricLevelEdit(_DecisionTreeEditModel):
+    label: str
+    new_label: Optional[str] = None
+    points: Optional[Any] = None
+
+
+class _WeightedScoringConditionalRuleEdit(_DecisionTreeEditModel):
+    index: int = Field(..., ge=0)
+    points: Optional[Any] = None
+
+
+class _WeightedScoringRuleEdit(_DecisionTreeEditModel):
+    indicator_id: str
+    levels: list[_WeightedScoringRubricLevelEdit] = Field(default_factory=list)
+    rules: list[_WeightedScoringConditionalRuleEdit] = Field(default_factory=list)
+    default_points: Optional[Any] = None
+
+
+class _WeightedScoringGradeRuleEdit(_DecisionTreeEditModel):
+    index: int = Field(..., ge=0)
+    gte: Optional[Any] = None
+    lt: Optional[Any] = None
+    grade: Optional[str] = None
+
+
+class _WeightedScoringNormalizationEdit(_DecisionTreeEditModel):
+    grade_rules: list[_WeightedScoringGradeRuleEdit] = Field(default_factory=list)
+
+
+class _WeightedScoringLightEditRequest(_DecisionTreeEditModel):
+    base_version_id: str
+    value_sources: list[_WeightedScoringValueSourceEdit] = Field(default_factory=list)
+    indicators: list[_WeightedScoringIndicatorEdit] = Field(default_factory=list)
+    rules: list[_WeightedScoringRuleEdit] = Field(default_factory=list)
+    normalization: Optional[_WeightedScoringNormalizationEdit] = None
+    release_note: Optional[str] = None
+    publish: bool = True
+
+
+class _WeightedScoringPreviewExpected(_DecisionTreeEditModel):
+    grade: Optional[str] = None
+    degraded_reason: Optional[str] = None
+    total_score: Optional[Any] = None
+    total_score_gte: Optional[float] = None
+    total_score_lte: Optional[float] = None
+    warnings_contains: Optional[str] = None
+    indicator_scores: dict[str, Any] = Field(default_factory=dict)
+
+
+class _WeightedScoringPreviewCase(_DecisionTreeEditModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    values: dict[str, Any] = Field(default_factory=dict)
+    patient_facts: dict[str, Any] = Field(default_factory=dict)
+    parsed_text: str = Field(default="", max_length=20000)
+    expected: Optional[_WeightedScoringPreviewExpected] = None
+
+    @field_validator("values", "patient_facts")
+    @classmethod
+    def _limit_preview_json(cls, value: dict[str, Any]) -> dict[str, Any]:
+        return _validate_weighted_scoring_preview_json(value)
+
+
+class _WeightedScoringPreviewBatchRequest(_DecisionTreeEditModel):
+    base_version_id: Optional[str] = None
+    version_id: Optional[str] = None
+    cases: list[_WeightedScoringPreviewCase] = Field(..., min_length=1, max_length=20)
+    value_sources: list[_WeightedScoringValueSourceEdit] = Field(default_factory=list)
+    indicators: list[_WeightedScoringIndicatorEdit] = Field(default_factory=list)
+    rules: list[_WeightedScoringRuleEdit] = Field(default_factory=list)
+    normalization: Optional[_WeightedScoringNormalizationEdit] = None
+
+
+_WeightedScoringPreviewRequest.model_rebuild()
 
 
 def _has_expected_assertions(expected: _DecisionTreePreviewExpected | None) -> bool:
@@ -850,6 +967,271 @@ def _apply_decision_tree_light_edit(
     return bundle, edited_counts
 
 
+def _weighted_scoring_number(
+    value: Any,
+    *,
+    field_name: str,
+    min_value: float | None = None,
+    max_value: float | None = None,
+) -> float:
+    if isinstance(value, bool):
+        raise HTTPException(status_code=400, detail={"code": f"{field_name}_invalid"})
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail={"code": f"{field_name}_invalid"}) from exc
+    if min_value is not None and number < min_value:
+        raise HTTPException(status_code=400, detail={"code": f"{field_name}_invalid", "min": min_value})
+    if max_value is not None and number > max_value:
+        raise HTTPException(status_code=400, detail={"code": f"{field_name}_invalid", "max": max_value})
+    return number
+
+
+def _weighted_scoring_iter_indicators(items: list[Any]) -> list[dict[str, Any]]:
+    indicators: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        indicators.append(item)
+        children = item.get("children")
+        if isinstance(children, list):
+            indicators.extend(_weighted_scoring_iter_indicators(children))
+    return indicators
+
+
+def _weighted_scoring_leaf_indicators(items: list[Any]) -> list[dict[str, Any]]:
+    leaves: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        children = item.get("children")
+        if isinstance(children, list) and children:
+            leaves.extend(_weighted_scoring_leaf_indicators(children))
+        else:
+            leaves.append(item)
+    return leaves
+
+
+def _apply_weighted_scoring_light_edit(
+    bundle: dict[str, Any],
+    payload: _WeightedScoringLightEditRequest | _WeightedScoringPreviewRequest | _WeightedScoringPreviewBatchRequest,
+    *,
+    edited_by: str,
+    require_changes: bool = True,
+    annotate_extension: bool = True,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    _ = edited_by
+    config = bundle.get("archetype_config")
+    if not isinstance(config, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_weighted_scoring_config"})
+    value_sources = config.get("value_sources")
+    indicators = config.get("indicators")
+    normalization = config.get("normalization")
+    if not isinstance(value_sources, list) or not isinstance(indicators, list) or not isinstance(normalization, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_weighted_scoring_config"})
+
+    sources_by_id = {str(item.get("source_id") or ""): item for item in value_sources if isinstance(item, dict)}
+    all_indicators = _weighted_scoring_iter_indicators(indicators)
+    indicators_by_id = {str(item.get("id") or ""): item for item in all_indicators if isinstance(item, dict)}
+    leaf_by_id = {str(item.get("id") or ""): item for item in _weighted_scoring_leaf_indicators(indicators)}
+    edited_counts = {"value_sources": 0, "indicators": 0, "rules": 0, "normalization": 0}
+
+    for edit in payload.value_sources:
+        source_id = str(edit.source_id or "").strip()
+        source = sources_by_id.get(source_id)
+        if not source:
+            raise HTTPException(status_code=400, detail={"code": "unknown_weighted_scoring_value_source", "source_id": source_id})
+        label = _require_trimmed_text(edit.label, field_name="weighted_scoring_value_source_label", max_length=120)
+        if label is not None and label != source.get("label"):
+            source["label"] = label
+            edited_counts["value_sources"] += 1
+
+    for edit in payload.indicators:
+        indicator_id = str(edit.id or "").strip()
+        indicator = indicators_by_id.get(indicator_id)
+        if not indicator:
+            raise HTTPException(status_code=400, detail={"code": "unknown_weighted_scoring_indicator", "indicator_id": indicator_id})
+        changed = False
+        label = _require_trimmed_text(edit.label, field_name="weighted_scoring_indicator_label", max_length=120)
+        if label is not None and label != indicator.get("label"):
+            indicator["label"] = label
+            changed = True
+        if edit.weight is not None:
+            if indicator_id not in leaf_by_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "weighted_scoring_indicator_weight_not_allowed", "indicator_id": indicator_id},
+                )
+            weight = _weighted_scoring_number(edit.weight, field_name="weighted_scoring_indicator_weight", min_value=0.001)
+            if float(indicator.get("weight") or 0) != weight:
+                indicator["weight"] = weight
+                changed = True
+        if changed:
+            edited_counts["indicators"] += 1
+
+    for edit in payload.rules:
+        indicator_id = str(edit.indicator_id or "").strip()
+        indicator = leaf_by_id.get(indicator_id)
+        if not indicator:
+            raise HTTPException(status_code=400, detail={"code": "unknown_weighted_scoring_indicator", "indicator_id": indicator_id})
+        rule = indicator.get("scoring_rule")
+        if not isinstance(rule, dict):
+            raise HTTPException(status_code=400, detail={"code": "invalid_weighted_scoring_rule", "indicator_id": indicator_id})
+        changed = False
+        rule_type = str(rule.get("type") or "")
+        if edit.levels:
+            if rule_type != "rubric":
+                raise HTTPException(status_code=400, detail={"code": "weighted_scoring_rule_not_rubric", "indicator_id": indicator_id})
+            levels = rule.get("levels")
+            if not isinstance(levels, list):
+                raise HTTPException(status_code=400, detail={"code": "invalid_weighted_scoring_rule", "indicator_id": indicator_id})
+            levels_by_label = {str(item.get("label") or ""): item for item in levels if isinstance(item, dict)}
+            for level_edit in edit.levels:
+                level_label = str(level_edit.label or "").strip()
+                level = levels_by_label.get(level_label)
+                if not level:
+                    raise HTTPException(
+                        status_code=400,
+                        detail={
+                            "code": "unknown_weighted_scoring_rubric_level",
+                            "indicator_id": indicator_id,
+                            "label": level_label,
+                        },
+                    )
+                new_label = _require_trimmed_text(
+                    level_edit.new_label,
+                    field_name="weighted_scoring_rubric_level_label",
+                    max_length=160,
+                )
+                if new_label is not None and new_label != level.get("label"):
+                    if any(
+                        isinstance(item, dict) and item is not level and str(item.get("label") or "") == new_label
+                        for item in levels
+                    ):
+                        raise HTTPException(
+                            status_code=400,
+                            detail={
+                                "code": "weighted_scoring_rubric_level_label_conflict",
+                                "indicator_id": indicator_id,
+                                "label": new_label,
+                            },
+                        )
+                    level["label"] = new_label
+                    changed = True
+                if level_edit.points is not None:
+                    points = _weighted_scoring_number(
+                        level_edit.points,
+                        field_name="weighted_scoring_points",
+                        min_value=0,
+                        max_value=10,
+                    )
+                    if float(level.get("points") or 0) != points:
+                        level["points"] = points
+                        changed = True
+        if edit.rules:
+            if rule_type != "conditional_points":
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "weighted_scoring_rule_not_conditional_points", "indicator_id": indicator_id},
+                )
+            rules = rule.get("rules")
+            if not isinstance(rules, list):
+                raise HTTPException(status_code=400, detail={"code": "invalid_weighted_scoring_rule", "indicator_id": indicator_id})
+            for rule_edit in edit.rules:
+                if rule_edit.index >= len(rules) or not isinstance(rules[rule_edit.index], dict):
+                    raise HTTPException(
+                        status_code=400,
+                        detail={
+                            "code": "unknown_weighted_scoring_conditional_rule",
+                            "indicator_id": indicator_id,
+                            "index": rule_edit.index,
+                        },
+                    )
+                if rule_edit.points is not None:
+                    points = _weighted_scoring_number(
+                        rule_edit.points,
+                        field_name="weighted_scoring_points",
+                        min_value=0,
+                        max_value=10,
+                    )
+                    if float(rules[rule_edit.index].get("points") or 0) != points:
+                        rules[rule_edit.index]["points"] = points
+                        changed = True
+        if edit.default_points is not None:
+            if rule_type != "conditional_points":
+                raise HTTPException(
+                    status_code=400,
+                    detail={"code": "weighted_scoring_rule_not_conditional_points", "indicator_id": indicator_id},
+                )
+            default_points = _weighted_scoring_number(
+                edit.default_points,
+                field_name="weighted_scoring_points",
+                min_value=0,
+                max_value=10,
+            )
+            if float(rule.get("default_points") or 0) != default_points:
+                rule["default_points"] = default_points
+                changed = True
+        if changed:
+            edited_counts["rules"] += 1
+
+    if payload.normalization is not None:
+        grade_rules = normalization.get("grade_rules")
+        if not isinstance(grade_rules, list):
+            raise HTTPException(status_code=400, detail={"code": "invalid_weighted_scoring_normalization"})
+        changed = False
+        for grade_edit in payload.normalization.grade_rules:
+            if grade_edit.index >= len(grade_rules) or not isinstance(grade_rules[grade_edit.index], dict):
+                raise HTTPException(status_code=400, detail={"code": "unknown_weighted_scoring_grade_rule", "index": grade_edit.index})
+            grade_rule = grade_rules[grade_edit.index]
+            grade = _require_trimmed_text(grade_edit.grade, field_name="weighted_scoring_grade", max_length=120)
+            if grade is not None and grade != grade_rule.get("grade"):
+                grade_rule["grade"] = grade
+                changed = True
+            if grade_edit.gte is not None:
+                gte = _weighted_scoring_number(grade_edit.gte, field_name="weighted_scoring_grade_threshold")
+                if float(grade_rule.get("gte") or 0) != gte:
+                    grade_rule["gte"] = gte
+                    grade_rule.pop("lt", None)
+                    changed = True
+            if grade_edit.lt is not None:
+                lt = _weighted_scoring_number(grade_edit.lt, field_name="weighted_scoring_grade_threshold")
+                if float(grade_rule.get("lt") or 0) != lt:
+                    grade_rule["lt"] = lt
+                    grade_rule.pop("gte", None)
+                    changed = True
+        if changed:
+            edited_counts["normalization"] = 1
+
+    if require_changes and sum(edited_counts.values()) <= 0:
+        raise HTTPException(status_code=400, detail={"code": "weighted_scoring_no_changes"})
+
+    if annotate_extension:
+        extension = {
+            "id": "weighted_scoring_light_edit",
+            "applies_to": "value_sources_indicators_rules_normalization",
+            "content": {"method": "safe_weighted_scoring_light_editor_v1"},
+        }
+        extensions = bundle.get("local_extensions")
+        if not isinstance(extensions, list):
+            extensions = []
+            bundle["local_extensions"] = extensions
+        replaced = False
+        for index, item in enumerate(extensions):
+            if isinstance(item, dict) and item.get("id") == "weighted_scoring_light_edit":
+                extensions[index] = extension
+                replaced = True
+                break
+        if not replaced:
+            extensions.append(extension)
+
+    try:
+        compile_weighted_scoring_blueprint(bundle)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": str(exc)}) from exc
+    return bundle, edited_counts
+
+
 def _persist_decision_tree_edited_version(
     conn: Any,
     *,
@@ -923,6 +1305,97 @@ def _persist_decision_tree_edited_version(
             dumps_json(["review_artifact"]),
             1 if publish else 0,
             (release_note or "skill-builder phase3b-lite decision_tree light edit"),
+            now,
+        ),
+    )
+    if publish:
+        execute(
+            conn,
+            "UPDATE skills SET status = %s, updated_by = %s, updated_at = %s WHERE skill_id = %s",
+            ("published", updated_by, now, skill_id),
+        )
+    else:
+        execute(
+            conn,
+            "UPDATE skills SET updated_by = %s, updated_at = %s WHERE skill_id = %s",
+            (updated_by, now, skill_id),
+        )
+    return version_id
+
+
+def _persist_weighted_scoring_edited_version(
+    conn: Any,
+    *,
+    skill_id: str,
+    base_row: dict[str, Any],
+    authoring_bundle: dict[str, Any],
+    release_note: str | None,
+    publish: bool,
+    updated_by: str,
+) -> str:
+    now = utc_now_iso()
+    version_id = str(uuid.uuid4())
+    version_label = f"phase4c-edit-{now[:19].replace('-', '').replace(':', '')}"
+    archetype = str(authoring_bundle.get("archetype") or "weighted_scoring")
+    compile_hash = hashlib.sha256(dumps_json(authoring_bundle).encode("utf-8")).hexdigest()
+    skill_row = fetch_one(
+        conn,
+        """
+        SELECT skill_id, status, archived_at
+        FROM skills
+        WHERE skill_id = %s
+        FOR UPDATE
+        """,
+        (skill_id,),
+    )
+    try:
+        _assert_can_transition_to_published(skill_row)
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    if publish:
+        current_published = fetch_one(
+            conn,
+            """
+            SELECT skill_version_id
+            FROM skill_versions
+            WHERE skill_id = %s AND is_published = 1
+            FOR UPDATE
+            """,
+            (skill_id,),
+        )
+        if not current_published or str(current_published.get("skill_version_id") or "") != str(
+            base_row.get("skill_version_id") or ""
+        ):
+            raise HTTPException(status_code=409, detail={"code": "weighted_scoring_base_version_not_current"})
+        execute(conn, "UPDATE skill_versions SET is_published = 0 WHERE skill_id = %s", (skill_id,))
+    execute(
+        conn,
+        """
+        INSERT INTO skill_versions(
+          skill_version_id, skill_id, version_label, clinical_intent, logic_notes,
+          skill_config_json, reasoning_schema_json, compiled_dsl_json,
+          validation_result, validation_messages_json, method_compile_hash,
+          authoring_source, authoring_bundle_json, output_object_types_json,
+          is_published, release_note, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            version_id,
+            skill_id,
+            version_label,
+            base_row.get("clinical_intent") or authoring_bundle.get("description") or base_row.get("skill_name"),
+            "skill-builder phase4c-lite weighted_scoring light editor",
+            _json_column_or_default(base_row.get("skill_config_json"), {}),
+            _json_column_or_default(base_row.get("reasoning_schema_json"), {}),
+            dumps_json({"rules": [], "artifact_first": True, "builder_version": "archetype_v1", "archetype": archetype}),
+            "valid",
+            dumps_json([]),
+            compile_hash,
+            "weighted_scoring_light_editor_v1",
+            dumps_json(authoring_bundle),
+            dumps_json(["review_artifact"]),
+            1 if publish else 0,
+            (release_note or "skill-builder phase4c-lite weighted_scoring light edit"),
             now,
         ),
     )
@@ -1134,6 +1607,141 @@ def _decision_tree_expectation_failures(
                     "actual": actual or "missing",
                 }
             )
+
+    return failures
+
+
+def _has_weighted_scoring_expected_assertions(expected: _WeightedScoringPreviewExpected | None) -> bool:
+    if expected is None:
+        return False
+    dumped = expected.model_dump(exclude_none=True)
+    indicator_scores = dumped.get("indicator_scores")
+    if isinstance(indicator_scores, dict) and not indicator_scores:
+        dumped.pop("indicator_scores", None)
+    return bool(dumped)
+
+
+def _float_or_none(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _weighted_scoring_expectation_failures(
+    *,
+    expected: _WeightedScoringPreviewExpected | None,
+    preview: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if expected is None:
+        return []
+
+    summary = preview.get("summary") if isinstance(preview.get("summary"), dict) else {}
+    indicator_rows = preview.get("indicator_scores") if isinstance(preview.get("indicator_scores"), list) else []
+    warnings = preview.get("warnings") if isinstance(preview.get("warnings"), list) else []
+    warning_codes = [str(item.get("code") or "") for item in warnings if isinstance(item, dict)]
+    failures: list[dict[str, Any]] = []
+
+    if expected.grade is not None:
+        actual = str(summary.get("grade") or "")
+        if actual != expected.grade:
+            failures.append({"field": "grade", "expected": expected.grade, "actual": actual})
+    if expected.degraded_reason is not None:
+        actual = str(preview.get("degraded_reason") or "")
+        if actual != expected.degraded_reason:
+            failures.append({"field": "degraded_reason", "expected": expected.degraded_reason, "actual": actual})
+    if expected.total_score is not None:
+        actual = str(summary.get("total_score") or "")
+        if actual != str(expected.total_score):
+            failures.append({"field": "total_score", "expected": expected.total_score, "actual": actual})
+    actual_score = _float_or_none(summary.get("total_score"))
+    if expected.total_score_gte is not None:
+        if actual_score is None or actual_score < expected.total_score_gte:
+            failures.append({"field": "total_score", "expected_gte": expected.total_score_gte, "actual": summary.get("total_score")})
+    if expected.total_score_lte is not None:
+        if actual_score is None or actual_score > expected.total_score_lte:
+            failures.append({"field": "total_score", "expected_lte": expected.total_score_lte, "actual": summary.get("total_score")})
+    if expected.warnings_contains:
+        if expected.warnings_contains not in warning_codes:
+            failures.append(
+                {
+                    "field": "warnings",
+                    "expected_contains": expected.warnings_contains,
+                    "actual": ", ".join(warning_codes),
+                }
+            )
+
+    for indicator_key, raw_expected in expected.indicator_scores.items():
+        exact_matches = [
+            item
+            for item in indicator_rows
+            if isinstance(item, dict)
+            and (
+                str(item.get("indicator_id") or "") == indicator_key
+                or str(item.get("id") or "") == indicator_key
+                or str(item.get("indicator") or "") == indicator_key
+            )
+        ]
+        if len(exact_matches) != 1:
+            failures.append(
+                {
+                    "field": f"indicator_scores.{indicator_key}",
+                    "expected": raw_expected,
+                    "actual": "missing" if not exact_matches else "ambiguous_exact_match",
+                }
+            )
+            continue
+        row = exact_matches[0]
+        if isinstance(raw_expected, dict):
+            if "points" in raw_expected and str(row.get("points") or "") != str(raw_expected.get("points")):
+                failures.append(
+                    {
+                        "field": f"indicator_scores.{indicator_key}.points",
+                        "expected": raw_expected.get("points"),
+                        "actual": row.get("points"),
+                    }
+                )
+            if "weighted_score" in raw_expected:
+                expected_score = _float_or_none(raw_expected.get("weighted_score"))
+                actual_weighted = _float_or_none(row.get("weighted_score"))
+                if expected_score is None:
+                    if str(row.get("weighted_score") or "") != str(raw_expected.get("weighted_score")):
+                        failures.append(
+                            {
+                                "field": f"indicator_scores.{indicator_key}.weighted_score",
+                                "expected": raw_expected.get("weighted_score"),
+                                "actual": row.get("weighted_score"),
+                            }
+                        )
+                elif actual_weighted is None or abs(actual_weighted - expected_score) > 0.01:
+                    failures.append(
+                        {
+                            "field": f"indicator_scores.{indicator_key}.weighted_score",
+                            "expected": raw_expected.get("weighted_score"),
+                            "actual": row.get("weighted_score"),
+                        }
+                    )
+            basis_contains = raw_expected.get("basis_contains")
+            if basis_contains and str(basis_contains) not in str(row.get("basis") or ""):
+                failures.append(
+                    {
+                        "field": f"indicator_scores.{indicator_key}.basis",
+                        "expected_contains": basis_contains,
+                        "actual": row.get("basis"),
+                    }
+                )
+        else:
+            actual_weighted = str(row.get("weighted_score") or "")
+            if actual_weighted != str(raw_expected):
+                failures.append(
+                    {
+                        "field": f"indicator_scores.{indicator_key}.weighted_score",
+                        "expected": raw_expected,
+                        "actual": actual_weighted,
+                    }
+                )
 
     return failures
 
@@ -1543,16 +2151,162 @@ async def preview_weighted_scoring(
         raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
     base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
     bundle = _authoring_bundle_from_row(base_row, expected_archetype="weighted_scoring")
+    preview_bundle, edited_counts = _apply_weighted_scoring_light_edit(
+        copy.deepcopy(bundle),
+        payload,
+        edited_by=current_user.user_id,
+        require_changes=False,
+        annotate_extension=False,
+    )
     values = payload.values if payload.values else payload.patient_facts
-    return ok(
-        _weighted_scoring_preview_data(
+    data = _weighted_scoring_preview_data(
+        skill_id=skill_id,
+        base_version_id=base_version_id,
+        bundle=preview_bundle,
+        review_type=str(base_row.get("applicable_review_type") or ""),
+        values=values,
+        parsed_text=payload.parsed_text,
+    )
+    data["edited"] = edited_counts
+    return ok(data)
+
+
+@router.post("/{skill_id}/weighted-scoring-preview-batch")
+async def preview_weighted_scoring_batch(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted(
+        (set(body) - _WEIGHTED_SCORING_PREVIEW_BATCH_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS)
+    )
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _WeightedScoringPreviewBatchRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_weighted_scoring_preview_batch_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or payload.version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row, expected_archetype="weighted_scoring")
+    preview_bundle, edited_counts = _apply_weighted_scoring_light_edit(
+        copy.deepcopy(bundle),
+        payload,
+        edited_by=current_user.user_id,
+        require_changes=False,
+        annotate_extension=False,
+    )
+    review_type = str(base_row.get("applicable_review_type") or "")
+    results: list[dict[str, Any]] = []
+    for index, item in enumerate(payload.cases):
+        values = item.values if item.values else item.patient_facts
+        preview = _weighted_scoring_preview_data(
             skill_id=skill_id,
             base_version_id=base_version_id,
-            bundle=bundle,
-            review_type=str(base_row.get("applicable_review_type") or ""),
+            bundle=preview_bundle,
+            review_type=review_type,
             values=values,
-            parsed_text=payload.parsed_text,
+            parsed_text=item.parsed_text,
         )
+        has_expected = _has_weighted_scoring_expected_assertions(item.expected)
+        failures = _weighted_scoring_expectation_failures(expected=item.expected, preview=preview) if has_expected else []
+        status = "failed" if failures else "passed"
+        if not has_expected:
+            status = "skipped"
+        results.append(
+            {
+                "index": index,
+                "name": item.name,
+                "status": status,
+                "passed": status == "passed",
+                "failures": failures,
+                "expected": item.expected.model_dump(exclude_none=True) if item.expected else {},
+                "summary": preview["summary"],
+                "indicator_scores": preview["indicator_scores"],
+                "value_sources": preview["value_sources"],
+                "recommended_actions": preview["recommended_actions"],
+                "degraded": preview["degraded"],
+                "degraded_reason": preview["degraded_reason"],
+                "warnings": preview["warnings"],
+            }
+        )
+    passed = sum(1 for item in results if item.get("status") == "passed")
+    skipped = sum(1 for item in results if item.get("status") == "skipped")
+    return ok(
+        {
+            "skill_id": skill_id,
+            "base_version_id": base_version_id,
+            "artifact_kind": preview_bundle.get("artifact_kind"),
+            "title": preview_bundle.get("title"),
+            "total": len(results),
+            "passed": passed,
+            "failed": sum(1 for item in results if item.get("status") == "failed"),
+            "skipped": skipped,
+            "results": results,
+            "edited": edited_counts,
+        }
+    )
+
+
+@router.post("/{skill_id}/weighted-scoring-version")
+async def save_weighted_scoring_light_edit(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted(
+        (set(body) - _WEIGHTED_SCORING_EDIT_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS)
+    )
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _WeightedScoringLightEditRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_weighted_scoring_edit_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row, expected_archetype="weighted_scoring")
+    edited_bundle, edited_counts = _apply_weighted_scoring_light_edit(
+        bundle,
+        payload,
+        edited_by=current_user.user_id,
+    )
+    version_id = _persist_weighted_scoring_edited_version(
+        conn,
+        skill_id=skill_id,
+        base_row=base_row,
+        authoring_bundle=edited_bundle,
+        release_note=payload.release_note,
+        publish=payload.publish,
+        updated_by=current_user.user_id,
+    )
+    return ok(
+        {
+            "skill_id": skill_id,
+            "skill_version_id": version_id,
+            "version_id": version_id,
+            "status": "published" if payload.publish else "draft",
+            "archetype": "weighted_scoring",
+            "edited": edited_counts,
+        }
     )
 
 

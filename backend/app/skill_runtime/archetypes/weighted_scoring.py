@@ -598,13 +598,17 @@ def generate_weighted_scoring_content(*, blueprint: dict[str, Any], state: dict[
     ]
     warnings: list[dict[str, Any]] = []
     degraded_reason = ""
-    if blueprint.get("local_extensions"):
+    ignored_extensions = [
+        item
+        for item in blueprint.get("local_extensions") or []
+        if not (isinstance(item, dict) and item.get("id") == "weighted_scoring_light_edit")
+    ]
+    if ignored_extensions:
         warnings.append({"code": "weighted_scoring_local_extensions_ignored", "section_id": ""})
     if used_text_scan:
         warnings.append({"code": "weighted_scoring_text_scan_requires_review", "section_id": "value_sources"})
     if missing_count == len(values):
         degraded_reason = "weighted_scoring_no_input_values"
-        warnings.append({"code": degraded_reason, "section_id": ""})
         actions = ["未提供可评分字段，无法形成可靠综合评价；请补充药品资料、价格或院内采购记录后重新运行。"]
         total_score_text = "未评估"
         grade_text = "数据不足"

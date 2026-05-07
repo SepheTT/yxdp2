@@ -562,6 +562,9 @@ export default function InlineSkillEditor({
                   skillId={skillId}
                   version={selectedVersion}
                   showToast={showToast}
+                  onSaved={async (versionId) => {
+                    await loadData({ nextVersionId: versionId });
+                  }}
                 />
               </TabsContent>
             )}
