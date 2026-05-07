@@ -81,6 +81,15 @@ _DECISION_TREE_EDIT_FORBIDDEN_FIELDS = {
     "branches",
     "evidence_groups",
 }
+_DECISION_TREE_PREVIEW_ALLOWED_FIELDS = {
+    "base_version_id",
+    "version_id",
+    "parsed_text",
+    "patient_facts",
+    "criteria",
+    "actions",
+    "reassessment",
+}
 
 
 class _DecisionTreeEditModel(_BaseModel):
@@ -110,6 +119,16 @@ class _DecisionTreeLightEditRequest(_DecisionTreeEditModel):
     reassessment: Optional[_DecisionTreeReassessmentEdit] = None
     release_note: Optional[str] = None
     publish: bool = True
+
+
+class _DecisionTreePreviewRequest(_DecisionTreeEditModel):
+    base_version_id: Optional[str] = None
+    version_id: Optional[str] = None
+    parsed_text: str = Field(default="", max_length=20000)
+    patient_facts: dict[str, Any] = Field(default_factory=dict)
+    criteria: list[_DecisionTreeCriterionEdit] = Field(default_factory=list)
+    actions: list[_DecisionTreeActionEdit] = Field(default_factory=list)
+    reassessment: Optional[_DecisionTreeReassessmentEdit] = None
 
 
 def _raise_for_value_error(exc: ValueError) -> None:
@@ -597,7 +616,8 @@ def _load_decision_tree_base_version(conn: Any, skill_id: str, version_id: str) 
     row = fetch_one(
         conn,
         """
-        SELECT sv.*, s.skill_name, s.status AS skill_status, s.archived_at AS skill_archived_at
+        SELECT sv.*, s.skill_name, s.status AS skill_status, s.archived_at AS skill_archived_at,
+               s.applicable_review_type
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_id = %s AND sv.skill_version_id = %s
@@ -622,9 +642,11 @@ def _authoring_bundle_from_row(row: dict[str, Any]) -> dict[str, Any]:
 
 def _apply_decision_tree_light_edit(
     bundle: dict[str, Any],
-    payload: _DecisionTreeLightEditRequest,
+    payload: _DecisionTreeLightEditRequest | _DecisionTreePreviewRequest,
     *,
     edited_by: str,
+    require_changes: bool = True,
+    annotate_extension: bool = True,
 ) -> tuple[dict[str, Any], dict[str, int]]:
     config = bundle.get("archetype_config")
     if not isinstance(config, dict):
@@ -689,28 +711,29 @@ def _apply_decision_tree_light_edit(
             reassessment["instruction"] = instruction
             edited_counts["reassessment"] = 1
 
-    if sum(edited_counts.values()) <= 0:
+    if require_changes and sum(edited_counts.values()) <= 0:
         raise HTTPException(status_code=400, detail={"code": "decision_tree_no_changes"})
 
-    extension = {
-        "id": "decision_tree_light_edit",
-        "applies_to": "criteria_actions_reassessment",
-        "content": {
-            "method": "safe_light_editor_v1",
-        },
-    }
-    extensions = bundle.get("local_extensions")
-    if not isinstance(extensions, list):
-        extensions = []
-        bundle["local_extensions"] = extensions
-    replaced = False
-    for index, item in enumerate(extensions):
-        if isinstance(item, dict) and item.get("id") == "decision_tree_light_edit":
-            extensions[index] = extension
-            replaced = True
-            break
-    if not replaced:
-        extensions.append(extension)
+    if annotate_extension:
+        extension = {
+            "id": "decision_tree_light_edit",
+            "applies_to": "criteria_actions_reassessment",
+            "content": {
+                "method": "safe_light_editor_v1",
+            },
+        }
+        extensions = bundle.get("local_extensions")
+        if not isinstance(extensions, list):
+            extensions = []
+            bundle["local_extensions"] = extensions
+        replaced = False
+        for index, item in enumerate(extensions):
+            if isinstance(item, dict) and item.get("id") == "decision_tree_light_edit":
+                extensions[index] = extension
+                replaced = True
+                break
+        if not replaced:
+            extensions.append(extension)
 
     try:
         compile_decision_tree_blueprint(bundle)
@@ -810,6 +833,63 @@ def _persist_decision_tree_edited_version(
     return version_id
 
 
+def _decision_tree_preview_state(
+    *,
+    skill_id: str,
+    bundle: dict[str, Any],
+    review_type: str,
+    parsed_text: str,
+    patient_facts: dict[str, Any],
+) -> dict[str, Any]:
+    review_type = str(review_type or "").strip() or "medication_analysis_case_review"
+    return {
+        "run_id": "decision-tree-preview",
+        "case_id": "decision-tree-preview",
+        "review_types": [review_type],
+        "parsed_text": parsed_text,
+        "patient_facts": patient_facts,
+        "clinical_decision_facts": {},
+        "skill_authoring_bundle": {review_type: bundle},
+        "skill_meta_bundle": {
+            review_type: {
+                "skill_id": skill_id,
+                "reasoning_mode": "artifact_only",
+                "emits_artifact": True,
+                "runtime_bundle_source": "decision_tree_archetype",
+                "output_object_types": ["review_artifact"],
+            }
+        },
+        "platform_document_outputs": [],
+        "runtime_options": {},
+    }
+
+
+def _rows_from_section(content: dict[str, Any], section_id: str) -> list[dict[str, Any]]:
+    for section in content.get("sections") or []:
+        if isinstance(section, dict) and section.get("section_id") == section_id:
+            data = section.get("data") if isinstance(section.get("data"), dict) else {}
+            rows = data.get("rows")
+            return [dict(item) for item in rows if isinstance(item, dict)] if isinstance(rows, list) else []
+    return []
+
+
+def _structured_fields_from_section(content: dict[str, Any], section_id: str) -> dict[str, Any]:
+    for section in content.get("sections") or []:
+        if isinstance(section, dict) and section.get("section_id") == section_id:
+            data = section.get("data")
+            return dict(data) if isinstance(data, dict) else {}
+    return {}
+
+
+def _recommendation_items_from_section(content: dict[str, Any], section_id: str) -> list[str]:
+    for section in content.get("sections") or []:
+        if isinstance(section, dict) and section.get("section_id") == section_id:
+            data = section.get("data") if isinstance(section.get("data"), dict) else {}
+            items = data.get("items")
+            return [str(item) for item in items if item is not None and str(item).strip()] if isinstance(items, list) else []
+    return []
+
+
 @router.post("/{skill_id}/decision-tree-version")
 async def save_decision_tree_light_edit(
     skill_id: str,
@@ -858,6 +938,77 @@ async def save_decision_tree_light_edit(
             "version_id": version_id,
             "status": "published" if payload.publish else "draft",
             "archetype": "decision_tree",
+            "edited": edited_counts,
+        }
+    )
+
+
+@router.post("/{skill_id}/decision-tree-preview")
+async def preview_decision_tree_light_edit(
+    skill_id: str,
+    request: Request,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+):
+    body = await request.json()
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail={"code": "invalid_body", "message": "body must be an object"})
+    unsupported = sorted(
+        (set(body) - _DECISION_TREE_PREVIEW_ALLOWED_FIELDS) | (set(body) & _DECISION_TREE_EDIT_FORBIDDEN_FIELDS)
+    )
+    if unsupported:
+        raise HTTPException(status_code=400, detail={"code": "unsupported_field", "fields": unsupported})
+    try:
+        payload = _DecisionTreePreviewRequest.model_validate(body)
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_decision_tree_preview_request", "errors": exc.errors()},
+        ) from exc
+    base_version_id = str(payload.base_version_id or payload.version_id or "").strip()
+    if not base_version_id:
+        raise HTTPException(status_code=400, detail={"code": "base_version_id_required"})
+    base_row = _load_decision_tree_base_version(conn, skill_id, base_version_id)
+    bundle = _authoring_bundle_from_row(base_row)
+    preview_bundle, edited_counts = _apply_decision_tree_light_edit(
+        bundle,
+        payload,
+        edited_by=current_user.user_id,
+        require_changes=False,
+        annotate_extension=False,
+    )
+
+    from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
+
+    state = _decision_tree_preview_state(
+        skill_id=skill_id,
+        bundle=preview_bundle,
+        review_type=str(base_row.get("applicable_review_type") or ""),
+        parsed_text=payload.parsed_text,
+        patient_facts=payload.patient_facts,
+    )
+    result_state = generate_artifact_from_blueprint(state)
+    outputs = result_state.get("platform_document_outputs") or []
+    output = outputs[0] if outputs and isinstance(outputs[0], dict) else {}
+    content = output.get("output") if isinstance(output.get("output"), dict) else {}
+    report = result_state.get("report") if isinstance(result_state.get("report"), dict) else {}
+    warnings = content.get("_warnings") if isinstance(content.get("_warnings"), list) else []
+    meta = content.get("_meta") if isinstance(content.get("_meta"), dict) else {}
+    return ok(
+        {
+            "skill_id": skill_id,
+            "base_version_id": base_version_id,
+            "artifact_kind": output.get("artifact_kind") or preview_bundle.get("artifact_kind"),
+            "title": output.get("title") or preview_bundle.get("title"),
+            "content": content,
+            "report": report,
+            "degraded": bool(output.get("degraded")),
+            "degraded_reason": str(meta.get("degraded_reason") or ""),
+            "warnings": [dict(item) for item in warnings if isinstance(item, dict)],
+            "summary": _structured_fields_from_section(content, "decision_summary"),
+            "criteria_results": _rows_from_section(content, "criteria_results"),
+            "risk_groups": _rows_from_section(content, "risk_groups"),
+            "recommended_actions": _recommendation_items_from_section(content, "recommended_actions"),
             "edited": edited_counts,
         }
     )

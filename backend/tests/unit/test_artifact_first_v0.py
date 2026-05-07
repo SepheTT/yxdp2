@@ -20,7 +20,7 @@ from app.api.v1.skills_from_blueprint import derive_chat_draft_skill_payload
 from app.api.v1.skills_from_blueprint import create_skill_from_chat_draft
 from app.api.v1.skills_from_blueprint import create_skill_from_decision_tree_template
 from app.api.v1.skills_from_blueprint import CHAT_DRAFT_MAX_LENGTH
-from app.api.v1.skills import save_decision_tree_light_edit
+from app.api.v1.skills import preview_decision_tree_light_edit, save_decision_tree_light_edit
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.workflow import _select_skill_path
 from app.skill_runtime.archetypes import (
@@ -560,6 +560,64 @@ class ArtifactFirstV0Tests(unittest.TestCase):
             is_clinical_reviewer=True,
         )
 
+    def _preview_decision_tree(self, body: dict, *, base_row: dict | None = None) -> dict:
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await preview_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(body),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            return_value=base_row or self._decision_tree_base_row(),
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            result = asyncio.run(_run())
+        self.assertFalse(captured)
+        return result
+
+    def _assert_preview_decision_tree_rejects(
+        self,
+        body: dict,
+        *,
+        status_code: int,
+        code: str,
+        base_row: dict | None = None,
+    ) -> HTTPException:
+        captured: list[tuple[str, tuple]] = []
+
+        def _fake_execute(_conn, sql, params=()):
+            captured.append((sql, params))
+
+        async def _run():
+            return await preview_decision_tree_light_edit(
+                "skill-ppi",
+                _FakeRequest(body),
+                conn=object(),
+                current_user=self._admin_user(),
+            )
+
+        with patch(
+            "app.api.v1.skills.fetch_one",
+            return_value=base_row or self._decision_tree_base_row(),
+        ), patch("app.api.v1.skills.execute", side_effect=_fake_execute):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(_run())
+        self.assertEqual(raised.exception.status_code, status_code)
+        detail = raised.exception.detail
+        if isinstance(detail, dict):
+            self.assertEqual(detail.get("code"), code)
+        else:
+            self.assertEqual(detail, code)
+        self.assertFalse(captured)
+        return raised.exception
+
     def test_decision_tree_light_edit_route_creates_published_version(self):
         captured: list[tuple[str, tuple]] = []
 
@@ -893,6 +951,112 @@ class ArtifactFirstV0Tests(unittest.TestCase):
         self.assertEqual(raised.exception.status_code, 409)
         self.assertEqual(raised.exception.detail, "skill_drift_repair_required")
         self.assertFalse(captured)
+
+    def test_decision_tree_preview_route_runs_without_persisting(self):
+        result = self._preview_decision_tree(
+            {
+                "base_version_id": "base-version",
+                "parsed_text": "患者入住 ICU，感染性休克，予机械通气治疗，凝血功能异常。",
+            }
+        )
+
+        data = result["data"]
+        self.assertEqual(data["summary"]["outcome"], "建议考虑 PPI/SUP 预防")
+        self.assertEqual(data["summary"]["matched_branch"], "达到 SUP 高危预防条件")
+        self.assertTrue(data["degraded"])
+        self.assertEqual(data["degraded_reason"], "decision_tree_keyword_scan_demo")
+        self.assertGreaterEqual(len(data["criteria_results"]), 1)
+
+    def test_decision_tree_preview_route_rejects_non_decision_tree_skill(self):
+        linear_bundle = build_linear_artifact_authoring_bundle(blueprint=BLUEPRINT_REGISTRY["inpatient_medication_record"])
+
+        self._assert_preview_decision_tree_rejects(
+            {"base_version_id": "base-version", "parsed_text": "患者入住 ICU。"},
+            status_code=400,
+            code="not_decision_tree_skill",
+            base_row=self._decision_tree_base_row(linear_bundle),
+        )
+
+    def test_decision_tree_preview_route_empty_text_is_degraded(self):
+        result = self._preview_decision_tree({"base_version_id": "base-version", "parsed_text": ""})
+        data = result["data"]
+        self.assertTrue(data["degraded"])
+        self.assertEqual(data["degraded_reason"], "decision_tree_no_parsed_text")
+        self.assertEqual(data["summary"]["outcome"], "信息不足，无法判断 PPI/SUP 适应证")
+        self.assertTrue(any(item.get("code") == "decision_tree_no_parsed_text" for item in data["warnings"]))
+
+    def test_decision_tree_preview_route_negated_text_does_not_trigger_active_bleeding(self):
+        result = self._preview_decision_tree(
+            {
+                "base_version_id": "base-version",
+                "parsed_text": "患者无活动性消化道出血，无机械通气，无凝血异常，未进入ICU。",
+            }
+        )
+        data = result["data"]
+        self.assertNotEqual(data["summary"]["matched_branch"], "已出现消化道出血相关信息")
+        self.assertEqual(data["summary"]["outcome"], "暂不支持常规预防性 PPI")
+        active_row = next(row for row in data["criteria_results"] if "活动性消化道出血" in row.get("criterion", ""))
+        self.assertEqual(active_row["result"], "未命中")
+
+    def test_decision_tree_preview_route_uses_unsaved_keyword_edits(self):
+        result = self._preview_decision_tree(
+            {
+                "base_version_id": "base-version",
+                "parsed_text": "患者出现柏油样便，需评估。",
+                "criteria": [
+                    {
+                        "id": "active_gi_bleeding",
+                        "label": "存在活动性消化道出血或柏油样便",
+                        "keywords": ["柏油样便"],
+                    }
+                ],
+            }
+        )
+        data = result["data"]
+        self.assertEqual(data["summary"]["matched_branch"], "已出现消化道出血相关信息")
+        self.assertEqual(data["summary"]["outcome"], "需要治疗性评估")
+        active_row = next(row for row in data["criteria_results"] if "柏油样便" in row.get("criterion", ""))
+        self.assertEqual(active_row["result"], "命中")
+        self.assertEqual(data["edited"]["criteria"], 1)
+
+    def test_decision_tree_preview_route_rejects_forbidden_fields(self):
+        raised = self._assert_preview_decision_tree_rejects(
+            {"base_version_id": "base-version", "parsed_text": "患者入住 ICU。", "status": "published", "branches": []},
+            status_code=400,
+            code="unsupported_field",
+        )
+        self.assertEqual(raised.detail.get("fields"), ["branches", "status"])
+
+    def test_decision_tree_preview_route_rejects_nested_extra_fields(self):
+        self._assert_preview_decision_tree_rejects(
+            {
+                "base_version_id": "base-version",
+                "parsed_text": "患者入住 ICU。",
+                "criteria": [{"id": "active_gi_bleeding", "data_path": "patient_facts.evil"}],
+            },
+            status_code=422,
+            code="invalid_decision_tree_preview_request",
+        )
+
+    def test_decision_tree_preview_route_rejects_too_long_parsed_text(self):
+        self._assert_preview_decision_tree_rejects(
+            {"base_version_id": "base-version", "parsed_text": "x" * 20001},
+            status_code=422,
+            code="invalid_decision_tree_preview_request",
+        )
+
+    def test_decision_tree_preview_route_structured_signal_bypasses_no_parsed_text_degrade(self):
+        result = self._preview_decision_tree(
+            {
+                "base_version_id": "base-version",
+                "parsed_text": "",
+                "patient_facts": {"clinical_flags": {"mechanical_ventilation": True}},
+            }
+        )
+        data = result["data"]
+        self.assertTrue(data["degraded"])
+        self.assertEqual(data["degraded_reason"], "decision_tree_keyword_scan_demo")
+        self.assertEqual(data["summary"]["outcome"], "建议考虑 PPI/SUP 预防")
 
     def test_from_blueprint_authoring_bundle_is_linear_artifact_v1(self):
         from app.api.v1.skills_from_blueprint import _authoring_bundle

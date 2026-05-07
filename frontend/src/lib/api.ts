@@ -68,13 +68,31 @@ function isApiEnvelope<T>(value: unknown): value is ApiEnvelope<T> {
   );
 }
 
+function formatApiDetail(detail: Record<string, unknown>): string | undefined {
+  if (typeof detail.message === "string" && detail.message.trim()) {
+    return detail.message;
+  }
+  const code = typeof detail.code === "string" ? detail.code : undefined;
+  const fields = Array.isArray(detail.fields)
+    ? detail.fields.map((item) => String(item ?? "").trim()).filter(Boolean)
+    : [];
+  if (code && fields.length > 0) {
+    return `${code}: ${fields.join(", ")}`;
+  }
+  const errors = Array.isArray(detail.errors) ? detail.errors : [];
+  if (code && errors.length > 0) {
+    return `${code}: ${errors.length} validation error(s)`;
+  }
+  return code;
+}
+
 function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string } {
   if (!isObjectRecord(value)) {
     return {};
   }
   if (isObjectRecord(value.detail)) {
     return {
-      detail: typeof value.detail.message === "string" ? value.detail.message : undefined,
+      detail: formatApiDetail(value.detail),
       error_code: typeof value.detail.code === "string" ? value.detail.code : undefined,
     };
   }
@@ -347,6 +365,38 @@ export type SaveDecisionTreeVersionResult = {
   version_id: string;
   status: string;
   archetype: "decision_tree" | string;
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type DecisionTreePreviewPayload = {
+  base_version_id: string;
+  parsed_text: string;
+  patient_facts?: Record<string, unknown>;
+  criteria?: DecisionTreeCriterionEditPayload[];
+  actions?: DecisionTreeActionEditPayload[];
+  reassessment?: {
+    instruction?: string;
+  };
+};
+
+export type DecisionTreePreviewResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  content?: Record<string, unknown>;
+  report?: Record<string, unknown>;
+  degraded?: boolean;
+  degraded_reason?: string;
+  warnings?: Array<Record<string, unknown>>;
+  summary?: Record<string, unknown>;
+  criteria_results?: Array<Record<string, unknown>>;
+  risk_groups?: Array<Record<string, unknown>>;
+  recommended_actions?: string[];
   edited?: {
     criteria?: number;
     actions?: number;
@@ -1581,6 +1631,16 @@ export async function saveDecisionTreeVersion(
   payload: SaveDecisionTreeVersionPayload,
 ): Promise<SaveDecisionTreeVersionResult> {
   return requestJson<SaveDecisionTreeVersionResult>(`/skills/${skillId}/decision-tree-version`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewDecisionTree(
+  skillId: string,
+  payload: DecisionTreePreviewPayload,
+): Promise<DecisionTreePreviewResult> {
+  return requestJson<DecisionTreePreviewResult>(`/skills/${skillId}/decision-tree-preview`, {
     method: "POST",
     body: JSON.stringify(payload),
   });

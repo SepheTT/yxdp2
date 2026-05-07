@@ -1,15 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Save } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, PlayCircle, Save } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
-import type { SaveDecisionTreeVersionPayload, SkillVersion } from "@/lib/api";
-import { saveDecisionTreeVersion } from "@/lib/api";
+import type { DecisionTreePreviewPayload, DecisionTreePreviewResult, SaveDecisionTreeVersionPayload, SkillVersion } from "@/lib/api";
+import { previewDecisionTree, saveDecisionTreeVersion } from "@/lib/api";
 
 type ToastFn = (type: "success" | "error", text: string) => void;
 
@@ -160,7 +160,7 @@ function readDecisionTreeConfig(version: SkillVersion | null): DecisionTreeConfi
   };
 }
 
-function payloadSnapshot(payload: SaveDecisionTreeVersionPayload): string {
+function payloadSnapshot(payload: unknown): string {
   return JSON.stringify(payload);
 }
 
@@ -173,6 +173,11 @@ function conditionSummary(condition: unknown): string {
   } catch {
     return "[condition]";
   }
+}
+
+function displayText(value: unknown, fallback = "未提供"): string {
+  const text = String(value ?? "").trim();
+  return text || fallback;
 }
 
 function validateDrafts(
@@ -222,12 +227,20 @@ export default function DecisionTreeEditorPanel({
   const [actionsDraft, setActionsDraft] = useState<ActionDraft[]>([]);
   const [reassessmentInstruction, setReassessmentInstruction] = useState("");
   const [saving, setSaving] = useState(false);
+  const [previewText, setPreviewText] = useState("");
+  const [previewing, setPreviewing] = useState(false);
+  const [previewResult, setPreviewResult] = useState<DecisionTreePreviewResult | null>(null);
+  const [previewResultSnapshot, setPreviewResultSnapshot] = useState("");
+  const previewPayloadSnapshotRef = useRef("");
 
   useEffect(() => {
     if (!config) {
       setCriteriaDraft([]);
       setActionsDraft([]);
       setReassessmentInstruction("");
+      setPreviewText("");
+      setPreviewResult(null);
+      setPreviewResultSnapshot("");
       return;
     }
     setCriteriaDraft(
@@ -238,6 +251,9 @@ export default function DecisionTreeEditorPanel({
     );
     setActionsDraft(config.actions.map((item) => ({ ...item })));
     setReassessmentInstruction(config.reassessment?.instruction ?? "");
+    setPreviewText("");
+    setPreviewResult(null);
+    setPreviewResultSnapshot("");
   }, [config, version?.skill_version_id]);
 
   const payload = useMemo<SaveDecisionTreeVersionPayload | null>(() => {
@@ -264,11 +280,28 @@ export default function DecisionTreeEditorPanel({
     };
   }, [actionsDraft, config, criteriaDraft, reassessmentInstruction, version]);
 
+  const previewPayload = useMemo<DecisionTreePreviewPayload | null>(() => {
+    if (!payload) {
+      return null;
+    }
+    return {
+      base_version_id: payload.base_version_id,
+      parsed_text: previewText,
+      criteria: payload.criteria,
+      actions: payload.actions,
+      reassessment: payload.reassessment,
+    };
+  }, [payload, previewText]);
+
+  const previewPayloadSnapshot = useMemo(() => (previewPayload ? payloadSnapshot(previewPayload) : ""), [previewPayload]);
+  previewPayloadSnapshotRef.current = previewPayloadSnapshot;
+
   const validationErrors = useMemo(
     () => validateDrafts(criteriaDraft, actionsDraft, reassessmentInstruction),
     [actionsDraft, criteriaDraft, reassessmentInstruction],
   );
   const hasValidationErrors = Object.keys(validationErrors).length > 0;
+  const previewTextTooLong = previewText.length > 20000;
 
   const baselinePayload = useMemo<SaveDecisionTreeVersionPayload | null>(() => {
     if (!version || !config) {
@@ -295,6 +328,9 @@ export default function DecisionTreeEditorPanel({
   }, [config, version]);
 
   const isDirty = Boolean(payload && baselinePayload && payloadSnapshot(payload) !== payloadSnapshot(baselinePayload));
+  const previewStale = Boolean(
+    previewResult && previewResultSnapshot && previewPayloadSnapshot !== previewResultSnapshot,
+  );
 
   const handleSave = useCallback(async () => {
     if (!payload || !version) {
@@ -315,6 +351,29 @@ export default function DecisionTreeEditorPanel({
       setSaving(false);
     }
   }, [hasValidationErrors, onSaved, payload, showToast, skillId, version]);
+
+  const handlePreview = useCallback(async () => {
+    if (!previewPayload || hasValidationErrors || previewTextTooLong) {
+      showToast?.("error", previewTextTooLong ? "预览文本不能超过 20000 字符" : "请先修正决策树字段错误");
+      return;
+    }
+    const requestSnapshot = previewPayloadSnapshot;
+    setPreviewing(true);
+    try {
+      const result = await previewDecisionTree(skillId, previewPayload);
+      if (previewPayloadSnapshotRef.current !== requestSnapshot) {
+        showToast?.("error", "草稿或预览文本已变化，请重新运行预览");
+        return;
+      }
+      setPreviewResult(result);
+      setPreviewResultSnapshot(requestSnapshot);
+      showToast?.("success", "决策树预览已生成");
+    } catch (err) {
+      showToast?.("error", err instanceof Error ? err.message : "决策树预览失败");
+    } finally {
+      setPreviewing(false);
+    }
+  }, [hasValidationErrors, previewPayload, previewPayloadSnapshot, previewTextTooLong, showToast, skillId]);
 
   if (!config || !version) {
     return (
@@ -491,6 +550,119 @@ export default function DecisionTreeEditorPanel({
           />
           {validationErrors["reassessment:instruction"] ? (
             <p className="text-xs text-destructive">{validationErrors["reassessment:instruction"]}</p>
+          ) : null}
+        </section>
+
+        <Separator />
+
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-medium">预览验证</h3>
+              <p className="mt-1 text-xs text-muted-foreground">
+                使用当前草稿字段运行一次决策树预览，不会保存版本，也不会写入 review_artifact。
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 shrink-0"
+              disabled={previewing || hasValidationErrors || previewTextTooLong}
+              onClick={handlePreview}
+            >
+              {previewing ? (
+                <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <PlayCircle className="mr-1 h-3.5 w-3.5" />
+              )}
+              运行预览
+            </Button>
+          </div>
+          <Textarea
+            rows={5}
+            value={previewText}
+            placeholder="粘贴一段病例文本，例如：患者入住 ICU，感染性休克，予机械通气治疗，凝血功能异常。"
+            onChange={(event) => setPreviewText(event.target.value)}
+          />
+          <div className="flex justify-between text-xs text-muted-foreground">
+            <span>可以留空，用于验证空文本降级路径。</span>
+            <span className={previewTextTooLong ? "text-destructive" : ""}>{previewText.length}/20000</span>
+          </div>
+          {previewTextTooLong ? <p className="text-xs text-destructive">预览文本不能超过 20000 字符。</p> : null}
+
+          {previewResult ? (
+            <div className="space-y-3 rounded-md border border-border p-3">
+              {previewStale ? (
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                  当前草稿或预览文本已变化，下方为上一次预览结果。请重新运行预览后再参考。
+                </div>
+              ) : null}
+              {previewResult.degraded ? (
+                <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                  {previewResult.degraded_reason === "decision_tree_no_parsed_text"
+                    ? "未读取到病历文本，决策树未能评估。"
+                    : "本预览由 PPI/SUP 决策树关键词扫描生成（开发演示），请按原始病历复核所有命中条件。"}
+                </div>
+              ) : null}
+
+              <div className="grid gap-2 md:grid-cols-2">
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">命中分支</div>
+                  <div className="mt-1 font-medium">{displayText(previewResult.summary?.matched_branch)}</div>
+                </div>
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">结论</div>
+                  <div className="mt-1 font-medium">{displayText(previewResult.summary?.outcome)}</div>
+                </div>
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">风险等级</div>
+                  <div className="mt-1 font-medium">{displayText(previewResult.summary?.risk_level)}</div>
+                </div>
+                <div className="rounded-md bg-muted/50 p-2 text-xs">
+                  <div className="text-muted-foreground">命中证据组</div>
+                  <div className="mt-1 font-medium">{displayText(previewResult.summary?.matched_groups)}</div>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-muted-foreground">条件识别</div>
+                <div className="max-h-48 overflow-auto rounded-md border border-border">
+                  {(previewResult.criteria_results || []).map((row, index) => (
+                    <div key={`${displayText(row.criterion)}-${index}`} className="grid gap-2 border-b border-border p-2 text-xs last:border-b-0 md:grid-cols-[minmax(0,1fr)_72px_minmax(0,1.4fr)]">
+                      <span className="font-medium">{displayText(row.criterion)}</span>
+                      <Badge variant={row.result === "命中" ? "secondary" : "outline"}>{displayText(row.result)}</Badge>
+                      <span className="text-muted-foreground">{displayText(row.evidence, "无文本依据")}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid gap-3 lg:grid-cols-2">
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-muted-foreground">风险因素聚合</div>
+                  <div className="space-y-1">
+                    {(previewResult.risk_groups || []).map((row, index) => (
+                      <div key={`${displayText(row.group)}-${index}`} className="flex items-center justify-between gap-2 rounded-md bg-muted/50 px-2 py-1.5 text-xs">
+                        <span>{displayText(row.group)}</span>
+                        <span className="text-muted-foreground">
+                          {displayText(row.count_true, "0")}/{displayText(row.threshold, "0")} · {displayText(row.met)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-muted-foreground">建议动作</div>
+                  <ul className="space-y-1 text-xs">
+                    {(previewResult.recommended_actions || []).map((item, index) => (
+                      <li key={`${item}-${index}`} className="rounded-md bg-muted/50 px-2 py-1.5">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </div>
           ) : null}
         </section>
 
