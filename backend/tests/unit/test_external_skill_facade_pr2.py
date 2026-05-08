@@ -226,6 +226,39 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
             self.assertNotIn("..", storage_key)
             self.assertTrue((Path(tmpdir) / storage_key).is_file())
 
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_case_review_pdf_rejects_multiple_files_before_staging(self, mock_fetch_one):
+        from app.services.external_skill_facade_service import ExternalFacadeError, ExternalFilePayload, create_external_run
+
+        exposure = self._general_exposure()
+        exposure.update(
+            {
+                "external_skill_id": "case_review_pdf.v1",
+                "adapter_kind": "case_review_pdf",
+                "file_policy_json": '{"allowed_content_types":["application/pdf"]}',
+            }
+        )
+        mock_fetch_one.side_effect = [None, exposure]
+
+        with self.assertRaises(ExternalFacadeError) as ctx:
+            create_external_run(
+                MagicMock(),
+                self._ctx(),
+                idempotency_key="idem-many-files",
+                envelope={
+                    "external_skill_id": "case_review_pdf.v1",
+                    "input": {},
+                    "options": {"mode": "production"},
+                },
+                files=[
+                    ExternalFilePayload("file-1", "case-1.pdf", "application/pdf", b"%PDF-1"),
+                    ExternalFilePayload("file-2", "case-2.pdf", "application/pdf", b"%PDF-2"),
+                ],
+            )
+
+        self.assertEqual(ctx.exception.code, "REQUEST_VALIDATION_FAILED")
+        self.assertIn("exactly one PDF", ctx.exception.message)
+
     @patch("app.services.external_skill_facade_service.fetch_all")
     def test_list_skills_prefers_tenant_specific_exposure_order(self, mock_fetch_all):
         from app.services.external_skill_facade_service import list_external_skills

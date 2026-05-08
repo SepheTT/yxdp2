@@ -256,9 +256,15 @@ def reconcile_external_run_refs(conn: Any, *, limit: int = 100) -> int:
     forward_missing = fetch_all(
         conn,
         """
-        SELECT r.external_run_id, gr.run_id
+        SELECT r.external_run_id, 'general_run' AS kind, gr.run_id
         FROM external_skill_runs r
         JOIN general_runs gr ON gr.external_run_id = r.external_run_id
+        WHERE r.status = 'running'
+          AND r.internal_run_ref_json IS NULL
+        UNION ALL
+        SELECT r.external_run_id, 'review_run' AS kind, rr.run_id
+        FROM external_skill_runs r
+        JOIN review_runs rr ON rr.external_run_id = r.external_run_id
         WHERE r.status = 'running'
           AND r.internal_run_ref_json IS NULL
         LIMIT %s
@@ -266,7 +272,11 @@ def reconcile_external_run_refs(conn: Any, *, limit: int = 100) -> int:
         (limit,),
     )
     for row in forward_missing:
-        _store_internal_ref(conn, str(row["external_run_id"]), AdapterRunRef(kind="general_run", run_id=str(row["run_id"])))
+        _store_internal_ref(
+            conn,
+            str(row["external_run_id"]),
+            AdapterRunRef(kind=str(row.get("kind") or "general_run"), run_id=str(row["run_id"])),
+        )
         repaired += 1
 
     running_refs = fetch_all(
@@ -285,26 +295,31 @@ def reconcile_external_run_refs(conn: Any, *, limit: int = 100) -> int:
             ref = json.loads(str(row.get("internal_run_ref_json") or "{}"))
         except Exception:
             ref = {}
-        if ref.get("kind") != "general_run" or not ref.get("run_id"):
+        kind = str(ref.get("kind") or "")
+        if kind not in {"general_run", "review_run"} or not ref.get("run_id"):
             continue
-        internal = fetch_one(
-            conn,
-            "SELECT run_id, external_run_id, user_id FROM general_runs WHERE run_id = %s",
-            (ref["run_id"],),
-        )
+        if kind == "general_run":
+            internal = fetch_one(
+                conn,
+                "SELECT run_id, external_run_id, user_id AS owner_user_id FROM general_runs WHERE run_id = %s",
+                (ref["run_id"],),
+            )
+            update_sql = "UPDATE general_runs SET external_run_id = %s WHERE run_id = %s AND external_run_id IS NULL RETURNING run_id"
+        else:
+            internal = fetch_one(
+                conn,
+                "SELECT run_id, external_run_id, owner_user_id FROM review_runs WHERE run_id = %s",
+                (ref["run_id"],),
+            )
+            update_sql = "UPDATE review_runs SET external_run_id = %s WHERE run_id = %s AND external_run_id IS NULL RETURNING run_id"
         if not internal:
             _mark_external_failed(conn, str(row["external_run_id"]), "INCONSISTENT_INTERNAL_REF", "internal run reference not found")
             repaired += 1
             continue
-        if not internal.get("external_run_id") and internal.get("user_id") == row.get("facade_user_id"):
+        if not internal.get("external_run_id") and internal.get("owner_user_id") == row.get("facade_user_id"):
             fetch_one(
                 conn,
-                """
-                UPDATE general_runs
-                SET external_run_id = %s
-                WHERE run_id = %s AND external_run_id IS NULL
-                RETURNING run_id
-                """,
+                update_sql,
                 (row["external_run_id"], ref["run_id"]),
             )
             repaired += 1
@@ -318,6 +333,11 @@ def reconcile_external_run_refs(conn: Any, *, limit: int = 100) -> int:
         SELECT r.external_run_id
         FROM external_skill_runs r
         JOIN general_runs gr ON gr.external_run_id = r.external_run_id
+        WHERE r.status = 'accepted'
+        UNION
+        SELECT r.external_run_id
+        FROM external_skill_runs r
+        JOIN review_runs rr ON rr.external_run_id = r.external_run_id
         WHERE r.status = 'accepted'
         LIMIT %s
         """,

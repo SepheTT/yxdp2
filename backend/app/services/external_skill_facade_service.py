@@ -281,6 +281,8 @@ def _validate_file_policy(
     adapter_kind = str(exposure.get("adapter_kind") or "")
     if adapter_kind == "case_review_pdf" and not files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires a PDF file")
+    if adapter_kind == "case_review_pdf" and len(files) != 1:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires exactly one PDF file")
     if adapter_kind == "general_json_skill" and files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_json_skill does not accept files in V0")
     for file_payload in files:

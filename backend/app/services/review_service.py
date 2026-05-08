@@ -17,7 +17,7 @@ from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_
 from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
-from app.schemas.reviews import CreateReviewRequest
+from app.schemas.reviews import CreateReviewRequest, PatientContext, RuntimeOptions
 from app.services.review_run_event_service import append_review_run_event, record_review_cancelled_broadcast
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -2139,6 +2139,230 @@ async def create_review_queued(
 
     current = fetch_one(conn, "SELECT status FROM review_runs WHERE run_id = %s", (run_id,)) or {}
     return run_id, str(current.get("status") or "queued")
+
+
+_EXTERNAL_REVIEW_RUNTIME_OPTION_KEYS = {
+    "strict_mode",
+    "evidence_detail_level",
+    "allow_insufficient_judgement",
+    "allow_case_only",
+    "strict_high_risk_gate",
+    "cross_bucket_dedup",
+}
+
+
+def _external_review_runtime_options(raw: Any) -> RuntimeOptions:
+    if not isinstance(raw, dict):
+        raw = {}
+    safe = {
+        str(key): value
+        for key, value in raw.items()
+        if str(key) in _EXTERNAL_REVIEW_RUNTIME_OPTION_KEYS and not str(key).startswith("_")
+    }
+    return RuntimeOptions(**safe)
+
+
+def _external_selected_skill_snapshots(
+    conn: Any,
+    selected_skill_ids: list[str],
+    skill_version_id: str,
+) -> list[dict[str, Any]]:
+    if not skill_version_id:
+        raise ValueError("case_review_pdf requires skill_version_id")
+    if len(selected_skill_ids) != 1:
+        raise ValueError("case_review_pdf requires exactly one selected skill for a pinned version")
+    row = fetch_one(
+        conn,
+        """
+        SELECT s.skill_id,
+               s.applicable_review_type,
+               COALESCE(s.capability_type, 'legacy_case_review') AS capability_type,
+               sv.skill_version_id,
+               sv.version_label
+        FROM skill_versions sv
+        JOIN skills s ON s.skill_id = sv.skill_id
+        WHERE sv.skill_version_id = %s
+          AND sv.skill_id = %s
+          AND sv.is_published = 1
+        LIMIT 1
+        """,
+        (skill_version_id, selected_skill_ids[0]),
+    )
+    if not row:
+        raise ValueError("case_review_pdf pinned skill_version_id is not available")
+    return [
+        {
+            "skill_id": row.get("skill_id"),
+            "skill_version_id": row.get("skill_version_id"),
+            "version_label": row.get("version_label"),
+            "capability_type": row.get("capability_type") or "legacy_case_review",
+            "review_type": row.get("applicable_review_type"),
+            "sequence_no": 0,
+            "attempt_no": 1,
+        }
+    ]
+
+
+async def submit_external_review(
+    conn: Any,
+    *,
+    tenant_id: str,
+    facade_user_id: str,
+    external_run_id: str,
+    exposure_id: str,
+    selected_skill_ids: list[str],
+    kb_doc_ids: list[str],
+    artifact_file_id: str,
+    artifact_id: str,
+    mode: str,
+    idempotency_key: str | None,
+    request_options: dict,
+) -> dict[str, str]:
+    """Submit an externally-owned case PDF through the review runtime.
+
+    This intentionally overlaps with create_review_queued but diverges where the
+    facade needs stricter trust boundaries: KB scope is an explicit allowlist
+    intersection, and review_runs.external_run_id is written in the INSERT.
+    """
+    if not selected_skill_ids:
+        raise ValueError("case_review_pdf requires selected_skill_ids")
+    configured_kb_doc_ids = [str(doc_id or "").strip() for doc_id in (kb_doc_ids or []) if str(doc_id or "").strip()]
+    if not configured_kb_doc_ids:
+        raise ValueError("case_review_pdf requires kb_doc_ids")
+
+    request_options = request_options if isinstance(request_options, dict) else {}
+    runtime_options_raw = request_options.get("runtime_options")
+    runtime_options_model = _external_review_runtime_options(runtime_options_raw if isinstance(runtime_options_raw, dict) else {})
+    payload = CreateReviewRequest(
+        case_name=str(request_options.get("case_name") or f"external case {external_run_id}")[:200],
+        patient_id_masked=str(request_options.get("patient_id_masked") or f"external:{external_run_id[-8:]}")[:120],
+        file_ids=[artifact_file_id],
+        source_type="other",
+        skill_ids=selected_skill_ids,
+        patient_context=PatientContext(**(request_options.get("patient_context") if isinstance(request_options.get("patient_context"), dict) else {})),
+        runtime_options=runtime_options_model,
+    )
+
+    review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=facade_user_id, role="member")
+    skill_version_id = str(request_options.get("skill_version_id") or "").strip()
+    selected_skill_snapshots = _external_selected_skill_snapshots(conn, selected_skill_ids, skill_version_id)
+    _load_files(conn, payload.file_ids)
+    engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
+
+    from app.services.library_access_service import resolve_readable_doc_ids
+    from app.services.system_settings_service import get_kb_default_pdf_parse_strategy
+
+    readable_doc_ids = set(
+        str(doc_id)
+        for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
+    )
+    allowed_doc_ids = [doc_id for doc_id in configured_kb_doc_ids if doc_id in readable_doc_ids]
+    if not allowed_doc_ids:
+        raise ValueError("case_review_pdf KB scope is empty")
+
+    now = utc_now_iso()
+    run_id = str(uuid.uuid4())
+    runtime_options = payload.runtime_options.model_dump()
+    runtime_options["selected_skill_ids"] = selected_skill_ids
+    runtime_options["_user_id"] = facade_user_id
+    runtime_options["_accessible_kb_doc_ids"] = allowed_doc_ids
+    runtime_options["_parse_strategy"] = get_kb_default_pdf_parse_strategy(conn)
+    runtime_options["version_id_for_run"] = skill_version_id
+    runtime_options = _sanitize_debug_override_runtime(runtime_options)
+
+    _assert_kb_bindings_ready(
+        conn,
+        selected_skill_ids,
+        review_types,
+        strict_mode=bool(runtime_options.get("strict_mode", True)),
+        allow_case_only=bool(runtime_options.get("allow_case_only", False)),
+    )
+    _approval_status, _dept_id = _resolve_review_approval_and_dept(conn, selected_skill_ids, facade_user_id)
+    case_id, case_version = _ensure_review_case(
+        conn,
+        payload,
+        now=now,
+        user_id=facade_user_id,
+        department_id=_dept_id,
+    )
+
+    execute(
+        conn,
+        """
+        INSERT INTO review_runs(
+          run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
+          status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
+          department_id, approval_status, external_run_id, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            run_id,
+            case_id,
+            dumps_json(review_types),
+            dumps_json(selected_skill_ids),
+            dumps_json(selected_skill_snapshots),
+            "case",
+            selected_skill_ids[0] if len(selected_skill_ids) == 1 else None,
+            "enqueueing",
+            "normal",
+            dumps_json(runtime_options),
+            engine_profile,
+            case_version,
+            facade_user_id,
+            "user",
+            _dept_id,
+            _approval_status,
+            external_run_id,
+            now,
+        ),
+    )
+    _append_review_terminal_event(
+        conn,
+        run_id,
+        event_type="enqueueing",
+        status="enqueueing",
+        label="排队中",
+        payload={"node": "__enqueueing__"},
+    )
+    conn.commit()
+
+    settings = get_settings()
+    try:
+        await _enqueue_review_workflow_job(settings.redis_url, run_id)
+    except Exception as exc:
+        _log_review_enqueue_failure(run_id, exc, only_if_status="enqueueing")
+        try:
+            push_error(run_id, str(exc)[:500])
+        except Exception:
+            _logger.exception("Failed to emit enqueue error progress for run_id=%s", run_id)
+        return {"kind": "review_run", "run_id": run_id, "case_id": case_id, "status": "failed"}
+
+    enqueued_at = utc_now_iso()
+    update_result = execute(
+        conn,
+        """
+        UPDATE review_runs
+        SET status = %s,
+            enqueued_at = %s
+        WHERE run_id = %s
+          AND status = %s
+        """,
+        ("queued", enqueued_at, run_id, "enqueueing"),
+    )
+    conn.commit()
+    if getattr(update_result, "rowcount", 0):
+        _append_review_terminal_event(
+            conn,
+            run_id,
+            event_type="queued",
+            status="queued",
+            label="排队中",
+            payload={"node": "__queued__"},
+        )
+        conn.commit()
+        push_event(run_id, ProgressEvent(node="__queued__", status="queued", label="排队中"))
+
+    return {"kind": "review_run", "run_id": run_id, "case_id": case_id, "status": "queued"}
 
 
 
