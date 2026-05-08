@@ -137,6 +137,10 @@ def submit_claimed_run(conn: Any, run_row: dict[str, Any]) -> bool:
         return True
     except Exception as exc:
         logger.exception("External facade adapter submit failed", extra={"external_run_id": external_run_id})
+        try:
+            conn.rollback()
+        except Exception:
+            logger.exception("External facade worker rollback after submit failure failed", extra={"external_run_id": external_run_id})
         _mark_external_failed(conn, external_run_id, "INTERNAL_SUBMIT_FAILED", str(exc) or "internal submit failed")
         return False
 

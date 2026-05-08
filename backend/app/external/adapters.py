@@ -245,6 +245,110 @@ def _import_external_artifact_as_file(conn: Any, run_row: dict[str, Any], artifa
     )
 
 
+def _project_external_evidence(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    for item in evidence or []:
+        if not isinstance(item, dict):
+            continue
+        projected.append(
+            {
+                key: item.get(key)
+                for key in (
+                    "doc_title",
+                    "doc_version",
+                    "page_no",
+                    "paragraph_id",
+                    "quote_text",
+                    "source_scope",
+                    "source_kind",
+                    "source_subkind",
+                    "retrieval_score",
+                )
+                if item.get(key) is not None
+            }
+        )
+    return projected
+
+
+def _project_external_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    for finding in findings or []:
+        if not isinstance(finding, dict):
+            continue
+        item = {
+            key: finding.get(key)
+            for key in (
+                "finding_type",
+                "risk_level",
+                "medication_name",
+                "conclusion_text",
+                "citation_summary",
+                "trigger_conditions",
+                "target_medications",
+                "reasoning_path",
+                "recommendation",
+                "confidence_score",
+                "blocked",
+            )
+            if finding.get(key) is not None
+        }
+        item["evidence"] = _project_external_evidence(finding.get("evidence") or [])
+        projected.append(item)
+    return projected
+
+
+def _project_external_doctor_report(report: Any) -> dict[str, Any] | None:
+    if not isinstance(report, dict):
+        return None
+    projected = {
+        key: report.get(key)
+        for key in ("headline", "counts", "markdown")
+        if report.get(key) is not None
+    }
+    items: list[dict[str, Any]] = []
+    for raw_item in report.get("items") or []:
+        if not isinstance(raw_item, dict):
+            continue
+        items.append(
+            {
+                key: raw_item.get(key)
+                for key in (
+                    "finding_type",
+                    "risk_level",
+                    "problem",
+                    "reason",
+                    "plain_reason",
+                    "recommendation",
+                    "case_condition",
+                    "regimen",
+                    "guideline_clause",
+                    "conflict_point",
+                    "target_medications",
+                    "case_evidence",
+                    "kb_evidence",
+                )
+                if raw_item.get(key) is not None
+            }
+        )
+    projected["items"] = items
+    return projected
+
+
+def _project_external_artifacts(artifacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    for artifact in artifacts or []:
+        if not isinstance(artifact, dict):
+            continue
+        projected.append(
+            {
+                key: artifact.get(key)
+                for key in ("artifact_kind", "title", "status")
+                if artifact.get(key) is not None
+            }
+        )
+    return projected
+
+
 class CaseReviewPdfAdapter:
     adapter_kind = "case_review_pdf"
 
@@ -327,13 +431,12 @@ class CaseReviewPdfAdapter:
                 current_user_role="member",
             ) or {}
             result = {
-                "review_run_id": review.get("run_id"),
                 "final_outcome": review.get("final_outcome"),
                 "overall_risk_level": review.get("overall_risk_level"),
                 "overall_summary": review.get("overall_summary"),
-                "doctor_report": detail.get("doctor_report"),
-                "findings": detail.get("findings") or [],
-                "artifacts": detail.get("artifacts") or [],
+                "doctor_report": _project_external_doctor_report(detail.get("doctor_report")),
+                "findings": _project_external_findings(detail.get("findings") or []),
+                "artifacts": _project_external_artifacts(detail.get("artifacts") or []),
             }
             return AdapterSyncResult(status="succeeded", result_json=result, completed_at=review.get("ended_at"))
         if status == "cancelled":

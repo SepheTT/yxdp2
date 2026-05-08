@@ -118,7 +118,46 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         }
         with patch(
             "app.services.review_service.get_review_detail",
-            return_value={"doctor_report": {"headline": "ok"}, "findings": [{"finding_id": "f1"}], "artifacts": []},
+            return_value={
+                "doctor_report": {
+                    "headline": "ok",
+                    "counts": {"issue": 1},
+                    "markdown": "report",
+                    "items": [{"finding_id": "f1", "problem": "p", "reason": "r", "recommendation": "rec"}],
+                },
+                "findings": [
+                    {
+                        "finding_id": "f1",
+                        "run_id": "review-run-1",
+                        "case_skill_run_id": "case-skill-run-1",
+                        "finding_type": "issue",
+                        "risk_level": "low",
+                        "recommendation": "rec",
+                        "evidence": [
+                            {
+                                "evidence_id": "ev-1",
+                                "chart_document_id": "file-1",
+                                "source_id": "source-1",
+                                "kb_chunk_id": "chunk-1",
+                                "doc_title": "Guideline",
+                                "page_no": 2,
+                                "quote_text": "quote",
+                            }
+                        ],
+                    }
+                ],
+                "artifacts": [
+                    {
+                        "artifact_id": "artifact-1",
+                        "review_run_id": "review-run-1",
+                        "case_skill_run_id": "case-skill-run-1",
+                        "artifact_kind": "doctor_report",
+                        "title": "Report",
+                        "status": "published",
+                        "content_json": {"internal_file_id": "file-1"},
+                    }
+                ],
+            },
         ):
             result = CaseReviewPdfAdapter().sync_status(
                 MagicMock(),
@@ -126,8 +165,22 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
             )
 
         self.assertEqual(result.status, "succeeded")
-        self.assertEqual(result.result_json["doctor_report"], {"headline": "ok"})
-        self.assertEqual(result.result_json["findings"], [{"finding_id": "f1"}])
+        self.assertEqual(result.result_json["doctor_report"]["headline"], "ok")
+        self.assertEqual(result.result_json["findings"][0]["finding_type"], "issue")
+        self.assertEqual(result.result_json["findings"][0]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
+        self.assertEqual(result.result_json["artifacts"], [{"artifact_kind": "doctor_report", "title": "Report", "status": "published"}])
+        self.assertNotIn("review_run_id", json.dumps(result.result_json))
+        for internal_key in (
+            "finding_id",
+            "run_id",
+            "case_skill_run_id",
+            "artifact_id",
+            "chart_document_id",
+            "source_id",
+            "kb_chunk_id",
+            "internal_file_id",
+        ):
+            self.assertNotIn(internal_key, json.dumps(result.result_json))
 
     @patch("app.external.adapters.fetch_one", return_value={"status": "cancelled"})
     @patch("app.external.adapters.execute")
@@ -238,6 +291,56 @@ class ExternalFacadeWorkerReviewReconcileTests(unittest.TestCase):
 
         self.assertEqual(repaired, 1)
         self.assertEqual(json.loads(mock_fetch_one.call_args.args[2][0])["kind"], "review_run")
+
+    @patch("app.external.worker.fetch_one")
+    @patch("app.external.worker.fetch_all")
+    def test_reconcile_marks_review_reverse_mismatch_inconsistent(self, mock_fetch_all, mock_fetch_one):
+        from app.external.worker import reconcile_external_run_refs
+
+        mock_fetch_all.side_effect = [
+            [],
+            [
+                {
+                    "external_run_id": "ext-1",
+                    "internal_run_ref_json": '{"kind":"review_run","run_id":"review-run-1"}',
+                    "facade_user_id": "external_facade:tenant-1",
+                }
+            ],
+            [],
+        ]
+        mock_fetch_one.side_effect = [
+            {"run_id": "review-run-1", "external_run_id": "other-ext", "owner_user_id": "external_facade:tenant-1"},
+            {"external_run_id": "ext-1"},
+        ]
+
+        repaired = reconcile_external_run_refs(MagicMock())
+
+        self.assertEqual(repaired, 1)
+        self.assertIn("INCONSISTENT_INTERNAL_REF", mock_fetch_one.call_args.args[2][0])
+
+    @patch("app.external.worker.logger.exception")
+    @patch("app.external.worker._mark_external_failed")
+    @patch("app.external.worker._load_artifacts", return_value=[])
+    @patch("app.external.worker.get_adapter")
+    def test_submit_failure_rolls_back_before_marking_external_failed(
+        self,
+        mock_get_adapter,
+        _mock_load_artifacts,
+        mock_mark_failed,
+        _mock_log_exception,
+    ):
+        from app.external.worker import submit_claimed_run
+
+        conn = MagicMock()
+        adapter = MagicMock()
+        adapter.submit_or_run.side_effect = RuntimeError("db failure")
+        mock_get_adapter.return_value = adapter
+
+        submitted = submit_claimed_run(conn, {"external_run_id": "ext-1", "adapter_kind": "case_review_pdf"})
+
+        self.assertFalse(submitted)
+        conn.rollback.assert_called_once()
+        mock_mark_failed.assert_called_once()
 
 
 if __name__ == "__main__":
