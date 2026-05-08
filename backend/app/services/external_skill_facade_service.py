@@ -1,8 +1,8 @@
 """Runtime services for the External Skill Facade V0 HTTP surface.
 
-PR2 deliberately stops at accepted facade runs. Workers and adapters are added
-in later PRs; this module owns only auth, exposure lookup, idempotency, artifact
-staging, and read/cancel projection over the facade tables.
+This module owns auth, exposure lookup, idempotency, artifact staging, and
+read/cancel projection over the facade tables. Worker and adapter execution live
+under app.external.
 """
 from __future__ import annotations
 
@@ -597,9 +597,12 @@ def cancel_external_run(conn: Any, ctx: ExternalAuthContext, external_run_id: st
         )
         if updated:
             row.update(updated)
+            status = str(row.get("status") or "")
         else:
             row = _load_run(conn, ctx, external_run_id)
-    elif status not in TERMINAL_STATUSES:
+            status = str(row.get("status") or "")
+    # Intentionally a second if, not elif: accepted CAS may miss and reload a running row.
+    if status not in TERMINAL_STATUSES and status != "accepted":
         execute(
             conn,
             """
@@ -610,4 +613,14 @@ def cancel_external_run(conn: Any, ctx: ExternalAuthContext, external_run_id: st
             (now, row["external_run_id"], ctx.tenant_id),
         )
         row["cancel_requested_at"] = row.get("cancel_requested_at") or now
+        try:
+            from app.external.worker import request_adapter_cancel
+
+            if request_adapter_cancel(conn, str(row["external_run_id"])):
+                row = _load_run(conn, ctx, external_run_id)
+        except Exception:
+            logger.exception(
+                "External facade adapter cancel failed",
+                extra={"external_run_id": row.get("external_run_id")},
+            )
     return project_external_run(row)
