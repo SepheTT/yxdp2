@@ -461,7 +461,15 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
     return {"items": items, "total": total, "offset": offset, "limit": limit}
 
 
-def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is_admin: bool = False) -> dict:
+def create_general_task(
+    conn: Any,
+    payload: dict,
+    *,
+    user_id: str = "system",
+    is_admin: bool = False,
+    external_run_id: str | None = None,
+    skill_version_id: str | None = None,
+) -> dict:
     """Validate, persist queued run, and submit background execution.
 
     Validation chain (5 gates + runtime checks):
@@ -511,10 +519,23 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     # Gate 5: resolve version
     # pin_version=true → use installed_version_id (pinned to specific version)
     # pin_version=false or no installed_version_id → latest published (follows releases)
+    explicit_version_id = str(skill_version_id or "").strip() or None
     pinned_vid = None
-    if install and install.get("pin_version"):
+    if explicit_version_id:
+        version = fetch_one(
+            conn,
+            """
+            SELECT *
+            FROM skill_versions
+            WHERE skill_version_id = %s
+              AND skill_id = %s
+              AND is_published = 1
+              AND (bundle_status IS NULL OR bundle_status = 'ready')
+            """,
+            (explicit_version_id, skill_id),
+        )
+    elif install and install.get("pin_version"):
         pinned_vid = install.get("installed_version_id")
-    if pinned_vid:
         version = fetch_one(
             conn,
             "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
@@ -615,6 +636,8 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
 
     task_options = dict(payload.get("options") or {})
     task_options["_match_method"] = skill_match_method
+    if external_run_id:
+        task_options["_facade_external_run_id"] = external_run_id
 
     # Phase 2: snapshot user department for access control
     _dept_id = None
@@ -641,9 +664,10 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             skill_snapshot_json, skill_version_snapshot_json, inputs_json,
             status, runtime_mode, execution_protocol,
             bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
+            file_role_context_snapshot, department_id, visibility_scope, run_purpose,
+            external_run_id, created_at)
            VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                   %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
         (
             run_id,
             skill_id,
@@ -663,6 +687,7 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             _dept_id,
             "user",
             "production_review",
+            external_run_id,
             now,
         ),
     )
@@ -3387,12 +3412,23 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     try:
         with get_conn() as conn:
             now = utc_now_iso()
-            execute(
+            started = fetch_one(
                 conn,
-                "UPDATE general_runs SET status = 'running', started_at = %s WHERE run_id = %s",
+                """
+                UPDATE general_runs
+                SET status = 'running', started_at = %s
+                WHERE run_id = %s AND status = 'queued'
+                RETURNING run_id
+                """,
                 (now, run_id),
             )
             conn.commit()
+            if not started:
+                logger.info(
+                    "Skipping general run execution because queued->running CAS missed",
+                    extra={"run_id": run_id},
+                )
+                return
             append_general_run_event(conn, run_id, event_type="started", status="running", label="开始执行")
             conn.commit()
 
