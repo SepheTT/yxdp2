@@ -89,8 +89,13 @@ class ExternalSkillFacadeAdminRuntimeTests(unittest.TestCase):
 
         self.assertEqual(result["run"]["external_run_id"], "11111111-1111-1111-1111-111111111111")
         self.assertTrue(result["run"]["result_present"])
-        self.assertNotIn("request_json", result["run"])
-        self.assertNotIn("result_json", result["run"])
+        for internal_key in {
+            "request_json",
+            "result_json",
+            "adapter_trace_json",
+            "request_fingerprint_json",
+        }:
+            self.assertNotIn(internal_key, result["run"])
         self.assertEqual(result["internal"]["kind"], "general_run")
         self.assertEqual(result["artifacts"][0]["storage_key"], "runs/tenant-1/ext/artifact-1")
 
@@ -119,6 +124,7 @@ class ExternalSkillFacadeAdminRuntimeTests(unittest.TestCase):
         self.assertIn("operator repair", params[0])
 
     @patch("app.services.external_skill_facade_admin_runtime_service.inspect_external_skill_run")
+    @patch("app.services.external_skill_facade_admin_runtime_service.execute")
     @patch("app.services.external_skill_facade_admin_runtime_service.fetch_one")
     @patch("app.services.external_skill_facade_admin_runtime_service._external_reverse_exists", return_value=False)
     @patch("app.services.external_skill_facade_admin_runtime_service._fetch_external_run")
@@ -127,6 +133,7 @@ class ExternalSkillFacadeAdminRuntimeTests(unittest.TestCase):
         mock_fetch_run,
         _mock_reverse,
         mock_fetch_one,
+        mock_execute,
         mock_inspect,
     ):
         from app.services.external_skill_facade_admin_runtime_service import admin_retry_external_run
@@ -145,6 +152,7 @@ class ExternalSkillFacadeAdminRuntimeTests(unittest.TestCase):
         sql = mock_fetch_one.call_args.args[1]
         self.assertIn("SET status = 'accepted'", sql)
         self.assertIn("worker_attempts = 0", sql)
+        self.assertIn("DELETE FROM external_idempotency_keys", mock_execute.call_args.args[1])
 
     @patch("app.services.external_skill_facade_admin_runtime_service._external_reverse_exists", return_value=True)
     @patch("app.services.external_skill_facade_admin_runtime_service._fetch_external_run")
@@ -221,8 +229,12 @@ class ExternalSkillFacadeAdminApiTests(unittest.TestCase):
 
     def test_retry_endpoint_requires_explicit_confirm(self):
         from fastapi import HTTPException
+        from pydantic import ValidationError
 
         from app.api.v1.external_admin import AdminRetryExternalRunRequest, retry_external_skill_run_endpoint
+
+        with self.assertRaises(ValidationError):
+            AdminRetryExternalRunRequest()
 
         with self.assertRaises(HTTPException) as ctx:
             retry_external_skill_run_endpoint(

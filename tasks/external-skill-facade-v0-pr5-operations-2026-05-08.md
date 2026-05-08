@@ -85,6 +85,21 @@ Retry is intentionally narrow:
 - only `failed` or `cancelled` external runs can be retried;
 - retry is rejected when `internal_run_ref_json` is present;
 - retry is rejected when `review_runs.external_run_id` or `general_runs.external_run_id` already points at the external run.
+- retry deletes stale `external_idempotency_keys` rows for the run so a client cannot replay the old terminal create response after an admin reset.
+
+If an admin fail races with worker submit, the safe failure shape is:
+
+```text
+external_skill_runs.status = 'failed'
+external_skill_runs.internal_run_ref_json IS NULL
+review_runs.external_run_id = external_skill_runs.external_run_id
+```
+
+Do not retry that run until the internal row is manually reviewed. The default
+retry endpoint will reject it because the reverse link exists. The operator
+should inspect the internal run first, then either keep the external run failed
+or perform a supervised SQL repair that clears the reverse link only after the
+internal run is known to be disposable.
 
 ## Artifact Janitor
 

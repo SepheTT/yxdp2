@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from app.core.database import dumps_json, fetch_all, fetch_one, utc_now_iso
+from app.core.database import dumps_json, execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import StorageKeyError, normalize_storage_key
 from app.services.external_skill_facade_service import _external_artifact_root
 
@@ -232,6 +232,11 @@ def admin_retry_external_run(
           AND status IN ('failed', 'cancelled')
         RETURNING external_run_id
         """,
+        (external_run_id,),
+    )
+    execute(
+        conn,
+        "DELETE FROM external_idempotency_keys WHERE external_run_id = %s",
         (external_run_id,),
     )
     logger.info("Admin retried external facade run", extra={"external_run_id": external_run_id, "actor_user_id": actor_user_id})

@@ -24,7 +24,7 @@ class AdminFailExternalRunRequest(BaseModel):
 
 
 class AdminRetryExternalRunRequest(BaseModel):
-    confirm: bool = True
+    confirm: bool = Field(...)
 
 
 class AdminArtifactJanitorRequest(BaseModel):
