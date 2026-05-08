@@ -711,36 +711,34 @@ Internal strategy:
 V0 review helper contract:
 
 - `case_review_pdf` must use `submit_external_review(...)` or an equivalent narrow helper;
-- PR0 must publish the final helper signature before PR1 schema freeze. The intended shape is:
+- PR0 must publish the final helper signature before PR1 schema freeze. The authoritative signature is defined in `tasks/spike-external-skill-facade-internal-bridge-2026-05-09.md` §5; this section is only a summary.
 
 ```python
-def submit_external_review(
+async def submit_external_review(
     conn,
     *,
     tenant_id: str,
     facade_user_id: str,
     external_run_id: str,
     exposure_id: str,
-    skill_id: str,
-    skill_version_id: str,
     selected_skill_ids: list[str],
     kb_doc_ids: list[str],
+    artifact_file_id: str,
     artifact_id: str,
-    artifact_storage_key: str,
-    patient_context: dict | None,
-    client_reference_id: str | None,
     mode: str,
+    idempotency_key: str | None,
+    request_options: dict,
 ) -> AdapterRunRef:
     ...
 ```
 
-- the helper copies/imports the external PDF artifact into the existing internal `files` table as a private implementation record;
+- before calling the helper, the adapter copies/imports the external PDF artifact into the existing internal `files` table as a private implementation record and passes the resulting `file_id` as `artifact_file_id`;
 - set `files.owner_user_id = external_skill_runs.facade_user_id`;
 - set `files.source_channel = 'external_facade'`;
 - keep `files.visibility_scope = 'user'` unless PR0 proves a safer existing value;
 - computes `_accessible_kb_doc_ids` as an intersection of the configured exposure KB allowlist and the facade user's actual readable documents;
 - writes `review_runs.external_run_id` in the same transaction that inserts `review_runs`;
-- pass the resulting `file_id` to the review runtime;
+- passes `artifact_file_id` to the review runtime;
 - keep `external_run_artifacts` as the external source of truth.
 
 The helper must document its behavior differences versus `create_review_queued(...)`: it accepts already-staged external artifacts, injects facade-safe KB scope, writes the reverse external link atomically, and does not expose or trust caller-supplied internal file IDs.

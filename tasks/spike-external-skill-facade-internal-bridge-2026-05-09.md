@@ -158,6 +158,27 @@ The imported file row should use:
 
 PR1 does not need a `review_case_files.external_artifact_id` column if V0 uses the `files` copy/import bridge.
 
+### Current `files` Consumer Roster
+
+PR1 must classify current `files` consumers before patching only the main library list. Initial roster:
+
+| Consumer | Intent | Default facade behavior |
+| --- | --- | --- |
+| `backend/app/services/library_file_service.py:69` / `backend/app/api/v1/library.py:695` | default file/library list | exclude `source_channel='external_facade'` |
+| `backend/app/api/v1/library.py:861` | explicit file get-by-id | include only after existing object access check or explicit external-facade admin inspect |
+| `backend/app/api/v1/library.py:876` / `backend/app/api/v1/library.py:900` | download / text preview by file ID | include only after existing object access check or explicit external-facade admin inspect |
+| `backend/app/services/storage_integrity_service.py:150`, `:164`, `:689` | admin storage health scans | exclude from normal health reports unless external-facade storage audit is explicitly requested |
+| `backend/app/services/file_binding_service.py:43`, `:94`, `:181` | skill/file binding lists | exclude; facade PDFs must not become bindable KB or skill files |
+| `backend/app/services/upload_service.py:319`, `:620`, `:788` | upload dedup / lookup | exclude from normal dedup candidates unless the request is the same external facade import flow |
+| `backend/app/services/session_artifact_service.py:498` | session attachment/content resolution | include only by explicit reference after caller access check; not listable |
+| `backend/app/services/general_task_service.py:759`, `:2634`, `:3741` | runtime file resolution / inline context | reject external-facade files for normal general runtime unless a future adapter explicitly allows them |
+| `backend/app/services/review_service.py:1466`, `:2223` | review case file loading / report detail | include only for the internal review run that owns the facade file |
+| `backend/app/services/general_agent_runtime_service.py:440` | bound KB file resolution | exclude unless the backing KB doc is explicitly public/allowed; external facade PDFs are not KB bindings |
+| `backend/app/api/v1/skill_studio.py:1187` | Skill Studio file search/list | exclude |
+| `backend/app/api/v1/kb.py:295` / `backend/app/services/kb_service.py:*` | KB source-file lookup | exclude from normal KB browsing; include only if the file is deliberately promoted into KB, which V0 does not do |
+
+The PR1 regression should not only test `list_library_files(...)`; it should keep this roster current for any `FROM files` / `JOIN files` consumer that can list or expose file metadata to an admin or user.
+
 ## 5. KB Scope For `case_review_pdf`
 
 ### Decision
@@ -361,8 +382,7 @@ PR1 adds:
 
 Both get:
 
-- partial unique index where non-null;
-- ordinary lookup index if the database helper cannot express partial unique plus lookup efficiently in the existing migration pattern.
+- partial unique index where non-null.
 
 ### Same-Transaction Rule
 
@@ -419,25 +439,25 @@ Explicit facade inspect path:
 
 PR1 must add a regression test that greps for `production_skill_runs_view` / `skill_runs_view` and requires each consumer below to be classified. Initial classification:
 
-| Consumer | Intent | Default facade behavior |
-| --- | --- | --- |
-| `backend/app/services/skill_run_router_service.py:866` | unified skill-run list | exclude |
-| `backend/app/services/skill_run_router_service.py:980` | route base lookup by run id | include only for explicit access-controlled get/detail paths |
-| `backend/app/services/skill_run_router_service.py:1514` | skill-run detail by id | include only through explicit access-controlled get/detail paths; normal admin facade inspect should use external admin route |
-| `backend/app/services/skill_run_router_service.py:1595` | skill-run events by id | include only through explicit access-controlled get/detail paths |
-| `backend/app/services/general_task_service.py:1391` | general get-by-id detail | include for explicit by-id calls; facade admin inspect can use it after external access check |
-| `backend/app/api/v1/chat.py:333` | session general-run progress | exclude unless tied to a normal chat session owner; facade runs should not be linked to chat sessions |
-| `backend/app/api/v1/chat.py:483` | pinned-skill pending result repair | exclude facade runs |
-| `backend/app/api/v1/chat.py:1672` | previous run artifact carry-over | exclude facade runs |
-| `backend/app/api/v1/chat.py:2593` | session run history | exclude facade runs |
-| `backend/app/services/session_artifact_service.py:633` | resolve run output as content ref | include only for explicit artifact/content refs after caller access check |
-| `backend/app/services/run_artifact_service.py:97` | resolve run skill bundle root | include only for explicit run artifact paths after caller access check |
-| `backend/app/services/audit_service.py:157` | general task audit list | exclude from normal internal audit list; facade inspect path gets separate audit |
-| `backend/app/services/audit_service.py:185` | audit count query | same as audit list |
-| `backend/app/services/scheduled_task_service.py:232` | scheduled task recent runs | exclude; facade runs are not scheduled-task runs |
-| `backend/app/services/skill_lifecycle_service.py:50` | historical run count for archive/delete decision | exclude facade rows unless product decides external facade runs should block archive |
-| `backend/app/services/skill_normalizer/ops_scan.py:72` | NL evidence monitor | exclude facade rows from normal NL-authoring ops scan |
-| `backend/app/core/database_pg.py:3874` | view definition `v_nl_authoring_evidence_link_monitor` | exclude facade rows or document why facade rows are part of NL evidence monitoring |
+| Consumer | Intent | Has `rr`/`gr` join today? | Default facade behavior / PR1 action |
+| --- | --- | --- | --- |
+| `backend/app/services/skill_run_router_service.py:866` | unified skill-run list | yes, both | exclude with `COALESCE(rr.external_run_id, gr.external_run_id) IS NULL` |
+| `backend/app/services/skill_run_router_service.py:980` | route base lookup by run id | no | include only for explicit access-controlled get/detail paths; do not add default-list filter here |
+| `backend/app/services/skill_run_router_service.py:1514` | skill-run detail by id | no in base lookup; detail later checks concrete table | include only through explicit access-controlled get/detail paths; normal admin facade inspect should use external admin route |
+| `backend/app/services/skill_run_router_service.py:1595` | skill-run events by id | no in base lookup; events later check concrete table | include only through explicit access-controlled get/detail paths |
+| `backend/app/services/general_task_service.py:1391` | general get-by-id detail | yes, `gr` | include for explicit by-id calls; facade admin inspect can use it after external access check |
+| `backend/app/api/v1/chat.py:333` | session general-run progress | yes, `gr` | exclude unless tied to a normal chat session owner; facade runs should not be linked to chat sessions |
+| `backend/app/api/v1/chat.py:483` | pinned-skill pending result repair | yes, `gr` | exclude facade runs |
+| `backend/app/api/v1/chat.py:1672` | previous run artifact carry-over | yes, `gr` | exclude facade runs |
+| `backend/app/api/v1/chat.py:2593` | session run history | yes, `gr` | exclude facade runs |
+| `backend/app/services/session_artifact_service.py:633` | resolve run output as content ref | yes, `gr` | include only for explicit artifact/content refs after caller access check |
+| `backend/app/services/run_artifact_service.py:97` | resolve run skill bundle root | no `gr` join | include only for explicit run artifact paths after caller access check; if PR1 chooses exclusion here, add a `general_runs gr` join first |
+| `backend/app/services/audit_service.py:157` | general task audit list | yes, `gr` | exclude from normal internal audit list; facade inspect path gets separate audit |
+| `backend/app/services/audit_service.py:185` | audit count query | yes, `gr` | same as audit list |
+| `backend/app/services/scheduled_task_service.py:232` | scheduled task recent runs | yes, `gr` | exclude; facade runs are not scheduled-task runs |
+| `backend/app/services/skill_lifecycle_service.py:50` | historical run count for archive/delete decision | no | exclude facade rows unless product decides external facade runs should block archive; add `review_runs rr` / `general_runs gr` joins before filtering |
+| `backend/app/services/skill_normalizer/ops_scan.py:72` | NL evidence monitor | no | exclude facade rows from normal NL-authoring ops scan; add concrete run joins or document why facade rows are part of the monitor |
+| `backend/app/core/database_pg.py:3874` | view definition `v_nl_authoring_evidence_link_monitor` | no | exclude facade rows or document why facade rows are part of NL evidence monitoring; this view definition needs explicit joins if excluding |
 
 Definition/comment hits in `database_pg.py` that create/drop the views are not runtime consumers, but the grep regression should allowlist them separately.
 
@@ -527,6 +547,13 @@ Expected:
 - role is not `admin`;
 - department decision is explicit;
 - login-disabled strategy documented.
+
+Integration probe:
+
+- create or select a non-admin facade user with the intended `is_active` value;
+- call the planned internal bridge path in dry-run/mock form with that `facade_user_id`;
+- verify `get_user_by_id(...)` returns the row, review/general service code does not reject inactive service users, and KB resolution runs with `is_admin=false`;
+- if inactive users fail any internal path, PR1 must seed active-but-non-login facade users with random unavailable passwords and keep external API credentials separate.
 
 ### General Skill Install Probe
 
