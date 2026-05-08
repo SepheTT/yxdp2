@@ -759,6 +759,7 @@ def _resolve_runtime_files_with_warnings(
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
+          AND COALESCE(source_channel, '') <> 'external_facade'
           AND {vis_sql}
     """, tuple(file_ids) + tuple(vis_params))
     normalized_rows: dict[str, dict[str, Any]] = {}
@@ -3741,6 +3742,7 @@ def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:
             FROM files
             WHERE file_id = %s
               AND lifecycle_status = 'active'
+              AND COALESCE(source_channel, '') <> 'external_facade'
             """,
             (file_id,),
         )

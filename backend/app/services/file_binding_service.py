@@ -44,6 +44,7 @@ def _resolve_file_doc(
         LEFT JOIN kb_documents d ON d.source_file_id = f.file_id
         WHERE f.file_id = %s
           AND f.lifecycle_status = 'active'
+          AND COALESCE(f.source_channel, '') <> 'external_facade'
           AND {vis_sql}
         """,
         (file_id, *vis_params),
@@ -94,9 +95,11 @@ def list_file_bindings(
         LEFT JOIN files f ON f.file_id = d.source_file_id
         WHERE skb.skill_id = %s
           AND (
-            -- file-backed bindings: enforce visibility on the file
-            (d.source_file_id IS NOT NULL AND f.file_id IS NOT NULL
-             AND f.lifecycle_status = 'active' AND {vis_sql})
+	            -- file-backed bindings: enforce visibility on the file
+	            (d.source_file_id IS NOT NULL AND f.file_id IS NOT NULL
+	             AND f.lifecycle_status = 'active'
+	             AND COALESCE(f.source_channel, '') <> 'external_facade'
+	             AND {vis_sql})
             OR
             -- legacy bindings without a backing file: visible to admins only
             (d.source_file_id IS NULL AND %s)

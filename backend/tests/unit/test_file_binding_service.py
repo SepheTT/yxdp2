@@ -300,6 +300,7 @@ class TestListFileBindings(unittest.TestCase):
         sql = mock_fetch.call_args[0][1]
         self.assertIn("LEFT JOIN files f", sql)
         self.assertIn("source_file_id", sql)
+        self.assertIn("COALESCE(f.source_channel, '') <> 'external_facade'", sql)
 
     @patch(f"{_SVC}.fetch_all")
     def test_sql_enforces_visibility(self, mock_fetch):

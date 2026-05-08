@@ -310,6 +310,8 @@ def _find_existing_file(
     if source_channel:
         source_filter = " AND f.source_channel = %s"
         params.append(source_channel)
+    else:
+        source_filter = " AND COALESCE(f.source_channel, '') <> 'external_facade'"
 
     rows = fetch_all(
         conn,

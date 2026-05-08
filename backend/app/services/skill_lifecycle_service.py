@@ -48,7 +48,10 @@ def compute_lifecycle_impact(conn: Any, skill_id: str) -> dict:
         """
         SELECT COUNT(*) AS cnt
         FROM production_skill_runs_view srv
+        LEFT JOIN review_runs rr ON rr.run_id = srv.run_id
+        LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.skill_id = %s
+          AND COALESCE(rr.external_run_id, gr.external_run_id) IS NULL
           AND (
                 srv.runner_scope = 'case'
                 OR (srv.runner_scope = 'general' AND srv.parent_run_id IS NULL)

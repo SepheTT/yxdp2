@@ -1184,9 +1184,11 @@ def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
         SELECT f.file_id, f.stored_path, f.storage_backend, f.storage_key,
                f.original_name, f.lifecycle_status,
                f.visibility_scope, f.owner_user_id
-        FROM files f
-        WHERE f.file_id = %s AND f.lifecycle_status = 'active'
-    """, (file_id,))
+	        FROM files f
+	        WHERE f.file_id = %s
+	          AND f.lifecycle_status = 'active'
+	          AND COALESCE(f.source_channel, '') <> 'external_facade'
+	    """, (file_id,))
     if not row:
         raise ValueError(f"File not found: {file_id}")
     # Visibility check: system files visible to all, user/default files visible to all, others only to owner

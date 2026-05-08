@@ -820,6 +820,7 @@ def list_skill_runs(
     where_clauses = [
         f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
         "(srv.runner_scope <> 'general' OR gr.parent_run_id IS NULL)",
+        "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
     ]
     params: list[Any] = [*case_vis_params, *general_vis_params]
 

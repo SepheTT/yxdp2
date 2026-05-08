@@ -651,8 +651,15 @@ review_runs = Table(
     Column("selected_skills_json", Text),
     Column("catalog_snapshot_hash", String),
     Column("run_purpose", String, nullable=False, server_default="production_review"),
+    Column("external_run_id", String),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
+    Index(
+        "uq_review_runs_external_run_id",
+        "external_run_id",
+        unique=True,
+        postgresql_where=text("external_run_id IS NOT NULL"),
+    ),
 )
 
 qc_run = Table(
@@ -1489,9 +1496,16 @@ general_runs = Table(
     # Phase 2: department access control
     Column("department_id", String),
     Column("visibility_scope", String, server_default="user"),
+    Column("external_run_id", String),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
+    Index(
+        "uq_general_runs_external_run_id",
+        "external_run_id",
+        unique=True,
+        postgresql_where=text("external_run_id IS NOT NULL"),
+    ),
 )
 
 general_run_events = Table(
@@ -1677,6 +1691,140 @@ user_api_tokens = Table(
     Column("created_at", String, nullable=False),
     Column("revoked_at", String),
     Index("idx_api_tokens_user", "user_id"),
+)
+
+
+# ─── External Skill Facade V0 Tables ─────────────────────────────────────
+
+external_tenants = Table(
+    "external_tenants",
+    metadata,
+    Column("tenant_id", String, primary_key=True),
+    Column("tenant_name", String, nullable=False),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("metadata_json", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("idx_external_tenants_status", "status"),
+)
+
+external_api_keys = Table(
+    "external_api_keys",
+    metadata,
+    Column("api_key_id", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("key_prefix", String, nullable=False),
+    Column("key_hash", String, nullable=False),
+    Column("display_name", String),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("allowed_modes_json", Text),
+    Column("scopes_json", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("last_used_at", DateTime(timezone=True)),
+    Index("idx_external_api_keys_tenant_status", "tenant_id", "status"),
+    Index("uq_external_api_keys_hash", "key_hash", unique=True),
+)
+
+external_skill_exposures = Table(
+    "external_skill_exposures",
+    metadata,
+    Column("exposure_id", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id")),
+    Column("external_skill_id", String, nullable=False),
+    Column("display_name", String, nullable=False),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("adapter_kind", String, nullable=False),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("input_schema_json", Text),
+    Column("output_schema_json", Text),
+    Column("file_policy_json", Text),
+    Column("runtime_options_json", Text),
+    Column("created_by", String, ForeignKey("users.user_id")),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("tenant_id", "external_skill_id", name="uq_external_exposures_tenant_skill"),
+    Index("idx_external_exposures_status", "status"),
+    Index("idx_external_exposures_skill", "skill_id", "skill_version_id"),
+    Index(
+        "uq_external_exposures_global_skill",
+        "external_skill_id",
+        unique=True,
+        postgresql_where=text("tenant_id IS NULL"),
+    ),
+)
+
+external_skill_runs = Table(
+    "external_skill_runs",
+    metadata,
+    Column("external_run_id", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("api_key_id", String, ForeignKey("external_api_keys.api_key_id"), nullable=False),
+    Column("exposure_id", String, ForeignKey("external_skill_exposures.exposure_id"), nullable=False),
+    Column("external_skill_id", String, nullable=False),
+    Column("mode", String, nullable=False),
+    Column("status", String, nullable=False, server_default="accepted"),
+    Column("idempotency_key", String, nullable=False),
+    Column("facade_user_id", String, ForeignKey("users.user_id"), nullable=False),
+    Column("request_json", Text),
+    Column("result_json", Text),
+    Column("error_json", Text),
+    Column("internal_run_ref_json", Text),
+    Column("adapter_trace_json", Text),
+    Column("request_fingerprint_json", Text),
+    Column("worker_id", String),
+    Column("worker_claimed_at", DateTime(timezone=True)),
+    Column("worker_heartbeat_at", DateTime(timezone=True)),
+    Column("worker_attempts", Integer, nullable=False, server_default="0"),
+    Column("cancel_requested_at", DateTime(timezone=True)),
+    Column("cancel_reason", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True)),
+    Column("completed_at", DateTime(timezone=True)),
+    UniqueConstraint("tenant_id", "external_run_id", name="uq_external_runs_tenant_run"),
+    Index("idx_external_runs_tenant_status_created", "tenant_id", "status", "created_at"),
+    Index("idx_external_runs_exposure_status", "exposure_id", "status"),
+    Index("idx_external_runs_worker", "worker_id", "worker_claimed_at"),
+)
+
+external_idempotency_keys = Table(
+    "external_idempotency_keys",
+    metadata,
+    Column("api_key_id", String, ForeignKey("external_api_keys.api_key_id"), primary_key=True),
+    Column("idempotency_key", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("external_skill_id", String, nullable=False),
+    Column("external_run_id", String, ForeignKey("external_skill_runs.external_run_id"), nullable=False),
+    Column("response_json", Text, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("idx_external_idempotency_run", "external_run_id"),
+)
+
+external_run_artifacts = Table(
+    "external_run_artifacts",
+    metadata,
+    Column("artifact_id", String, primary_key=True),
+    Column("external_run_id", String, ForeignKey("external_skill_runs.external_run_id", ondelete="CASCADE"), nullable=False),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("client_file_id", String),
+    Column("original_name", String, nullable=False),
+    Column("storage_key", String, nullable=False),
+    Column("content_type", String),
+    Column("sha256", String, nullable=False),
+    Column("size_bytes", Integer, nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # Reserved for V1 retention cleanup; V0 does not write this column.
+    Column("deleted_at", DateTime(timezone=True)),
+    Index("idx_external_artifacts_run", "external_run_id"),
+    Index("idx_external_artifacts_tenant_created", "tenant_id", "created_at"),
+    Index(
+        "uq_external_artifacts_run_client_file",
+        "external_run_id",
+        "client_file_id",
+        unique=True,
+        postgresql_where=text("client_file_id IS NOT NULL"),
+    ),
 )
 
 # ─── Scheduled Tasks ──────────────────────────────────────────────────
@@ -2203,6 +2351,10 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS external_run_id VARCHAR",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_general_runs_external_run_id
+           ON general_runs(external_run_id)
+           WHERE external_run_id IS NOT NULL""",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
@@ -2246,6 +2398,10 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS external_run_id VARCHAR",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_review_runs_external_run_id
+           ON review_runs(external_run_id)
+           WHERE external_run_id IS NOT NULL""",
         """CREATE TABLE IF NOT EXISTS review_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES review_runs(run_id),
@@ -3872,17 +4028,26 @@ def init_pg_tables() -> None:
             WITH nl_production_runs AS (
                 SELECT DISTINCT srv.run_id
                 FROM production_skill_runs_view srv
+                LEFT JOIN review_runs rr
+                  ON rr.run_id = srv.run_id
+                 AND srv.runner_scope = 'case'
+                LEFT JOIN general_runs gr
+                  ON gr.run_id = srv.run_id
+                 AND srv.runner_scope = 'general'
                 LEFT JOIN skill_versions case_sv
                   ON case_sv.skill_id = srv.skill_id
                  AND case_sv.is_published = 1
                 LEFT JOIN skill_versions general_sv
                   ON general_sv.skill_version_id = srv.skill_version_id
-                WHERE (
-                    srv.runner_scope = 'case'
-                    AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
-                ) OR (
-                    srv.runner_scope = 'general'
-                    AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                WHERE COALESCE(rr.external_run_id, gr.external_run_id) IS NULL
+                  AND (
+                    (
+                        srv.runner_scope = 'case'
+                        AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                    ) OR (
+                        srv.runner_scope = 'general'
+                        AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                    )
                 )
             ),
             finding_stats AS (
@@ -3893,10 +4058,9 @@ def init_pg_tables() -> None:
                         SELECT 1 FROM evidence_links el
                         WHERE el.finding_id = f.finding_id
                     ) AS has_evidence
-                FROM findings f
-                JOIN nl_production_runs nr ON nr.run_id = f.run_id
-                WHERE f.created_at::timestamptz > now() - interval '30 days'
-            )
+                    FROM findings f
+                    JOIN nl_production_runs nr ON nr.run_id = f.run_id
+                )
             SELECT
                 date_trunc('day', created_at) AS day,
                 count(*) FILTER (WHERE NOT has_evidence) * 1.0 / NULLIF(count(*), 0) AS empty_evidence_ratio,
