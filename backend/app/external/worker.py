@@ -188,9 +188,8 @@ def sync_one_external_run(conn: Any, run_row: dict[str, Any]) -> bool:
     try:
         _project_sync_result(conn, external_run_id, adapter.sync_status(conn, run_row))
         return True
-    except Exception as exc:
+    except Exception:
         logger.exception("External facade status sync failed", extra={"external_run_id": external_run_id})
-        _mark_external_failed(conn, external_run_id, "INTERNAL_RUN_FAILED", str(exc) or "internal run sync failed")
         return False
 
 
@@ -330,17 +329,21 @@ def reconcile_external_run_refs(conn: Any, *, limit: int = 100) -> int:
     return repaired
 
 
-def run_once(conn: Any, *, worker_id: str) -> dict[str, int | bool]:
+def run_once(conn: Any, *, worker_id: str, iteration: int = 0, reconcile_every: int = 60) -> dict[str, int | bool]:
     claimed = claim_one_external_run(conn, worker_id)
     conn.commit()
     submitted = False
     if claimed:
         submitted = submit_claimed_run(conn, claimed)
         conn.commit()
+    reconciled = 0
+    if reconcile_every > 0 and iteration % reconcile_every == 0:
+        reconciled = reconcile_external_run_refs(conn)
+        conn.commit()
     synced = sync_running_runs(conn)
     stale = janitor_cleanup_stale_external_runs(conn)
     conn.commit()
-    return {"claimed": bool(claimed), "submitted": submitted, "synced": synced, "stale": stale}
+    return {"claimed": bool(claimed), "submitted": submitted, "reconciled": reconciled, "synced": synced, "stale": stale}
 
 
 def run_forever() -> None:
@@ -349,9 +352,11 @@ def run_forever() -> None:
     with get_conn() as conn:
         reconcile_external_run_refs(conn)
         conn.commit()
+    iteration = 1
     while True:
         with get_conn() as conn:
-            run_once(conn, worker_id=worker_id)
+            run_once(conn, worker_id=worker_id, iteration=iteration)
+        iteration += 1
         time.sleep(DEFAULT_SCAN_INTERVAL_SECONDS)
 
 

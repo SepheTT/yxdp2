@@ -636,8 +636,6 @@ def create_general_task(
 
     task_options = dict(payload.get("options") or {})
     task_options["_match_method"] = skill_match_method
-    if external_run_id:
-        task_options["_facade_external_run_id"] = external_run_id
 
     # Phase 2: snapshot user department for access control
     _dept_id = None

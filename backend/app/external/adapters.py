@@ -11,6 +11,8 @@ from app.services.general_task_service import create_general_task
 
 logger = logging.getLogger(__name__)
 
+_EXTERNAL_OPTION_DENYLIST = {"kb_scope", "data_source_scope", "safe_mode", "mode", "client_reference_id"}
+
 
 def _loads_json(value: Any, default: Any) -> Any:
     if value is None:
@@ -77,11 +79,16 @@ def _general_payload_from_external(run_row: dict[str, Any]) -> dict[str, Any]:
     )
     if not input_text and input_payload:
         input_text = json.dumps(input_payload, ensure_ascii=False)
+    sanitized_options = {
+        str(key): value
+        for key, value in options.items()
+        if not str(key).startswith("_") and str(key) not in _EXTERNAL_OPTION_DENYLIST
+    }
     return {
         "skill_id": run_row.get("skill_id"),
         "input_text": str(input_text or ""),
         "input_files": [],
-        "options": dict(options),
+        "options": sanitized_options,
     }
 
 

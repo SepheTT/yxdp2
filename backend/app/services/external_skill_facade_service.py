@@ -597,9 +597,11 @@ def cancel_external_run(conn: Any, ctx: ExternalAuthContext, external_run_id: st
         )
         if updated:
             row.update(updated)
+            status = str(row.get("status") or "")
         else:
             row = _load_run(conn, ctx, external_run_id)
-    elif status not in TERMINAL_STATUSES:
+            status = str(row.get("status") or "")
+    if status not in TERMINAL_STATUSES and status != "accepted":
         execute(
             conn,
             """
@@ -613,8 +615,8 @@ def cancel_external_run(conn: Any, ctx: ExternalAuthContext, external_run_id: st
         try:
             from app.external.worker import request_adapter_cancel
 
-            request_adapter_cancel(conn, str(row["external_run_id"]))
-            row = _load_run(conn, ctx, external_run_id)
+            if request_adapter_cancel(conn, str(row["external_run_id"])):
+                row = _load_run(conn, ctx, external_run_id)
         except Exception:
             logger.exception(
                 "External facade adapter cancel failed",

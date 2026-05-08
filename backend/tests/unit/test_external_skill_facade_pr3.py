@@ -32,6 +32,31 @@ class GeneralJsonSkillAdapterTests(unittest.TestCase):
         self.assertEqual(call.kwargs["user_id"], "external_facade:tenant-1")
         self.assertEqual(call.args[1]["input_text"], "hello")
 
+    @patch("app.external.adapters.create_general_task")
+    def test_submit_sanitizes_external_options_before_general_runtime(self, mock_create_general_task):
+        from app.external.adapters import GeneralJsonSkillAdapter
+
+        run_row = self._run_row()
+        run_row["request_json"] = json.dumps(
+            {
+                "input": {"question": "hello"},
+                "options": {
+                    "mode": "sandbox",
+                    "client_reference_id": "client-1",
+                    "kb_scope": {"doc_ids": ["doc-1"]},
+                    "data_source_scope": {"table_ids": ["table-1"]},
+                    "safe_mode": True,
+                    "_internal": "forbidden",
+                    "temperature": 0,
+                },
+            }
+        )
+        mock_create_general_task.return_value = {"run_id": "general-run-1", "status": "queued"}
+
+        GeneralJsonSkillAdapter().submit_or_run(MagicMock(), run_row, [])
+
+        self.assertEqual(mock_create_general_task.call_args.args[1]["options"], {"temperature": 0})
+
     @patch("app.external.adapters.fetch_one")
     def test_sync_maps_general_success_to_external_succeeded(self, mock_fetch_one):
         from app.external.adapters import GeneralJsonSkillAdapter
@@ -119,6 +144,20 @@ class ExternalFacadeWorkerTests(unittest.TestCase):
         self.assertIn("result_json", sql)
         self.assertEqual(mock_fetch_one.call_args.args[2][0], "succeeded")
 
+    def test_sync_exception_is_retried_not_marked_terminal(self):
+        from app.external.worker import sync_one_external_run
+
+        adapter = MagicMock()
+        adapter.sync_status.side_effect = RuntimeError("temporary db hiccup")
+        with patch("app.external.worker.get_adapter", return_value=adapter), patch(
+            "app.external.worker._mark_external_failed"
+        ) as mock_mark_failed, patch("app.external.worker.logger.exception") as mock_log_exception:
+            result = sync_one_external_run(MagicMock(), {"external_run_id": "ext-1", "adapter_kind": "general_json_skill"})
+
+        self.assertFalse(result)
+        mock_mark_failed.assert_not_called()
+        mock_log_exception.assert_called_once()
+
     @patch("app.external.worker.fetch_all")
     def test_stale_running_janitor_marks_external_worker_lost(self, mock_fetch_all):
         from app.external.worker import janitor_cleanup_stale_external_runs
@@ -174,6 +213,24 @@ class ExternalFacadeWorkerTests(unittest.TestCase):
         self.assertEqual(repaired, 1)
         self.assertIn("INCONSISTENT_INTERNAL_REF", mock_fetch_one.call_args.args[2][0])
 
+    @patch("app.external.worker.janitor_cleanup_stale_external_runs", return_value=0)
+    @patch("app.external.worker.sync_running_runs", return_value=0)
+    @patch("app.external.worker.reconcile_external_run_refs", return_value=1)
+    @patch("app.external.worker.claim_one_external_run", return_value=None)
+    def test_run_once_periodically_reconciles_forward_reverse_refs(
+        self,
+        _mock_claim,
+        mock_reconcile,
+        _mock_sync,
+        _mock_janitor,
+    ):
+        from app.external.worker import run_once
+
+        result = run_once(MagicMock(), worker_id="worker-1", iteration=60, reconcile_every=60)
+
+        self.assertEqual(result["reconciled"], 1)
+        mock_reconcile.assert_called_once()
+
 
 class ExternalFacadeCancelProjectionTests(unittest.TestCase):
     @patch("app.external.worker.request_adapter_cancel")
@@ -197,6 +254,48 @@ class ExternalFacadeCancelProjectionTests(unittest.TestCase):
         cancelled = dict(running)
         cancelled.update({"status": "cancelled", "completed_at": "done"})
         mock_load_run.side_effect = [running, cancelled]
+        mock_request_cancel.return_value = True
+
+        response = cancel_external_run(
+            MagicMock(),
+            ExternalAuthContext("key-1", "tenant-1", ["production"], []),
+            "11111111-1111-1111-1111-111111111111",
+        )
+
+        self.assertEqual(response["status"], "cancelled")
+        mock_request_cancel.assert_called_once()
+
+    @patch("app.external.worker.request_adapter_cancel")
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    @patch("app.services.external_skill_facade_service._load_run")
+    def test_accepted_cancel_cas_miss_falls_through_to_running_cancel(
+        self,
+        mock_load_run,
+        mock_fetch_one,
+        _mock_execute,
+        mock_request_cancel,
+    ):
+        from app.services.external_skill_facade_service import ExternalAuthContext, cancel_external_run
+
+        accepted = {
+            "external_run_id": "11111111-1111-1111-1111-111111111111",
+            "tenant_id": "tenant-1",
+            "external_skill_id": "general_json_skill.v1",
+            "status": "accepted",
+            "adapter_kind": "general_json_skill",
+            "result_json": None,
+            "error_json": None,
+            "created_at": "now",
+            "started_at": None,
+            "completed_at": None,
+        }
+        running = dict(accepted)
+        running.update({"status": "running", "started_at": "now"})
+        cancelled = dict(running)
+        cancelled.update({"status": "cancelled", "completed_at": "done"})
+        mock_load_run.side_effect = [accepted, running, cancelled]
+        mock_fetch_one.return_value = None
         mock_request_cancel.return_value = True
 
         response = cancel_external_run(
@@ -249,6 +348,8 @@ class GeneralTaskQueuedCancelGuardTests(unittest.TestCase):
         version_query = mock_fetch_one.call_args_list[2].args
         self.assertIn("skill_version_id = %s", version_query[1])
         self.assertEqual(version_query[2], ("facade-version-1", "skill-1"))
+        options_json = _mock_execute.call_args_list[0].args[2][6]
+        self.assertNotIn("_facade_external_run_id", options_json)
 
     def test_run_task_exits_when_queued_to_running_cas_misses(self):
         from app.services.general_task_service import _run_task
