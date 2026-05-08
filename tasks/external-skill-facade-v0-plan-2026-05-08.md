@@ -402,7 +402,7 @@ No quota columns in V0.
 - `key_hash`
 - `key_prefix`
 - `status`: `active`, `revoked`
-- `scopes_json`
+- `scopes_json`; reserved for V1 scope enforcement and not enforced by PR2.
 - `allowed_modes_json`, usually exactly one of `["production"]` or `["sandbox"]`
 - `created_at`, `revoked_at`, `last_used_at`
 
@@ -818,7 +818,7 @@ Required in V0:
 - tenant filter on every external run/read query;
 - exposure allowlist per tenant;
 - production/sandbox mode checked against `external_api_keys.allowed_modes_json`;
-- max request body and file size before staging;
+- max request body and file size before staging; PR2 enforces a hard request-body cap and a safe default file-size cap when exposure policy omits `max_file_size_bytes`;
 - PDF magic-byte sniffing for PDF adapter;
 - PII-safe logs: no raw PDF text, no patient context in normal logs;
 - no external caller-supplied internal IDs except the public `external_skill_id`.

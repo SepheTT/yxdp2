@@ -20,6 +20,8 @@ from app.services.external_skill_facade_service import (
 
 router = APIRouter(prefix="/external", tags=["external"])
 
+MAX_TOTAL_REQUEST_BYTES = 200 * 1024 * 1024
+
 
 def _error_response(exc: ExternalFacadeError) -> HTTPException:
     return HTTPException(
@@ -32,7 +34,19 @@ def _extract_bearer_token(authorization: str | None) -> str | None:
     value = str(authorization or "").strip()
     if not value.lower().startswith("bearer "):
         return None
-    return value[7:].strip() or None
+    return value[len("bearer "):].strip() or None
+
+
+def _enforce_request_size(request: Request) -> None:
+    value = str(request.headers.get("content-length") or "").strip()
+    if not value:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "Content-Length header is required")
+    try:
+        content_length = int(value)
+    except ValueError as exc:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "Content-Length header is invalid") from exc
+    if content_length > MAX_TOTAL_REQUEST_BYTES:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "request body is too large")
 
 
 def require_external_auth(
@@ -52,6 +66,7 @@ def _parse_json_request(raw: Any) -> dict[str, Any]:
 
 
 async def _parse_create_request(request: Request) -> tuple[dict[str, Any], list[ExternalFilePayload]]:
+    _enforce_request_size(request)
     content_type = str(request.headers.get("content-type") or "").lower()
     if content_type.startswith("multipart/form-data"):
         form = await request.form()

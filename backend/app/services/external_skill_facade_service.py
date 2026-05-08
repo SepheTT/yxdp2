@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
 DEFAULT_ALLOWED_MODES = ["production", "sandbox"]
+DEFAULT_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 
 
 class ExternalFacadeError(Exception):
@@ -45,6 +46,7 @@ class ExternalAuthContext:
     api_key_id: str
     tenant_id: str
     allowed_modes: list[str]
+    # V0 parses scopes for audit/debug visibility only; enforcement is a V1 contract.
     scopes: list[str]
 
 
@@ -264,7 +266,9 @@ def _validate_file_policy(
         for item in (policy.get("allowed_content_types") or [])
         if str(item or "").strip()
     }
-    max_file_size = int(policy.get("max_file_size_bytes") or 0)
+    max_file_size = int(policy.get("max_file_size_bytes") or DEFAULT_MAX_FILE_SIZE_BYTES)
+    if max_file_size <= 0:
+        max_file_size = DEFAULT_MAX_FILE_SIZE_BYTES
     adapter_kind = str(exposure.get("adapter_kind") or "")
     if adapter_kind == "case_review_pdf" and not files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires a PDF file")
@@ -382,6 +386,7 @@ def _stage_artifacts(
 
 
 def _idempotent_replay_response(row: dict[str, Any]) -> dict[str, Any]:
+    """Return the original create-time response; callers GET the run for current state."""
     response = _loads_json(row.get("response_json"), {})
     if not isinstance(response, dict):
         response = {}
@@ -477,6 +482,7 @@ def create_external_run(
             files=file_payloads,
         )
         storage_keys = [str(item["storage_key"]) for item in artifacts]
+        # Audit-only in V0; replay remains key-only and does not compare body hashes.
         fingerprint = {"sha256": _canonical_request_fingerprint(request_json, artifacts)}
         execute(
             conn,

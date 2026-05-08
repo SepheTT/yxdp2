@@ -226,6 +226,114 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
             self.assertNotIn("..", storage_key)
             self.assertTrue((Path(tmpdir) / storage_key).is_file())
 
+    @patch("app.services.external_skill_facade_service.fetch_all")
+    def test_list_skills_prefers_tenant_specific_exposure_order(self, mock_fetch_all):
+        from app.services.external_skill_facade_service import list_external_skills
+
+        tenant_row = self._general_exposure()
+        tenant_row["display_name"] = "Tenant General"
+        global_row = dict(tenant_row)
+        global_row["tenant_id"] = None
+        global_row["display_name"] = "Global General"
+        mock_fetch_all.return_value = [tenant_row, global_row]
+
+        response = list_external_skills(MagicMock(), self._ctx())
+
+        self.assertEqual(len(response["skills"]), 1)
+        self.assertEqual(response["skills"][0]["display_name"], "Tenant General")
+        self.assertIn("CASE WHEN tenant_id = %s THEN 0 ELSE 1 END", mock_fetch_all.call_args.args[1])
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_default_max_file_size_is_enforced(self, mock_fetch_one, _mock_execute):
+        from app.services.external_skill_facade_service import (
+            ExternalFacadeError,
+            ExternalFilePayload,
+            create_external_run,
+        )
+
+        exposure = self._general_exposure()
+        exposure.update(
+            {
+                "external_skill_id": "case_review_pdf.v1",
+                "adapter_kind": "case_review_pdf",
+                "file_policy_json": '{"max_files":1,"allowed_content_types":["application/pdf"]}',
+            }
+        )
+        mock_fetch_one.side_effect = [None, exposure]
+
+        with patch("app.services.external_skill_facade_service.DEFAULT_MAX_FILE_SIZE_BYTES", 8):
+            with self.assertRaises(ExternalFacadeError) as ctx:
+                create_external_run(
+                    MagicMock(),
+                    self._ctx(),
+                    idempotency_key="idem-large",
+                    envelope={
+                        "external_skill_id": "case_review_pdf.v1",
+                        "input": {},
+                        "options": {"mode": "production"},
+                    },
+                    files=[
+                        ExternalFilePayload(
+                            client_file_id="case",
+                            original_name="case.pdf",
+                            content_type="application/pdf",
+                            data=b"%PDF-1.4\nbody",
+                        )
+                    ],
+                )
+
+        self.assertEqual(ctx.exception.code, "REQUEST_VALIDATION_FAILED")
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_artifact_file_is_cleaned_when_artifact_insert_fails(self, mock_fetch_one, mock_execute):
+        from app.services.external_skill_facade_service import (
+            ExternalFilePayload,
+            create_external_run,
+        )
+
+        exposure = self._general_exposure()
+        exposure.update(
+            {
+                "external_skill_id": "case_review_pdf.v1",
+                "adapter_kind": "case_review_pdf",
+                "file_policy_json": '{"max_files":1,"allowed_content_types":["application/pdf"]}',
+            }
+        )
+        mock_fetch_one.side_effect = [None, exposure]
+
+        def execute_side_effect(_conn, query, _params=()):
+            if "INSERT INTO external_run_artifacts" in query:
+                raise RuntimeError("insert failed")
+            return None
+
+        mock_execute.side_effect = execute_side_effect
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "app.services.external_skill_facade_service.get_settings",
+            return_value=SimpleNamespace(external_artifact_root=Path(tmpdir)),
+        ):
+            with self.assertRaises(RuntimeError):
+                create_external_run(
+                    MagicMock(),
+                    self._ctx(),
+                    idempotency_key="idem-cleanup",
+                    envelope={
+                        "external_skill_id": "case_review_pdf.v1",
+                        "input": {},
+                        "options": {"mode": "production"},
+                    },
+                    files=[
+                        ExternalFilePayload(
+                            client_file_id="case",
+                            original_name="case.pdf",
+                            content_type="application/pdf",
+                            data=b"%PDF-1.4\nbody",
+                        )
+                    ],
+                )
+            self.assertEqual([path for path in Path(tmpdir).rglob("*") if path.is_file()], [])
+
 
 class ExternalSkillFacadeReadCancelTests(unittest.TestCase):
     def _ctx(self):
@@ -381,6 +489,19 @@ class ExternalSkillFacadeRouteTests(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.json()["detail"]["error"], "REQUEST_VALIDATION_FAILED")
+
+    @patch("app.api.v1.external.create_external_run")
+    def test_oversized_request_is_rejected_before_service_call(self, mock_create_run):
+        client = self._client()
+        with patch("app.api.v1.external.MAX_TOTAL_REQUEST_BYTES", 10):
+            resp = client.post(
+                "/external/skill-runs",
+                json={"external_skill_id": "general_json_skill.v1", "input": {"q": "too long"}, "options": {}},
+                headers={"Authorization": "Bearer esk_test", "Idempotency-Key": "idem-1"},
+            )
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["detail"]["error"], "REQUEST_VALIDATION_FAILED")
+        mock_create_run.assert_not_called()
 
     def test_invalid_uuid_route_validation(self):
         client = self._client()
