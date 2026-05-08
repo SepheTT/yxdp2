@@ -47,6 +47,7 @@ class Settings:
     api_prefix: str
     repo_root: Path
     storage_root: Path
+    external_artifact_root: Path
     file_resolver_mode: str
     uploads_dir: Path
     parsed_dir: Path
@@ -359,12 +360,17 @@ def _get_settings_cached() -> Settings:
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
+    external_artifact_root = Path(
+        os.getenv("EXTERNAL_ARTIFACT_ROOT", "").strip()
+        or str(storage_root / "external")
+    )
 
     s = Settings(
         app_name="MedAI OS",
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,
+        external_artifact_root=external_artifact_root,
         file_resolver_mode=file_resolver_mode,
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import hashlib
 from typing import Any
 
 from app.core.database import fetch_one, utc_now_iso
@@ -17,6 +18,20 @@ EXTERNAL_FACADE_SOURCE_CHANNEL = "external_facade"
 EXTERNAL_FACADE_ADAPTER_KINDS = frozenset({"case_review_pdf", "general_json_skill"})
 EXTERNAL_SKILL_ID_RE = re.compile(r"^[a-z0-9_]+\.v[0-9]+$")
 _MAX_EXTERNAL_SKILL_ID_LENGTH = 64
+
+
+def hash_external_api_key(raw_key: str) -> str:
+    value = str(raw_key or "").strip()
+    if not value:
+        raise ValueError("EXTERNAL_API_KEY_REQUIRED")
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def generate_external_api_key() -> tuple[str, str, str]:
+    """Return (plain_key, key_prefix, key_hash) without persisting raw key."""
+    plain_key = f"esk_{secrets.token_urlsafe(32)}"
+    key_prefix = plain_key[:16]
+    return plain_key, key_prefix, hash_external_api_key(plain_key)
 
 
 def validate_external_skill_id(external_skill_id: str) -> str:

@@ -369,6 +369,7 @@ V0 public error codes:
 - `UNAUTHORIZED`: missing or invalid API key.
 - `TENANT_SUSPENDED`: API key tenant is not active.
 - `EXPOSURE_NOT_FOUND`: no active exposure for `external_skill_id`.
+- `RUN_NOT_FOUND`: no run exists for the requested `external_run_id` under this tenant.
 - `MODE_NOT_ALLOWED`: requested mode is not allowed by the API key.
 - `REQUEST_VALIDATION_FAILED`: JSON schema, multipart, file count, content type, or size check failed.
 - `CONFLICT_SKILL_MISMATCH`: same `Idempotency-Key` was already used for another `external_skill_id`.
