@@ -45,6 +45,12 @@ class GeneralJsonSkillAdapterTests(unittest.TestCase):
                     "client_reference_id": "client-1",
                     "kb_scope": {"doc_ids": ["doc-1"]},
                     "data_source_scope": {"table_ids": ["table-1"]},
+                    "rule_scope": {"rule_ids": ["rule-1"]},
+                    "skill_run_context": {
+                        "kb_scope": {"doc_ids": ["doc-2"]},
+                        "data_source_scope": {"table_ids": ["table-2"]},
+                        "rule_scope": {"rule_ids": ["rule-2"]},
+                    },
                     "safe_mode": True,
                     "_internal": "forbidden",
                     "temperature": 0,
@@ -230,6 +236,24 @@ class ExternalFacadeWorkerTests(unittest.TestCase):
 
         self.assertEqual(result["reconciled"], 1)
         mock_reconcile.assert_called_once()
+
+    @patch("app.external.worker.janitor_cleanup_stale_external_runs", return_value=0)
+    @patch("app.external.worker.sync_running_runs", return_value=0)
+    @patch("app.external.worker.reconcile_external_run_refs", return_value=1)
+    @patch("app.external.worker.claim_one_external_run", return_value=None)
+    def test_run_once_skips_periodic_reconcile_between_intervals(
+        self,
+        _mock_claim,
+        mock_reconcile,
+        _mock_sync,
+        _mock_janitor,
+    ):
+        from app.external.worker import run_once
+
+        result = run_once(MagicMock(), worker_id="worker-1", iteration=30, reconcile_every=60)
+
+        self.assertEqual(result["reconciled"], 0)
+        mock_reconcile.assert_not_called()
 
 
 class ExternalFacadeCancelProjectionTests(unittest.TestCase):

@@ -601,6 +601,7 @@ def cancel_external_run(conn: Any, ctx: ExternalAuthContext, external_run_id: st
         else:
             row = _load_run(conn, ctx, external_run_id)
             status = str(row.get("status") or "")
+    # Intentionally a second if, not elif: accepted CAS may miss and reload a running row.
     if status not in TERMINAL_STATUSES and status != "accepted":
         execute(
             conn,

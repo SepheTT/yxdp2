@@ -11,7 +11,15 @@ from app.services.general_task_service import create_general_task
 
 logger = logging.getLogger(__name__)
 
-_EXTERNAL_OPTION_DENYLIST = {"kb_scope", "data_source_scope", "safe_mode", "mode", "client_reference_id"}
+_EXTERNAL_OPTION_DENYLIST = {
+    "kb_scope",
+    "data_source_scope",
+    "rule_scope",
+    "skill_run_context",
+    "safe_mode",
+    "mode",
+    "client_reference_id",
+}
 
 
 def _loads_json(value: Any, default: Any) -> Any:
