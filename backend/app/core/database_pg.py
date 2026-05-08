@@ -4060,6 +4060,7 @@ def init_pg_tables() -> None:
                     ) AS has_evidence
                     FROM findings f
                     JOIN nl_production_runs nr ON nr.run_id = f.run_id
+                    WHERE f.created_at::timestamptz > now() - interval '30 days'
                 )
             SELECT
                 date_trunc('day', created_at) AS day,

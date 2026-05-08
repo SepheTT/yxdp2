@@ -150,7 +150,6 @@ def _iter_active_local_file_rows(
                 FROM files
                 WHERE storage_backend = %s
                   AND lifecycle_status = 'active'
-                  AND COALESCE(source_channel, '') <> 'external_facade'
                   AND file_id > %s
                 ORDER BY file_id
                 LIMIT %s
@@ -165,7 +164,6 @@ def _iter_active_local_file_rows(
                 FROM files
                 WHERE storage_backend = %s
                   AND lifecycle_status = 'active'
-                  AND COALESCE(source_channel, '') <> 'external_facade'
                 ORDER BY file_id
                 LIMIT %s
                 """,
@@ -689,7 +687,6 @@ def get_storage_integrity_overview(
           SUM(CASE WHEN lifecycle_status = 'active' AND storage_backend = %s AND storage_status = %s THEN 1 ELSE 0 END) AS unknown_files,
           SUM(CASE WHEN lifecycle_status = 'active' AND storage_backend = %s THEN 1 ELSE 0 END) AS virtual_files
         FROM files
-        WHERE COALESCE(source_channel, '') <> 'external_facade'
         """,
         (
             STORAGE_BACKEND_LOCAL,

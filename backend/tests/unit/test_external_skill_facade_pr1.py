@@ -124,8 +124,18 @@ class ExternalSkillFacadeDefaultHidingTests(unittest.TestCase):
 
 
 class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
-    def test_production_skill_runs_view_consumers_are_classified(self):
+    def _consumer_sources(self) -> dict[str, str]:
         app_root = Path(__file__).resolve().parents[2] / "app"
+        sources: dict[str, str] = {}
+        for path in app_root.rglob("*.py"):
+            rel = path.relative_to(app_root).as_posix()
+            if rel == "core/database_pg.py":
+                continue
+            sources[rel] = path.read_text(encoding="utf-8")
+        return sources
+
+    def test_production_skill_runs_view_consumers_are_classified(self):
+        sources = self._consumer_sources()
         pattern = re.compile(r"\b(?:production_skill_runs_view|skill_runs_view)\b")
         expected_counts = {
             "api/v1/chat.py": 4,
@@ -139,12 +149,32 @@ class ProductionSkillRunsViewConsumerRosterTests(unittest.TestCase):
             "services/skill_run_router_service.py": 4,
         }
         actual_counts: dict[str, int] = {}
-        for path in app_root.rglob("*.py"):
-            rel = path.relative_to(app_root).as_posix()
-            if rel == "core/database_pg.py":
-                continue
-            count = len(pattern.findall(path.read_text(encoding="utf-8")))
+        for rel, source in sources.items():
+            count = len(pattern.findall(source))
             if count:
                 actual_counts[rel] = count
 
         self.assertEqual(expected_counts, actual_counts)
+
+    def test_exclude_consumers_apply_facade_filter(self):
+        sources = self._consumer_sources()
+        expected_filters = {
+            "api/v1/chat.py": ("gr.external_run_id IS NULL", 4),
+            "services/audit_service.py": ("gr.external_run_id IS NULL", 1),
+            "services/scheduled_task_service.py": ("gr.external_run_id IS NULL", 1),
+            "services/skill_lifecycle_service.py": (
+                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
+                1,
+            ),
+            "services/skill_normalizer/ops_scan.py": (
+                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
+                1,
+            ),
+            "services/skill_run_router_service.py": (
+                "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
+                1,
+            ),
+        }
+        for rel, (needle, expected_min_count) in expected_filters.items():
+            with self.subTest(rel=rel):
+                self.assertGreaterEqual(sources[rel].count(needle), expected_min_count)

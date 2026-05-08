@@ -333,6 +333,7 @@ def _list_session_general_runs(
         FROM production_skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.runner_scope = 'general'
+          AND gr.external_run_id IS NULL
           AND srv.user_id = %s
           AND srv.created_at >= %s
         ORDER BY srv.created_at ASC
@@ -483,6 +484,7 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         FROM production_skill_runs_view srv
         LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
         WHERE srv.runner_scope = 'general'
+          AND gr.external_run_id IS NULL
           AND srv.user_id = %s
           AND srv.skill_id = %s
           AND srv.created_at >= %s
@@ -1672,6 +1674,7 @@ async def _handle_pinned_skill_turn(
                            FROM production_skill_runs_view srv
                            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
                            WHERE srv.runner_scope = 'general'
+                             AND gr.external_run_id IS NULL
                              AND srv.skill_id = %s
                              AND srv.status = 'success'
                              AND gr.options_json::text LIKE %s
@@ -2593,6 +2596,7 @@ def _fetch_runs_for_session(conn, session_id: str) -> list[dict]:
            FROM production_skill_runs_view srv
            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
            WHERE srv.runner_scope = 'general'
+             AND gr.external_run_id IS NULL
              AND gr.options_json LIKE %s
              AND srv.parent_run_id IS NULL
            ORDER BY srv.created_at DESC""",
