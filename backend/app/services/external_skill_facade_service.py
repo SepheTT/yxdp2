@@ -73,6 +73,17 @@ def _dumps_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _safe_int(value: Any, default: int) -> int:
+    if value is None or value == "":
+        return default
+    try:
+        result = int(value)
+    except (TypeError, ValueError):
+        logger.warning("invalid external facade numeric policy value %r; using default %d", value, default)
+        return default
+    return result if result > 0 else default
+
+
 def _utcnow() -> str:
     return utc_now_iso()
 
@@ -258,7 +269,7 @@ def _validate_file_policy(
     policy = _loads_json(exposure.get("file_policy_json"), {})
     if not isinstance(policy, dict):
         policy = {}
-    max_files = int(policy.get("max_files") or 0)
+    max_files = _safe_int(policy.get("max_files"), 0)
     if max_files and len(files) > max_files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "too many files")
     allowed_types = {
@@ -266,9 +277,7 @@ def _validate_file_policy(
         for item in (policy.get("allowed_content_types") or [])
         if str(item or "").strip()
     }
-    max_file_size = int(policy.get("max_file_size_bytes") or DEFAULT_MAX_FILE_SIZE_BYTES)
-    if max_file_size <= 0:
-        max_file_size = DEFAULT_MAX_FILE_SIZE_BYTES
+    max_file_size = _safe_int(policy.get("max_file_size_bytes"), DEFAULT_MAX_FILE_SIZE_BYTES)
     adapter_kind = str(exposure.get("adapter_kind") or "")
     if adapter_kind == "case_review_pdf" and not files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires a PDF file")

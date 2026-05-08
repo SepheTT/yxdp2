@@ -287,6 +287,24 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
 
     @patch("app.services.external_skill_facade_service.execute")
     @patch("app.services.external_skill_facade_service.fetch_one")
+    def test_invalid_numeric_file_policy_uses_defaults(self, mock_fetch_one, _mock_execute):
+        from app.services.external_skill_facade_service import create_external_run
+
+        exposure = self._general_exposure()
+        exposure["file_policy_json"] = '{"max_files":"bad","max_file_size_bytes":"also_bad"}'
+        mock_fetch_one.side_effect = [None, exposure]
+
+        response = create_external_run(
+            MagicMock(),
+            self._ctx(),
+            idempotency_key="idem-policy",
+            envelope={"external_skill_id": "general_json_skill.v1", "input": {}, "options": {}},
+        )
+
+        self.assertEqual(response["status"], "accepted")
+
+    @patch("app.services.external_skill_facade_service.execute")
+    @patch("app.services.external_skill_facade_service.fetch_one")
     def test_artifact_file_is_cleaned_when_artifact_insert_fails(self, mock_fetch_one, mock_execute):
         from app.services.external_skill_facade_service import (
             ExternalFilePayload,
@@ -502,6 +520,27 @@ class ExternalSkillFacadeRouteTests(unittest.TestCase):
         self.assertEqual(resp.status_code, 400)
         self.assertEqual(resp.json()["detail"]["error"], "REQUEST_VALIDATION_FAILED")
         mock_create_run.assert_not_called()
+
+    @patch("app.api.v1.external.create_external_run")
+    def test_streaming_request_without_content_length_reaches_service(self, mock_create_run):
+        mock_create_run.return_value = {"external_run_id": "run-1", "status": "accepted"}
+        client = self._client()
+
+        def body():
+            yield b'{"external_skill_id":"general_json_skill.v1","input":{},"options":{}}'
+
+        resp = client.post(
+            "/external/skill-runs",
+            content=body(),
+            headers={
+                "Authorization": "Bearer esk_test",
+                "Content-Type": "application/json",
+                "Idempotency-Key": "idem-stream",
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        mock_create_run.assert_called_once()
 
     def test_invalid_uuid_route_validation(self):
         client = self._client()

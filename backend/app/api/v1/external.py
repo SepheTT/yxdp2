@@ -40,7 +40,7 @@ def _extract_bearer_token(authorization: str | None) -> str | None:
 def _enforce_request_size(request: Request) -> None:
     value = str(request.headers.get("content-length") or "").strip()
     if not value:
-        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "Content-Length header is required")
+        return
     try:
         content_length = int(value)
     except ValueError as exc:
