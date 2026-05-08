@@ -93,6 +93,8 @@ If an admin fail races with worker submit, the safe failure shape is:
 external_skill_runs.status = 'failed'
 external_skill_runs.internal_run_ref_json IS NULL
 review_runs.external_run_id = external_skill_runs.external_run_id
+# or the equivalent general adapter shape:
+general_runs.external_run_id = external_skill_runs.external_run_id
 ```
 
 Do not retry that run until the internal row is manually reviewed. The default
