@@ -2370,6 +2370,7 @@ def list_reviews(
     )
     where_clauses.append(vis_sql)
     params.extend(vis_params)
+    where_clauses.append("rr.external_run_id IS NULL")
     if status:
         where_clauses.append("rr.status = %s")
         params.append(status)

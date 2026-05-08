@@ -1185,7 +1185,9 @@ def _resolve_file_for_preview(conn: Any, *, file_id: str, user_id: str) -> dict:
                f.original_name, f.lifecycle_status,
                f.visibility_scope, f.owner_user_id
         FROM files f
-        WHERE f.file_id = %s AND f.lifecycle_status = 'active'
+        WHERE f.file_id = %s
+          AND f.lifecycle_status = 'active'
+          AND COALESCE(f.source_channel, '') <> 'external_facade'
     """, (file_id,))
     if not row:
         raise ValueError(f"File not found: {file_id}")

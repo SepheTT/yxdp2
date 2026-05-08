@@ -500,6 +500,7 @@ class TestScheduledTaskDetail(unittest.TestCase):
         self.assertIn("FROM production_skill_runs_view srv", recent_runs_sql)
         self.assertIn("srv.scheduled_task_id = %s", recent_runs_sql)
         self.assertIn("srv.runner_scope = 'general'", recent_runs_sql)
+        self.assertIn("gr.external_run_id IS NULL", recent_runs_sql)
         self.assertEqual(recent_runs_params, ("task-1",))
         self.assertEqual(result["skill_name"], "Workflow Skill")
         self.assertIsNone(result["config_error_reason"])

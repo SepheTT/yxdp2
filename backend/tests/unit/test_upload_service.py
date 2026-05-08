@@ -332,6 +332,7 @@ class TestSaveUploadedFiles(unittest.TestCase):
         sql = mock_fetch_all.call_args.args[1]
         params = mock_fetch_all.call_args.args[2]
         self.assertNotIn("f.source_channel = %s", sql)
+        self.assertIn("COALESCE(f.source_channel, '') <> 'external_facade'", sql)
         self.assertEqual(params, ("d" * 64,))
 
     def test_no_dedup_mints_new_ids_for_same_content(self):
