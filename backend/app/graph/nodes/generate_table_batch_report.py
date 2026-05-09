@@ -232,7 +232,13 @@ def _rule_hit(finding: dict[str, Any]) -> tuple[str | None, dict[str, Any] | Non
     kb_evidence: list[dict[str, Any]] = []
     for item in evidence_items:
         kind = str(item.get("source_kind") or item.get("evidence_kind") or "").lower()
-        has_cell_shape = bool(item.get("cell_source_id") or item.get("source_id") or _as_record(item.get("provenance")).get("row_idx"))
+        provenance = _as_record(item.get("provenance") or item.get("provenance_json"))
+        source_id = str(item.get("cell_source_id") or item.get("source_id") or "")
+        has_cell_shape = bool(
+            item.get("cell_source_id")
+            or provenance.get("row_idx")
+            or (source_id.count(":") == 2 and provenance)
+        )
         if kind == "table_cell" or has_cell_shape:
             table_evidence.append(_normalise_table_cell_evidence(item))
         else:

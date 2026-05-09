@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.graph.state import GraphState
+from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
 
 
 def _block(state: GraphState, *, message: str, **extra: Any) -> GraphState:
@@ -18,20 +19,24 @@ def _block(state: GraphState, *, message: str, **extra: Any) -> GraphState:
 
 
 def extract_table_facts(state: GraphState) -> GraphState:
-    """PR5 topology stub for table patient grouping and normalization."""
+    """Normalize parsed table rows into patient-level prescription facts."""
     sheet = state.get("expanded_table_sheet")
     if not isinstance(sheet, dict) or not sheet:
         return _block(state, message="expanded_table_sheet_missing")
 
-    source_file_id = sheet.get("source_file_id")
-    state["table_patient_facts"] = [
-        {
-            "patient_key": "stub_patient_1",
-            "source_file_id": source_file_id,
-            "source_file_name": sheet.get("source_file_name"),
-            "row_count": 0,
-            "fact_status": "stub_pending_parser",
-            "normalized_fields": {},
-        }
-    ]
+    try:
+        patients, metrics = build_table_patient_facts(sheet)
+    except Exception as exc:  # noqa: BLE001 - graph node must fail closed
+        return _block(
+            state,
+            message="table_patient_fact_extraction_failed",
+            detail=f"{type(exc).__name__}: {str(exc)[:180]}",
+        )
+    if not patients:
+        return _block(state, message="table_patient_facts_empty")
+
+    state["table_patient_facts"] = patients
+    rates = sheet.setdefault("parse_layer_pass_rate", {})
+    if isinstance(rates, dict):
+        rates.update(metrics)
     return state

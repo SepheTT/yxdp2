@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.database import fetch_all
 from app.graph.state import GraphState
 from app.graph.id_utils import ensure_finding_id
 from app.llm.integration import llm_rerank_evidence
@@ -146,6 +147,33 @@ def _append_evidence_candidates(finding: dict[str, Any], candidates: list[dict])
     merged = list(existing) if isinstance(existing, list) else []
     merged.extend(candidates)
     finding["_evidence_candidates"] = merged
+
+
+def _finding_rule_refs(finding: dict[str, Any]) -> list[str]:
+    refs: list[str] = []
+    for raw in (finding.get("rule_ref"), finding.get("source_rule_ref")):
+        value = str(raw or "").strip()
+        if value:
+            refs.append(value)
+    raw_refs = finding.get("_rule_refs")
+    if isinstance(raw_refs, list):
+        refs.extend(str(item) for item in raw_refs if str(item or "").strip())
+    trigger = finding.get("trigger_conditions") or []
+    if isinstance(trigger, dict):
+        trigger = [trigger]
+    for item in trigger if isinstance(trigger, list) else []:
+        if isinstance(item, dict):
+            value = str(item.get("rule_ref") or "").strip()
+            if value:
+                refs.append(value)
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for ref in refs:
+        if ref in seen:
+            continue
+        seen.add(ref)
+        deduped.append(ref)
+    return deduped
 
 
 def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
@@ -672,6 +700,29 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
     mock_case_hits = _build_mock_case_hits(case_chunks, doc_title=_case_doc_title(state)) if use_skill_run_mock_fast_path else []
 
+    def _rule_ref_doc_ids(rule_refs: list[str]) -> list[str]:
+        if not rule_refs:
+            return []
+        rows = fetch_all(
+            conn,
+            """
+            SELECT DISTINCT kb_doc_id
+              FROM rule_asset_sources
+             WHERE rule_id = ANY(%s)
+               AND kb_doc_id IS NOT NULL
+            """,
+            (rule_refs,),
+        )
+        doc_ids: list[str] = []
+        seen: set[str] = set()
+        for row in rows:
+            doc_id = str(row.get("kb_doc_id") or "").strip()
+            if not doc_id or doc_id not in readable_set or doc_id in seen:
+                continue
+            seen.add(doc_id)
+            doc_ids.append(doc_id)
+        return doc_ids
+
     # ── rule_ref → citation registry shortcut ──
     # Build a flat citation registry from all review types for rule_ref direct matching
     _flat_citation_registry: dict[str, list[dict[str, Any]]] = {}
@@ -686,16 +737,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     def _try_rule_ref_citation(finding: dict[str, Any]) -> list[dict] | None:
         """If finding carries rule_ref(s) and registry has matching entries, return them as evidence hits."""
         from app.services.document_rule_citation_service import normalize_rule_ref
-        rule_refs: list[str] = []
-        # Finding may carry rule_ref directly or via source checklist item metadata
-        raw_ref = finding.get("rule_ref") or finding.get("source_rule_ref") or ""
-        if raw_ref:
-            rule_refs.append(str(raw_ref))
-        # Also check trigger_conditions for embedded rule_ref patterns
-        for tc in (finding.get("trigger_conditions") or []):
-            tc_ref = tc.get("rule_ref") if isinstance(tc, dict) else None
-            if tc_ref:
-                rule_refs.append(str(tc_ref))
+        rule_refs = _finding_rule_refs(finding)
 
         if not rule_refs or not _flat_citation_registry:
             return None
@@ -878,7 +920,11 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 if fallback_hits:
                     f_case_hits = fallback_hits
                     case_fallback_used = True
-        if runtime_reference_doc_ids:
+        rule_ref_doc_ids = _rule_ref_doc_ids(_finding_rule_refs(finding))
+        if rule_ref_doc_ids:
+            f_kb_doc_ids = rule_ref_doc_ids
+            f_kb_scope = "rule_asset_sources"
+        elif runtime_reference_doc_ids:
             f_kb_doc_ids = list(runtime_reference_doc_ids)
             f_kb_scope = "resolved_reference_scope"
         else:

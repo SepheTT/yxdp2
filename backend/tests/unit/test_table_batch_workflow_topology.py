@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock
+
+from openpyxl import Workbook
 
 
 class TableBatchWorkflowTopologyTests(unittest.TestCase):
@@ -73,43 +77,50 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
         }
         self.assertEqual(_select_skill_path(state), "table_batch")
 
-    def test_table_stub_nodes_reach_report_without_clinical_findings(self) -> None:
+    def test_table_nodes_emit_deterministic_findings_without_llm(self) -> None:
         from app.graph.nodes.extract_table_facts import extract_table_facts
-        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
         from app.graph.nodes.parse_table import parse_table
         from app.graph.nodes.run_prescription_review_engine import run_prescription_review_engine
         from app.graph.nodes.synth_clinical_facts_for_table import synth_clinical_facts_for_table
 
-        state = {
-            "run_id": "run-1",
-            "product_id": "clinical_table_batch_review",
-            "runtime_adapter": "clinical_table_batch",
-            "preloaded_skill_config": {
-                "parser_preset": {"sheet_strategy": "user_select"},
-                "launch_contract": {"result_surface": "table_batch_report"},
-            },
-            "files": [{"file_id": "file-1", "original_name": "ppi.xlsx"}],
-            "flags": {},
-            "errors": [],
-        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Sheet1"
+            ws.append(["住院号", "药品名称", "剂量", "频次", "给药途径", "诊断"])
+            ws.append(["p-1", "奥美拉唑", "20mg", "qd", "口服", "胃食管反流"])
+            ws.append(["p-1", "艾司奥美拉唑", "20mg", "qd", "口服", "胃食管反流"])
+            wb.save(path)
 
-        for node in (
-            parse_table,
-            extract_table_facts,
-            synth_clinical_facts_for_table,
-            run_prescription_review_engine,
-            generate_table_batch_report,
-        ):
-            state = node(state)
+            state = {
+                "run_id": "run-1",
+                "product_id": "clinical_table_batch_review",
+                "runtime_adapter": "clinical_table_batch",
+                "preloaded_skill_config": {
+                    "parser_preset": {"sheet_strategy": "user_select"},
+                    "launch_contract": {"result_surface": "table_batch_report"},
+                },
+                "files": [{"file_id": "file-1", "original_name": "ppi.xlsx", "stored_path": str(path)}],
+                "flags": {},
+                "errors": [],
+            }
+
+            for node in (
+                parse_table,
+                extract_table_facts,
+                synth_clinical_facts_for_table,
+                run_prescription_review_engine,
+            ):
+                state = node(state)
 
         self.assertFalse(state["flags"].get("blocked"))
-        self.assertEqual(state["expanded_table_sheet"]["schema_version"], "table_sheet_stub_v1")
-        self.assertEqual(state["table_patient_facts"][0]["fact_status"], "stub_pending_parser")
+        self.assertEqual(state["expanded_table_sheet"]["schema_version"], "table_sheet_v1")
+        self.assertEqual(state["table_patient_facts"][0]["fact_status"], "normalized")
         self.assertEqual(state["per_patient_summary"]["patient_count"], 1)
-        self.assertEqual(state["findings"], [])
-        self.assertEqual(state["table_batch_report"]["schema_version"], "v2")
-        self.assertEqual(state["table_batch_report"]["pilot_status"], "pilot_unsigned_by_clinician")
-        self.assertEqual(state["report"]["final_outcome"], "insufficient_info")
+        self.assertEqual(len(state["findings"]), 1)
+        self.assertEqual(state["findings"][0]["rule_group"], "duplicate_medication")
+        self.assertTrue(state["findings"][0]["_evidence_candidates"])
 
     def test_parse_table_blocks_non_table_file(self) -> None:
         from app.graph.nodes.parse_table import parse_table
@@ -119,6 +130,27 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
 
         self.assertTrue(result["flags"]["blocked"])
         self.assertEqual(result["errors"][0]["error_type"], "table_batch_file_type_required")
+
+    def test_parse_table_blocks_missing_required_columns(self) -> None:
+        from app.graph.nodes.parse_table import parse_table
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Sheet1"
+            ws.append(["住院号", "剂量", "频次", "给药途径", "诊断"])
+            ws.append(["p-1", "20mg", "qd", "口服", "胃食管反流"])
+            wb.save(path)
+
+            result = parse_table({
+                "files": [{"file_id": "file-1", "original_name": "ppi.xlsx", "stored_path": str(path)}],
+                "flags": {},
+                "errors": [],
+            })
+
+        self.assertTrue(result["flags"]["blocked"])
+        self.assertEqual(result["errors"][0]["error_type"], "table_batch_required_columns_missing")
 
     def test_run_prescription_review_engine_blocks_empty_table_facts(self) -> None:
         from app.graph.nodes.run_prescription_review_engine import run_prescription_review_engine

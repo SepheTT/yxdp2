@@ -1,0 +1,273 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from openpyxl import Workbook
+
+
+def _write_sample_ppi_workbook(path: Path) -> None:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "PPI明细"
+    ws.append(["住院号", "患者姓名", "药品名称", "剂量", "频次", "给药途径", "诊断"])
+    ws.append(["p-1", "张三", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "胃食管反流"])
+    ws.append(["p-1", "张三", "艾司奥美拉唑片", "20mg", "qd", "口服", "胃食管反流"])
+    ws.append(["p-1", "张三", "氯吡格雷片", "75mg", "qd", "口服", "冠心病"])
+    wb.save(path)
+
+
+class PrescriptionReviewEngineV0Tests(unittest.TestCase):
+    def test_parse_table_file_emits_rows_with_table_cell_provenance(self) -> None:
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            _write_sample_ppi_workbook(path)
+            sheet = parse_table_file(path, file_id="file-1", file_name="ppi.xlsx", parser_preset={})
+
+        self.assertEqual(sheet["schema_version"], "table_sheet_v1")
+        self.assertEqual(sheet["parser_version"], "ppi_table_parser_v1")
+        self.assertEqual(len(sheet["rows"]), 3)
+        first = sheet["rows"][0]
+        self.assertEqual(first["mapped_values"]["patient_id"], "p-1")
+        drug_cell = first["cell_evidence"]["medications.raw_name"]
+        self.assertEqual(drug_cell["source_kind"], "table_cell")
+        self.assertEqual(drug_cell["source_scope"], "case")
+        self.assertEqual(drug_cell["source_id"], "file-1:UFBJ5piO57uG:C2")
+        self.assertEqual(drug_cell["provenance"]["row_idx"], 2)
+        self.assertEqual(drug_cell["provenance"]["sheet_name"], "PPI明细")
+        self.assertEqual(drug_cell["provenance"]["col_letter"], "C")
+        self.assertEqual(drug_cell["provenance"]["evidence_subtype"], "primary")
+
+    def test_table_patient_facts_normalize_prescriptions(self) -> None:
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            _write_sample_ppi_workbook(path)
+            sheet = parse_table_file(path, file_id="file-1", file_name="ppi.xlsx", parser_preset={})
+
+        patients, metrics = build_table_patient_facts(sheet)
+
+        self.assertEqual(len(patients), 1)
+        patient = patients[0]
+        self.assertEqual(patient["patient_id"], "p-1")
+        self.assertEqual(len(patient["prescriptions"]), 3)
+        self.assertIn("GERD", patient["indication_tags"])
+        first = patient["prescriptions"][0]
+        self.assertEqual(first["normalized"]["drug_class_normalized"], "PPI")
+        self.assertEqual(first["normalized"]["dose_value"], 20)
+        self.assertEqual(first["normalized"]["frequency_normalized"], "qd")
+        self.assertEqual(first["normalized"]["route_normalized"], "oral")
+        second = patient["prescriptions"][1]
+        self.assertEqual(second["normalized"]["drug_name_normalized"], "艾司奥美拉唑")
+        self.assertGreater(metrics["drug_class_normalization"], 0)
+
+    def test_ppi_rule_engine_emits_duplicate_and_ddi_with_table_cell_candidates(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            _write_sample_ppi_workbook(path)
+            sheet = parse_table_file(path, file_id="file-1", file_name="ppi.xlsx", parser_preset={})
+        patients, _ = build_table_patient_facts(sheet)
+
+        findings, summary = run_ppi_rule_engine({"table_patient_facts": patients})
+
+        self.assertEqual(summary["schema_version"], "per_patient_summary_v1")
+        self.assertEqual(summary["finding_count"], 2)
+        groups = {finding["rule_group"] for finding in findings}
+        self.assertEqual(groups, {"duplicate_medication", "ddi_pair_hit"})
+        for finding in findings:
+            self.assertEqual(finding["finding_type"], "issue")
+            self.assertIsNone(finding["recommendation"])
+            self.assertIn(finding["rule_id"], finding["_rule_refs"])
+            table_candidates = [
+                item for item in finding["_evidence_candidates"]
+                if item.get("source_kind") == "table_cell"
+            ]
+            self.assertTrue(table_candidates)
+            self.assertTrue(all(item.get("source_scope") == "case" for item in table_candidates))
+
+    def test_report_consumes_engine_findings_after_evidence_binding(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+        from app.tools.bind_evidence import bind_evidence
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            _write_sample_ppi_workbook(path)
+            sheet = parse_table_file(path, file_id="file-1", file_name="ppi.xlsx", parser_preset={})
+        patients, _ = build_table_patient_facts(sheet)
+        findings, _ = run_ppi_rule_engine({"table_patient_facts": patients})
+
+        for finding in findings:
+            finding["evidence"] = bind_evidence(
+                finding,
+                finding["_evidence_candidates"]
+                + [
+                    {
+                        "_evidence_source": "kb",
+                        "source_scope": "kb",
+                        "source_kind": "kb",
+                        "source_id": "kb-doc-1",
+                        "source_chunk_id": "chunk-1",
+                        "chunk_id": "chunk-1",
+                        "doc_title": "PPI rule source",
+                        "text": f"{finding['rule_id']} reference text for screening.",
+                        "retrieval_score": 0.9,
+                    }
+                ],
+            )
+
+        state = {
+            "run_id": "run-ppi",
+            "product_id": "clinical_table_batch_review",
+            "runtime_adapter": "clinical_table_batch",
+            "preloaded_skill_config": {"report_title": "PPI 表格规则筛查 Pilot 报告"},
+            "files": [{"file_id": "file-1", "original_name": "ppi.xlsx", "size_bytes": 2048}],
+            "expanded_table_sheet": sheet,
+            "table_patient_facts": patients,
+            "findings": findings,
+            "flags": {},
+            "errors": [],
+        }
+        result = generate_table_batch_report(state)
+        report = result["table_batch_report"]
+
+        self.assertEqual(report["summary"]["rules_triggered"]["duplicate_medication"], 1)
+        self.assertEqual(report["summary"]["rules_triggered"]["ddi_pair_hit"], 1)
+        duplicate_hit = report["patients"][0]["rule_hits"]["duplicate_medication"][0]
+        self.assertTrue(duplicate_hit["evidence"]["table_cell_evidences"])
+        self.assertTrue(duplicate_hit["evidence"]["kb_chunk_evidences"])
+        self.assertIsNone(duplicate_hit["clinical_action"])
+        self.assertIsNone(duplicate_hit["recommendation"])
+
+    def test_retrieve_evidence_prefers_rule_asset_source_docs_for_rule_refs(self) -> None:
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
+
+        state = {
+            "run_id": "run-ppi",
+            "case_id": "case-1",
+            "case_version": 1,
+            "user_id": "user-1",
+            "skill_ids_used": ["skill-1"],
+            "chunks": [],
+            "runtime_options": {"strict_mode": False},
+            "findings": [
+                {
+                    "finding_id": "finding-1",
+                    "finding_type": "issue",
+                    "review_type": "ppi_medication_review",
+                    "_rule_refs": ["ppi_duplicate_ppi_or_pcab_v1"],
+                    "evidence_queries": ["PPI duplicate rule"],
+                }
+            ],
+        }
+        kb_hit = {
+            "chunk_id": "chunk-rule",
+            "doc_id": "doc-rule",
+            "doc_title": "PPI rule source",
+            "text": "ppi_duplicate_ppi_or_pcab_v1 reference text for screening.",
+            "source_scope": "kb",
+            "retrieval_score": 1.0,
+        }
+
+        with (
+            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+            patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
+            patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-rule"]),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.index_case_chunks"),
+            patch("app.graph.nodes.retrieve_evidence.fetch_all", return_value=[{"kb_doc_id": "doc-rule"}]),
+            patch(
+                "app.graph.nodes.retrieve_evidence.get_settings",
+                return_value=SimpleNamespace(
+                    feature_linearrag=False,
+                    vector_backend="mock",
+                    llm_mock_mode=False,
+                    evidence_rerank_strategy="bge",
+                    evidence_rerank_top_k=8,
+                    evidence_rerank_llm_fallback_enabled=False,
+                ),
+            ),
+            patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch(
+                "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
+                return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
+            ),
+        ):
+            result = retrieve_evidence(state, object())
+
+        self.assertEqual(search_kb.call_args.kwargs["doc_ids"], ["doc-rule"])
+        candidates = result["findings"][0]["_evidence_candidates"]
+        self.assertEqual(candidates[0]["chunk_id"], "chunk-rule")
+        self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "rule_asset_sources")
+
+    def test_rule_asset_doc_ids_respect_readable_scope(self) -> None:
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
+
+        state = {
+            "run_id": "run-ppi",
+            "case_id": "case-1",
+            "case_version": 1,
+            "user_id": "user-1",
+            "skill_ids_used": ["skill-1"],
+            "chunks": [],
+            "runtime_options": {"strict_mode": False},
+            "findings": [
+                {
+                    "finding_id": "finding-1",
+                    "finding_type": "issue",
+                    "review_type": "ppi_medication_review",
+                    "_rule_refs": ["ppi_duplicate_ppi_or_pcab_v1"],
+                    "evidence_queries": ["PPI duplicate rule"],
+                }
+            ],
+        }
+
+        with (
+            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+            patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
+            patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-readable"]),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.index_case_chunks"),
+            patch("app.graph.nodes.retrieve_evidence.fetch_all", return_value=[{"kb_doc_id": "doc-not-readable"}]),
+            patch(
+                "app.graph.nodes.retrieve_evidence.get_settings",
+                return_value=SimpleNamespace(
+                    feature_linearrag=False,
+                    vector_backend="mock",
+                    llm_mock_mode=False,
+                    evidence_rerank_strategy="bge",
+                    evidence_rerank_top_k=8,
+                    evidence_rerank_llm_fallback_enabled=False,
+                ),
+            ),
+            patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid") as search_kb,
+            patch(
+                "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
+                return_value=([], {"rationale": "test", "backend": "test", "strategy": "test"}),
+            ),
+        ):
+            result = retrieve_evidence(state, object())
+
+        search_kb.assert_not_called()
+        self.assertEqual(result["findings"][0].get("_evidence_candidates"), [])
+        self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "none")
+        self.assertEqual(result["retrieval_trace"][0]["skill_kb_binding_count"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
