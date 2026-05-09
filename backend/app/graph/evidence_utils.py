@@ -9,7 +9,7 @@ from typing import Any
 
 
 _KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
-_CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section"}
+_CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section", "table_cell"}
 
 
 def normalize_evidence_source_scope(item: dict[str, Any]) -> str:

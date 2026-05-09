@@ -138,7 +138,7 @@ def _fetch_evidence_for_findings(conn: Any, finding_ids: list[str]) -> dict[str,
                ev.source_kind, ev.source_subkind, ev.source_id, ev.source_chunk_id,
                ev.chart_document_id, ev.chart_section_id, ev.kb_chunk_id,
                ev.anchor_owner_kind, ev.anchor_owner_id, ev.retrieval_score,
-               ev.is_cross_domain, ev.created_at,
+               ev.is_cross_domain, ev.provenance_json, ev.created_at,
                COALESCE(cd.normalized_title, sf.display_name, ev.doc_title) AS resolved_doc_title
           FROM evidence_links ev
           LEFT JOIN chart_document cd ON cd.chart_document_id = ev.chart_document_id
@@ -154,6 +154,9 @@ def _fetch_evidence_for_findings(conn: Any, finding_ids: list[str]) -> dict[str,
         shaped = dict(row)
         shaped["doc_title"] = shaped.get("resolved_doc_title") or shaped.get("doc_title")
         shaped.pop("resolved_doc_title", None)
+        provenance = loads_json(shaped.get("provenance_json"), None)
+        if isinstance(provenance, dict):
+            shaped["provenance"] = provenance
         grouped[str(row["anchor_owner_id"])].append(shaped)
     return grouped
 

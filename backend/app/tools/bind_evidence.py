@@ -3,6 +3,15 @@ from __future__ import annotations
 import re
 from typing import Optional
 
+
+_TABLE_CELL_REQUIRED_PROVENANCE_KEYS = {
+    "row_idx",
+    "sheet_name",
+    "col_letter",
+    "raw_value",
+    "evidence_subtype",
+}
+
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
     "氯吡格雷": ["氯吡格雷", "波立维", "clopidogrel"],
@@ -102,6 +111,45 @@ def _chunk_source(item: dict) -> str:
     return str(item.get("_evidence_source") or item.get("source_scope") or "").lower()
 
 
+def _is_table_cell_candidate(item: dict) -> bool:
+    return (
+        str(item.get("_evidence_source") or "").strip().lower() == "table_cell"
+        or str(item.get("source_kind") or "").strip().lower() == "table_cell"
+    )
+
+
+def _normalise_table_cell_candidate(item: dict, index: int) -> dict | None:
+    source_id = str(item.get("source_id") or item.get("cell_source_id") or "").strip()
+    if len(source_id.split(":")) != 3:
+        return None
+    provenance = item.get("provenance")
+    if not isinstance(provenance, dict):
+        return None
+    normalised_provenance = dict(provenance)
+    if not str(normalised_provenance.get("evidence_subtype") or "").strip():
+        normalised_provenance["evidence_subtype"] = "primary"
+    if any(key not in normalised_provenance for key in _TABLE_CELL_REQUIRED_PROVENANCE_KEYS):
+        return None
+
+    raw_value = str(normalised_provenance.get("raw_value") or "")
+    quote_text = str(item.get("quote_text") or item.get("text") or raw_value)[:320]
+    return {
+        "evidence_id": str(item.get("evidence_id") or item.get("id") or f"_tmp_table_cell_{index}"),
+        "doc_title": item.get("doc_title") or "table_cell",
+        "doc_version": item.get("doc_version") or "uploaded",
+        "page_no": None,
+        "paragraph_id": None,
+        "quote_text": quote_text,
+        "retrieval_score": item.get("retrieval_score"),
+        "source_scope": "case",
+        "_evidence_source": "table_cell",
+        "source_kind": "table_cell",
+        "source_id": source_id,
+        "source_chunk_id": None,
+        "provenance": normalised_provenance,
+    }
+
+
 def _resolve_source_reference(chunk: dict) -> tuple[Optional[str], Optional[str], Optional[str]]:
     """Return reviewer preview identifiers carried by the selected evidence chunk.
 
@@ -120,6 +168,10 @@ def _resolve_source_reference(chunk: dict) -> tuple[Optional[str], Optional[str]
     elif source == "case":
         source_kind = str(source_kind or "case")
         source_id = str(source_id or chunk.get("file_id") or "") or None
+        source_chunk_id = None
+    elif source == "table_cell":
+        source_kind = "table_cell"
+        source_id = str(source_id or chunk.get("cell_source_id") or "") or None
         source_chunk_id = None
 
     return (
@@ -234,15 +286,28 @@ def bind_evidence(finding: dict, evidence_chunks: list[dict]) -> list[dict]:
     if not evidence_chunks:
         return []
 
+    table_cell_evidence: list[dict] = []
+    non_table_chunks: list[dict] = []
+    for chunk in evidence_chunks:
+        if _is_table_cell_candidate(chunk):
+            normalised = _normalise_table_cell_candidate(chunk, len(table_cell_evidence) + 1)
+            if normalised:
+                table_cell_evidence.append(normalised)
+            continue
+        non_table_chunks.append(chunk)
+
+    if not non_table_chunks:
+        return table_cell_evidence
+
     finding_type = str(finding.get("finding_type") or "").lower()
     require_case_anchor = finding_type not in {"insufficient", "insufficient_info"}
     selected = _select_chunks(
         finding,
-        evidence_chunks,
+        non_table_chunks,
         max_total=5,
         require_case_anchor=require_case_anchor,
     )
-    bound: list[dict] = []
+    bound: list[dict] = table_cell_evidence[:]
     for idx, chunk in enumerate(selected):
         raw_score = chunk.get("_priority")
         score = float(raw_score) if isinstance(raw_score, (int, float)) else max(0.0, 0.9 - idx * 0.08)

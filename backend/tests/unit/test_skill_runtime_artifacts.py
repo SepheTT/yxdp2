@@ -121,7 +121,7 @@ class SkillRuntimeArtifactsTests(unittest.TestCase):
         self.assertEqual(len(evidence_calls), 1)
         self.assertEqual(len(block_calls), 1)
         self.assertEqual(evidence_calls[0].args[2][14], "csec-1")
-        self.assertEqual(evidence_calls[0].args[2][16], "artifact_block")
+        self.assertEqual(evidence_calls[0].args[2][17], "artifact_block")
         self.assertEqual(block_calls[0].args[2][2], "safety")
 
     @patch("app.skill_runtime.artifacts.utc_now_iso", return_value="2026-04-26T00:00:00Z")

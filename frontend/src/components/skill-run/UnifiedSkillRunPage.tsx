@@ -2156,7 +2156,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {runDetail?.runner_scope === "case" && tableBatchReport.schema_version === "v2" ? (
                   <div className="space-y-2">
                     <Label>表格批量报告</Label>
-                    <RunReportTableBatch report={tableBatchReport} />
+                    <RunReportTableBatch report={tableBatchReport} runId={activeRunId} />
                   </div>
                 ) : null}
 

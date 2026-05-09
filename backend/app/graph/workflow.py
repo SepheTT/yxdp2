@@ -8,6 +8,7 @@ execution model using LangGraph's StateGraph. This enables:
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -32,7 +33,11 @@ from app.graph.nodes.build_document_sections import build_document_sections
 from app.graph.nodes.build_extension_facts import build_extension_facts
 from app.graph.nodes.build_report_inputs import build_report_inputs
 from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
-from app.graph.nodes.finding_postprocess import apply_chart_qc_rule_gate_v2_to_findings, postprocess_findings
+from app.graph.nodes.finding_postprocess import (
+    apply_chart_qc_rule_gate_v2_to_findings,
+    enforce_table_batch_table_cell_evidence,
+    postprocess_findings,
+)
 from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
@@ -281,6 +286,8 @@ def _node_postprocess_findings(state: GraphState) -> GraphState:
             qc_verifier_context=state.get("qc_verifier_context"),
             warnings=state.setdefault("warnings", []),
         )
+        if state.get("runtime_adapter") == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+            state["findings"] = enforce_table_batch_table_cell_evidence(state["findings"])
     _record_rule_gate_v2_metrics(state)
     return state
 
@@ -790,6 +797,21 @@ class ReviewWorkflow:
                 )
 
                 for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
+                    provenance = evidence.get("provenance")
+                    if str(evidence.get("source_kind") or "").strip().lower() == "table_cell":
+                        if str(evidence.get("source_scope") or "").strip().lower() != "case":
+                            logger.warning(
+                                "drop_table_cell_evidence_with_invalid_scope",
+                                extra={"run_id": state.get("run_id"), "finding_id": finding_id},
+                            )
+                            continue
+                        if not isinstance(provenance, dict):
+                            logger.warning(
+                                "drop_table_cell_evidence_without_provenance",
+                                extra={"run_id": state.get("run_id"), "finding_id": finding_id},
+                            )
+                            continue
+                    provenance_json = json.dumps(provenance, ensure_ascii=False) if isinstance(provenance, dict) else None
                     # Always namespace evidence IDs with persisted finding_id.
                     # Upstream evidence_id may already contain "::" and can collide across runs.
                     evidence_id = f"{finding_id}::{evidence_idx}"
@@ -801,8 +823,8 @@ class ReviewWorkflow:
                           page_no, paragraph_id, quote_text, source_scope,
                           source_kind, source_id, source_chunk_id, retrieval_score,
                           is_cross_domain, source_subkind, chart_document_id, chart_section_id,
-                          kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          kb_chunk_id, provenance_json, anchor_owner_kind, anchor_owner_id, created_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             evidence_id,
@@ -822,6 +844,7 @@ class ReviewWorkflow:
                             evidence.get("chart_document_id"),
                             evidence.get("chart_section_id"),
                             evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                            provenance_json,
                             "finding",
                             finding_id,
                             utc_now_iso(),

@@ -1121,7 +1121,7 @@ def _evidence_scope_clause(source_scope: str | None) -> tuple[str, list[Any]]:
     normalized = str(source_scope or "").strip().lower()
     if normalized == "case":
         return (
-            "AND (ev.source_scope = 'case' OR ev.source_kind IN ('case', 'chart', 'chart_document', 'chart_section'))",
+            "AND (ev.source_scope = 'case' OR ev.source_kind IN ('case', 'chart', 'chart_document', 'chart_section', 'table_cell'))",
             [],
         )
     if normalized == "kb":
@@ -1211,7 +1211,7 @@ def get_case_processing_evidence(
                    ev.source_kind, ev.source_subkind, ev.source_id, ev.source_chunk_id,
                    ev.chart_document_id, ev.chart_section_id, ev.kb_chunk_id,
                    ev.anchor_owner_kind, ev.anchor_owner_id, ev.retrieval_score,
-                   ev.is_cross_domain, ev.created_at
+                   ev.is_cross_domain, ev.provenance_json, ev.created_at
               FROM evidence_links ev
              WHERE {" AND ".join(ev_where)}
              ORDER BY ev.finding_id, ev.page_no NULLS LAST, ev.created_at ASC
@@ -1225,7 +1225,7 @@ def get_case_processing_evidence(
             item = dict(row)
             item["document_source_meta_url"] = (
                 f"/api/v1/skill-runs/{run_id}/document-sources/{source_kind}/{source_id}/meta"
-                if source_kind in {"kb", "case"} and source_id
+                if source_kind in {"kb", "case", "table_cell"} and source_id
                 else None
             )
             item["document_source_download_url"] = (

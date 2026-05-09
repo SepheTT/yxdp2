@@ -1,6 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import { FileText } from "lucide-react";
+
+import { DocumentSourcePreviewDialog } from "@/components/review-detail/DocumentSourcePreviewDialog";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
@@ -46,7 +51,14 @@ function listLabel(items: string[], emptyLabel: string): JSX.Element {
   );
 }
 
-export function RunReportTableBatch({ report }: { report: Record<string, unknown> }): JSX.Element | null {
+export function RunReportTableBatch({
+  report,
+  runId,
+}: {
+  report: Record<string, unknown>;
+  runId: string;
+}): JSX.Element | null {
+  const [selectedCellSourceId, setSelectedCellSourceId] = useState<string | null>(null);
   if (report.schema_version !== "v2") {
     return null;
   }
@@ -216,6 +228,32 @@ export function RunReportTableBatch({ report }: { report: Record<string, unknown
                                   <Badge variant="outline">规则来源 {kbEvidence.length}</Badge>
                                   <Badge variant="warning">需药师复核</Badge>
                                 </div>
+                                {cellEvidence.length > 0 ? (
+                                  <div className="mt-2 flex flex-wrap gap-2">
+                                    {cellEvidence.map((cell, cellIndex) => {
+                                      const sourceId = String(cell.source_id || "").trim();
+                                      if (!sourceId) {
+                                        return null;
+                                      }
+                                      const provenance = asRecord(cell.provenance);
+                                      const cellLabel = String(provenance.sheet_name || "") && String(provenance.col_letter || "")
+                                        ? `${String(provenance.sheet_name)} · ${String(provenance.col_letter)}${String(provenance.row_idx || "")}`
+                                        : `单元格 ${cellIndex + 1}`;
+                                      return (
+                                        <Button
+                                          key={sourceId}
+                                          type="button"
+                                          variant="outline"
+                                          size="sm"
+                                          onClick={() => setSelectedCellSourceId(sourceId)}
+                                        >
+                                          <FileText className="mr-2 size-4" />
+                                          {cellLabel}
+                                        </Button>
+                                      );
+                                    })}
+                                  </div>
+                                ) : null}
                               </div>
                             );
                           })}
@@ -236,6 +274,18 @@ export function RunReportTableBatch({ report }: { report: Record<string, unknown
           })
         )}
       </div>
+      <DocumentSourcePreviewDialog
+        open={selectedCellSourceId !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) {
+            setSelectedCellSourceId(null);
+          }
+        }}
+        runId={runId}
+        sourceKind="table_cell"
+        sourceId={selectedCellSourceId}
+        docTitle="表格单元格证据"
+      />
     </div>
   );
 }

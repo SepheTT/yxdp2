@@ -55,7 +55,7 @@ _ASSERTION_VERSION = 1
 # review_runs uses "success"; older run-like surfaces may report "succeeded".
 _SUCCESS_RUN_STATUSES = {"success", "succeeded", "completed"}
 _IN_PROGRESS_RUN_STATUSES = {"queued", "running", "pending"}
-_CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section"}
+_CASE_SOURCE_KINDS = {"case", "chart", "chart_document", "chart_section", "table_cell"}
 _KB_SOURCE_KINDS = {"kb", "kb_chunk", "kb_doc"}
 _POLICY_KB_DOC_TYPES = {"policy", "payer_policy", "insurance_policy", "medical_insurance_policy"}
 _POLICY_KB_TIERS = {"policy"}

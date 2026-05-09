@@ -964,6 +964,7 @@ evidence_links = Table(
     Column("source_subkind", String),
     Column("source_id", String),
     Column("source_chunk_id", String),
+    Column("provenance_json", Text),
     Column("chart_document_id", String, ForeignKey("chart_document.chart_document_id")),
     Column("chart_section_id", String, ForeignKey("chart_section.chart_section_id")),
     Column("kb_chunk_id", String),
@@ -2117,6 +2118,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_kind TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_id TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_chunk_id TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS provenance_json TEXT",
         """CREATE INDEX IF NOT EXISTS idx_evidence_links_source_ref
            ON evidence_links (source_kind, source_id)
            WHERE source_id IS NOT NULL""",
@@ -2538,6 +2540,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE findings ADD COLUMN IF NOT EXISTS payload_json TEXT",
         "ALTER TABLE evidence_links ALTER COLUMN finding_id DROP NOT NULL",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_subkind VARCHAR",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS provenance_json TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS chart_document_id VARCHAR REFERENCES chart_document(chart_document_id)",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS chart_section_id VARCHAR REFERENCES chart_section(chart_section_id)",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS kb_chunk_id VARCHAR",

@@ -213,15 +213,21 @@ function sourceScopeLabel(value?: string | null): string {
   if (raw === "case") {
     return "文档";
   }
+  if (raw === "table_cell") {
+    return "表格单元格";
+  }
   return "未标注";
 }
 
 function stableEvidenceSourceKind(
   evidence: FindingItem["evidence"][number],
-): "kb" | "case" | null {
+): "kb" | "case" | "table_cell" | null {
   const raw = String(evidence.source_kind || evidence.source_scope || "").toLowerCase();
   if (raw === "kb" || raw === "kb_chunk" || raw === "kb_doc") {
     return "kb";
+  }
+  if (raw === "table_cell") {
+    return "table_cell";
   }
   if (raw === "case" || raw === "chart" || raw === "chart_document" || raw === "chart_section") {
     return "case";
@@ -230,12 +236,12 @@ function stableEvidenceSourceKind(
 }
 
 function evidenceSourceBadgeVariant(
-  sourceKind: "kb" | "case" | null,
+  sourceKind: "kb" | "case" | "table_cell" | null,
 ): "info" | "success" | "secondary" {
   if (sourceKind === "kb") {
     return "info";
   }
-  if (sourceKind === "case") {
+  if (sourceKind === "case" || sourceKind === "table_cell") {
     return "success";
   }
   return "secondary";
@@ -248,6 +254,7 @@ function evidenceActionCopy(
   const canOpenKbChunk = sourceKind === "kb" && !!evidence.source_id && !!evidence.source_chunk_id;
   const canOpenKbSource = sourceKind === "kb" && !!evidence.source_id;
   const canOpenCaseSource = sourceKind === "case" && !!evidence.source_id;
+  const canOpenTableCell = sourceKind === "table_cell" && !!evidence.source_id;
 
   if (canOpenKbChunk) {
     return {
@@ -271,6 +278,13 @@ function evidenceActionCopy(
     return {
       label: evidence.page_no ? "打开原文" : "从第 1 页打开",
       helper: evidence.page_no ? `默认跳到第 ${evidence.page_no} 页。` : "缺少稳定页码，将从第 1 页开始。",
+      disabled: false,
+    };
+  }
+  if (canOpenTableCell) {
+    return {
+      label: "查看单元格",
+      helper: "可查看表格单元格及附近行列。",
       disabled: false,
     };
   }
@@ -687,7 +701,7 @@ function EvidenceTableBlock({
     docTitle?: string | null;
   } | null>(null);
   const [selectedSourcePreview, setSelectedSourcePreview] = useState<{
-    sourceKind: "kb" | "case";
+    sourceKind: "kb" | "case" | "table_cell";
     sourceId: string;
     initialPage?: number | null;
     docTitle?: string | null;
@@ -704,7 +718,7 @@ function EvidenceTableBlock({
           evidence.map((ev) => {
             const sourceKind = stableEvidenceSourceKind(ev);
             const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
-            const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
+            const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case" || sourceKind === "table_cell");
             const action = evidenceActionCopy(ev);
 
             return (
@@ -807,7 +821,7 @@ function EvidenceTableBlock({
               evidence.map((ev) => {
                 const sourceKind = stableEvidenceSourceKind(ev);
                 const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
-                const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
+                const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case" || sourceKind === "table_cell");
                 const action = evidenceActionCopy(ev);
 
                 return (

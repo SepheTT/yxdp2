@@ -59,7 +59,7 @@ class TableBatchReportSchemaTests(unittest.TestCase):
                         {
                             "evidence_id": "cell-1",
                             "source_kind": "table_cell",
-                            "source_id": "file-1:Sheet1:C2",
+                            "source_id": "file-1:U2hlZXQx:C2",
                             "provenance": {
                                 "row_idx": 2,
                                 "sheet_name": "Sheet1",
@@ -123,7 +123,7 @@ class TableBatchReportSchemaTests(unittest.TestCase):
             {
                 "evidence_id": f"cell-{idx}",
                 "source_kind": "table_cell",
-                "source_id": f"file-1:Sheet1:C{idx}",
+                    "source_id": f"file-1:U2hlZXQx:C{idx}",
                 "provenance": {"row_idx": idx, "sheet_name": "Sheet1", "col_letter": "C"},
             }
             for idx in range(1, 52)

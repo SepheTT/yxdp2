@@ -150,11 +150,14 @@ export type EvidenceItem = {
   paragraph_id?: string | null;
   quote_text: string;
   source_scope?: "kb" | "case" | string | null;
-  source_kind?: "kb" | "case" | string | null;
+  source_kind?: ReviewDocumentSourceKind | string | null;
   source_id?: string | null;
   source_chunk_id?: string | null;
   retrieval_score?: number | null;
+  provenance?: Record<string, unknown> | null;
 };
+
+export type ReviewDocumentSourceKind = "kb" | "case" | "table_cell";
 
 export type FindingItem = {
   finding_id: string;
@@ -660,13 +663,39 @@ export type ReviewKbEvidenceChunkPreview = {
 };
 
 export type ReviewDocumentSourceMeta = {
-  source_kind: "kb" | "case";
+  source_kind: string;
   source_id: string;
+  file_id?: string | null;
+  evidence_id?: string | null;
   original_name: string;
   content_type: string;
-  preview_supported: "pdf" | "download";
+  preview_supported: "pdf" | "download" | "table_cell";
   etag: string;
   content_length?: number | null;
+  cell?: {
+    sheet_name?: string | null;
+    cell_coord?: string | null;
+    row_idx?: number | null;
+    col_letter?: string | null;
+    col_name?: string | null;
+    raw_value?: string | null;
+    evidence_subtype?: string | null;
+  } | null;
+  provenance?: Record<string, unknown> | null;
+  preview_window?: {
+    sheet_name?: string | null;
+    target_cell?: string | null;
+    rows?: Array<{
+      row_idx?: number | null;
+      cells?: Array<{
+        coord?: string | null;
+        row_idx?: number | null;
+        col_letter?: string | null;
+        value?: string | null;
+        is_target?: boolean | null;
+      }>;
+    }>;
+  } | null;
 };
 
 export type PlatformDocumentOutput = {
@@ -1233,11 +1262,11 @@ export type DocumentAccessAuditItem = {
   client_ip?: string | null;
   user_agent?: string | null;
   evidence_id?: string | null;
-  source_kind: "kb" | "case";
+  source_kind: string;
   source_id: string;
   source_chunk_id?: string | null;
   requested_page_no?: number | null;
-  access_type: "kb_chunk" | "meta" | "download";
+  access_type: DocumentAccessAuditAccessType;
   created_at: string;
   run_status?: string | null;
   case_id?: string | null;
@@ -1245,22 +1274,28 @@ export type DocumentAccessAuditItem = {
   source_file_size_bytes?: number | null;
 };
 
+export type DocumentAccessAuditAccessType =
+  | "kb_chunk"
+  | "table_cell_preview"
+  | "meta"
+  | "download"
+  | "case_processing_summary"
+  | "page_text"
+  | "page_text_compare"
+  | "section_inspect"
+  | "structured_facts_full"
+  | "case_chunk_inspect"
+  | "audit_trace_download"
+  | "finding_evidence_anchor"
+  | "finding_span_view"
+  | "finding_cache_hit";
+
 export type DocumentAccessAuditQuery = {
   run_id?: string;
   user_id?: string;
-  source_kind?: "kb" | "case";
+  source_kind?: string;
   source_id?: string;
-  access_type?:
-    | "kb_chunk"
-    | "meta"
-    | "download"
-    | "case_processing_summary"
-    | "page_text"
-    | "page_text_compare"
-    | "section_inspect"
-    | "structured_facts_full"
-    | "case_chunk_inspect"
-    | "audit_trace_download";
+  access_type?: DocumentAccessAuditAccessType;
   date_from?: string;
   date_to?: string;
   page?: number;
@@ -2201,7 +2236,7 @@ export function clearReviewDocumentSourceMetaCache(): void {
 
 function buildReviewDocumentSourceMetaCacheKey(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
 ): string {
   return [getUserId() || "anonymous", runId, sourceKind, sourceId].join("::");
@@ -2238,19 +2273,19 @@ function setCachedReviewDocumentSourceMeta(
 
 function buildReviewDocumentSourceMetaPath(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): string {
   return withQuery(
-    `/skill-runs/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
+    `/skill-runs/${runId}/document-sources/${sourceKind}/${encodeURIComponent(sourceId)}/meta`,
     pageNo ? { page_no: pageNo } : {},
   );
 }
 
 export async function getReviewDocumentSourceMeta(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): Promise<ReviewDocumentSourceMeta> {
@@ -2322,19 +2357,19 @@ export async function getReviewDocumentSourceMeta(
 
 export function getReviewDocumentSourceDownloadUrl(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): string {
   return `${API_BASE}${withQuery(
-    `/skill-runs/${runId}/document-sources/${sourceKind}/${sourceId}/download`,
+    `/skill-runs/${runId}/document-sources/${sourceKind}/${encodeURIComponent(sourceId)}/download`,
     pageNo ? { page_no: pageNo } : {},
   )}`;
 }
 
 export async function downloadReviewDocumentSource(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): Promise<void> {

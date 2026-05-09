@@ -2795,7 +2795,7 @@ def to_shared_safe_detail(detail: dict) -> dict:
     for finding in detail.get("findings", []):
         kb_only = [
             e for e in finding.get("evidence", [])
-            if e.get("source_scope") != "case"
+            if normalize_evidence_source_scope(e) != "case"
         ]
         finding["evidence"] = kb_only
         finding.pop("trigger_conditions", None)
@@ -2984,7 +2984,11 @@ def get_review_detail(
                     (finding_ids,),
                 )
                 for ev in all_evidence:
-                    evidence_map.setdefault(ev["finding_id"], []).append(ev)
+                    item = dict(ev)
+                    provenance = loads_json(item.get("provenance_json"), None)
+                    if isinstance(provenance, dict):
+                        item["provenance"] = provenance
+                    evidence_map.setdefault(item["finding_id"], []).append(item)
 
         for finding in findings:
             evidence = finding.get("evidence") or evidence_map.get(finding["finding_id"], [])

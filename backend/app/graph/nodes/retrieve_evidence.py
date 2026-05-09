@@ -141,6 +141,13 @@ def _doc_title_key(value: str) -> str:
     return text
 
 
+def _append_evidence_candidates(finding: dict[str, Any], candidates: list[dict]) -> None:
+    existing = finding.get("_evidence_candidates")
+    merged = list(existing) if isinstance(existing, list) else []
+    merged.extend(candidates)
+    finding["_evidence_candidates"] = merged
+
+
 def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
     reference_scope = state.get("reference_scope") or {}
     raw_doc_ids = reference_scope.get("doc_ids") if isinstance(reference_scope, dict) else []
@@ -722,7 +729,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         finding_id = ensure_finding_id(finding, index=index + 1)
 
         if finding.get("finding_type") in ("insufficient_info", "insufficient"):
-            finding["_evidence_candidates"] = []
+            finding.setdefault("_evidence_candidates", [])
             return finding, [], {
                 "finding_id": finding_id,
                 "query": "",
@@ -734,7 +741,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         # ── Priority: rule_ref direct citation match ──
         citation_hits = _try_rule_ref_citation(finding)
         if citation_hits:
-            finding["_evidence_candidates"] = citation_hits
+            _append_evidence_candidates(finding, citation_hits)
             return finding, citation_hits, {
                 "finding_id": finding_id,
                 "query": finding.get("rule_ref") or finding.get("source_rule_ref") or "",
@@ -746,7 +753,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
 
         if use_skill_run_mock_fast_path:
             selected_hits, query_terms, query = _select_mock_case_hits(finding, mock_case_hits)
-            finding["_evidence_candidates"] = selected_hits
+            _append_evidence_candidates(finding, selected_hits)
             return finding, selected_hits, {
                 "finding_id": finding_id,
                 "query": query,
@@ -961,7 +968,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         selected_hits = selected_hits[:8]
 
-        finding["_evidence_candidates"] = selected_hits
+        _append_evidence_candidates(finding, selected_hits)
         kb_selected_docs = {
             _doc_title_key(str(item.get("doc_title") or ""))
             for item in selected_hits
@@ -1036,10 +1043,10 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     logging.getLogger(__name__).warning(
                         "retrieve_evidence failed for finding[%d]: %s", idx, exc
                     )
-                    # Keep original finding with empty evidence
+                    # Keep original finding and any engine-supplied evidence candidates.
                     original = findings[idx]
                     ensure_finding_id(original, index=idx + 1)
-                    original["_evidence_candidates"] = []
+                    original.setdefault("_evidence_candidates", [])
                     results_by_index[idx] = (
                         original,
                         [],
