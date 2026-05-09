@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import patch
 
@@ -44,18 +45,28 @@ class PpiRuleAssetBootstrapTests(unittest.TestCase):
             )
 
         self.assertEqual(result["collection_id"], PPI_RULE_COLLECTION_ID)
-        self.assertGreaterEqual(result["rule_count"], 5)
-        self.assertGreaterEqual(result["linked_source_count"], 5)
+        spec_count = len(load_ppi_rule_asset_specs())
+        self.assertEqual(result["rule_count"], spec_count)
+        self.assertGreaterEqual(result["linked_source_count"], spec_count)
         self.assertTrue(
             any("INSERT INTO rule_assets" in query for query, _params in calls),
         )
+        source_deletes = [
+            (query, params)
+            for query, params in calls
+            if "DELETE FROM rule_asset_sources" in query
+        ]
+        self.assertTrue(source_deletes)
+        self.assertTrue(all("source_trace_json LIKE" in query for query, _params in source_deletes))
+        self.assertFalse(any(query.strip() == "DELETE FROM rule_asset_sources WHERE rule_id = %s" for query, _params in source_deletes))
         source_inserts = [
             params
             for query, params in calls
             if "INSERT INTO rule_asset_sources" in query
         ]
-        self.assertGreaterEqual(len(source_inserts), 5)
+        self.assertGreaterEqual(len(source_inserts), spec_count)
         self.assertTrue(all(params[3] for params in source_inserts))
+        self.assertTrue(all(json.loads(params[7])["seed"] is True for params in source_inserts))
 
     def test_strict_sources_requires_mapped_kb_doc(self) -> None:
         with patch("app.services.ppi_rule_asset_bootstrap.execute"):

@@ -152,7 +152,16 @@ def _replace_rule_sources(
     if strict and not source_rows:
         raise ValueError(f"PPI rule {rule_id} has no mapped kb_doc_id")
 
-    execute(conn, "DELETE FROM rule_asset_sources WHERE rule_id = %s", (rule_id,))
+    execute(
+        conn,
+        """
+        DELETE FROM rule_asset_sources
+        WHERE rule_id = %s
+          AND source_id LIKE %s
+          AND source_trace_json LIKE %s
+        """,
+        (rule_id, f"{rule_id}:%", '%"source_kind"%kb_doc_key%'),
+    )
     inserted = 0
     for key, kb_doc_id in source_rows:
         execute(
@@ -180,6 +189,7 @@ def _replace_rule_sources(
                         "source_kind": "kb_doc_key",
                         "kb_doc_key": key,
                         "source_file": spec.get("_source_file"),
+                        "seed": True,
                     }
                 ),
                 now,

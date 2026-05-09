@@ -15,7 +15,6 @@ from app.core.config import get_settings
 from app.core.database import close_pool, fetch_all, fetch_one, get_conn, init_db
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.bootstrap import (
-    PPI_RULE_KB_DOC_KEYS,
     SEED_CHART_QC_REVIEW_TYPE,
     SEED_MEDICATION_ANALYSIS_REVIEW_TYPE,
     SEED_PPI_REFERENCE_CHUNK_ID,
@@ -24,9 +23,9 @@ from app.services.bootstrap import (
     SAMPLE_SKILLS,
     ensure_seed_data,
 )
-from app.services.ppi_rule_asset_bootstrap import PPI_RULE_COLLECTION_ID
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.data_table_service import list_skill_data_tables, query_data_table
+from app.services.ppi_rule_asset_bootstrap import PPI_RULE_COLLECTION_ID, load_ppi_rule_asset_specs
 from app.services.skill_run_router_service import create_skill_run
 from app.services.skill_service import get_skill_detail, list_skills
 from app.services.skill_run_service import get_run_config_v2
@@ -115,20 +114,22 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             source_rows = fetch_all(
                 conn,
                 """
-                SELECT DISTINCT ras.kb_doc_id
+                SELECT ras.rule_id, ras.kb_doc_id
                 FROM rule_asset_sources ras
                 JOIN rule_assets ra ON ra.rule_id = ras.rule_id
                 WHERE ra.collection_id = %s
-                ORDER BY ras.kb_doc_id
+                ORDER BY ras.rule_id, ras.kb_doc_id
                 """,
                 (PPI_RULE_COLLECTION_ID,),
             )
 
+        expected_rule_ids = {str(spec["rule_id"]) for spec in load_ppi_rule_asset_specs()}
         self.assertIsNotNone(binding)
         self.assertIsNotNone(chunk)
         self.assertIn("奥美拉唑", str(chunk["chunk_text"]))
         self.assertIn("氯吡格雷", str(chunk["chunk_text"]))
-        self.assertGreaterEqual(int((rule_count or {}).get("cnt", 0)), len(PPI_RULE_KB_DOC_KEYS))
+        self.assertEqual(int((rule_count or {}).get("cnt", 0)), len(expected_rule_ids))
+        self.assertEqual({str(row["rule_id"]) for row in source_rows}, expected_rule_ids)
         self.assertEqual(
             {str(row["kb_doc_id"]) for row in source_rows},
             {SEED_PPI_REFERENCE_DOC_ID},
