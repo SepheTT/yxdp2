@@ -623,7 +623,7 @@ def export_case_skill_run_endpoint(
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     try:
-        text, content_type = export_case_skill_run_report(
+        body, content_type = export_case_skill_run_report(
             conn,
             run_id,
             fmt=format,
@@ -634,7 +634,10 @@ def export_case_skill_run_endpoint(
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return Response(content=text.encode("utf-8"), media_type=content_type)
+    content = bytes(body) if isinstance(body, bytearray) else body
+    if isinstance(content, str):
+        content = content.encode("utf-8")
+    return Response(content=content, media_type=content_type)
 
 
 @router.post("/{run_id}/approve")

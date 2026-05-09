@@ -1,34 +1,478 @@
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+from typing import Any
+
+from app.core.database import dumps_json, utc_now_iso
 from app.graph.state import GraphState
+
+_MAX_ROWS = 5000
+_MAX_PATIENTS = 500
+_MAX_SHEETS = 5
+_MAX_FILE_BYTES = 50 * 1024 * 1024
+_MAX_FINDINGS = 10000
+_MAX_EVIDENCE_PER_FINDING = 50
+_MAX_ANALYSIS_RESULT_BYTES = 5 * 1024 * 1024
+
+_REPORT_TITLE = "PPI 表格规则筛查 Pilot 报告（待药师复核）"
+_PILOT_WATERMARK = "Pilot 阶段，未完成临床签核"
+_RULE_GROUPS = ("duplicate_medication", "dose_out_of_range", "ddi_pair_hit")
+_PARSE_RATE_KEYS = (
+    "merged_cell_restoration",
+    "column_mapping_hit",
+    "patient_grouping_consistency",
+    "drug_class_normalization",
+    "dose_split_accuracy",
+    "frequency_normalization",
+    "route_normalization",
+    "duration_extraction",
+    "indication_tags_accuracy",
+    "cell_provenance_completeness",
+    "insufficient_abuse_rate",
+)
+
+
+def _as_record(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _as_records(value: Any) -> list[dict[str, Any]]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def _as_strings(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    result: list[str] = []
+    for item in value:
+        text = str(item or "").strip()
+        if text:
+            result.append(text)
+    return result
+
+
+def _as_int(value: Any, default: int = 0) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _as_number(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _unique(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in items:
+        key = str(item or "").strip()
+        if key and key not in seen:
+            seen.add(key)
+            result.append(key)
+    return result
+
+
+def _mask_name(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if "*" in text:
+        return text[:40]
+    if len(text) == 1:
+        return "*"
+    return f"{text[0]}***"
+
+
+def _block(state: GraphState, *, code: str, message: str, **extra: Any) -> GraphState:
+    state.setdefault("flags", {})["blocked"] = True
+    error = {"node": "generate_table_batch_report", "error_type": code, "message": message}
+    error.update(extra)
+    state.setdefault("errors", []).append(error)
+    state["report"] = {
+        "final_outcome": "blocked",
+        "overall_summary": message,
+        "overall_risk_level": "low",
+        "findings": [],
+    }
+    return state
+
+
+def _source_file(state: GraphState, sheet: dict[str, Any]) -> dict[str, Any]:
+    files = _as_records(state.get("files") or [])
+    if files:
+        return files[0]
+    return {
+        "file_id": sheet.get("source_file_id"),
+        "original_name": sheet.get("source_file_name"),
+        "size_bytes": sheet.get("source_file_size_bytes"),
+    }
+
+
+def _file_size_bytes(file_item: dict[str, Any]) -> int:
+    for key in ("size_bytes", "file_size_bytes", "file_size", "size"):
+        size = _as_int(file_item.get(key), -1)
+        if size >= 0:
+            return size
+    return 0
+
+
+def _normalise_parse_rates(sheet: dict[str, Any]) -> dict[str, float]:
+    raw = _as_record(sheet.get("parse_layer_pass_rate") or sheet.get("parse_metrics"))
+    rates: dict[str, float] = {}
+    for key in _PARSE_RATE_KEYS:
+        value = _as_number(raw.get(key))
+        rates[key] = min(100.0, max(0.0, value))
+    return rates
+
+
+def _prescription_fact(raw: dict[str, Any], patient_id: str, index: int) -> dict[str, Any]:
+    normalized = _as_record(raw.get("normalized"))
+    raw_columns = _as_record(raw.get("raw_columns"))
+    source_row_idx = _as_int(raw.get("source_row_idx") or raw.get("row_idx") or raw.get("row_number"), index)
+    prescription_id = str(raw.get("prescription_id") or raw.get("id") or f"{patient_id}-rx-{index}")
+    return {
+        "prescription_id": prescription_id,
+        "prescription_serial_no": str(raw.get("prescription_serial_no") or raw.get("serial_no") or ""),
+        "prescription_date": str(raw.get("prescription_date") or raw.get("date") or ""),
+        "source_row_idx": source_row_idx,
+        "raw_columns": {
+            "raw_name": str(raw_columns.get("raw_name") or raw.get("raw_name") or raw.get("medication_name") or ""),
+            "medication_grade": str(raw_columns.get("medication_grade") or raw.get("medication_grade") or ""),
+            "medication_specification": str(raw_columns.get("medication_specification") or raw.get("medication_specification") or ""),
+            "medication_quantity": str(raw_columns.get("medication_quantity") or raw.get("medication_quantity") or ""),
+            "medication_package_unit": str(raw_columns.get("medication_package_unit") or raw.get("medication_package_unit") or ""),
+            "medication_cost": str(raw_columns.get("medication_cost") or raw.get("medication_cost") or ""),
+            "diagnoses": str(raw_columns.get("diagnoses") or raw.get("diagnoses") or ""),
+            "doctor_id": str(raw_columns.get("doctor_id") or raw.get("doctor_id") or ""),
+        },
+        "normalized": {
+            "drug_class_normalized": str(normalized.get("drug_class_normalized") or raw.get("drug_class_normalized") or ""),
+            "dose_value": normalized.get("dose_value") if isinstance(normalized.get("dose_value"), (int, float)) else None,
+            "dose_unit": str(normalized.get("dose_unit") or raw.get("dose_unit") or "") or None,
+            "frequency_normalized": str(normalized.get("frequency_normalized") or raw.get("frequency_normalized") or "") or None,
+            "route_normalized": str(normalized.get("route_normalized") or raw.get("route_normalized") or "") or None,
+            "duration_days": normalized.get("duration_days") if isinstance(normalized.get("duration_days"), (int, float)) else None,
+            "indication_tags": _as_strings(normalized.get("indication_tags") or raw.get("indication_tags")),
+        },
+        "triggered_rule_finding_ids": _as_strings(raw.get("triggered_rule_finding_ids")),
+    }
+
+
+def _rule_group(value: Any) -> str | None:
+    text = str(value or "").strip().lower()
+    if not text:
+        return None
+    if text in _RULE_GROUPS:
+        return text
+    if "duplicate" in text or "repeat" in text:
+        return "duplicate_medication"
+    if "dose" in text or "dosage" in text:
+        return "dose_out_of_range"
+    if "ddi" in text or "interaction" in text:
+        return "ddi_pair_hit"
+    return None
+
+
+def _finding_patient_id(finding: dict[str, Any]) -> str:
+    payload = _as_record(finding.get("payload") or finding.get("payload_json"))
+    for key in ("patient_id", "patient_key"):
+        value = finding.get(key) or payload.get(key)
+        if value:
+            return str(value)
+    return ""
+
+
+def _normalise_table_cell_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
+    provenance = _as_record(evidence.get("provenance") or evidence.get("provenance_json"))
+    row_idx = _as_int(provenance.get("row_idx") or evidence.get("row_idx"), 0)
+    return {
+        "evidence_id": str(evidence.get("evidence_id") or evidence.get("id") or ""),
+        "source_id": str(evidence.get("source_id") or evidence.get("cell_source_id") or ""),
+        "provenance": {
+            "row_idx": row_idx,
+            "sheet_name": str(provenance.get("sheet_name") or evidence.get("sheet_name") or ""),
+            "col_letter": str(provenance.get("col_letter") or evidence.get("col_letter") or ""),
+            "col_name": str(provenance.get("col_name") or evidence.get("col_name") or ""),
+            "raw_value": str(provenance.get("raw_value") or evidence.get("raw_value") or ""),
+            "merged_from_coord": str(provenance.get("merged_from_coord") or ""),
+            "unmerged_from": str(provenance.get("unmerged_from") or ""),
+            "evidence_subtype": str(provenance.get("evidence_subtype") or "primary"),
+        },
+    }
+
+
+def _normalise_kb_evidence(evidence: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "evidence_id": str(evidence.get("evidence_id") or evidence.get("id") or ""),
+        "doc_title": str(evidence.get("doc_title") or evidence.get("source_title") or ""),
+        "doc_version": str(evidence.get("doc_version") or ""),
+        "page_no": evidence.get("page_no") if isinstance(evidence.get("page_no"), int) else None,
+        "paragraph_id": str(evidence.get("paragraph_id") or ""),
+        "source_chunk_id": str(evidence.get("source_chunk_id") or evidence.get("chunk_id") or ""),
+        "rule_ref": str(evidence.get("rule_ref") or evidence.get("rule_id") or ""),
+    }
+
+
+def _rule_hit(finding: dict[str, Any]) -> tuple[str | None, dict[str, Any] | None]:
+    group = _rule_group(
+        finding.get("rule_group")
+        or finding.get("rule_kind")
+        or finding.get("finding_type")
+        or finding.get("source")
+    )
+    if not group:
+        return None, None
+
+    evidence_items = _as_records(finding.get("evidence") or [])
+    table_evidence: list[dict[str, Any]] = []
+    kb_evidence: list[dict[str, Any]] = []
+    for item in evidence_items:
+        kind = str(item.get("source_kind") or item.get("evidence_kind") or "").lower()
+        has_cell_shape = bool(item.get("cell_source_id") or item.get("source_id") or _as_record(item.get("provenance")).get("row_idx"))
+        if kind == "table_cell" or has_cell_shape:
+            table_evidence.append(_normalise_table_cell_evidence(item))
+        else:
+            kb_evidence.append(_normalise_kb_evidence(item))
+
+    evidence_count = len(table_evidence) + len(kb_evidence)
+    if evidence_count > _MAX_EVIDENCE_PER_FINDING:
+        raise ValueError("table_batch_evidence_limit_exceeded")
+
+    finding_id = str(finding.get("finding_id") or finding.get("id") or "")
+    rule_id = str(finding.get("rule_id") or finding.get("rule_ref") or finding.get("source_rule_ref") or "rule_id_unknown")
+    involved_prescription_ids = _as_strings(finding.get("involved_prescription_ids") or finding.get("prescription_ids"))
+    involved_source_rows = [
+        _as_int(item)
+        for item in (finding.get("involved_source_rows") or finding.get("source_rows") or [])
+        if _as_int(item) > 0
+    ] if isinstance(finding.get("involved_source_rows") or finding.get("source_rows"), list) else []
+    evidence_status = str(finding.get("evidence_status") or ("anchored" if table_evidence and kb_evidence else "needs_evidence"))
+    if evidence_status not in {"anchored", "blocked", "needs_evidence"}:
+        evidence_status = "needs_evidence"
+    return group, {
+        "finding_id": finding_id,
+        "rule_id": rule_id,
+        "rule_kind": "deterministic",
+        "trigger_description": str(finding.get("trigger_description") or f"rule_id={rule_id} 触发"),
+        "involved_prescription_ids": involved_prescription_ids,
+        "involved_source_rows": involved_source_rows,
+        "evidence": {
+            "table_cell_evidences": table_evidence,
+            "kb_chunk_evidences": kb_evidence,
+        },
+        "display_text": f"命中规则：rule_id={rule_id}",
+        "llm_explanation": None,
+        "clinical_action": None,
+        "recommendation": None,
+        "evidence_status": evidence_status,
+        "needs_pharmacist_review": True,
+    }
+
+
+def _patient_report(
+    raw: dict[str, Any],
+    *,
+    index: int,
+    rule_hits: dict[str, list[dict[str, Any]]],
+) -> dict[str, Any]:
+    patient_id = str(raw.get("patient_id") or raw.get("patient_key") or f"patient_{index}")
+    prescriptions = [
+        _prescription_fact(item, patient_id, idx)
+        for idx, item in enumerate(_as_records(raw.get("prescriptions") or raw.get("prescription_facts")), start=1)
+    ]
+    row_values = raw.get("source_rows") or raw.get("row_indices") or []
+    source_rows = [_as_int(item) for item in row_values if _as_int(item) > 0] if isinstance(row_values, list) else []
+    if not source_rows:
+        source_rows = [item["source_row_idx"] for item in prescriptions if item.get("source_row_idx")]
+
+    patient_meta_raw = _as_record(raw.get("patient_meta"))
+    patient_meta = {
+        "name_masked": str(patient_meta_raw.get("name_masked") or raw.get("name_masked") or _mask_name(patient_meta_raw.get("name") or raw.get("name"))),
+        "gender": str(patient_meta_raw.get("gender") or raw.get("gender") or ""),
+        "age_group": str(patient_meta_raw.get("age_group") or raw.get("age_group") or ""),
+        "department": str(patient_meta_raw.get("department") or raw.get("department") or ""),
+    }
+
+    indication_tags = _unique([
+        tag
+        for prescription in prescriptions
+        for tag in _as_strings(_as_record(prescription.get("normalized")).get("indication_tags"))
+    ] + _as_strings(raw.get("indication_tags")))
+    drug_classes = Counter(
+        str(_as_record(prescription.get("normalized")).get("drug_class_normalized") or "")
+        for prescription in prescriptions
+    )
+    drug_class_rows = [
+        {"drug_class": drug_class, "count": count}
+        for drug_class, count in sorted(drug_classes.items())
+        if drug_class
+    ]
+
+    return {
+        "patient_id": patient_id,
+        "patient_meta": patient_meta,
+        "source_rows": source_rows,
+        "prescriptions": prescriptions,
+        "rule_hits": {
+            "duplicate_medication": rule_hits.get("duplicate_medication", []),
+            "dose_out_of_range": rule_hits.get("dose_out_of_range", []),
+            "ddi_pair_hit": rule_hits.get("ddi_pair_hit", []),
+        },
+        "facts_display": {
+            "indication_dim": {"indication_tags": indication_tags, "llm_disabled": True},
+            "drug_choice_dim": {"drug_classes": drug_class_rows, "llm_disabled": True},
+            "duplicate_dim": {"hits": rule_hits.get("duplicate_medication", [])},
+            "dose_dim": {"hits": rule_hits.get("dose_out_of_range", [])},
+            "ddi_dim": {
+                "hits": rule_hits.get("ddi_pair_hit", []),
+                "clinical_action_hidden": True,
+            },
+        },
+        "insufficient_facts": _as_strings(raw.get("insufficient_facts") or raw.get("missing_fields")),
+    }
+
+
+def _capacity_check(
+    state: GraphState,
+    *,
+    sheet: dict[str, Any],
+    patients: list[dict[str, Any]],
+    findings: list[dict[str, Any]],
+) -> tuple[str, str, dict[str, Any]] | None:
+    file_item = _source_file(state, sheet)
+    row_count = len(_as_records(sheet.get("rows") or []))
+    if row_count == 0:
+        row_count = sum(max(0, _as_int(item.get("row_count"))) for item in patients)
+    sheet_count = _as_int(sheet.get("sheet_count"), len(_as_records(sheet.get("sheets") or [])))
+    file_size = _file_size_bytes(file_item)
+    if file_size > _MAX_FILE_BYTES:
+        return "table_batch_file_size_limit_exceeded", "表格文件超过 50 MB，请拆分为多个 run。", {"file_size_bytes": file_size}
+    if row_count > _MAX_ROWS:
+        return "table_batch_row_limit_exceeded", "表格行数超过 5000，请拆分为多个 run。", {"row_count": row_count}
+    if len(patients) > _MAX_PATIENTS:
+        return "table_batch_patient_limit_exceeded", "患者数超过 500，请拆分为多个 run。", {"patient_count": len(patients)}
+    if sheet_count > _MAX_SHEETS:
+        return "table_batch_sheet_limit_exceeded", "工作表数量超过 5，请拆分为多个 run。", {"sheet_count": sheet_count}
+    if len(findings) > _MAX_FINDINGS:
+        return "table_batch_finding_limit_exceeded", "规则命中数量超过 10000，请拆分为多个 run。", {"finding_count": len(findings)}
+    return None
 
 
 def generate_table_batch_report(state: GraphState) -> GraphState:
-    """PR5 topology-only report stub.
+    sheet = _as_record(state.get("expanded_table_sheet"))
+    table_patient_facts = _as_records(state.get("table_patient_facts") or [])
+    findings = _as_records(state.get("findings") or [])
+    capacity_error = _capacity_check(state, sheet=sheet, patients=table_patient_facts, findings=findings)
+    if capacity_error:
+        code, message, extra = capacity_error
+        return _block(state, code=code, message=message, **extra)
 
-    Full TableBatchReport v2 schema, persistence, PDF export, and UI rendering
-    are Step 2.7 / PR6. This stub keeps the PR5 graph branch terminal and
-    explicitly marks the result as non-pilot.
-    """
-    table_patient_facts = state.get("table_patient_facts") or []
-    findings = state.get("findings") or []
+    file_item = _source_file(state, sheet)
+    source_file_id = str(sheet.get("source_file_id") or file_item.get("file_id") or "")
     product_id = str(state.get("product_id") or "clinical_table_batch_review")
     runtime_adapter = str(state.get("runtime_adapter") or "clinical_table_batch")
+    preloaded = _as_record(state.get("preloaded_skill_config"))
+    report_title = str(preloaded.get("report_title") or _REPORT_TITLE)
+    if "点评" in report_title:
+        report_title = _REPORT_TITLE
+
+    raw_rule_hits_by_patient: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    all_rule_hits: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    single_patient_id = ""
+    if len(table_patient_facts) == 1:
+        single_patient_id = str(table_patient_facts[0].get("patient_id") or table_patient_facts[0].get("patient_key") or "patient_1")
+
+    try:
+        for finding in findings:
+            group, hit = _rule_hit(finding)
+            if not group or not hit:
+                continue
+            patient_id = _finding_patient_id(finding) or single_patient_id
+            if patient_id:
+                raw_rule_hits_by_patient[patient_id][group].append(hit)
+            all_rule_hits[group].append(hit)
+    except ValueError as exc:
+        if str(exc) == "table_batch_evidence_limit_exceeded":
+            return _block(
+                state,
+                code="table_batch_evidence_limit_exceeded",
+                message="单条规则证据数量超过 50，请拆分为多个 run。",
+            )
+        raise
+
+    patient_reports = [
+        _patient_report(
+            patient,
+            index=idx,
+            rule_hits=raw_rule_hits_by_patient.get(
+                str(patient.get("patient_id") or patient.get("patient_key") or f"patient_{idx}"),
+                {},
+            ),
+        )
+        for idx, patient in enumerate(table_patient_facts, start=1)
+    ]
+    total_prescriptions = sum(len(patient.get("prescriptions") or []) for patient in patient_reports)
+    indication_count = sum(
+        len(_as_strings(_as_record(prescription.get("normalized")).get("indication_tags")))
+        for patient in patient_reports
+        for prescription in _as_records(patient.get("prescriptions") or [])
+    )
+    if indication_count == 0:
+        indication_count = sum(
+            len(_as_record(_as_record(patient.get("facts_display")).get("indication_dim")).get("indication_tags") or [])
+            for patient in patient_reports
+        )
+    drug_class_count = sum(
+        1
+        for patient in patient_reports
+        for prescription in _as_records(patient.get("prescriptions") or [])
+        if _as_record(prescription.get("normalized")).get("drug_class_normalized")
+    )
+    insufficient_count = sum(1 for patient in patient_reports if patient.get("insufficient_facts"))
 
     table_batch_report = {
-        "schema_version": "table_batch_report_stub_v1",
-        "stub": True,
-        "pilot_status": "not_ready_topology_only",
+        "schema_version": "v2",
         "product_id": product_id,
         "runtime_adapter": runtime_adapter,
-        "patient_count": len(table_patient_facts),
-        "finding_count": len(findings),
-        "message": "表格批量点评 graph 拓扑已到达；解析、规则引擎和正式报告 schema 在 PR5 阶段尚未实现。",
+        "pilot_status": "pilot_unsigned_by_clinician",
+        "report_title": report_title,
+        "generated_at": utc_now_iso(),
+        "run_id": str(state.get("run_id") or ""),
+        "source_file_id": source_file_id,
+        "watermark": _PILOT_WATERMARK,
+        "summary": {
+            "total_patients": len(patient_reports),
+            "total_prescriptions": total_prescriptions,
+            "rules_triggered": {
+                "duplicate_medication": len(all_rule_hits.get("duplicate_medication", [])),
+                "dose_out_of_range": len(all_rule_hits.get("dose_out_of_range", [])),
+                "ddi_pair_hit": len(all_rule_hits.get("ddi_pair_hit", [])),
+                "indication_extracted": indication_count,
+                "drug_class_categorized": drug_class_count,
+            },
+            "insufficient_info_count": insufficient_count,
+            "parse_layer_pass_rate": _normalise_parse_rates(sheet),
+        },
+        "patients": patient_reports,
     }
+
+    report_bytes = len(dumps_json(table_batch_report).encode("utf-8"))
+    if report_bytes > _MAX_ANALYSIS_RESULT_BYTES:
+        return _block(
+            state,
+            code="table_batch_report_size_limit_exceeded",
+            message="表格报告超过 5 MB，请拆分为多个 run。",
+            report_size_bytes=report_bytes,
+        )
+
     state["table_batch_report"] = table_batch_report
     state["report"] = {
         "final_outcome": "insufficient_info",
-        "overall_summary": "表格批量点评拓扑已到达；解析、规则引擎和正式报告仍为 stub，暂不可作为 Pilot 报告。",
+        "overall_summary": "PPI 表格规则筛查报告已生成；当前结果需药师复核。",
         "overall_risk_level": "low",
         "findings": findings,
         "table_batch_report": table_batch_report,

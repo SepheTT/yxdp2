@@ -107,7 +107,8 @@ class TableBatchWorkflowTopologyTests(unittest.TestCase):
         self.assertEqual(state["table_patient_facts"][0]["fact_status"], "stub_pending_parser")
         self.assertEqual(state["per_patient_summary"]["patient_count"], 1)
         self.assertEqual(state["findings"], [])
-        self.assertEqual(state["table_batch_report"]["pilot_status"], "not_ready_topology_only")
+        self.assertEqual(state["table_batch_report"]["schema_version"], "v2")
+        self.assertEqual(state["table_batch_report"]["pilot_status"], "pilot_unsigned_by_clinician")
         self.assertEqual(state["report"]["final_outcome"], "insufficient_info")
 
     def test_parse_table_blocks_non_table_file(self) -> None:

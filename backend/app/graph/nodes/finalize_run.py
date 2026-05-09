@@ -152,7 +152,10 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
     else:
         status = "success"
 
-    report = state.get("report", {})
+    report = dict(state.get("report") or {})
+    table_batch_report = state.get("table_batch_report")
+    if isinstance(table_batch_report, dict) and table_batch_report:
+        report.pop("table_batch_report", None)
     final_outcome = str(report.get("final_outcome") or compute_final_outcome(state))
     ended_at = datetime.now(timezone.utc)
     duration_ms = int((ended_at - started_at).total_seconds() * 1000)
@@ -190,9 +193,38 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
             "derived_view_count": len(derived_views),
         },
     }
+    if isinstance(table_batch_report, dict) and table_batch_report:
+        analysis_result["table_batch_report"] = table_batch_report
 
     # Build platform context snapshot for result page display
     platform_context = _build_platform_context(state)
+    result_schema_version = (
+        "table_batch_report_v2"
+        if isinstance(table_batch_report, dict) and table_batch_report.get("schema_version") == "v2"
+        else "case_platform_v1"
+    )
+    analysis_result_json = dumps_json(analysis_result)
+    if (
+        isinstance(table_batch_report, dict)
+        and table_batch_report.get("schema_version") == "v2"
+        and len(analysis_result_json.encode("utf-8")) > 5 * 1024 * 1024
+    ):
+        errors.append(
+            {
+                "node": "finalize",
+                "error_type": "table_batch_analysis_result_size_limit_exceeded",
+                "message": "表格报告超过 5 MB，请拆分为多个 run。",
+            }
+        )
+        status = "blocked"
+        final_outcome = "blocked"
+        report.pop("table_batch_report", None)
+        report["final_outcome"] = "blocked"
+        report["overall_summary"] = "表格报告超过 5 MB，请拆分为多个 run。"
+        analysis_result["report"] = report
+        analysis_result.pop("table_batch_report", None)
+        result_schema_version = "case_platform_v1"
+        analysis_result_json = dumps_json(analysis_result)
 
     execute(
         conn,
@@ -220,8 +252,8 @@ def finalize_run(state: GraphState, conn, started_at: datetime) -> GraphState:
             report.get("overall_summary"),
             dumps_json(errors) if errors else None,
             dumps_json(warnings) if warnings else None,
-            "case_platform_v1",
-            dumps_json(analysis_result),
+            result_schema_version,
+            analysis_result_json,
             dumps_json(derived_views) if derived_views else None,
             derived_views_status,
             dumps_json(platform_context) if platform_context else None,

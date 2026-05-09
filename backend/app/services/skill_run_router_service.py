@@ -1537,7 +1537,7 @@ def export_case_skill_run_report(
     role: str,
     department: str | None,
     is_department_head: bool,
-) -> tuple[str, str]:
+) -> tuple[str | bytes, str]:
     _ensure_case_skill_run_access(
         conn,
         run_id,

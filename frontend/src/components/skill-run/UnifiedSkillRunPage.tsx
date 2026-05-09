@@ -49,6 +49,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AlertTriangle, FileText, Loader2, RefreshCw, Shield, Upload } from "lucide-react";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
+import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
 import { CheckpointOutcomesPanel, type CheckpointOutcome, type OutcomeSummary } from "@/components/observation/CheckpointOutcomesPanel";
 import { SkillRunsMaintenanceNotice, useSkillRunsMaintenanceStatus } from "./SkillRunsMaintenanceNotice";
@@ -1256,6 +1257,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     : [];
   const caseWarnings = Array.isArray(runDetail?.warnings) ? runDetail.warnings : [];
   const caseReport = asRecord(analysisResult.report);
+  const tableBatchReport = asRecord(analysisResult.table_batch_report || caseReport.table_batch_report);
   const caseFinalOutcome = typeof caseReport.final_outcome === "string" ? caseReport.final_outcome : "";
   const caseOverallRisk = typeof caseReport.overall_risk_level === "string" ? caseReport.overall_risk_level : "";
   const caseOverallSummary = typeof caseReport.overall_summary === "string" ? caseReport.overall_summary : "";
@@ -2148,6 +2150,13 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         );
                       })}
                     </div>
+                  </div>
+                ) : null}
+
+                {runDetail?.runner_scope === "case" && tableBatchReport.schema_version === "v2" ? (
+                  <div className="space-y-2">
+                    <Label>表格批量报告</Label>
+                    <RunReportTableBatch report={tableBatchReport} />
                   </div>
                 ) : null}
 

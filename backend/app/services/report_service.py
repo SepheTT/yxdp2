@@ -7,6 +7,11 @@ from app.services.review_service import (
     export_review_markdown,
     get_review_detail,
 )
+from app.services.report_export_service import (
+    render_table_batch_report_markdown,
+    render_table_batch_report_pdf,
+    table_batch_report_from_detail,
+)
 
 
 def export_report(
@@ -16,7 +21,7 @@ def export_report(
     *,
     current_user_id: str = "system",
     current_user_role: str = "admin",
-) -> tuple[str, str]:
+) -> tuple[str | bytes, str]:
     """Export a review report in the given format.
 
     When the caller is not the owner and not admin, the export is based on
@@ -32,8 +37,11 @@ def export_report(
         raise ValueError(f"run {run_id} not found or access denied")
 
     is_shared_safe = detail.get("is_shared_safe", False)
+    table_batch_report = table_batch_report_from_detail(detail)
 
     if fmt == "doctor_markdown":
+        if table_batch_report:
+            return render_table_batch_report_markdown(table_batch_report), "text/markdown; charset=utf-8"
         if is_shared_safe:
             # Shared-safe: only headline + counts, no items/markdown
             dr = detail.get("doctor_report") or {}
@@ -48,6 +56,8 @@ def export_report(
         return text, "text/markdown; charset=utf-8"
 
     if fmt == "pdf":
+        if table_batch_report:
+            return render_table_batch_report_pdf(table_batch_report), "application/pdf"
         raise ValueError("PDF export is not yet implemented. Use 'markdown' or 'doctor_markdown'.")
 
     if is_shared_safe:
@@ -63,6 +73,9 @@ def export_report(
             lines.append("")
         lines.append("> 此报告为共享视图，部分详情已隐藏。\n")
         return "\n".join(lines), "text/markdown; charset=utf-8"
+
+    if table_batch_report:
+        return render_table_batch_report_markdown(table_batch_report), "text/markdown; charset=utf-8"
 
     text = export_review_markdown(conn, run_id)
     return text, "text/markdown; charset=utf-8"
