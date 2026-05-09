@@ -1481,6 +1481,72 @@ export function reviewTypeLabel(value: string): string {
   return REVIEW_TYPE_LABELS[value as ReviewType] ?? value;
 }
 
+export type SkillProductSupportStatus = "supported" | "pilot" | "planned" | "missing";
+
+export type SkillPlatformProduct = {
+  product_id: string;
+  title: string;
+  description: string;
+  review_type: string;
+  method_type: string;
+  domain_variant?: string | null;
+  runtime_adapter: string;
+  skill_scope: "case" | "general" | string;
+  execution_profile: string;
+  facts_contract_preset?: string | null;
+  section_schema_preset?: string | null;
+  report_template_preset?: string | null;
+  accepts_file_types: string[];
+  needs_kb_docs: boolean;
+  needs_rule_assets: boolean;
+  generates_rule_assets: boolean;
+  uses_legacy_rule_reasoner: boolean;
+  needs_case_pdf: boolean;
+  support_status: SkillProductSupportStatus;
+  pilot_signoff_required: boolean;
+  canonical_creation_url: string;
+  missing_capabilities: string[];
+  available: boolean;
+  coming_soon: boolean;
+  capability_bundle: Record<string, unknown>;
+};
+
+export type SkillPlatformProductsResponse = {
+  items: SkillPlatformProduct[];
+  total: number;
+};
+
+export type SkillPlanDryRunRequest = {
+  intent?: string;
+  hint: {
+    product_id: string;
+  };
+};
+
+export type SkillCreationPlan = {
+  user_intent: string;
+  recommendation: {
+    product_id: string;
+    review_type: string;
+    method_type: string;
+    domain_variant?: string | null;
+    runtime_adapter: string;
+    confidence: number;
+    rationale: string;
+    suggested_capability_bundle: Record<string, unknown>;
+  };
+  confirmation_questions: Array<Record<string, unknown>>;
+  unsupported_segments: Array<Record<string, unknown>>;
+  risk_level: "low" | "medium" | "high";
+  missing_capabilities: string[];
+  fallback_plan?: Record<string, unknown> | null;
+  plan_schema_version: string;
+};
+
+export type SkillPlanDryRunResponse = {
+  plan: SkillCreationPlan;
+};
+
 function withQuery(path: string, query?: Record<string, string | number | undefined | null>): string {
   if (!query) {
     return path;
@@ -2401,6 +2467,19 @@ export async function deleteSkill(
 /** List analysis-only skills (published, for creating analysis tasks). */
 export async function listAnalysisSkills(): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>("/skills?analysis_only=true");
+}
+
+export async function listSkillPlatformProducts(): Promise<SkillPlatformProductsResponse> {
+  return requestJson<SkillPlatformProductsResponse>("/skill-platform/products");
+}
+
+export async function dryRunSkillPlatformPlan(
+  payload: SkillPlanDryRunRequest,
+): Promise<SkillPlanDryRunResponse> {
+  return requestJson<SkillPlanDryRunResponse>("/skill-platform/dry-run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_id: string }> {
@@ -3824,6 +3903,8 @@ export type FeatureFlags = {
   studio_max_files: number;
   scheduler: boolean;
   system_kb_tab: boolean;
+  product_registry_v1: boolean;
+  clinical_table_batch: boolean;
 };
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -3834,6 +3915,8 @@ const DEFAULT_FLAGS: FeatureFlags = {
   studio_max_files: 8,
   scheduler: false,
   system_kb_tab: false,
+  product_registry_v1: false,
+  clinical_table_batch: false,
 };
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;

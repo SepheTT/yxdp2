@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import sys
+import unittest
+import os
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from fastapi import HTTPException
+
+from app.api.v1.skill_platform import (
+    SkillPlanDryRunRequest,
+    dry_run_skill_platform_plan,
+    list_skill_platform_products,
+)
+from app.core.config import get_settings
+from app.services.launch_contract_service import infer_launch_contract
+from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
+from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
+from app.services.skill_normalizer.product_registry import (
+    PlannerHintInvalid,
+    PlannerHintRequired,
+)
+from app.services.skill_normalizer.product_registry_v1 import (
+    get_product_entry,
+    list_product_entries,
+)
+from app.services.skill_service import resolve_preferred_entry_shell
+
+
+class ProductRegistryV1Tests(unittest.TestCase):
+    @contextmanager
+    def _feature_product_registry(self, value: bool):
+        original = os.environ.get("FEATURE_PRODUCT_REGISTRY_V1")
+        os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = "true" if value else "false"
+        get_settings.cache_clear()
+        try:
+            yield
+        finally:
+            if original is None:
+                os.environ.pop("FEATURE_PRODUCT_REGISTRY_V1", None)
+            else:
+                os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = original
+            get_settings.cache_clear()
+
+    def test_registry_has_nine_three_axis_consistent_entries(self) -> None:
+        entries = list_product_entries()
+
+        self.assertEqual(len(entries), 9)
+        for entry in entries:
+            entry.assert_three_axis_consistent()
+
+    def test_ppi_table_batch_entry_locks_termslock_axes(self) -> None:
+        entry = get_product_entry("clinical_table_batch_review")
+
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertEqual(entry.review_type, "ppi_medication_review")
+        self.assertEqual(entry.method_type, "medication_analysis_case_review")
+        self.assertEqual(entry.domain_variant, "ppi_medication_review")
+        self.assertEqual(entry.runtime_adapter, "clinical_table_batch")
+        self.assertEqual(entry.support_status, "pilot")
+        self.assertIn("xlsx", entry.accepts_file_types)
+
+    def test_payload_marks_unavailable_when_feature_flag_disabled(self) -> None:
+        entry = get_product_entry("clinical_table_batch_review")
+
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        disabled = entry.payload(feature_flags={"FEATURE_CLINICAL_TABLE_BATCH": False})
+        enabled = entry.payload(feature_flags={"FEATURE_CLINICAL_TABLE_BATCH": True})
+
+        self.assertFalse(disabled["available"])
+        self.assertTrue(disabled["coming_soon"])
+        self.assertIn(
+            "feature_flag_disabled:FEATURE_CLINICAL_TABLE_BATCH",
+            disabled["missing_capabilities"],
+        )
+        self.assertIn(
+            "clinical_table_batch_runtime_not_enabled",
+            disabled["missing_capabilities"],
+        )
+        self.assertFalse(enabled["available"])
+        self.assertNotIn(
+            "feature_flag_disabled:FEATURE_CLINICAL_TABLE_BATCH",
+            enabled["missing_capabilities"],
+        )
+        self.assertIn(
+            "clinical_table_batch_runtime_not_enabled",
+            enabled["missing_capabilities"],
+        )
+
+    def test_products_endpoint_is_feature_gated(self) -> None:
+        with self._feature_product_registry(False):
+            with self.assertRaises(HTTPException) as ctx:
+                list_skill_platform_products(current_user={})  # type: ignore[arg-type]
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_products_endpoint_returns_v1_entries_when_enabled(self) -> None:
+        with self._feature_product_registry(True):
+            response = list_skill_platform_products(current_user={})  # type: ignore[arg-type]
+
+        data = response["data"]
+        self.assertEqual(data["total"], 9)
+        self.assertEqual(len(data["items"]), 9)
+        self.assertEqual(data["items"][0]["product_id"], "chart_qc_case_review")
+        self.assertNotIn("enabled_feature_flag", data["items"][0])
+        self.assertNotIn("owner", data["items"][0])
+        self.assertNotIn("canonical_maintenance_url_template", data["items"][0])
+
+    def test_dry_run_endpoint_is_feature_gated(self) -> None:
+        request = SkillPlanDryRunRequest(
+            intent="PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+        )
+
+        with self._feature_product_registry(False):
+            with self.assertRaises(HTTPException) as ctx:
+                dry_run_skill_platform_plan(request, current_user={})  # type: ignore[arg-type]
+        self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_dry_run_requires_product_hint_and_does_not_guess_from_text(self) -> None:
+        with self.assertRaises(PlannerHintRequired):
+            dry_run_skill_plan("PPI 表格批量点评")
+
+    def test_dry_run_rejects_unknown_product_id(self) -> None:
+        with self.assertRaises(PlannerHintInvalid):
+            dry_run_skill_plan("whatever", hint={"product_id": "not_a_product"})
+
+    def test_dry_run_returns_hint_based_plan_for_ppi_table_batch(self) -> None:
+        plan = dry_run_skill_plan(
+            "PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+        )
+        payload = plan.payload()
+
+        self.assertEqual(payload["recommendation"]["product_id"], "clinical_table_batch_review")
+        self.assertEqual(payload["recommendation"]["runtime_adapter"], "clinical_table_batch")
+        self.assertIn("clinical_table_batch_runtime_not_enabled", payload["missing_capabilities"])
+
+    def test_clinical_table_batch_runtime_routes_as_case(self) -> None:
+        skill = {"execution_profile": "medical_strict", "domain_engine": "general", "skill_scope": "general"}
+        version = {"runtime_adapter": "clinical_table_batch", "runtime_mode": "default"}
+
+        self.assertEqual(resolve_preferred_entry_shell(skill, version), "case_workspace")
+        contract = infer_launch_contract(skill=skill, version=version)
+        self.assertEqual(contract["mode"], "job")
+        self.assertEqual(contract["result_surface"], "review_detail")
+
+    def test_create_skill_from_plan_writes_unpublished_authoring_bundle(self) -> None:
+        plan = dry_run_skill_plan(
+            "通用用药点评",
+            hint={"product_id": "medication_analysis_case_review"},
+        ).payload()
+
+        with (
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill",
+                return_value="skill-1",
+            ) as create_skill,
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill_version",
+                return_value="version-1",
+            ) as create_version,
+        ):
+            result = create_skill_from_plan(object(), plan, owner_user_id="user-1")
+
+        self.assertEqual(result, {"skill_id": "skill-1", "skill_version_id": "version-1"})
+        skill_payload = create_skill.call_args.args[1]
+        version_payload = create_version.call_args.args[2]
+        authoring_bundle = version_payload["authoring_bundle"]
+
+        self.assertTrue(skill_payload["skill_code"].startswith("medication_analysis_case_review-draft-"))
+        self.assertNotEqual(skill_payload["skill_code"], "medication_analysis_case_review")
+        self.assertEqual(skill_payload["applicable_review_type"], "medication_analysis_case_review")
+        self.assertEqual(skill_payload["capability_type"], "medication_analysis")
+        self.assertEqual(version_payload["runtime_adapter"], "clinical_case")
+        self.assertEqual(authoring_bundle["product_id"], "medication_analysis_case_review")
+        self.assertEqual(authoring_bundle["method_type"], "medication_analysis_case_review")
+        self.assertEqual(authoring_bundle["creator_plan_schema_version"], "v1")
+
+    def test_create_skill_from_plan_rejects_publish_in_pr1(self) -> None:
+        plan = dry_run_skill_plan(
+            "通用用药点评",
+            hint={"product_id": "medication_analysis_case_review"},
+        ).payload()
+
+        with self.assertRaises(ValueError):
+            create_skill_from_plan(object(), plan, owner_user_id="user-1", publish=True)
+
+    def test_create_skill_from_plan_rejects_planned_product(self) -> None:
+        plan = dry_run_skill_plan(
+            "随访计划",
+            hint={"product_id": "followup_plan"},
+        ).payload()
+
+        with self.assertRaises(ValueError):
+            create_skill_from_plan(object(), plan, owner_user_id="user-1")
+
+
+if __name__ == "__main__":
+    unittest.main()

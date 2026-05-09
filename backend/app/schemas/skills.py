@@ -36,6 +36,7 @@ RuntimeAdapter = Literal[
     "workflow",
     "clinical_case",
     "clinical_event",
+    "clinical_table_batch",
     "consult",
     "research",
     "compliance",

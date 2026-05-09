@@ -8,7 +8,10 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
-from app.services.clinical_method_bundle_service import CLINICAL_EVENT_RUNTIME_ADAPTER
+from app.services.clinical_method_bundle_service import (
+    CLINICAL_EVENT_RUNTIME_ADAPTER,
+    CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
+)
 from app.services.skill_config_service import infer_skill_scope
 
 logger = logging.getLogger(__name__)
@@ -143,6 +146,8 @@ def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any
 
     if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return "general"
+    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        return "case"
     if runtime_adapter == "clinical_case" or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":

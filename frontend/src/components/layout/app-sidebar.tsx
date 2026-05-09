@@ -47,6 +47,7 @@ export function AppSidebar() {
             chatEnabled: flags.chat,
             studioEnabled: flags.skill_studio,
             schedulerEnabled: flags.scheduler,
+            productRegistryEnabled: flags.product_registry_v1,
             role,
           })
         )

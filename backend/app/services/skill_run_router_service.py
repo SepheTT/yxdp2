@@ -42,6 +42,7 @@ from app.services.review_service import (
 from app.services.clinical_method_bundle_service import (
     CLINICAL_CASE_RUNTIME_ADAPTER,
     CLINICAL_EVENT_RUNTIME_ADAPTER,
+    CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
 )
 from app.services.skill_service import _normalize_runtime_adapter
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
@@ -138,6 +139,8 @@ def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
 
     if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return "general"
+    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        return "case"
     if runtime_adapter == CLINICAL_CASE_RUNTIME_ADAPTER or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":

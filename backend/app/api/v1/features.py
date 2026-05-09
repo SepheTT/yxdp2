@@ -21,6 +21,8 @@ def get_features(conn=Depends(get_db)) -> dict:
         "studio_max_files": s.studio_max_files,
         "scheduler": s.feature_scheduler,
         "system_kb_tab": s.feature_system_kb_tab,
+        "product_registry_v1": s.feature_product_registry_v1,
+        "clinical_table_batch": s.feature_clinical_table_batch,
         "kb_pdf_engine_router_enabled": _is_router_enabled(),
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
         "model_registry_enabled": s.model_registry_enabled,

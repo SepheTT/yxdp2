@@ -255,6 +255,9 @@ app.include_router(skill_run_router, prefix=settings.api_prefix)
 from app.api.v1.features import router as features_router
 app.include_router(features_router, prefix=settings.api_prefix)
 
+from app.api.v1.skill_platform import router as skill_platform_router
+app.include_router(skill_platform_router, prefix=settings.api_prefix)
+
 if settings.feature_chat:
     from app.api.v1.chat import router as chat_router
     app.include_router(chat_router, prefix=settings.api_prefix)
