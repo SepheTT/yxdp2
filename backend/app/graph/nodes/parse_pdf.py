@@ -8,6 +8,9 @@ from app.graph.state import GraphState
 
 
 def parse_pdf(state: GraphState) -> GraphState:
+    if state.get("runtime_adapter") == "clinical_table_batch":
+        return state
+
     strategy = state.get("runtime_options", {}).get("_parse_strategy", "legacy")
     files = state.get("files", [])
     file_texts: list[str] = []
@@ -16,10 +19,14 @@ def parse_pdf(state: GraphState) -> GraphState:
     total_real_failed = 0
     total_pages_all = 0
     failed_file_names: list[str] = []
+    skipped_table_file_names: list[str] = []
     page_offset = 0
 
     for file_index, file_item in enumerate(files, start=1):
         path = require_local_path(file_item)
+        if path.suffix.lower() in {".xlsx", ".xls", ".csv"}:
+            skipped_table_file_names.append(file_item.get("original_name") or path.name)
+            continue
         if path.suffix.lower() in {".txt", ".md"}:
             text = path.read_text(encoding="utf-8").strip()
             if text:
@@ -89,6 +96,14 @@ def parse_pdf(state: GraphState) -> GraphState:
         state.setdefault("warnings", []).append({
             "node": "parse_pdf",
             "message": f"以下文件解析失败，未纳入分析：{', '.join(failed_file_names)}",
+        })
+
+    if skipped_table_file_names:
+        state.setdefault("warnings", []).append({
+            "node": "parse_pdf",
+            "message": f"以下表格文件不属于当前 PDF 病例流程，未纳入分析：{', '.join(skipped_table_file_names)}",
+            "severity": "medium",
+            "skipped_table_files": skipped_table_file_names,
         })
 
     if total_skipped > 0:

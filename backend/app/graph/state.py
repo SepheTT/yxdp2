@@ -20,6 +20,7 @@ class GraphState(TypedDict, total=False):
     selected_skills: list[dict[str, Any]]
     product_id: str
     runtime_adapter: str
+    launch_contract: dict[str, Any]
     preloaded_skill_config: dict[str, Any]
     current_case_skill_run: dict[str, Any]
     current_case_skill_run_id: str
@@ -75,6 +76,10 @@ class GraphState(TypedDict, total=False):
     reference_scope_bundle: dict[str, dict[str, Any]]
     resolved_data_sources: list[dict[str, Any]]
     resolved_data_sources_bundle: dict[str, list[dict[str, Any]]]
+    expanded_table_sheet: dict[str, Any]
+    table_patient_facts: list[dict[str, Any]]
+    per_patient_summary: dict[str, Any]
+    table_batch_report: dict[str, Any]
     extension_facts: dict[str, Any]
     extension_facts_status: str
     derived_views: dict[str, Any]

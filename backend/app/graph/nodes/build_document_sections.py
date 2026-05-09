@@ -48,6 +48,9 @@ def build_document_sections(state: GraphState, conn: Any) -> GraphState:
       2. If ready cache hit → reuse
       3. Otherwise → build via build_document_scan_bundle, persist to cache
     """
+    if state.get("runtime_adapter") == "clinical_table_batch":
+        return state
+
     authoring_bundle = state.get("skill_authoring_bundle") or {}
     if not authoring_bundle:
         return state

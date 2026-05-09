@@ -54,6 +54,7 @@ def preload_skill_config(state: GraphState) -> GraphState:
         return _block(state, message="parser_preset_missing_for_table_batch")
 
     state["preloaded_skill_config"] = bundle_snapshot
+    state["launch_contract"] = bundle_snapshot["launch_contract"]
     state["product_id"] = product_id
     state["runtime_adapter"] = runtime_adapter
     return state

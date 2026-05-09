@@ -237,6 +237,7 @@ class SelectedSkillSnapshotV1Tests(unittest.TestCase):
         self.assertFalse(result["flags"].get("blocked"))
         self.assertEqual(result["product_id"], "clinical_table_batch_review")
         self.assertEqual(result["runtime_adapter"], "clinical_table_batch")
+        self.assertEqual(result["launch_contract"]["result_surface"], "table_batch_report")
         self.assertEqual(result["preloaded_skill_config"]["launch_contract"]["result_surface"], "table_batch_report")
 
     def test_preload_skill_config_blocks_v0_snapshot(self):
