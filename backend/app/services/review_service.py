@@ -18,6 +18,7 @@ from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
 from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest, PatientContext, RuntimeOptions
+from app.services.launch_input_validator import validate_launch_input_files
 from app.services.review_run_event_service import append_review_run_event, record_review_cancelled_broadcast
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -32,6 +33,21 @@ _logger = logging.getLogger(__name__)
 _TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled", "partial_failed"}
 _ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
 _ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
+
+
+def _validate_review_launch_input(
+    conn: Any,
+    payload: CreateReviewRequest,
+    *,
+    selected_skill_ids: list[str],
+    case_id_override: Optional[str] = None,
+) -> None:
+    validate_launch_input_files(
+        conn,
+        skill_ids=selected_skill_ids,
+        file_ids=list(payload.file_ids or []),
+        case_id=case_id_override,
+    )
 
 
 def _get_abort_review_pool_lock() -> asyncio.Lock:
@@ -1717,6 +1733,12 @@ def create_review(
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
+    _validate_review_launch_input(
+        conn,
+        payload,
+        selected_skill_ids=selected_skill_ids,
+        case_id_override=case_id_override,
+    )
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
@@ -1867,6 +1889,11 @@ def create_review_async(conn: Any, payload: CreateReviewRequest, *, user_id: str
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id)
     selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
+    _validate_review_launch_input(
+        conn,
+        payload,
+        selected_skill_ids=selected_skill_ids,
+    )
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
@@ -1999,6 +2026,12 @@ async def create_review_queued(
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
     selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
+    _validate_review_launch_input(
+        conn,
+        payload,
+        selected_skill_ids=selected_skill_ids,
+        case_id_override=case_id_override,
+    )
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     now = utc_now_iso()
@@ -2247,6 +2280,11 @@ async def submit_external_review(
     skill_version_id = str(request_options.get("skill_version_id") or "").strip()
     selected_skill_snapshots = _external_selected_skill_snapshots(conn, selected_skill_ids, skill_version_id)
     _load_files(conn, payload.file_ids)
+    _validate_review_launch_input(
+        conn,
+        payload,
+        selected_skill_ids=selected_skill_ids,
+    )
     engine_profile = _apply_engine_routing(conn, selected_skill_ids, review_types)
 
     from app.services.library_access_service import resolve_readable_doc_ids

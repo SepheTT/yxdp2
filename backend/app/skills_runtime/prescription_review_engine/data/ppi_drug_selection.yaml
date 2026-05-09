@@ -1,0 +1,31 @@
+asset_schema_version: ppi_rule_assets_v1
+rules:
+  - rule_id: ppi_selection_special_population_v1
+    rule_code: PPI-SEL-001
+    rule_name: PPI selection should account for special populations
+    capability_type: medication_analysis
+    scope: case
+    severity: medium
+    dimension: drug_selection
+    applies_to:
+      product_id: clinical_table_batch_review
+      review_types:
+        - ppi_medication_review
+      domain_variant: ppi_medication_review
+    trigger:
+      outcome: review_required
+      when_all:
+        - ppi_medication_present
+        - special_population_or_organ_dysfunction_present
+    evidence_requirements:
+      case_fields:
+        - age
+        - liver_function
+        - renal_function
+        - medication_name
+      kb_doc_keys:
+        - ppi_guideline_special_population
+    recommendation:
+      action: verify_agent_choice
+      text: Verify whether the selected PPI and route are appropriate for age, liver or renal dysfunction, pregnancy/lactation, and other special-population constraints.
+    source_text: PPI drug-selection rule for special-population and organ-function review.

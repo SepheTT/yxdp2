@@ -3905,6 +3905,7 @@ export type FeatureFlags = {
   system_kb_tab: boolean;
   product_registry_v1: boolean;
   clinical_table_batch: boolean;
+  launch_input_validator: boolean;
 };
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -3917,6 +3918,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   system_kb_tab: false,
   product_registry_v1: false,
   clinical_table_batch: false,
+  launch_input_validator: false,
 };
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;

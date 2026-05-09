@@ -125,6 +125,7 @@ class Settings:
     feature_skill_market: bool
     feature_product_registry_v1: bool
     feature_clinical_table_batch: bool
+    feature_launch_input_validator: bool
     admin_token: str
     skill_market_github_sources: str
     github_token: str
@@ -466,6 +467,7 @@ def _get_settings_cached() -> Settings:
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
         feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "false").lower() in {"1", "true", "yes", "on"},
         feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "false").lower() in {"1", "true", "yes", "on"},
+        feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),

@@ -1,0 +1,29 @@
+asset_schema_version: ppi_rule_assets_v1
+rules:
+  - rule_id: ppi_indication_required_v1
+    rule_code: PPI-IND-001
+    rule_name: PPI use requires a documented indication
+    capability_type: medication_analysis
+    scope: case
+    severity: high
+    dimension: indication
+    applies_to:
+      product_id: clinical_table_batch_review
+      review_types:
+        - ppi_medication_review
+      domain_variant: ppi_medication_review
+    trigger:
+      outcome: review_required
+      when_all:
+        - ppi_medication_present
+        - no_documented_ppi_indication
+    evidence_requirements:
+      case_fields:
+        - diagnosis
+        - medication_name
+      kb_doc_keys:
+        - ppi_guideline_general
+    recommendation:
+      action: reassess_need
+      text: Confirm GERD, peptic ulcer, Hp eradication, upper GI bleeding, stress-ulcer prophylaxis, or another guideline-supported indication before continuing PPI.
+    source_text: PPI indication review rule for diagnosis-linked prescription assessment.

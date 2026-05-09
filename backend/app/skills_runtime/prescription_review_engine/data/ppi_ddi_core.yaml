@@ -1,0 +1,60 @@
+asset_schema_version: ppi_rule_assets_v1
+rules:
+  - rule_id: ppi_omeprazole_clopidogrel_ddi_v1
+    rule_code: PPI-DDI-001
+    rule_name: Avoid omeprazole or esomeprazole with clopidogrel
+    capability_type: medication_analysis
+    scope: case
+    severity: high
+    dimension: ddi
+    applies_to:
+      product_id: clinical_table_batch_review
+      review_types:
+        - ppi_medication_review
+      domain_variant: ppi_medication_review
+    trigger:
+      outcome: review_required
+      when_all:
+        - clopidogrel_present
+        - omeprazole_or_esomeprazole_present
+    evidence_requirements:
+      case_fields:
+        - medication_name
+      kb_doc_keys:
+        - ppi_ddi_guideline
+    recommendation:
+      action: change_ppi_or_reassess_antiplatelet_plan
+      text: Prefer a PPI with lower CYP2C19 inhibition when gastroprotection is required with clopidogrel, and document the rationale.
+    source_text: Core PPI DDI rule for clopidogrel interaction screening.
+  - rule_id: ppi_high_risk_ddi_watchlist_v1
+    rule_code: PPI-DDI-002
+    rule_name: Review clinically significant PPI interactions
+    capability_type: medication_analysis
+    scope: case
+    severity: medium
+    dimension: ddi
+    applies_to:
+      product_id: clinical_table_batch_review
+      review_types:
+        - ppi_medication_review
+      domain_variant: ppi_medication_review
+    trigger:
+      outcome: review_required
+      when_all:
+        - ppi_medication_present
+        - interacting_drug_watchlist_present
+    watchlist:
+      - warfarin
+      - digoxin
+      - acid_dependent_targeted_antitumor_drug
+      - antiviral_drug_with_acid_absorption_dependency
+      - antifungal_drug_with_acid_absorption_dependency
+    evidence_requirements:
+      case_fields:
+        - medication_name
+      kb_doc_keys:
+        - ppi_ddi_guideline
+    recommendation:
+      action: verify_interaction_management
+      text: Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required.
+    source_text: Core PPI DDI watchlist rule for clinically meaningful interaction review.

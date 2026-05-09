@@ -221,6 +221,18 @@ class TestInferLaunchContract(unittest.TestCase):
         )
         self.assertEqual(c["result_surface"], "artifact_preview")
 
+    def test_clinical_table_batch_derives_step_0_5_resource_fields(self):
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(runtime_adapter="clinical_table_batch"),
+        )
+
+        self.assertEqual(c["mode"], "job")
+        self.assertTrue(c["needs_kb_docs"])
+        self.assertTrue(c["needs_rule_assets"])
+        self.assertFalse(c["generates_rule_assets"])
+        self.assertFalse(c["uses_legacy_rule_reasoner"])
+
 
 class TestLaunchContractInListContext(unittest.TestCase):
     """Verifies contract inference works with version row dicts from batch queries."""

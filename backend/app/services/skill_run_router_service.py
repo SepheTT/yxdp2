@@ -39,6 +39,11 @@ from app.services.review_service import (
     get_review_detail,
     retry_review_queued,
 )
+from app.services.launch_input_validator import (
+    LaunchInputValidationError,
+    validate_launch_input_files,
+    validate_retry_launch_input_files,
+)
 from app.services.clinical_method_bundle_service import (
     CLINICAL_CASE_RUNTIME_ADAPTER,
     CLINICAL_EVENT_RUNTIME_ADAPTER,
@@ -461,6 +466,8 @@ def _case_skill_ids_for_payload(payload: SkillRunCreateRequest) -> list[str]:
 
 
 def _map_case_skill_run_error(exc: ValueError) -> SkillRunRouteError:
+    if isinstance(exc, LaunchInputValidationError):
+        return SkillRunRouteError(exc.status_code, exc.detail)
     message = str(exc)
     lower = message.lower()
     if "file_id not found" in lower or "case not found" in lower:
@@ -468,6 +475,18 @@ def _map_case_skill_run_error(exc: ValueError) -> SkillRunRouteError:
     if "no access to skills" in lower:
         return SkillRunRouteError(403, _error_detail("skill_access_denied", message))
     return SkillRunRouteError(422, _error_detail("invalid_case_run_request", message))
+
+
+def _validate_case_launch_input(conn: Any, payload: SkillRunCreateRequest) -> None:
+    try:
+        validate_launch_input_files(
+            conn,
+            skill_ids=_case_skill_ids_for_payload(payload),
+            file_ids=list(payload.input_files or []),
+            case_id=payload.case_id,
+        )
+    except LaunchInputValidationError as exc:
+        raise SkillRunRouteError(exc.status_code, exc.detail) from exc
 
 
 def _parse_input_schema(version: dict[str, Any] | None) -> dict[str, Any]:
@@ -627,6 +646,7 @@ async def create_skill_run_stream(
     runner_scope = _resolve_runner_scope(skill)
     if runner_scope != "general":
         _validate_case_request(payload)
+        _validate_case_launch_input(conn, payload)
         review_payload, case_id_override = _build_case_review_request(
             conn,
             payload,
@@ -728,6 +748,7 @@ async def create_skill_run(
         return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill)
 
     _validate_case_request(payload)
+    _validate_case_launch_input(conn, payload)
     review_payload, case_id_override = _build_case_review_request(
         conn,
         payload,
@@ -1296,6 +1317,7 @@ async def retry_case_skill_run(
     if role != "admin" and run_row.get("owner_user_id") != user_id:
         raise SkillRunRouteError(403, "can only retry your own analysis runs")
     try:
+        validate_retry_launch_input_files(conn, run_id)
         new_run_id, status = await retry_review_queued(
             conn,
             run_id,
@@ -1303,6 +1325,8 @@ async def retry_case_skill_run(
             user_id=user_id,
             role=role,
         )
+    except LaunchInputValidationError as exc:
+        raise SkillRunRouteError(exc.status_code, exc.detail) from exc
     except ValueError as exc:
         raise SkillRunRouteError(400, str(exc)) from exc
     return {"run_id": new_run_id, "status": status, "runner_scope": "case"}

@@ -1,0 +1,29 @@
+asset_schema_version: ppi_rule_assets_v1
+rules:
+  - rule_id: ppi_duplicate_ppi_or_pcab_v1
+    rule_code: PPI-DUP-001
+    rule_name: Avoid duplicate PPI or PPI plus P-CAB therapy
+    capability_type: medication_analysis
+    scope: case
+    severity: high
+    dimension: duplicate_medication
+    applies_to:
+      product_id: clinical_table_batch_review
+      review_types:
+        - ppi_medication_review
+      domain_variant: ppi_medication_review
+    trigger:
+      outcome: review_required
+      when_any:
+        - ppi_count_at_least_two
+        - ppi_and_pcab_combined
+    evidence_requirements:
+      case_fields:
+        - medication_name
+        - medication_class
+      kb_doc_keys:
+        - ppi_guideline_general
+    recommendation:
+      action: remove_duplicate_acid_suppression
+      text: Keep one clinically justified acid-suppressive agent unless a documented specialist rationale explains temporary combination therapy.
+    source_text: Duplicate acid-suppression rule for PPI and P-CAB prescription review.

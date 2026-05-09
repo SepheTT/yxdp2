@@ -66,9 +66,10 @@ def infer_launch_contract(
     """
     from app.core.database import loads_json
 
+    runtime_adapter = _resolve_runtime_adapter(skill, version)
     runner_scope = _resolve_runner_scope(skill, version)
     if runner_scope != "case":
-        return _chat_contract()
+        return _augment_resource_fields(_chat_contract(), runtime_adapter)
 
     # 1. Explicit contract on version
     if version:
@@ -76,7 +77,7 @@ def infer_launch_contract(
         if isinstance(explicit, dict):
             validated = validate_launch_contract(explicit)
             if validated:
-                return validated
+                return _augment_resource_fields(validated, runtime_adapter)
             logger.warning(
                 "Skill %s has invalid explicit launch_contract, falling back to inference",
                 skill.get("skill_id"),
@@ -87,7 +88,7 @@ def infer_launch_contract(
     if isinstance(explicit_default, dict):
         validated = validate_launch_contract(explicit_default)
         if validated:
-            return validated
+            return _augment_resource_fields(validated, runtime_adapter)
         logger.warning(
             "Skill %s has invalid default_launch_contract, falling back to inference",
             skill.get("skill_id"),
@@ -95,35 +96,33 @@ def infer_launch_contract(
 
     # 3. Infer from runtime_mode / runtime_adapter
     runtime_mode = ""
-    runtime_adapter = ""
     if version:
         runtime_mode = str(version.get("runtime_mode") or "").strip()
-        runtime_adapter = str(version.get("runtime_adapter") or "").strip()
 
     if runtime_mode == "chat":
-        return _chat_contract()
+        return _augment_resource_fields(_chat_contract(), runtime_adapter)
 
     if runtime_mode in ("artifact_editor", "deep_agent_workspace"):
-        return _workspace_contract()
+        return _augment_resource_fields(_workspace_contract(), runtime_adapter)
 
     if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
-        return _job_contract(result_surface="artifact_preview")
+        return _augment_resource_fields(_job_contract(result_surface="artifact_preview"), runtime_adapter)
 
     if not runtime_mode:
         if runtime_adapter == "deep_agent":
-            return _workspace_contract()
+            return _augment_resource_fields(_workspace_contract(), runtime_adapter)
         if runtime_adapter == "workflow":
-            return _job_contract(result_surface="artifact_preview")
+            return _augment_resource_fields(_job_contract(result_surface="artifact_preview"), runtime_adapter)
 
     # 4. Infer from reasoning_schema
     if reasoning_schema is None and version:
         reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
 
     if _has_document_units(reasoning_schema):
-        return _job_contract(result_surface="artifact_preview")
+        return _augment_resource_fields(_job_contract(result_surface="artifact_preview"), runtime_adapter)
 
     # 5. Default
-    return _job_contract(result_surface="review_detail")
+    return _augment_resource_fields(_job_contract(result_surface="review_detail"), runtime_adapter)
 
 
 def _has_document_units(reasoning_schema: Optional[dict[str, Any]]) -> bool:
@@ -140,7 +139,7 @@ def _has_document_units(reasoning_schema: Optional[dict[str, Any]]) -> bool:
 
 
 def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any]]) -> str:
-    runtime_adapter = str((version or {}).get("runtime_adapter") or (skill or {}).get("runtime_adapter") or "").strip().lower()
+    runtime_adapter = _resolve_runtime_adapter(skill, version).lower()
     domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
     execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()
 
@@ -153,6 +152,30 @@ def _resolve_runner_scope(skill: dict[str, Any], version: Optional[dict[str, Any
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
         return "general"
     return infer_skill_scope((skill or {}).get("skill_scope"), execution_profile=execution_profile)
+
+
+def _resolve_runtime_adapter(skill: dict[str, Any], version: Optional[dict[str, Any]]) -> str:
+    return str((version or {}).get("runtime_adapter") or (skill or {}).get("runtime_adapter") or "").strip()
+
+
+def _augment_resource_fields(contract: dict[str, Any], runtime_adapter: str) -> dict[str, Any]:
+    """Step 0.5 resource flags only; full LaunchContract v2 routing stays in Step 1."""
+    enriched = dict(contract)
+    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        enriched.update(
+            {
+                "needs_kb_docs": True,
+                "needs_rule_assets": True,
+                "generates_rule_assets": False,
+                "uses_legacy_rule_reasoner": False,
+            }
+        )
+        return enriched
+    enriched.setdefault("needs_kb_docs", False)
+    enriched.setdefault("needs_rule_assets", False)
+    enriched.setdefault("generates_rule_assets", False)
+    enriched.setdefault("uses_legacy_rule_reasoner", True)
+    return enriched
 
 
 # ---------------------------------------------------------------------------

@@ -149,6 +149,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
         contract = infer_launch_contract(skill=skill, version=version)
         self.assertEqual(contract["mode"], "job")
         self.assertEqual(contract["result_surface"], "review_detail")
+        self.assertTrue(contract["needs_kb_docs"])
+        self.assertTrue(contract["needs_rule_assets"])
 
     def test_create_skill_from_plan_writes_unpublished_authoring_bundle(self) -> None:
         plan = dry_run_skill_plan(
