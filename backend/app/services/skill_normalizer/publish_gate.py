@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_one, loads_json
+from app.services.launch_contract_service import infer_launch_contract
 from app.services.chart_qc_cache_service import load_valid_consistency_gate
 from app.services.library_access_service import check_user_can_read_doc
 
@@ -27,6 +28,13 @@ _CHART_QC_REVIEW_TYPE = "chart_qc_case_review"
 _CHART_QC_CAPABILITY = "chart_qc"
 _CHART_QC_V2_CONTRACT = "chart_qc_inpatient_v2"
 _FUTURE_AUTHORING_SOURCE = "medical_method_creator_v1"
+_CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
+_CLINICAL_TABLE_BATCH_REVIEW_TYPE = "ppi_medication_review"
+_CLINICAL_TABLE_BATCH_PRODUCT_ID = "clinical_table_batch_review"
+_CLINICAL_TABLE_BATCH_FACTS_CONTRACT = "ppi_prescription_facts_v1"
+_CLINICAL_TABLE_BATCH_REPORT_TEMPLATE = "table_batch_report_v1"
+_CLINICAL_TABLE_BATCH_REQUIRED_COLUMNS = {"patient_id", "medications.raw_name"}
+_CLINICAL_TABLE_BATCH_FILE_TYPES = {"xlsx", "xls", "csv"}
 
 
 def _load_publish_version(
@@ -43,7 +51,7 @@ def _load_publish_version(
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json,
                report_template_json, facts_contract_id, catalog_id, catalog_version, catalog_hash,
-               report_template_id
+               report_template_id, authoring_bundle_json, launch_contract_json
           FROM skill_versions
          WHERE skill_version_id = %s AND skill_id = %s
         """,
@@ -69,6 +77,113 @@ def _load_publish_skill(
         (skill_id,),
     ) or {}
     return dict(skill)
+
+
+def _deep_get(mapping: dict[str, Any], *path: str) -> Any:
+    current: Any = mapping
+    for key in path:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def _table_batch_bundle(version: dict[str, Any]) -> dict[str, Any]:
+    return _json_mapping(version.get("authoring_bundle_json"))
+
+
+def _table_batch_bundle_value(bundle: dict[str, Any], key: str) -> str:
+    for value in (
+        bundle.get(key),
+        _deep_get(bundle, "capability_bundle", key),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _table_batch_contract_id(version: dict[str, Any], bundle: dict[str, Any]) -> str:
+    parsed = _json_mapping(version.get("facts_contract_json"))
+    for value in (
+        version.get("facts_contract_id"),
+        parsed.get("contract_id"),
+        _table_batch_bundle_value(bundle, "facts_contract_preset"),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _table_batch_report_template_id(version: dict[str, Any], bundle: dict[str, Any]) -> str:
+    parsed = _json_mapping(version.get("report_template_json"))
+    for value in (
+        version.get("report_template_id"),
+        parsed.get("template_id"),
+        parsed.get("report_template_id"),
+        _table_batch_bundle_value(bundle, "report_template_preset"),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _table_batch_parser_preset(bundle: dict[str, Any]) -> dict[str, Any]:
+    parser = bundle.get("parser_preset")
+    if not isinstance(parser, dict):
+        parser = _deep_get(bundle, "capability_bundle", "parser_preset")
+    return parser if isinstance(parser, dict) else {}
+
+
+def validate_clinical_table_batch_publish(
+    conn,
+    skill: dict[str, Any],
+    version: dict[str, Any],
+) -> None:
+    """Validate clinical_table_batch versions by frozen runtime contract.
+
+    Dispatch is intentionally runtime_adapter-first: once a version declares the
+    clinical_table_batch adapter, this product gate owns the checks instead of
+    falling through to NL/chart_qc/manual authoring-source gates. The launch
+    contract check below re-derives the canonical CTB contract; it is a sanity
+    anchor for runtime invariants, not a validator for arbitrary stored JSON.
+    """
+    del conn
+    if str(version.get("runtime_adapter") or "").strip() != _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        raise ValueError("clinical_table_batch_runtime_adapter_required")
+    if str(skill.get("applicable_review_type") or "").strip() != _CLINICAL_TABLE_BATCH_REVIEW_TYPE:
+        raise ValueError("clinical_table_batch_review_type_invalid")
+
+    bundle = _table_batch_bundle(version)
+    product_id = str(bundle.get("product_id") or "").strip()
+    if product_id != _CLINICAL_TABLE_BATCH_PRODUCT_ID:
+        raise ValueError("clinical_table_batch_product_id_invalid")
+    if _table_batch_contract_id(version, bundle) != _CLINICAL_TABLE_BATCH_FACTS_CONTRACT:
+        raise ValueError("clinical_table_batch_facts_contract_invalid")
+    if _table_batch_report_template_id(version, bundle) != _CLINICAL_TABLE_BATCH_REPORT_TEMPLATE:
+        raise ValueError("clinical_table_batch_report_template_invalid")
+
+    parser = _table_batch_parser_preset(bundle)
+    column_mapping = parser.get("column_mapping") if isinstance(parser, dict) else None
+    if not isinstance(column_mapping, dict):
+        raise ValueError("clinical_table_batch_parser_preset_missing")
+    if not _CLINICAL_TABLE_BATCH_REQUIRED_COLUMNS.issubset(set(column_mapping.keys())):
+        raise ValueError("clinical_table_batch_parser_required_columns_missing")
+
+    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
+    contract = infer_launch_contract(skill=skill, version=version, reasoning_schema=reasoning_schema)
+    if contract.get("result_surface") != "table_batch_report":
+        raise ValueError("clinical_table_batch_launch_contract_invalid")
+    if set(contract.get("accepts_file_types") or []) != _CLINICAL_TABLE_BATCH_FILE_TYPES:
+        raise ValueError("clinical_table_batch_launch_contract_invalid")
+    if not contract.get("requires_upload") or contract.get("max_files_per_run") != 1:
+        raise ValueError("clinical_table_batch_launch_contract_invalid")
+    if not contract.get("needs_kb_docs") or not contract.get("needs_rule_assets"):
+        raise ValueError("clinical_table_batch_launch_contract_invalid")
+    if contract.get("uses_legacy_rule_reasoner") or contract.get("needs_case_pdf"):
+        raise ValueError("clinical_table_batch_launch_contract_invalid")
 
 
 def _check_production_doc_policy(row: dict[str, Any]) -> bool:
@@ -403,6 +518,9 @@ def validate_skill_publish(
     reject_reason: str | None = None
     try:
         chart_qc = _is_chart_qc(skill)
+        if str(version.get("runtime_adapter") or "").strip() == _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+            validate_clinical_table_batch_publish(conn, skill, version)
+            return
         if caller == "publish_listing" and chart_qc:
             raise ValueError("rejected_chart_qc_listing_forbidden")
         if caller in {"rollback_skill", "alert_promote_to_published"} and chart_qc:
@@ -482,6 +600,7 @@ def validate_nl_authored_publish(
 
 __all__ = [
     "record_publish_attempt",
+    "validate_clinical_table_batch_publish",
     "validate_skill_publish",
     "validate_nl_authored_publish",
     "_load_publish_skill",

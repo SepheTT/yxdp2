@@ -1,0 +1,70 @@
+{
+  "contract_id": "ppi_prescription_facts_v1",
+  "contract_name": "PPI 表格处方事实契约 V1",
+  "contract_version": "1.0.0",
+  "source_schema_id": "table_batch_prescription_v1",
+  "required_facts": [
+    "table_patient_facts.patient_id",
+    "table_patient_facts.prescriptions",
+    "table_patient_facts.prescriptions.raw_name",
+    "table_patient_facts.prescriptions.source_cell",
+    "table_patient_facts.insufficient_facts"
+  ],
+  "required_fact_groups": [
+    "patient_identity",
+    "prescription_rows",
+    "source_cell_provenance"
+  ],
+  "fact_groups": [
+    {
+      "key": "patient_identity",
+      "label": "患者行标识",
+      "required_outputs": [
+        "patient_id"
+      ]
+    },
+    {
+      "key": "prescription_rows",
+      "label": "处方行事实",
+      "required_outputs": [
+        "prescriptions.raw_name",
+        "prescriptions.dose",
+        "prescriptions.frequency",
+        "prescriptions.route",
+        "prescriptions.diagnoses"
+      ]
+    },
+    {
+      "key": "source_cell_provenance",
+      "label": "表格单元格来源",
+      "required_outputs": [
+        "source_file_id",
+        "sheet_name",
+        "row_idx",
+        "col_letter",
+        "raw_value"
+      ]
+    }
+  ],
+  "provenance_schema": {
+    "source_kind": "table_cell",
+    "required_keys": [
+      "row_idx",
+      "sheet_name",
+      "col_letter",
+      "raw_value",
+      "evidence_subtype"
+    ]
+  },
+  "section_result_contract": {
+    "mode": "table_batch_rows",
+    "required_keys": [
+      "patient_id",
+      "prescriptions",
+      "insufficient_facts"
+    ],
+    "evidence_max_chars": 120,
+    "detail_max_chars": 160
+  },
+  "checklist_files": []
+}

@@ -612,6 +612,7 @@ PLATFORM_DEMO_SKILL_FILES = [
     "chart_qc_platform_v2.json",
     "neurology_med_risk_v1.json",
     "ppi_analysis_v1.json",
+    "ppi_table_batch_v1.json",
 ]
 
 

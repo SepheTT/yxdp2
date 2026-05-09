@@ -274,6 +274,203 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
         )
         return skill_id, version_id
 
+    def _insert_table_batch_skill_and_version(
+        self,
+        conn,
+        *,
+        applicable_review_type: str = "ppi_medication_review",
+        runtime_adapter: str = "clinical_table_batch",
+        product_id: str = "clinical_table_batch_review",
+        include_parser: bool = True,
+        include_required_columns: bool = True,
+        facts_contract_id: str = "ppi_prescription_facts_v1",
+        report_template_id: str = "table_batch_report_v1",
+    ) -> tuple[str, str]:
+        skill_id = str(uuid.uuid4())
+        version_id = str(uuid.uuid4())
+        now = utc_now_iso()
+        parser_preset = None
+        if include_parser:
+            column_mapping = {
+                "patient_id": ["住院号"],
+                "medications.raw_name": ["药品名称"],
+                "medications.dose": ["剂量"],
+            }
+            if not include_required_columns:
+                column_mapping.pop("medications.raw_name")
+            parser_preset = {
+                "parser_id": "ppi_table_parser_v1",
+                "required_columns": ["patient_id", "medications.raw_name"],
+                "column_mapping": column_mapping,
+            }
+        authoring_bundle = {
+            "product_id": product_id,
+            "review_type": "ppi_medication_review",
+            "method_type": "medication_analysis_case_review",
+            "domain_variant": "ppi_medication_review",
+            "runtime_adapter": runtime_adapter,
+            "facts_contract_preset": facts_contract_id,
+            "report_template_preset": report_template_id,
+            "capability_bundle": {
+                "facts_contract_preset": facts_contract_id,
+                "report_template_preset": report_template_id,
+                "accepts_file_types": ["xlsx", "xls", "csv"],
+                "needs_kb_docs": True,
+                "needs_rule_assets": True,
+                "uses_legacy_rule_reasoner": False,
+                "needs_case_pdf": False,
+            },
+        }
+        if parser_preset is not None:
+            authoring_bundle["parser_preset"] = parser_preset
+        execute(
+            conn,
+            """
+            INSERT INTO skills(
+              skill_id, skill_name, skill_code, skill_category, applicable_review_type,
+              capability_type, skill_scope, execution_profile, status, created_at, updated_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                skill_id,
+                "PPI table batch",
+                f"ppi_table_{uuid.uuid4().hex[:8]}",
+                "record",
+                applicable_review_type,
+                "medication_analysis",
+                "case",
+                "medical_strict",
+                "draft",
+                now,
+                now,
+            ),
+        )
+        execute(
+            conn,
+            """
+            INSERT INTO skill_versions(
+              skill_version_id, skill_id, version_label, authoring_source, runtime_adapter,
+              facts_contract_json, report_template_json, authoring_bundle_json,
+              launch_contract_json, validation_result, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                version_id,
+                skill_id,
+                "table-batch-v1",
+                "manual",
+                runtime_adapter,
+                dumps_json({"contract_id": facts_contract_id}),
+                dumps_json({"template_id": report_template_id}),
+                dumps_json(authoring_bundle),
+                dumps_json(
+                    {
+                        "contract_schema_version": "v2",
+                        "mode": "job",
+                        "entry_label": "开始表格规则筛查",
+                        "result_surface": "table_batch_report",
+                        "supports_inline_edit": False,
+                        "export_formats": ["markdown", "pdf"],
+                        "history_mode": "runs",
+                        "runner_scope": "case",
+                        "requires_upload": True,
+                        "accepts_file_types": ["xlsx", "xls", "csv"],
+                        "max_files_per_run": 1,
+                        "max_file_size_mb": 50,
+                        "needs_case_pdf": False,
+                        "needs_kb_docs": True,
+                        "needs_rule_assets": True,
+                        "generates_rule_assets": False,
+                        "uses_legacy_rule_reasoner": False,
+                    }
+                ),
+                "pass",
+                now,
+            ),
+        )
+        return skill_id, version_id
+
+    def test_clinical_table_batch_publish_gate_allows_valid_v1_assets(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_table_batch_skill_and_version(conn)
+
+            validate_skill_publish(
+                conn,
+                skill_id,
+                version_id,
+                user_id="admin",
+                is_admin=True,
+            )
+
+            audit = fetch_one(
+                conn,
+                """
+                SELECT decision, reject_reason
+                  FROM publish_attempt_audit
+                 WHERE skill_version_id = %s
+                 ORDER BY ts DESC
+                 LIMIT 1
+                """,
+                (version_id,),
+            )
+            self.assertEqual(audit["decision"], "allowed")
+            self.assertIsNone(audit["reject_reason"])
+            conn.rollback()
+
+    def test_clinical_table_batch_publish_gate_rejects_missing_parser(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_table_batch_skill_and_version(conn, include_parser=False)
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "clinical_table_batch_parser_preset_missing")
+            conn.rollback()
+
+    def test_clinical_table_batch_publish_gate_rejects_missing_required_columns(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_table_batch_skill_and_version(
+                conn,
+                include_required_columns=False,
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "clinical_table_batch_parser_required_columns_missing")
+            conn.rollback()
+
+    def test_clinical_table_batch_publish_gate_rejects_wrong_review_type(self) -> None:
+        with get_conn() as conn:
+            skill_id, version_id = self._insert_table_batch_skill_and_version(
+                conn,
+                applicable_review_type="medication_analysis_case_review",
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "clinical_table_batch_review_type_invalid")
+            conn.rollback()
+
     def test_guideline_doc_validates_successfully(self) -> None:
         with get_conn() as conn:
             run_id = str(uuid.uuid4())

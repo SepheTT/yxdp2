@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import unittest
 import os
+import json
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
@@ -17,6 +18,7 @@ from app.api.v1.skill_platform import (
     list_skill_platform_products,
 )
 from app.core.config import get_settings
+from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
 from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
@@ -79,19 +81,14 @@ class ProductRegistryV1Tests(unittest.TestCase):
             "feature_flag_disabled:FEATURE_CLINICAL_TABLE_BATCH",
             disabled["missing_capabilities"],
         )
-        self.assertIn(
-            "clinical_table_batch_runtime_not_enabled",
-            disabled["missing_capabilities"],
-        )
-        self.assertFalse(enabled["available"])
+        self.assertEqual(disabled["missing_capabilities"], ["feature_flag_disabled:FEATURE_CLINICAL_TABLE_BATCH"])
+        self.assertTrue(enabled["available"])
+        self.assertFalse(enabled["coming_soon"])
         self.assertNotIn(
             "feature_flag_disabled:FEATURE_CLINICAL_TABLE_BATCH",
             enabled["missing_capabilities"],
         )
-        self.assertIn(
-            "clinical_table_batch_runtime_not_enabled",
-            enabled["missing_capabilities"],
-        )
+        self.assertEqual(enabled["missing_capabilities"], [])
 
     def test_products_endpoint_is_feature_gated(self) -> None:
         with self._feature_product_registry(False):
@@ -139,7 +136,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
 
         self.assertEqual(payload["recommendation"]["product_id"], "clinical_table_batch_review")
         self.assertEqual(payload["recommendation"]["runtime_adapter"], "clinical_table_batch")
-        self.assertIn("clinical_table_batch_runtime_not_enabled", payload["missing_capabilities"])
+        self.assertEqual(payload["missing_capabilities"], [])
+        self.assertFalse(payload["fallback_plan"])
 
     def test_clinical_table_batch_runtime_routes_as_case(self) -> None:
         skill = {"execution_profile": "medical_strict", "domain_engine": "general", "skill_scope": "general"}
@@ -184,6 +182,48 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertEqual(authoring_bundle["product_id"], "medication_analysis_case_review")
         self.assertEqual(authoring_bundle["method_type"], "medication_analysis_case_review")
         self.assertEqual(authoring_bundle["creator_plan_schema_version"], "v1")
+
+    def test_create_skill_from_plan_writes_table_batch_authoring_assets(self) -> None:
+        plan = dry_run_skill_plan(
+            "PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+        ).payload()
+
+        with (
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill",
+                return_value="skill-ppi-table",
+            ),
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill_version",
+                return_value="version-ppi-table",
+            ) as create_version,
+        ):
+            result = create_skill_from_plan(object(), plan, owner_user_id="user-1")
+
+        self.assertEqual(result, {"skill_id": "skill-ppi-table", "skill_version_id": "version-ppi-table"})
+        version_payload = create_version.call_args.args[2]
+        authoring_bundle = version_payload["authoring_bundle"]
+
+        self.assertEqual(version_payload["runtime_adapter"], "clinical_table_batch")
+        self.assertEqual(version_payload["facts_contract"]["contract_id"], "ppi_prescription_facts_v1")
+        self.assertEqual(version_payload["report_template"]["template_id"], "table_batch_report_v1")
+        self.assertEqual(version_payload["launch_contract"]["result_surface"], "table_batch_report")
+        self.assertEqual(authoring_bundle["product_id"], "clinical_table_batch_review")
+        self.assertEqual(authoring_bundle["parser_preset"]["required_columns"], ["patient_id", "medications.raw_name"])
+        self.assertIn("medications.raw_name", authoring_bundle["parser_preset"]["column_mapping"])
+
+    def test_ppi_table_batch_demo_skill_asset_is_registered(self) -> None:
+        self.assertIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)
+        path = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "demo_skills" / "ppi_table_batch_v1.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+
+        self.assertEqual(payload["product_id"], "clinical_table_batch_review")
+        self.assertEqual(payload["runtime_adapter"], "clinical_table_batch")
+        self.assertEqual(payload["facts_contract_preset"], "ppi_prescription_facts_v1")
+        self.assertEqual(payload["report_template_preset"], "table_batch_report_v1")
+        self.assertEqual(payload["launch_contract"]["result_surface"], "table_batch_report")
+        self.assertEqual(payload["authoring_bundle"]["parser_preset"]["required_columns"], ["patient_id", "medications.raw_name"])
 
     def test_create_skill_from_plan_rejects_publish_in_pr1(self) -> None:
         plan = dry_run_skill_plan(
