@@ -8,6 +8,7 @@ from pathlib import Path
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
 from app.retrieval.pg_fts import ensure_pg_schema, get_retrieval_chunks_table
+from app.services.ppi_rule_asset_bootstrap import bootstrap_ppi_rule_assets
 
 logger = logging.getLogger(__name__)
 
@@ -398,6 +399,14 @@ SAMPLE_SKILLS = [
 
 SEED_REFERENCE_DOC_ID = "seed-case-platform-reference-kb"
 SEED_REFERENCE_CHUNK_ID = "seed-case-platform-reference-kb::chunk-1"
+SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
+SEED_PPI_REFERENCE_CHUNK_ID = "seed-ppi-prescription-review-reference-kb::chunk-1"
+PPI_RULE_KB_DOC_KEYS = {
+    "ppi_guideline_general": SEED_PPI_REFERENCE_DOC_ID,
+    "ppi_guideline_special_population": SEED_PPI_REFERENCE_DOC_ID,
+    "ppi_drug_label_dose": SEED_PPI_REFERENCE_DOC_ID,
+    "ppi_ddi_guideline": SEED_PPI_REFERENCE_DOC_ID,
+}
 SEED_RULE_COLLECTION_ID = "seed-case-platform-chart-qc-rules"
 SEED_RULE_ID = "seed-chart-qc-chief-complaint"
 SEED_DIRECTORY_FILE_ID = "seed-case-platform-directory-file"
@@ -961,6 +970,174 @@ def _ensure_seed_reference_kb(
     )
 
 
+def _ensure_seed_ppi_reference_kb(
+    conn,
+    *,
+    now: str,
+    skill_ids: list[str],
+    ensure_retrieval_schema: bool = True,
+) -> None:
+    row = fetch_one(conn, "SELECT doc_id FROM kb_documents WHERE doc_id = %s", (SEED_PPI_REFERENCE_DOC_ID,))
+    if not row:
+        execute(
+            conn,
+            """
+            INSERT INTO kb_documents(
+              doc_id, doc_title, doc_type, source_file_id,
+              upload_status, parse_status, index_status,
+              total_pages, ocr_pages, parse_failed_pages, quality_score, created_at,
+              visibility_scope, owner_user_id, source_channel, is_searchable,
+              parse_strategy, status_updated_at, kb_tier, department_id
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(), %s, %s)
+            """,
+            (
+                SEED_PPI_REFERENCE_DOC_ID,
+                "PPI 表格批量规则筛查参考依据",
+                "guideline",
+                None,
+                "uploaded",
+                "success",
+                "success",
+                1,
+                0,
+                0,
+                1.0,
+                now,
+                "system",
+                "system",
+                "seed",
+                True,
+                "seed",
+                "system",
+                None,
+            ),
+        )
+    else:
+        execute(
+            conn,
+            """
+            UPDATE kb_documents
+            SET doc_title = %s,
+                doc_type = %s,
+                upload_status = 'uploaded',
+                parse_status = 'success',
+                index_status = 'success',
+                total_pages = 1,
+                ocr_pages = 0,
+                parse_failed_pages = 0,
+                quality_score = 1.0,
+                visibility_scope = 'system',
+                owner_user_id = 'system',
+                source_channel = 'seed',
+                is_searchable = TRUE,
+                parse_strategy = 'seed',
+                kb_tier = 'system'
+            WHERE doc_id = %s
+            """,
+            ("PPI 表格批量规则筛查参考依据", "guideline", SEED_PPI_REFERENCE_DOC_ID),
+        )
+
+    for skill_id in skill_ids:
+        binding = fetch_one(
+            conn,
+            "SELECT binding_id FROM skill_kb_bindings WHERE skill_id = %s AND doc_id = %s",
+            (skill_id, SEED_PPI_REFERENCE_DOC_ID),
+        )
+        if not binding:
+            execute(
+                conn,
+                """
+                INSERT INTO skill_kb_bindings(
+                  binding_id, skill_id, doc_id, binding_scope,
+                  enabled, priority, binding_role, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(uuid.uuid4()),
+                    skill_id,
+                    SEED_PPI_REFERENCE_DOC_ID,
+                    "specific",
+                    True,
+                    200,
+                    "reference",
+                    now,
+                ),
+            )
+        else:
+            execute(
+                conn,
+                """
+                UPDATE skill_kb_bindings
+                SET binding_scope = %s,
+                    enabled = %s,
+                    priority = %s,
+                    binding_role = %s
+                WHERE binding_id = %s
+                """,
+                ("specific", True, 200, "reference", str(binding["binding_id"])),
+            )
+
+    if ensure_retrieval_schema and not ensure_pg_schema(conn=conn):
+        return
+
+    table_name = get_retrieval_chunks_table()
+    chunk_text = (
+        "PPI 表格批量规则筛查参考依据：质子泵抑制剂 PPI 与 P-CAB 同属抑酸用药复核场景；"
+        "奥美拉唑、艾司奥美拉唑、埃索美拉唑、泮托拉唑、兰索拉唑、雷贝拉唑等药品名称用于重复用药维度匹配；"
+        "氯吡格雷、华法林、地高辛与 PPI 同用时进入相互作用维度复核；"
+        "剂量、频次、给药途径、疗程、适应证、胃食管反流、消化性溃疡、幽门螺杆菌、上消化道出血、应激性溃疡预防用于事实完整性复核；"
+        "高龄、儿童、妊娠、哺乳、肝功能不全、肾功能不全用于特殊人群和器官功能维度复核。"
+    )
+    execute(
+        conn,
+        f"""
+        INSERT INTO {table_name}(
+          chunk_id, source_scope, run_id, case_id, case_version, doc_id, doc_title, doc_version,
+          page_no, paragraph_id, chunk_text, chunk_tsv, created_at, updated_at,
+          visibility_scope, owner_user_id, file_id, folder_id, lifecycle_status, is_searchable
+        ) VALUES (
+          %s, %s, %s, %s, %s, %s, %s, %s,
+          %s, %s, %s, to_tsvector('simple', %s), NOW(), NOW(),
+          %s, %s, %s, %s, %s, %s
+        )
+        ON CONFLICT (chunk_id) DO UPDATE SET
+          source_scope = EXCLUDED.source_scope,
+          doc_id = EXCLUDED.doc_id,
+          doc_title = EXCLUDED.doc_title,
+          doc_version = EXCLUDED.doc_version,
+          page_no = EXCLUDED.page_no,
+          paragraph_id = EXCLUDED.paragraph_id,
+          chunk_text = EXCLUDED.chunk_text,
+          chunk_tsv = to_tsvector('simple', EXCLUDED.chunk_text),
+          visibility_scope = EXCLUDED.visibility_scope,
+          owner_user_id = EXCLUDED.owner_user_id,
+          lifecycle_status = EXCLUDED.lifecycle_status,
+          is_searchable = EXCLUDED.is_searchable,
+          updated_at = NOW()
+        """,
+        (
+            SEED_PPI_REFERENCE_CHUNK_ID,
+            "kb",
+            None,
+            None,
+            None,
+            SEED_PPI_REFERENCE_DOC_ID,
+            "PPI 表格批量规则筛查参考依据",
+            "v1",
+            1,
+            "ppi-seed-p1",
+            chunk_text,
+            chunk_text,
+            "system",
+            "system",
+            None,
+            None,
+            "active",
+            True,
+        ),
+    )
+
+
 def _ensure_seed_chart_qc_rule_assets(conn, *, now: str) -> None:
     execute(
         conn,
@@ -1304,6 +1481,7 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
     )
     # Platform demo skills (PR-B5)
     platform_demo_ids: list[str] = []
+    ppi_table_batch_demo_ids: list[str] = []
     for demo_file in PLATFORM_DEMO_SKILL_FILES:
         demo_path = _DEMO_SKILLS_DIR / demo_file
         if demo_path.exists():
@@ -1312,6 +1490,8 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
                     demo_def = json.load(fp)
                 demo_id = _ensure_platform_demo_skill(conn, now=now, skill_def=demo_def)
                 platform_demo_ids.append(demo_id)
+                if str(demo_def.get("skill_code") or "") == "platform-ppi-table-batch-v1":
+                    ppi_table_batch_demo_ids.append(demo_id)
             except Exception as exc:
                 logger.warning("bootstrap: failed to load platform demo skill %s: %s", demo_file, exc)
 
@@ -1322,6 +1502,18 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
             now=now,
             skill_ids=platform_demo_ids,
             ensure_retrieval_schema=False,
+        )
+    if ppi_table_batch_demo_ids:
+        _ensure_seed_ppi_reference_kb(
+            conn,
+            now=now,
+            skill_ids=ppi_table_batch_demo_ids,
+            ensure_retrieval_schema=False,
+        )
+        bootstrap_ppi_rule_assets(
+            conn,
+            kb_doc_id_by_key=PPI_RULE_KB_DOC_KEYS,
+            strict_sources=True,
         )
 
     _ensure_seed_chart_qc_rule_assets(conn, now=now)
