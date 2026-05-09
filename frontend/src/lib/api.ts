@@ -3922,6 +3922,8 @@ export type FeatureFlags = {
   clinical_table_batch: boolean;
   launch_input_validator: boolean;
   launch_contract_v2_infer: boolean;
+  selected_skill_snapshot_v1: boolean;
+  retry_inherit_snapshot: boolean;
 };
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -3936,6 +3938,8 @@ const DEFAULT_FLAGS: FeatureFlags = {
   clinical_table_batch: false,
   launch_input_validator: false,
   launch_contract_v2_infer: false,
+  selected_skill_snapshot_v1: false,
+  retry_inherit_snapshot: false,
 };
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;

@@ -27,6 +27,8 @@ class TestFeatureFlags(unittest.TestCase):
             "FEATURE_LINEARRAG",
             "FEATURE_KB_FLEX_BINDING",
             "FEATURE_SKILL_MARKET",
+            "FEATURE_SELECTED_SKILL_SNAPSHOT_V1",
+            "FEATURE_RETRY_INHERIT_SNAPSHOT",
             "ADMIN_TOKEN",
             "SKILL_MARKET_GITHUB_SOURCES",
         ]
@@ -48,6 +50,8 @@ class TestFeatureFlags(unittest.TestCase):
         self.assertFalse(s.feature_linearrag)
         self.assertTrue(s.feature_kb_flex_binding)   # default ON: legacy endpoint is flag-gated
         self.assertFalse(s.feature_skill_market)
+        self.assertFalse(s.feature_selected_skill_snapshot_v1)
+        self.assertFalse(s.feature_retry_inherit_snapshot)
         self.assertEqual(s.admin_token, "")
         self.assertEqual(s.skill_market_github_sources, "")
 

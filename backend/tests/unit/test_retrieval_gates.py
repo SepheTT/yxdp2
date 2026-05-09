@@ -536,6 +536,31 @@ class TestGetReadableKbDocIds(unittest.TestCase):
 class TestRetryReviewPreservesUserId(unittest.TestCase):
     """retry_review_queued must use the original run's _user_id, not default to system."""
 
+    def _snapshot(self) -> str:
+        return json.dumps(
+            [
+                {
+                    "skill_id": "skill-1",
+                    "skill_version_id": "sv-1",
+                    "version_label": "v1",
+                    "capability_type": "chart_qc",
+                    "review_type": "stroke_medication_review",
+                    "sequence_no": 0,
+                    "attempt_no": 1,
+                    "snapshot_schema_version": "v1",
+                    "product_id": "chart_qc_legacy",
+                    "runtime_adapter": "clinical_case",
+                    "authoring_bundle_snapshot": {
+                        "launch_contract": {
+                            "contract_schema_version": "v2",
+                            "mode": "job",
+                            "result_surface": "review_detail",
+                        }
+                    },
+                }
+            ]
+        )
+
     @patch("app.services.review_service.create_review_queued", new_callable=AsyncMock, return_value=("run-2", "queued"))
     @patch("app.services.review_service.fetch_all", return_value=[{"file_id": "f1"}])
     @patch("app.services.review_service.fetch_one")
@@ -548,6 +573,8 @@ class TestRetryReviewPreservesUserId(unittest.TestCase):
                 "case_id": "case-1",
                 "runtime_options_json": '{"_user_id": "alice", "strict_mode": true}',
                 "review_types_json": '["stroke_medication_review"]',
+                "skill_ids_json": '["skill-1"]',
+                "selected_skills_json": self._snapshot(),
             },
             {  # review_cases row
                 "case_name": "test",
@@ -559,7 +586,9 @@ class TestRetryReviewPreservesUserId(unittest.TestCase):
         ]
 
         conn = MagicMock()
-        asyncio.run(retry_review_queued(conn, "run-1", user_id="bob"))
+        with patch("app.services.review_service.get_settings") as mock_settings:
+            mock_settings.return_value.feature_retry_inherit_snapshot = True
+            asyncio.run(retry_review_queued(conn, "run-1", user_id="bob"))
 
         # Should use alice (from original run), not bob (caller) or system (default)
         call_kwargs = mock_create.call_args
@@ -577,6 +606,8 @@ class TestRetryReviewPreservesUserId(unittest.TestCase):
                 "case_id": "case-1",
                 "runtime_options_json": '{"strict_mode": true}',
                 "review_types_json": '["stroke_medication_review"]',
+                "skill_ids_json": '["skill-1"]',
+                "selected_skills_json": self._snapshot(),
             },
             {
                 "case_name": "test",
@@ -588,7 +619,9 @@ class TestRetryReviewPreservesUserId(unittest.TestCase):
         ]
 
         conn = MagicMock()
-        asyncio.run(retry_review_queued(conn, "run-1", user_id="bob"))
+        with patch("app.services.review_service.get_settings") as mock_settings:
+            mock_settings.return_value.feature_retry_inherit_snapshot = True
+            asyncio.run(retry_review_queued(conn, "run-1", user_id="bob"))
 
         # Should fall back to bob (caller)
         call_kwargs = mock_create.call_args

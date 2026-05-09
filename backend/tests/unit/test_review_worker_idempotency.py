@@ -42,11 +42,15 @@ elif not hasattr(sys.modules["arq.connections"], "create_pool"):
 
 if not hasattr(sys.modules["arq"], "connections"):
     sys.modules["arq"].connections = sys.modules["arq.connections"]  # type: ignore[attr-defined]
+if not hasattr(sys.modules["arq"], "cron"):
+    sys.modules["arq"].cron = lambda *args, **kwargs: ("cron", args, kwargs)  # type: ignore[attr-defined]
 
 if "arq.constants" not in sys.modules:
     constants = types.ModuleType("arq.constants")
     constants.default_queue_name = "arq:queue"  # type: ignore[attr-defined]
     sys.modules["arq.constants"] = constants
+
+import app.worker  # noqa: E402,F401 - ensure patch("app.worker.*") resolves after arq stubs.
 
 
 def _insert_review_case(conn, case_id: str) -> None:
@@ -330,6 +334,7 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
 
         conn = MagicMock()
         mock_settings.return_value.redis_url = "redis://127.0.0.1:6379/0"
+        mock_settings.return_value.feature_selected_skill_snapshot_v1 = False
 
         payload = CreateReviewRequest(
             case_name="case",
@@ -370,7 +375,30 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
                 "case_id": "case-1",
                 "runtime_options_json": '{"_user_id": "alice", "strict_mode": true}',
                 "review_types_json": '["stroke_medication_review"]',
-                "skill_ids_json": "[]",
+                "skill_ids_json": '["skill-1"]',
+                "selected_skills_json": json.dumps(
+                    [
+                        {
+                            "skill_id": "skill-1",
+                            "skill_version_id": "sv-1",
+                            "version_label": "v1",
+                            "capability_type": "chart_qc",
+                            "review_type": "stroke_medication_review",
+                            "sequence_no": 0,
+                            "attempt_no": 1,
+                            "snapshot_schema_version": "v1",
+                            "product_id": "chart_qc_legacy",
+                            "runtime_adapter": "clinical_case",
+                            "authoring_bundle_snapshot": {
+                                "launch_contract": {
+                                    "contract_schema_version": "v2",
+                                    "mode": "job",
+                                    "result_surface": "review_detail",
+                                }
+                            },
+                        }
+                    ]
+                ),
             },
             {
                 "case_name": "test",
@@ -382,12 +410,17 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
         ]
 
         conn = MagicMock()
-        run_id, status = await retry_review_queued(conn, "run-1", user_id="bob", role="member")
+        with patch("app.services.review_service.get_settings") as mock_settings:
+            mock_settings.return_value.feature_retry_inherit_snapshot = True
+            run_id, status = await retry_review_queued(conn, "run-1", user_id="bob", role="member")
 
         self.assertEqual((run_id, status), ("run-2", "queued"))
         self.assertEqual(mock_create_review_queued.call_args.kwargs["user_id"], "alice")
         self.assertEqual(mock_create_review_queued.call_args.kwargs["case_id_override"], "case-1")
         self.assertEqual(mock_create_review_queued.call_args.kwargs["role"], "member")
+        inherited = mock_create_review_queued.call_args.kwargs["inherited_snapshot"]
+        self.assertEqual(inherited[0]["skill_version_id"], "sv-1")
+        self.assertEqual(inherited[0]["attempt_no"], 1)
 
 
 class TestReviewEnqueueFailureObservability(unittest.TestCase):

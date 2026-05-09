@@ -627,9 +627,9 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
             INSERT INTO skills(
               skill_id, skill_name, skill_code, skill_category, applicable_review_type,
               skill_scope, capability_type, status, updated_by, created_at, updated_at,
-              execution_profile, owner_user_id, visibility_scope
+              execution_profile, owner_user_id, visibility_scope, default_launch_contract_json
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 skill_id,
@@ -646,6 +646,9 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
                 skill_def.get("execution_profile", "medical_strict"),
                 "system",
                 "system",
+                dumps_json(skill_def.get("default_launch_contract") or skill_def.get("launch_contract"))
+                if (skill_def.get("default_launch_contract") or skill_def.get("launch_contract"))
+                else None,
             ),
         )
     else:
@@ -682,6 +685,47 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
         facts_contract["enabled_extensions"] = skill_def["enabled_extensions"]
 
     authoring_meta = skill_def.get("authoring_meta") or {}
+    runtime_adapter = skill_def.get("runtime_adapter")
+    authoring_bundle = dict(skill_def.get("authoring_bundle") or {})
+    product_id = (
+        skill_def.get("product_id")
+        or authoring_meta.get("product_id")
+        or authoring_bundle.get("product_id")
+        or skill_code
+    )
+    authoring_bundle.setdefault("product_id", product_id)
+    authoring_bundle.setdefault("review_type", skill_def.get("applicable_review_type"))
+    if runtime_adapter:
+        authoring_bundle.setdefault("runtime_adapter", runtime_adapter)
+    capability_bundle = authoring_bundle.get("capability_bundle")
+    capability_bundle = capability_bundle if isinstance(capability_bundle, dict) else {}
+    for source_key, bundle_key in (
+        ("facts_contract_preset", "facts_contract_preset"),
+        ("section_schema_preset", "section_schema_preset"),
+        ("report_template_preset", "report_template_preset"),
+    ):
+        if skill_def.get(source_key):
+            capability_bundle.setdefault(bundle_key, skill_def.get(source_key))
+            authoring_bundle.setdefault(bundle_key, skill_def.get(source_key))
+    if capability_bundle:
+        authoring_bundle["capability_bundle"] = capability_bundle
+    launch_contract = skill_def.get("launch_contract") or skill_def.get("default_launch_contract")
+    authoring_bundle_json = dumps_json(authoring_bundle)
+    launch_contract_json = dumps_json(launch_contract) if launch_contract else None
+
+    if skill:
+        execute(
+            conn,
+            """
+            UPDATE skills
+            SET default_launch_contract_json = CASE
+                  WHEN default_launch_contract_json IS NULL OR TRIM(default_launch_contract_json) = ''
+                  THEN %s ELSE default_launch_contract_json END,
+                updated_at = %s
+            WHERE skill_id = %s
+            """,
+            (launch_contract_json, now, skill_id),
+        )
 
     version = fetch_one(
         conn,
@@ -699,8 +743,8 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
               skill_config_json, compiled_dsl_json,
               section_schema_json, facts_contract_json, report_template_json, authoring_meta_json,
               validation_result, validation_messages_json,
-              is_published, release_note, created_at
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              is_published, release_note, runtime_adapter, authoring_bundle_json, launch_contract_json, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 version_id,
@@ -720,7 +764,31 @@ def _ensure_platform_demo_skill(conn, *, now: str, skill_def: dict) -> str:
                 "[]",
                 1,
                 "platform_demo",
+                runtime_adapter,
+                authoring_bundle_json,
+                launch_contract_json,
                 now,
+            ),
+        )
+    else:
+        execute(
+            conn,
+            """
+            UPDATE skill_versions
+            SET runtime_adapter = COALESCE(runtime_adapter, %s),
+                authoring_bundle_json = CASE
+                  WHEN authoring_bundle_json IS NULL OR TRIM(authoring_bundle_json) = ''
+                  THEN %s ELSE authoring_bundle_json END,
+                launch_contract_json = CASE
+                  WHEN launch_contract_json IS NULL OR TRIM(launch_contract_json) = ''
+                  THEN %s ELSE launch_contract_json END
+            WHERE skill_version_id = %s
+            """,
+            (
+                runtime_adapter,
+                authoring_bundle_json,
+                launch_contract_json,
+                version["skill_version_id"],
             ),
         )
     return skill_id

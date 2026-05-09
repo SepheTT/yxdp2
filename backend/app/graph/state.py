@@ -18,6 +18,9 @@ class GraphState(TypedDict, total=False):
     user_id: str
     review_types: list[str]
     selected_skills: list[dict[str, Any]]
+    product_id: str
+    runtime_adapter: str
+    preloaded_skill_config: dict[str, Any]
     current_case_skill_run: dict[str, Any]
     current_case_skill_run_id: str
     current_skill_id: str

@@ -25,6 +25,8 @@ def get_features(conn=Depends(get_db)) -> dict:
         "clinical_table_batch": s.feature_clinical_table_batch,
         "launch_input_validator": s.feature_launch_input_validator,
         "launch_contract_v2_infer": s.feature_launch_contract_v2_infer,
+        "selected_skill_snapshot_v1": s.feature_selected_skill_snapshot_v1,
+        "retry_inherit_snapshot": s.feature_retry_inherit_snapshot,
         "kb_pdf_engine_router_enabled": _is_router_enabled(),
         "vlm_ocr_enabled": s.vlm_ocr_enabled,
         "model_registry_enabled": s.model_registry_enabled,

@@ -19,6 +19,7 @@ from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_co
 from app.graph.state import GraphState
 from app.schemas.reviews import CreateReviewRequest, PatientContext, RuntimeOptions
 from app.services.launch_input_validator import validate_launch_input_files
+from app.services.launch_contract_service import infer_launch_contract
 from app.services.review_run_event_service import append_review_run_event, record_review_cancelled_broadcast
 from app.services.trace_view_service import (
     PHASE1_TRACE_VERSION,
@@ -31,8 +32,13 @@ _logger = logging.getLogger(__name__)
 
 
 _TERMINAL_REVIEW_STATUSES = {"success", "failed", "blocked", "cancelled", "partial_failed"}
+_SELECTED_SKILL_SNAPSHOT_SCHEMA_VERSION = "v1"
 _ABORT_REVIEW_POOL_CACHE: dict[str, Any] = {}
 _ABORT_REVIEW_POOL_LOCK: asyncio.Lock | None = None
+
+
+class SnapshotSchemaError(ValueError):
+    """Raised when a retry cannot safely inherit the frozen selected skill snapshot."""
 
 
 def _validate_review_launch_input(
@@ -1580,12 +1586,170 @@ def _resolve_review_approval_and_dept(conn, selected_skill_ids: list[str], user_
     return approval_status, department_id
 
 
-def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) -> list[dict[str, Any]]:
+def _dict_or_empty(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return raw
+    parsed = loads_json(raw, None) if isinstance(raw, str) else None
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _text_or_none(value: Any) -> str | None:
+    normalized = str(value or "").strip()
+    return normalized or None
+
+
+def _resolve_snapshot_runtime_adapter(row: dict[str, Any], authoring_bundle: dict[str, Any]) -> str:
+    from app.services.skill_service import _normalize_runtime_adapter
+
+    return _normalize_runtime_adapter(
+        row.get("runtime_adapter") or authoring_bundle.get("runtime_adapter"),
+        execution_profile=str(row.get("execution_profile") or ""),
+        runtime_mode=str(row.get("runtime_mode") or "default"),
+    )
+
+
+def _resolve_snapshot_product_id(
+    row: dict[str, Any],
+    authoring_bundle: dict[str, Any],
+    authoring_meta: dict[str, Any],
+) -> str:
+    # ProductRegistry skills write authoring_bundle.product_id. Older/manual skills
+    # predate ProductRegistry, so skill_code is the stable legacy product key.
+    return (
+        _text_or_none(authoring_bundle.get("product_id"))
+        or _text_or_none(authoring_meta.get("product_id"))
+        or _text_or_none(row.get("skill_code"))
+        or _text_or_none(row.get("skill_id"))
+        or "unknown_skill_product"
+    )
+
+
+def _build_authoring_bundle_snapshot(
+    row: dict[str, Any],
+    *,
+    product_id: str,
+    runtime_adapter: str,
+) -> dict[str, Any]:
+    authoring_bundle = dict(_dict_or_empty(row.get("authoring_bundle_json")))
+    capability_bundle = authoring_bundle.get("capability_bundle")
+    capability_bundle = capability_bundle if isinstance(capability_bundle, dict) else {}
+    authoring_meta = _dict_or_empty(row.get("authoring_meta_json"))
+
+    snapshot = dict(authoring_bundle)
+    snapshot["product_id"] = product_id
+    snapshot.setdefault("review_type", row.get("applicable_review_type"))
+    snapshot["runtime_adapter"] = runtime_adapter
+    snapshot.setdefault("execution_profile", row.get("execution_profile"))
+    for key in (
+        "facts_contract_preset",
+        "section_schema_preset",
+        "report_template_preset",
+        "parser_preset",
+    ):
+        if snapshot.get(key) is None:
+            snapshot[key] = capability_bundle.get(key)
+    if authoring_meta and "authoring_meta" not in snapshot:
+        snapshot["authoring_meta"] = authoring_meta
+    snapshot["launch_contract"] = infer_launch_contract(skill=row, version=row)
+    return snapshot
+
+
+def _selected_skill_snapshot_from_row(
+    row: dict[str, Any],
+    *,
+    skill_id: str,
+    sequence_no: int,
+    attempt_no: int = 1,
+) -> dict[str, Any]:
+    authoring_bundle = _dict_or_empty(row.get("authoring_bundle_json"))
+    authoring_meta = _dict_or_empty(row.get("authoring_meta_json"))
+    runtime_adapter = _resolve_snapshot_runtime_adapter(row, authoring_bundle)
+    product_id = _resolve_snapshot_product_id(row, authoring_bundle, authoring_meta)
+    return {
+        "skill_id": skill_id,
+        "skill_version_id": row.get("skill_version_id"),
+        "version_label": row.get("version_label"),
+        "capability_type": row.get("capability_type") or "legacy_case_review",
+        "review_type": row.get("applicable_review_type"),
+        "sequence_no": sequence_no,
+        "attempt_no": attempt_no,
+        "snapshot_schema_version": _SELECTED_SKILL_SNAPSHOT_SCHEMA_VERSION,
+        "product_id": product_id,
+        "runtime_adapter": runtime_adapter,
+        "authoring_bundle_snapshot": _build_authoring_bundle_snapshot(
+            row,
+            product_id=product_id,
+            runtime_adapter=runtime_adapter,
+        ),
+    }
+
+
+def _selected_skill_snapshot_v0_from_row(
+    row: dict[str, Any],
+    *,
+    skill_id: str,
+    sequence_no: int,
+    attempt_no: int = 1,
+) -> dict[str, Any]:
+    return {
+        "skill_id": skill_id,
+        "skill_version_id": row.get("skill_version_id"),
+        "version_label": row.get("version_label"),
+        "capability_type": row.get("capability_type") or "legacy_case_review",
+        "review_type": row.get("applicable_review_type"),
+        "sequence_no": sequence_no,
+        "attempt_no": attempt_no,
+    }
+
+
+def _validate_selected_skill_snapshot_v1(snapshot: Any) -> list[dict[str, Any]]:
+    if not isinstance(snapshot, list) or not snapshot:
+        raise SnapshotSchemaError("selected_skills_json_missing")
+    normalized: list[dict[str, Any]] = []
+    for item in snapshot:
+        if not isinstance(item, dict):
+            raise SnapshotSchemaError("snapshot_v1_required")
+        if item.get("snapshot_schema_version") != _SELECTED_SKILL_SNAPSHOT_SCHEMA_VERSION:
+            raise SnapshotSchemaError("snapshot_v1_required")
+        if not _text_or_none(item.get("product_id")):
+            raise SnapshotSchemaError("snapshot_product_id_missing")
+        if not _text_or_none(item.get("runtime_adapter")):
+            raise SnapshotSchemaError("snapshot_runtime_adapter_missing")
+        bundle_snapshot = item.get("authoring_bundle_snapshot")
+        if not isinstance(bundle_snapshot, dict) or not bundle_snapshot:
+            raise SnapshotSchemaError("authoring_bundle_snapshot_missing")
+        if not isinstance(bundle_snapshot.get("launch_contract"), dict) or not bundle_snapshot.get("launch_contract"):
+            raise SnapshotSchemaError("launch_contract_missing")
+        if item.get("runtime_adapter") == "clinical_table_batch" and not isinstance(bundle_snapshot.get("parser_preset"), dict):
+            raise SnapshotSchemaError("parser_preset_missing_for_table_batch")
+        normalized.append(dict(item))
+    return normalized
+
+
+def _bump_selected_skill_snapshot_attempt(snapshot: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    bumped: list[dict[str, Any]] = []
+    for item in snapshot:
+        row = dict(item)
+        try:
+            attempt_no = int(row.get("attempt_no") or 1)
+        except (TypeError, ValueError):
+            attempt_no = 1
+        row["attempt_no"] = attempt_no + 1
+        bumped.append(row)
+    return bumped
+
+
+def _resolve_selected_skill_snapshots(
+    conn: Any,
+    selected_skill_ids: list[str],
+    *,
+    force_v1: bool = False,
+) -> list[dict[str, Any]]:
     """Freeze selected skill metadata for v1 orchestration.
 
-    PR1 stores this on review_runs.selected_skills_json while the legacy
-    workflow still runs. PR2 consumes the same snapshot instead of resolving
-    latest skill versions inside worker retry paths.
+    PR4 stores the v1 snapshot on review_runs.selected_skills_json while the
+    legacy workflow still runs. Retry paths copy this snapshot instead of
+    resolving latest skill versions again.
     """
     if not selected_skill_ids:
         return []
@@ -1594,13 +1758,26 @@ def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) 
         conn,
         f"""
         SELECT s.skill_id,
+               s.skill_code,
                s.applicable_review_type,
+               s.execution_profile,
+               s.skill_scope,
+               s.domain_engine,
+               s.default_launch_contract_json,
                COALESCE(s.capability_type, 'legacy_case_review') AS capability_type,
                latest.skill_version_id,
-               latest.version_label
+               latest.version_label,
+               latest.runtime_mode,
+               latest.runtime_adapter,
+               latest.authoring_bundle_json,
+               latest.authoring_meta_json,
+               latest.runtime_bundle_json,
+               latest.launch_contract_json
         FROM skills s
         LEFT JOIN LATERAL (
-            SELECT sv.skill_version_id, sv.version_label
+            SELECT sv.skill_version_id, sv.version_label, sv.runtime_mode, sv.runtime_adapter,
+                   sv.authoring_bundle_json, sv.authoring_meta_json, sv.runtime_bundle_json,
+                   sv.launch_contract_json
             FROM skill_versions sv
             WHERE sv.skill_id = s.skill_id
             ORDER BY
@@ -1615,19 +1792,27 @@ def _resolve_selected_skill_snapshots(conn: Any, selected_skill_ids: list[str]) 
     )
     by_id = {str(row.get("skill_id")): row for row in rows}
     snapshots: list[dict[str, Any]] = []
+    use_v1 = force_v1 or (getattr(get_settings(), "feature_selected_skill_snapshot_v1", False) is True)
     for sequence_no, skill_id in enumerate(selected_skill_ids):
         row = by_id.get(str(skill_id)) or {}
-        snapshots.append(
-            {
-                "skill_id": skill_id,
-                "skill_version_id": row.get("skill_version_id"),
-                "version_label": row.get("version_label"),
-                "capability_type": row.get("capability_type") or "legacy_case_review",
-                "review_type": row.get("applicable_review_type"),
-                "sequence_no": sequence_no,
-                "attempt_no": 1,
-            }
-        )
+        if use_v1:
+            snapshots.append(
+                _selected_skill_snapshot_from_row(
+                    row,
+                    skill_id=skill_id,
+                    sequence_no=sequence_no,
+                    attempt_no=1,
+                )
+            )
+        else:
+            snapshots.append(
+                _selected_skill_snapshot_v0_from_row(
+                    row,
+                    skill_id=skill_id,
+                    sequence_no=sequence_no,
+                    attempt_no=1,
+                )
+            )
     return snapshots
 
 
@@ -2021,10 +2206,18 @@ async def create_review_queued(
     user_id: str = "system",
     role: str = "",
     case_id_override: Optional[str] = None,
+    inherited_snapshot: Optional[list[dict[str, Any]]] = None,
 ) -> tuple[str, str]:
     """Create a case review run and hand it off to the durable ARQ queue."""
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=user_id, role=role)
-    selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
+    if inherited_snapshot is not None:
+        if getattr(get_settings(), "feature_retry_inherit_snapshot", False) is not True:
+            raise SnapshotSchemaError("retry_inherit_snapshot_disabled")
+        selected_skill_snapshots = _bump_selected_skill_snapshot_attempt(
+            _validate_selected_skill_snapshot_v1(inherited_snapshot)
+        )
+    else:
+        selected_skill_snapshots = _resolve_selected_skill_snapshots(conn, selected_skill_ids)
     _load_files(conn, payload.file_ids)
     _validate_review_launch_input(
         conn,
@@ -2208,10 +2401,21 @@ def _external_selected_skill_snapshots(
         conn,
         """
         SELECT s.skill_id,
+               s.skill_code,
                s.applicable_review_type,
+               s.execution_profile,
+               s.skill_scope,
+               s.domain_engine,
+               s.default_launch_contract_json,
                COALESCE(s.capability_type, 'legacy_case_review') AS capability_type,
                sv.skill_version_id,
-               sv.version_label
+               sv.version_label,
+               sv.runtime_mode,
+               sv.runtime_adapter,
+               sv.authoring_bundle_json,
+               sv.authoring_meta_json,
+               sv.runtime_bundle_json,
+               sv.launch_contract_json
         FROM skill_versions sv
         JOIN skills s ON s.skill_id = sv.skill_id
         WHERE sv.skill_version_id = %s
@@ -2223,16 +2427,22 @@ def _external_selected_skill_snapshots(
     )
     if not row:
         raise ValueError("case_review_pdf pinned skill_version_id is not available")
+    if getattr(get_settings(), "feature_selected_skill_snapshot_v1", False) is not True:
+        return [
+            _selected_skill_snapshot_v0_from_row(
+                dict(row),
+                skill_id=str(row.get("skill_id") or selected_skill_ids[0]),
+                sequence_no=0,
+                attempt_no=1,
+            )
+        ]
     return [
-        {
-            "skill_id": row.get("skill_id"),
-            "skill_version_id": row.get("skill_version_id"),
-            "version_label": row.get("version_label"),
-            "capability_type": row.get("capability_type") or "legacy_case_review",
-            "review_type": row.get("applicable_review_type"),
-            "sequence_no": 0,
-            "attempt_no": 1,
-        }
+        _selected_skill_snapshot_from_row(
+            dict(row),
+            skill_id=str(row.get("skill_id") or selected_skill_ids[0]),
+            sequence_no=0,
+            attempt_no=1,
+        )
     ]
 
 
@@ -2410,7 +2620,7 @@ def _build_retry_review_payload(
     reason: str = "manual_retry",
     runtime_options_patch: Optional[dict[str, Any]] = None,
     user_id: str = "system",
-) -> tuple[CreateReviewRequest, str, str]:
+) -> tuple[CreateReviewRequest, str, str, list[dict[str, Any]]]:
     base = fetch_one(conn, "SELECT * FROM review_runs WHERE run_id = %s", (run_id,))
     if not base:
         raise ValueError("run not found")
@@ -2431,6 +2641,11 @@ def _build_retry_review_payload(
     # Reconstruct with both skill_ids (new) and review_types (legacy fallback)
     saved_skill_ids = loads_json(base.get("skill_ids_json"), [])
     saved_review_types = loads_json(base["review_types_json"], [])
+    if getattr(get_settings(), "feature_retry_inherit_snapshot", False) is not True:
+        raise SnapshotSchemaError("retry_inherit_snapshot_disabled")
+    inherited_snapshot = _validate_selected_skill_snapshot_v1(
+        loads_json(base.get("selected_skills_json"), [])
+    )
 
     payload = CreateReviewRequest(
         case_name=case["case_name"],
@@ -2444,7 +2659,7 @@ def _build_retry_review_payload(
         runtime_options=runtime_opts,
     )
 
-    return payload, effective_user_id, str(base["case_id"])
+    return payload, effective_user_id, str(base["case_id"]), inherited_snapshot
 
 
 async def retry_review_queued(
@@ -2455,7 +2670,7 @@ async def retry_review_queued(
     user_id: str = "system",
     role: str = "",
 ) -> tuple[str, str]:
-    payload, effective_user_id, case_id = _build_retry_review_payload(
+    payload, effective_user_id, case_id, inherited_snapshot = _build_retry_review_payload(
         conn,
         run_id,
         reason=reason,
@@ -2469,6 +2684,7 @@ async def retry_review_queued(
         user_id=effective_user_id,
         role=role,
         case_id_override=case_id,
+        inherited_snapshot=inherited_snapshot,
     )
 
 
@@ -2490,6 +2706,10 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
     )
 
     rt_opts = loads_json(run["runtime_options_json"], {})
+    selected_skills = loads_json(run.get("selected_skills_json"), [])
+    primary_snapshot = selected_skills[0] if selected_skills and isinstance(selected_skills[0], dict) else {}
+    preloaded_skill_config = primary_snapshot.get("authoring_bundle_snapshot")
+    preloaded_skill_config = preloaded_skill_config if isinstance(preloaded_skill_config, dict) else {}
     case_version = _normalize_case_version(run.get("case_snapshot_version") or case.get("case_version"))
     effective_user_id = (
         str(rt_opts.get("_user_id") or "").strip()
@@ -2502,7 +2722,10 @@ def _build_workflow_state(conn: Any, run_id: str) -> GraphState:
         case_version=case_version,
         user_id=effective_user_id,
         review_types=loads_json(run["review_types_json"], []),
-        selected_skills=loads_json(run.get("selected_skills_json"), []),
+        selected_skills=selected_skills,
+        product_id=str(primary_snapshot.get("product_id") or ""),
+        runtime_adapter=str(primary_snapshot.get("runtime_adapter") or ""),
+        preloaded_skill_config=preloaded_skill_config,
         runtime_options=rt_opts,
         patient_context=loads_json(case["patient_context_json"], {}),
         files=case_files,
