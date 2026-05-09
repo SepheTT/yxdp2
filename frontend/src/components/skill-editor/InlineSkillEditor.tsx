@@ -700,6 +700,7 @@ export default function InlineSkillEditor({
                       value={draft.launch_contract}
                       skillScope={skill.skill_scope ?? "case"}
                       runtimeMode={draft.runtime_mode}
+                      runtimeAdapter={draft.runtime_adapter ?? selectedVersion?.runtime_adapter ?? null}
                       onChange={(updated) =>
                         dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
                       }

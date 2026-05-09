@@ -57,6 +57,48 @@ class TestSkillConfigService(unittest.TestCase):
         self.assertFalse(result["run_contract"]["supports_case_upload"])
         self.assertTrue(result["run_contract"]["needs_data_source"])
 
+    def test_launch_contract_v2_backfills_run_contract_selectors(self):
+        result = normalize_skill_config(
+            "case",
+            {
+                "launch_contract": {
+                    "contract_schema_version": "v2",
+                    "runner_scope": "case",
+                    "accepts_file_types": ["xlsx", "xls", "csv"],
+                    "requires_upload": True,
+                    "needs_kb_docs": True,
+                    "needs_rule_assets": True,
+                }
+            },
+        )
+
+        self.assertTrue(result["run_contract"]["needs_case"])
+        self.assertTrue(result["run_contract"]["supports_case_upload"])
+        self.assertTrue(result["run_contract"]["needs_kb_selector"])
+        self.assertTrue(result["run_contract"]["needs_rule_selector"])
+        self.assertEqual(result["launch_contract"]["runner_scope"], "case")
+
+    def test_run_contract_overrides_launch_contract_shim(self):
+        result = normalize_skill_config(
+            "case",
+            {
+                "launch_contract": {
+                    "runner_scope": "case",
+                    "accepts_file_types": ["xlsx"],
+                    "requires_upload": True,
+                    "needs_kb_docs": True,
+                    "needs_rule_assets": True,
+                },
+                "run_contract": {
+                    "needs_kb_selector": False,
+                    "needs_rule_selector": False,
+                },
+            },
+        )
+
+        self.assertFalse(result["run_contract"]["needs_kb_selector"])
+        self.assertFalse(result["run_contract"]["needs_rule_selector"])
+
     def test_normalize_skill_config_strict_rejects_invalid_case_views(self):
         with self.assertRaisesRegex(ValueError, "unsupported required_case_views"):
             normalize_skill_config(

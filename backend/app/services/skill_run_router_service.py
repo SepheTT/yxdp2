@@ -49,6 +49,7 @@ from app.services.clinical_method_bundle_service import (
     CLINICAL_EVENT_RUNTIME_ADAPTER,
     CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
 )
+from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_service import _normalize_runtime_adapter
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
 from app.services.trace_view_service import parse_review_run_trace_view
@@ -103,11 +104,18 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
                s.capability_type,
                s.execution_profile,
                s.domain_engine,
+               s.default_launch_contract_json,
+               latest.skill_version_id,
                latest.runtime_adapter,
-               latest.runtime_mode
+               latest.runtime_mode,
+               latest.launch_contract_json,
+               latest.reasoning_schema_json,
+               latest.skill_config_json,
+               latest.authoring_bundle_json
         FROM skills s
         LEFT JOIN LATERAL (
-            SELECT runtime_adapter, runtime_mode
+            SELECT skill_version_id, runtime_adapter, runtime_mode, launch_contract_json,
+                   reasoning_schema_json, skill_config_json, authoring_bundle_json
             FROM skill_versions
             WHERE skill_id = s.skill_id
               AND is_published = 1
@@ -134,10 +142,34 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
             execution_profile=str(row.get("execution_profile") or ""),
             runtime_mode=runtime_mode,
         )
+    version = {
+        "skill_version_id": row.get("skill_version_id"),
+        "runtime_adapter": row.get("runtime_adapter"),
+        "runtime_mode": runtime_mode,
+        "launch_contract_json": row.get("launch_contract_json"),
+        "reasoning_schema_json": row.get("reasoning_schema_json"),
+        "skill_config_json": row.get("skill_config_json"),
+        "authoring_bundle_json": row.get("authoring_bundle_json"),
+    } if row.get("skill_version_id") else None
+    row["_launch_contract"] = infer_launch_contract(
+        skill=row,
+        version=version,
+        reasoning_schema=loads_json(row.get("reasoning_schema_json"), None),
+    )
     return row
 
 
 def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
+    if getattr(get_settings(), "feature_launch_contract_v2_infer", False) is True:
+        contract = (skill or {}).get("_launch_contract")
+        if isinstance(contract, dict):
+            runner_scope = str(contract.get("runner_scope") or "").strip().lower()
+            if runner_scope in {"case", "general"}:
+                return runner_scope
+    return _resolve_runner_scope_legacy(skill)
+
+
+def _resolve_runner_scope_legacy(skill: dict[str, Any] | None) -> str:
     runtime_adapter = str((skill or {}).get("runtime_adapter") or "").strip().lower()
     domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
     execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()

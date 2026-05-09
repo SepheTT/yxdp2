@@ -410,6 +410,8 @@ def resolve_case_skill_resources(
             }
         )
 
+    # LaunchContract v2 file-upload fields are intentionally not mapped here:
+    # uploaded source files and structured data tables are different resource classes.
     needs_data_source = bool((skill_config.get("run_contract") or {}).get("needs_data_source"))
     resolved_data_sources: list[dict[str, Any]] = []
     if "data_source" in required_assets or needs_data_source or data_source_scope.get("table_ids"):

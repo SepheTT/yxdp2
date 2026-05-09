@@ -691,11 +691,25 @@ export type PlatformDocumentOutput = {
   error?: string;
 };
 
-export type LaunchContract =
+export type LaunchContractV2Fields = {
+  contract_schema_version?: "v2" | string;
+  runner_scope?: "case" | "general" | string;
+  accepts_file_types?: string[];
+  requires_upload?: boolean;
+  max_files_per_run?: number;
+  max_file_size_mb?: number;
+  needs_kb_docs?: boolean;
+  needs_rule_assets?: boolean;
+  generates_rule_assets?: boolean;
+  uses_legacy_rule_reasoner?: boolean;
+  needs_case_pdf?: boolean;
+};
+
+export type LaunchContract = LaunchContractV2Fields & (
   | {
       mode: "job";
       entry_label: string;
-      result_surface: "review_detail" | "artifact_preview";
+      result_surface: "review_detail" | "artifact_preview" | "table_batch_report";
       supports_inline_edit: boolean;
       export_formats: string[];
       history_mode: "runs";
@@ -715,7 +729,8 @@ export type LaunchContract =
       supports_inline_edit: true;
       export_formats: string[];
       history_mode: "session";
-    };
+    }
+);
 
 export type PlatformContext = {
   section_schemas?: Record<string, {
@@ -3906,6 +3921,7 @@ export type FeatureFlags = {
   product_registry_v1: boolean;
   clinical_table_batch: boolean;
   launch_input_validator: boolean;
+  launch_contract_v2_infer: boolean;
 };
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -3919,6 +3935,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   product_registry_v1: false,
   clinical_table_batch: false,
   launch_input_validator: false,
+  launch_contract_v2_infer: false,
 };
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;

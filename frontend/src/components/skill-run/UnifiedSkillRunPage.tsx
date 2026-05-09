@@ -77,6 +77,18 @@ function asStringArray(value: unknown): string[] {
     .filter(Boolean);
 }
 
+function asPositiveNumber(value: unknown): number | null {
+  if (typeof value !== "number" || Number.isNaN(value) || value <= 0) {
+    return null;
+  }
+  return value;
+}
+
+function fileExtension(fileName: string): string {
+  const dot = fileName.lastIndexOf(".");
+  return dot >= 0 ? fileName.slice(dot + 1).trim().toLowerCase() : "";
+}
+
 function asRecordArray(value: unknown): Record<string, unknown>[] {
   if (!Array.isArray(value)) {
     return [];
@@ -375,6 +387,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const generalFields = useMemo(() => parseInputFields(config?.input_schema), [config?.input_schema]);
   const skillConfig = useMemo(() => asRecord(config?.skill_config_json), [config]);
   const runContract = useMemo(() => asRecord(skillConfig.run_contract), [skillConfig]);
+  const launchContract = useMemo(() => asRecord(config?.launch_contract), [config?.launch_contract]);
   const derivedViews = useMemo(() => asRecord(skillConfig.derived_views), [skillConfig]);
   const pipelinePlan = useMemo(() => asRecord(skillConfig.pipeline_plan), [skillConfig]);
   const pipelineSteps = useMemo(() => pipelineStepRows(pipelinePlan), [pipelinePlan]);
@@ -392,8 +405,23 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     () => asStringArray(derivedViews.optional_views),
     [derivedViews],
   );
-  const needsRuleSelector = config?.skill_scope === "case" && Boolean(runContract.needs_rule_selector);
-  const needsKbSelector = config?.skill_scope === "case" && Boolean(runContract.needs_kb_selector);
+  const acceptsFileTypes = useMemo(
+    () => asStringArray(launchContract.accepts_file_types).map((item) => item.replace(/^\./, "").toLowerCase()),
+    [launchContract],
+  );
+  const isTableBatchLaunch = acceptsFileTypes.some((item) => ["xlsx", "xls", "csv"].includes(item))
+    && launchContract.needs_case_pdf === false;
+  const maxFilesPerRun = asPositiveNumber(launchContract.max_files_per_run);
+  const maxFileSizeMb = asPositiveNumber(launchContract.max_file_size_mb);
+  const uploadAcceptAttr = acceptsFileTypes.length > 0
+    ? acceptsFileTypes.map((item) => `.${item}`).join(",")
+    : undefined;
+  const needsRuleSelector = config?.skill_scope === "case" && (
+    Boolean(runContract.needs_rule_selector) || Boolean(launchContract.needs_rule_assets)
+  );
+  const needsKbSelector = config?.skill_scope === "case" && (
+    Boolean(runContract.needs_kb_selector) || Boolean(launchContract.needs_kb_docs)
+  );
   const needsDataSource = config?.skill_scope === "case" && Boolean(runContract.needs_data_source);
   const ruleScopeKey = config?.capability_family || config?.capability_type || null;
   const supportsRuleScope = Boolean(ruleScopeKey) && (
@@ -717,6 +745,27 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     setSelectedFiles(files);
   }, []);
 
+  const validateFilesForLaunchContract = useCallback((files: File[]) => {
+    if (files.length === 0 || acceptsFileTypes.length === 0) {
+      return;
+    }
+    if (isTableBatchLaunch && maxFilesPerRun && files.length > maxFilesPerRun) {
+      throw new Error(`本入口最多上传 ${maxFilesPerRun} 个文件`);
+    }
+    const accepted = new Set(acceptsFileTypes);
+    const invalidFile = files.find((file) => !accepted.has(fileExtension(file.name)));
+    if (invalidFile) {
+      throw new Error(`文件类型不符合运行契约：${invalidFile.name}，仅支持 ${acceptsFileTypes.join(", ")}`);
+    }
+    if (isTableBatchLaunch && maxFileSizeMb) {
+      const maxBytes = maxFileSizeMb * 1024 * 1024;
+      const tooLarge = files.find((file) => file.size > maxBytes);
+      if (tooLarge) {
+        throw new Error(`文件超过 ${maxFileSizeMb} MB：${tooLarge.name}`);
+      }
+    }
+  }, [acceptsFileTypes, isTableBatchLaunch, maxFileSizeMb, maxFilesPerRun]);
+
   const updateGeneralInput = useCallback((field: FieldSchema, value: GeneralInputValue) => {
     setGeneralInputs((current) => ({
       ...current,
@@ -757,6 +806,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
       throw new Error("请先填写本次 general skill 的输入内容");
     }
 
+    validateFilesForLaunchContract(selectedFiles);
     const uploadedFileIds = selectedFiles.length > 0 ? await uploadFiles(selectedFiles) : [];
 
     return {
@@ -784,11 +834,14 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         options: {},
       },
     };
-  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId]);
+  }, [generalFallbackText, generalFields, generalInputs, missingGeneralFields, safeMode, selectedFiles, selectedKbCollectionIds, selectedKbDocIds, selectedRuleCollectionIds, selectedRuleIds, selectedTableIds, skillId, validateFilesForLaunchContract]);
 
   const buildCasePayload = useCallback(async () => {
     if (!hasExistingCase && selectedFiles.length === 0) {
       throw new Error("case skill 需要填写已有 case_id，或先上传至少一个病例文件");
+    }
+    if (!hasExistingCase) {
+      validateFilesForLaunchContract(selectedFiles);
     }
 
     const uploadedFileIds = !hasExistingCase && selectedFiles.length > 0
@@ -855,6 +908,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
     selectedTableIds,
     skillId,
     sourceType,
+    validateFilesForLaunchContract,
     visitDate,
   ]);
 
@@ -1208,8 +1262,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const platformDocumentOutputs = asRecordArray(analysisResult.platform_document_outputs);
   const platformWarnings = caseWarnings.filter((warning) => asRecord(warning).node === "run_reasoning_units");
   const otherCaseWarnings = caseWarnings.filter((warning) => asRecord(warning).node !== "run_reasoning_units");
-  const needsCase = Boolean(runContract.needs_case);
-  const supportsCaseUpload = Boolean(runContract.supports_case_upload);
+  const needsCase = launchContract.runner_scope === "case" || Boolean(runContract.needs_case);
+  const supportsCaseUpload = Boolean(runContract.supports_case_upload)
+    || (launchContract.runner_scope === "case" && acceptsFileTypes.length > 0);
   const canonicalBadges = canonicalBadgeValues(config);
   const packageSource = packageSourceLabel(config.package_source_type);
   const packageLocation = [config.package_source_repo, config.package_source_path]
@@ -1310,6 +1365,16 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <div className="flex items-center justify-between gap-3">
                     <span>启动模式</span>
                     <Badge variant="outline">{config.launch_contract?.mode ?? "job"}</Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>结果视图</span>
+                    <Badge variant="outline">{config.launch_contract?.result_surface ?? "review_detail"}</Badge>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span>文件类型</span>
+                    <Badge variant="outline">
+                      {acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "-"}
+                    </Badge>
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <span>输出对象</span>
@@ -1504,7 +1569,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                       <Input
                         id="general-files"
                         type="file"
-                        multiple
+                        accept={uploadAcceptAttr}
+                        multiple={!isTableBatchLaunch || !maxFilesPerRun || maxFilesPerRun > 1}
                         onChange={handleFileChange}
                       />
                       {uploadedFileNames.length > 0 ? (
@@ -1622,7 +1688,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         id="case-files"
                         data-testid="case-file-input"
                         type="file"
-                        multiple
+                        accept={uploadAcceptAttr}
+                        multiple={!isTableBatchLaunch || !maxFilesPerRun || maxFilesPerRun > 1}
                         disabled={hasExistingCase}
                         onChange={handleFileChange}
                       />

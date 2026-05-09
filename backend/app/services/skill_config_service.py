@@ -57,6 +57,26 @@ def normalize_optional_json_object(raw_value: Any, *, field_name: str) -> dict[s
     return raw_value
 
 
+def _launch_contract_run_contract_defaults(
+    launch_contract: dict[str, Any],
+    *,
+    normalized_scope: str,
+) -> dict[str, bool]:
+    accepts = launch_contract.get("accepts_file_types")
+    accepts_file_types = accepts if isinstance(accepts, list) else []
+    runner_scope = str(launch_contract.get("runner_scope") or "").strip().lower()
+    launch_needs_case = runner_scope == "case" or normalized_scope == "case"
+    return {
+        "needs_case": launch_needs_case,
+        "supports_case_upload": launch_needs_case and (
+            bool(accepts_file_types) or bool(launch_contract.get("requires_upload"))
+        ),
+        "needs_data_source": bool(launch_contract.get("needs_data_source", False)),
+        "needs_kb_selector": bool(launch_contract.get("needs_kb_docs", False)),
+        "needs_rule_selector": bool(launch_contract.get("needs_rule_assets", False)),
+    }
+
+
 def normalize_skill_config(
     skill_scope: str,
     raw_config: Any,
@@ -79,6 +99,7 @@ def normalize_skill_config(
     required_assets = _dedupe_string_list(data.get("required_assets"))
     clinical_domains = _dedupe_string_list(data.get("clinical_domains"))
 
+    launch_contract = data.get("launch_contract") if isinstance(data.get("launch_contract"), dict) else {}
     raw_run_contract = data.get("run_contract") if isinstance(data.get("run_contract"), dict) else {}
     run_contract = {
         "needs_case": normalized_scope == "case",
@@ -87,6 +108,13 @@ def normalize_skill_config(
         "needs_kb_selector": False,
         "needs_rule_selector": False,
     }
+    if launch_contract:
+        run_contract.update(
+            _launch_contract_run_contract_defaults(
+                launch_contract,
+                normalized_scope=normalized_scope,
+            )
+        )
     for key in (
         "needs_case",
         "supports_case_upload",
@@ -148,11 +176,13 @@ def normalize_skill_config(
             "derived_views",
             "evidence_policy",
             "ui_manifest",
+            "launch_contract",
         }
     }
 
     return {
         **passthrough,
+        "launch_contract": dict(launch_contract) if launch_contract else {},
         "clinical_domains": clinical_domains,
         "required_case_views": required_case_views,
         "required_assets": required_assets,

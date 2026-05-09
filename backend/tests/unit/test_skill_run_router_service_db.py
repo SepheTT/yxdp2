@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from app.core.config import get_settings
 from app.core.database import execute, get_conn, init_db, utc_now_iso
 from app.schemas.skill_runs import SkillRunCreateRequest
-from app.services.skill_run_router_service import create_skill_run
+from app.services.skill_run_router_service import _resolve_runner_scope, create_skill_run
 
 
 class TestSkillRunRouterServiceDb(unittest.TestCase):
@@ -100,6 +100,40 @@ class TestSkillRunRouterServiceDb(unittest.TestCase):
             execute(conn, "DELETE FROM skill_versions WHERE skill_id = %s", (skill_id,))
             execute(conn, "DELETE FROM skills WHERE skill_id = %s", (skill_id,))
             conn.commit()
+
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_resolve_runner_scope_reads_launch_contract_when_v2_flag_enabled(
+        self,
+        mock_get_settings,
+    ) -> None:
+        mock_get_settings.return_value.feature_launch_contract_v2_infer = True
+
+        scope = _resolve_runner_scope(
+            {
+                "runtime_adapter": "clinical_case",
+                "domain_engine": "clinical",
+                "_launch_contract": {"runner_scope": "general"},
+            }
+        )
+
+        self.assertEqual(scope, "general")
+
+    @patch("app.services.skill_run_router_service.get_settings")
+    def test_resolve_runner_scope_falls_back_when_v2_flag_disabled(
+        self,
+        mock_get_settings,
+    ) -> None:
+        mock_get_settings.return_value.feature_launch_contract_v2_infer = False
+
+        scope = _resolve_runner_scope(
+            {
+                "runtime_adapter": "clinical_case",
+                "domain_engine": "clinical",
+                "_launch_contract": {"runner_scope": "general"},
+            }
+        )
+
+        self.assertEqual(scope, "case")
 
     @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
     def test_create_skill_run_case_routes_without_skills_runtime_adapter_column(

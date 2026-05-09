@@ -148,7 +148,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertEqual(resolve_preferred_entry_shell(skill, version), "case_workspace")
         contract = infer_launch_contract(skill=skill, version=version)
         self.assertEqual(contract["mode"], "job")
-        self.assertEqual(contract["result_surface"], "review_detail")
+        self.assertEqual(contract["result_surface"], "table_batch_report")
+        self.assertEqual(contract["accepts_file_types"], ["xlsx", "xls", "csv"])
         self.assertTrue(contract["needs_kb_docs"])
         self.assertTrue(contract["needs_rule_assets"])
 

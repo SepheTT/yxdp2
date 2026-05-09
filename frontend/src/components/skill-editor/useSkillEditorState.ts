@@ -139,6 +139,7 @@ export function applySkillScopeToDraft(state: EditorDraft, skillScope: string): 
     launch_contract: normalizeLaunchContractForDraft(state.launch_contract, {
       skillScope,
       runtimeMode: state.runtime_mode,
+      runtimeAdapter: state.runtime_adapter,
     }),
   };
 }
@@ -157,6 +158,7 @@ export function createEmptyEditorDraft(skillScope = "case"): EditorDraft {
     rule_templates: [],
     risk_mapping_rules: [],
     runtime_mode: "default",
+    runtime_adapter: null,
     agent_policy: null,
     agent_policy_text: DEFAULT_AGENT_POLICY_TEXT,
     required_case_views: [],
@@ -268,6 +270,7 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     rule_templates,
     risk_mapping_rules,
     runtime_mode: normalizedRuntimeMode,
+    runtime_adapter: version.runtime_adapter ?? null,
     execution_protocol: version.execution_protocol ?? "code_block_v1",
     agent_policy,
     agent_policy_text: JSON.stringify(
@@ -294,6 +297,7 @@ export function versionToEditorDraft(version: SkillVersion): EditorDraft {
     launch_contract: normalizeLaunchContractForDraft(version.launch_contract, {
       skillScope: version.skill_scope ?? "case",
       runtimeMode: normalizedRuntimeMode,
+      runtimeAdapter: version.runtime_adapter,
     }),
     _rawSkillConfig: rawSkillConfig,
   };
@@ -440,6 +444,7 @@ function reducer(state: EditorDraft, action: Action): EditorDraft {
         launch_contract: normalizeLaunchContractForDraft(state.launch_contract, {
           skillScope: state.run_contract.needs_case ? "case" : "general",
           runtimeMode: action.payload,
+          runtimeAdapter: state.runtime_adapter,
         }),
       };
 

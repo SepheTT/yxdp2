@@ -1178,6 +1178,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       value={draft.launch_contract}
                       skillScope={skillScope}
                       runtimeMode={draft.runtime_mode}
+                      runtimeAdapter={draft.runtime_adapter ?? selectedVersion?.runtime_adapter ?? null}
                       onChange={(updated) => dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })}
                       saving={saving}
                     />
