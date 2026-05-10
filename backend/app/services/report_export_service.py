@@ -58,29 +58,41 @@ def _rule_hit_lines(hit: dict[str, Any]) -> list[str]:
     return lines
 
 
-def render_table_batch_report_markdown(report: dict[str, Any]) -> str:
+def _table_batch_summary_lines(report: dict[str, Any]) -> list[str]:
     summary = _as_record(report.get("summary"))
     rules = _as_record(summary.get("rules_triggered"))
-    patients = _as_records(report.get("patients"))
-    lines = [
-        f"# {_compact(report.get('report_title'), 'PPI 表格规则筛查 Pilot 报告')}",
-        "",
-        f"> {_PDF_WATERMARK}",
-        "",
-        f"- Run ID: {_compact(report.get('run_id'))}",
-        f"- Product: {_compact(report.get('product_id'))}",
-        f"- Source file: {_compact(report.get('source_file_id'))}",
-        f"- Pilot status: {_compact(report.get('pilot_status'))}",
-        "",
-        "## 总览",
-        "",
+    return [
         f"- 患者数: {_compact(summary.get('total_patients'), '0')}",
         f"- 处方数: {_compact(summary.get('total_prescriptions'), '0')}",
         f"- 信息不足计数: {_compact(summary.get('insufficient_info_count'), '0')}",
         f"- 重复用药规则命中: {_compact(rules.get('duplicate_medication'), '0')}",
         f"- 用法用量规则命中: {_compact(rules.get('dose_out_of_range'), '0')}",
         f"- DDI 规则命中: {_compact(rules.get('ddi_pair_hit'), '0')}",
+    ]
+
+
+def render_table_batch_report_markdown(report: dict[str, Any], *, shared_safe: bool = False) -> str:
+    patients = _as_records(report.get("patients"))
+    lines = [
+        f"# {_compact(report.get('report_title'), 'PPI 表格规则筛查 Pilot 报告')}",
         "",
+        f"> {_PDF_WATERMARK}",
+        "",
+        f"- Pilot status: {_compact(report.get('pilot_status'))}",
+        "",
+        "## 总览",
+        "",
+        *_table_batch_summary_lines(report),
+        "",
+    ]
+    if shared_safe:
+        lines.append("> 此报告为共享视图，患者、处方、单元格和证据详情已隐藏。")
+        return "\n".join(lines).strip() + "\n"
+
+    lines[4:4] = [
+        f"- Run ID: {_compact(report.get('run_id'))}",
+        f"- Product: {_compact(report.get('product_id'))}",
+        f"- Source file: {_compact(report.get('source_file_id'))}",
     ]
     for idx, patient in enumerate(patients, start=1):
         meta = _as_record(patient.get("patient_meta"))
@@ -127,10 +139,10 @@ def render_table_batch_report_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines).strip() + "\n"
 
 
-def render_table_batch_report_pdf(report: dict[str, Any]) -> bytes:
+def render_table_batch_report_pdf(report: dict[str, Any], *, shared_safe: bool = False) -> bytes:
     import fitz  # type: ignore
 
-    markdown = render_table_batch_report_markdown(report)
+    markdown = render_table_batch_report_markdown(report, shared_safe=shared_safe)
     doc = fitz.open()
     margin = 42
     page_width = 595

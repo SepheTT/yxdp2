@@ -238,6 +238,58 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertIn("需药师复核", text)
         self.assertNotIn("张三", text)
 
+    def test_shared_safe_doctor_markdown_hides_table_batch_details(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+        from app.services.report_service import export_report
+
+        report = generate_table_batch_report(self._state())["table_batch_report"]
+        detail = {
+            "run_id": "run-table-report",
+            "is_shared_safe": True,
+            "analysis_result": {"table_batch_report": report},
+        }
+
+        with patch("app.services.report_service.get_review_detail", return_value=detail), patch(
+            "app.services.report_service.export_doctor_markdown",
+            side_effect=AssertionError("legacy doctor markdown should not be used"),
+        ):
+            text, content_type = export_report(object(), "run-table-report", "doctor_markdown")
+
+        self.assertEqual(content_type, "text/markdown; charset=utf-8")
+        self.assertIn("PPI 表格规则筛查 Pilot 报告", text)
+        self.assertIn("共享视图", text)
+        self.assertIn("Pilot status: pilot_unsigned_by_clinician", text)
+        self.assertNotIn("patient-1", text)
+        self.assertNotIn("奥美拉唑", text)
+        self.assertNotIn("Sheet1", text)
+        self.assertNotIn("PPI rules", text)
+        self.assertNotIn("Run ID:", text)
+        self.assertNotIn("Source file:", text)
+
+    def test_export_report_loads_table_batch_report_from_run_analysis_result(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+        from app.services.report_service import export_report
+
+        report = generate_table_batch_report(self._state())["table_batch_report"]
+        detail = {
+            "run_id": "run-table-report",
+            "is_shared_safe": False,
+        }
+
+        with patch("app.services.report_service.get_review_detail", return_value=detail), patch(
+            "app.services.report_service.fetch_one",
+            return_value={"analysis_result_json": json.dumps({"table_batch_report": report}, ensure_ascii=False)},
+        ), patch(
+            "app.services.report_service.export_doctor_markdown",
+            side_effect=AssertionError("legacy doctor markdown should not be used"),
+        ):
+            text, content_type = export_report(object(), "run-table-report", "doctor_markdown")
+
+        self.assertEqual(content_type, "text/markdown; charset=utf-8")
+        self.assertIn("Run ID: run-table-report", text)
+        self.assertIn("Source file: file-1", text)
+        self.assertIn("需药师复核", text)
+
 
 if __name__ == "__main__":
     unittest.main()

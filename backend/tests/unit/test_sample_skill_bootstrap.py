@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -12,7 +13,7 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import close_pool, fetch_all, fetch_one, get_conn, init_db
+from app.core.database import close_pool, dumps_json, execute, fetch_all, fetch_one, get_conn, init_db, utc_now_iso
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.bootstrap import (
     SEED_CHART_QC_REVIEW_TYPE,
@@ -134,6 +135,59 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             {str(row["kb_doc_id"]) for row in source_rows},
             {SEED_PPI_REFERENCE_DOC_ID},
         )
+
+    def test_ppi_rule_bootstrap_preserves_manual_rule_sources(self) -> None:
+        rule_id = str(load_ppi_rule_asset_specs()[0]["rule_id"])
+        manual_source_id = f"manual-source::{rule_id}::{uuid.uuid4()}"
+        now = utc_now_iso()
+
+        with get_conn() as conn:
+            execute(
+                conn,
+                """
+                INSERT INTO rule_asset_sources(
+                  source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
+                  source_text, source_trace_json, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    manual_source_id,
+                    rule_id,
+                    None,
+                    SEED_PPI_REFERENCE_DOC_ID,
+                    None,
+                    None,
+                    "manual hospital guideline source",
+                    dumps_json({"source_kind": "hospital_pdf", "seed": False}),
+                    now,
+                ),
+            )
+            conn.commit()
+
+        with get_conn() as conn:
+            ensure_seed_data(conn)
+            conn.commit()
+
+        with get_conn() as conn:
+            manual_row = fetch_one(
+                conn,
+                "SELECT source_trace_json FROM rule_asset_sources WHERE source_id = %s",
+                (manual_source_id,),
+            )
+            seed_rows = fetch_all(
+                conn,
+                """
+                SELECT source_id, source_trace_json
+                FROM rule_asset_sources
+                WHERE rule_id = %s AND source_id LIKE %s
+                """,
+                (rule_id, f"{rule_id}:%"),
+            )
+
+        self.assertIsNotNone(manual_row)
+        self.assertIn("hospital_pdf", str((manual_row or {}).get("source_trace_json")))
+        self.assertTrue(seed_rows)
+        self.assertTrue(all('"seed": true' in str(row["source_trace_json"]) for row in seed_rows))
 
     def test_seed_sample_skills_expose_expected_run_config(self) -> None:
         medication_skill = self._get_skill("sample-case-medication-analysis-v1")
