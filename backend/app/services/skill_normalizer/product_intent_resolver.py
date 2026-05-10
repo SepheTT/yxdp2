@@ -70,8 +70,17 @@ def _product_catalog() -> list[dict[str, Any]]:
     return catalog
 
 
-def _unresolved(rationale: str) -> ProductIntentResolution:
-    return ProductIntentResolution(product_id=None, confidence=0.0, rationale=rationale)
+def _unresolved(
+    rationale: str,
+    *,
+    unsupported_segments: Optional[list[str]] = None,
+) -> ProductIntentResolution:
+    return ProductIntentResolution(
+        product_id=None,
+        confidence=0.0,
+        rationale=rationale,
+        unsupported_segments=list(unsupported_segments or []),
+    )
 
 
 def _coerce_resolution(raw: Any, *, allowed_product_ids: set[str]) -> ProductIntentResolution:
@@ -86,7 +95,10 @@ def _coerce_resolution(raw: Any, *, allowed_product_ids: set[str]) -> ProductInt
         return _unresolved("resolver returned an invalid schema")
 
     if resolution.product_id and resolution.product_id not in allowed_product_ids:
-        return _unresolved("resolver returned a product outside the allowed catalog")
+        return _unresolved(
+            "resolver returned a product outside the allowed catalog",
+            unsupported_segments=list(resolution.unsupported_segments),
+        )
     return resolution
 
 

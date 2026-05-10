@@ -311,12 +311,14 @@ class ProductRegistryV1Tests(unittest.TestCase):
                     "product_id": "chart_qc_v99_review",
                     "confidence": 0.91,
                     "rationale": "hallucinated product",
-                    "unsupported_segments": [],
+                    "unsupported_segments": ["特殊药物X"],
                 },
             )
 
         self.assertIsNone(result.product_id)
         self.assertEqual(result.confidence, 0.0)
+        self.assertIn("outside the allowed catalog", result.rationale)
+        self.assertEqual(result.unsupported_segments, ["特殊药物X"])
 
     def test_product_intent_resolver_drops_invalid_schema(self) -> None:
         with self._feature_product_registry_and_table_batch(product_registry=True, table_batch=True):
@@ -333,6 +335,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
 
         self.assertIsNone(result.product_id)
         self.assertEqual(result.confidence, 0.0)
+        self.assertIn("invalid schema", result.rationale)
+        self.assertEqual(result.unsupported_segments, [])
 
     def test_product_intent_resolver_catalog_excludes_disabled_products(self) -> None:
         captured_context: dict[str, object] = {}
@@ -343,7 +347,7 @@ class ProductRegistryV1Tests(unittest.TestCase):
                 "product_id": "clinical_table_batch_review",
                 "confidence": 0.91,
                 "rationale": "matched disabled product",
-                "unsupported_segments": [],
+                "unsupported_segments": ["院内专项配置"],
             }
 
         with self._feature_product_registry_and_table_batch(product_registry=True, table_batch=False):
@@ -355,6 +359,27 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertNotIn("clinical_table_batch_review", allowed_ids)
         self.assertIsNone(result.product_id)
         self.assertEqual(result.confidence, 0.0)
+        self.assertIn("outside the allowed catalog", result.rationale)
+        self.assertEqual(result.unsupported_segments, ["院内专项配置"])
+
+    def test_product_intent_resolver_mock_mode_is_unresolved(self) -> None:
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                from app.llm.client import LLMClient
+
+                client = object.__new__(LLMClient)
+                return client._mock_response("skill_platform_product_intent_resolution", {}), {}
+
+        with (
+            self._feature_product_registry_and_table_batch(product_registry=True, table_batch=True),
+            patch("app.services.skill_normalizer.product_intent_resolver.get_llm_client", return_value=FakeClient()),
+        ):
+            result = resolve_product_intent("我要做 PPI Excel 表格批量筛查")
+
+        self.assertIsNone(result.product_id)
+        self.assertEqual(result.confidence, 0.0)
+        self.assertIn("mock mode", result.rationale)
+        self.assertEqual(result.unsupported_segments, [])
 
     def test_create_draft_still_requires_explicit_product_hint_with_llm_intent_enabled(self) -> None:
         request = SkillPlatformCreateDraftRequest(intent="我要做 PPI Excel 表格批量筛查")
