@@ -1,5 +1,5 @@
 {
-  "coverage_status": "pilot_skeleton",
+  "coverage_status": "pilot_five_dimension_runtime",
   "dimensions": [
     "indication",
     "drug_selection",
@@ -9,15 +9,14 @@
   ],
   "known_runtime_gap": {
     "active_runtime_dimensions": [
-      "duplicate_medication",
-      "ddi"
-    ],
-    "note": "PR32b packages bounded op evaluation for current active dimensions. Planned dimension activation remains PR32c scope.",
-    "planned_runtime_dimensions": [
       "indication",
       "drug_selection",
-      "dose_route_frequency"
-    ]
+      "duplicate_medication",
+      "dose_route_frequency",
+      "ddi"
+    ],
+    "note": "PR32c activates all five requested pilot runtime dimensions with bounded deterministic operators. DDI remains a curated catalog, not full DDI.",
+    "planned_runtime_dimensions": []
   },
   "product_id": "clinical_table_batch_review",
   "review_type": "ppi_medication_review",
@@ -180,14 +179,13 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "dose_route_frequency",
-      "emits_finding": false,
+      "emits_finding": true,
       "evaluation": {
         "conditions": [
           {
             "args": {
               "drug_class": "PPI",
-              "max": 999,
-              "min": 0
+              "missing_is_outside": true
             },
             "op": "dose_outside_range"
           },
@@ -219,6 +217,12 @@
         ],
         "logic": "any"
       },
+      "evidence_fields": [
+        "medications.raw_name",
+        "medications.dose",
+        "medications.frequency",
+        "medications.route"
+      ],
       "evidence_requirements": {
         "case_fields": [
           "medication_name",
@@ -230,14 +234,22 @@
           "ppi_drug_label_dose"
         ]
       },
+      "finding_suffix": "dose_route_frequency",
+      "focus_terms": [
+        "PPI",
+        "dose",
+        "route",
+        "frequency"
+      ],
       "recommendation": {
         "action": "complete_prescription_fields",
         "text": "Supplement route, single dose, and frequency before judging dose rationality against drug labels and guideline dosing recommendations."
       },
       "rule_code": "PPI-DOSE-001",
+      "rule_group": "dose_out_of_range",
       "rule_id": "ppi_dose_route_frequency_required_v1",
       "rule_name": "PPI route, dose, and frequency must be reviewable",
-      "runtime_enabled": false,
+      "runtime_enabled": true,
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_dosage.yaml",
@@ -253,7 +265,7 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "drug_selection",
-      "emits_finding": false,
+      "emits_finding": true,
       "evaluation": {
         "conditions": [
           {
@@ -263,12 +275,19 @@
             "op": "has_drug_class"
           },
           {
-            "args": {},
+            "args": {
+              "drug_class": "PPI"
+            },
             "op": "special_population_flag"
           }
         ],
         "logic": "all"
       },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses",
+        "age"
+      ],
       "evidence_requirements": {
         "case_fields": [
           "age",
@@ -280,14 +299,21 @@
           "ppi_guideline_special_population"
         ]
       },
+      "finding_suffix": "special_population",
+      "focus_terms": [
+        "PPI",
+        "special population",
+        "organ dysfunction"
+      ],
       "recommendation": {
         "action": "verify_agent_choice",
         "text": "Verify whether the selected PPI and route are appropriate for age, liver or renal dysfunction, pregnancy/lactation, and other special-population constraints."
       },
       "rule_code": "PPI-SEL-001",
+      "rule_group": "drug_selection_review",
       "rule_id": "ppi_selection_special_population_v1",
       "rule_name": "PPI selection should account for special populations",
-      "runtime_enabled": false,
+      "runtime_enabled": true,
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_drug_selection.yaml",
@@ -371,7 +397,7 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "indication",
-      "emits_finding": false,
+      "emits_finding": true,
       "evaluation": {
         "conditions": [
           {
@@ -389,6 +415,10 @@
         ],
         "logic": "all"
       },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
       "evidence_requirements": {
         "case_fields": [
           "diagnosis",
@@ -398,14 +428,21 @@
           "ppi_guideline_general"
         ]
       },
+      "finding_suffix": "missing_indication",
+      "focus_terms": [
+        "PPI",
+        "indication",
+        "documented indication"
+      ],
       "recommendation": {
         "action": "reassess_need",
         "text": "Confirm GERD, peptic ulcer, Hp eradication, upper GI bleeding, stress-ulcer prophylaxis, or another guideline-supported indication before continuing PPI."
       },
       "rule_code": "PPI-IND-001",
+      "rule_group": "indication_missing",
       "rule_id": "ppi_indication_required_v1",
       "rule_name": "PPI use requires a documented indication",
-      "runtime_enabled": false,
+      "runtime_enabled": true,
       "scope": "case",
       "severity": "high",
       "source_asset": "ppi_indication.yaml",

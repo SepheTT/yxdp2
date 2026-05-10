@@ -90,6 +90,12 @@ class PpiTableBatchPackageV2Tests(unittest.TestCase):
 
         allowed_ops = set(rule_pack["rule_pack_schema"]["allowed_ops"])
         self.assertFalse(rule_pack["rule_pack_schema"]["arbitrary_code_allowed"])
+        active_dimensions = {
+            rule["dimension"]
+            for rule in rule_pack["rules"]
+            if rule.get("runtime_enabled") is True and rule.get("emits_finding") is True
+        }
+        self.assertEqual(active_dimensions, {"indication", "drug_selection", "duplicate_medication", "dose_route_frequency", "ddi"})
         for rule in rule_pack["rules"]:
             self.assertNotIn("trigger", rule)
             evaluation = rule.get("evaluation")

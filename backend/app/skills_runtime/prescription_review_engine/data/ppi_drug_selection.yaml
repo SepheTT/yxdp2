@@ -12,11 +12,27 @@ rules:
       review_types:
         - ppi_medication_review
       domain_variant: ppi_medication_review
-    trigger:
-      outcome: review_required
-      when_all:
-        - ppi_medication_present
-        - special_population_or_organ_dysfunction_present
+    runtime_enabled: true
+    emits_finding: true
+    rule_group: drug_selection_review
+    finding_suffix: special_population
+    focus_terms:
+      - PPI
+      - special population
+      - organ dysfunction
+    evidence_fields:
+      - medications.raw_name
+      - diagnoses
+      - age
+    evaluation:
+      logic: all
+      conditions:
+        - op: has_drug_class
+          args:
+            drug_class: PPI
+        - op: special_population_flag
+          args:
+            drug_class: PPI
     evidence_requirements:
       case_fields:
         - age

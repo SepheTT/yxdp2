@@ -17,7 +17,10 @@ REVIEW_TYPE = "ppi_medication_review"
 PRODUCT_ID = "clinical_table_batch_review"
 
 RULE_GROUP_BY_DIMENSION = {
+    "indication": "indication_missing",
+    "drug_selection": "drug_selection_review",
     "duplicate_medication": "duplicate_medication",
+    "dose_route_frequency": "dose_out_of_range",
     "ddi": "ddi_pair_hit",
 }
 ALLOWED_RULE_OPS = frozenset({
@@ -166,6 +169,7 @@ def _finding(
         "source_rule_ref": rule_id,
         "_rule_refs": [rule_id],
         "rule_group": rule_group,
+        "dimension": _text(rule.get("dimension")),
         "risk_level": _severity(rule),
         "severity": _severity(rule),
         "title": f"rule_id={rule_id} 触发",
@@ -189,6 +193,7 @@ def _finding(
         ],
         "involved_prescription_ids": prescription_ids,
         "involved_source_rows": source_rows,
+        "evidence_status": "needs_evidence",
         "_evidence_candidates": candidates,
         "payload": {
             "product_id": PRODUCT_ID,
@@ -321,6 +326,37 @@ def _ddi_aliases_for_drugs(clinical_dictionaries: dict[str, Any], drugs: set[str
     return aliases
 
 
+def _dose_limits_for_rx(
+    rx: dict[str, Any],
+    *,
+    args: dict[str, Any],
+    clinical_dictionaries: dict[str, Any],
+) -> tuple[float | None, float | None]:
+    min_value = args.get("min")
+    max_value = args.get("max")
+    if isinstance(min_value, (int, float)) or isinstance(max_value, (int, float)):
+        return (
+            float(min_value) if isinstance(min_value, (int, float)) else None,
+            float(max_value) if isinstance(max_value, (int, float)) else None,
+        )
+
+    dose_table = clinical_dictionaries.get("dose_table") if isinstance(clinical_dictionaries, dict) else None
+    entries = dose_table.get("entries") if isinstance(dose_table, dict) else None
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        match = entry.get("match") if isinstance(entry.get("match"), dict) else {}
+        if match and not _rx_matches_selector(rx, match, clinical_dictionaries=clinical_dictionaries):
+            continue
+        entry_min = entry.get("single_dose_min")
+        entry_max = entry.get("single_dose_max")
+        return (
+            float(entry_min) if isinstance(entry_min, (int, float)) else None,
+            float(entry_max) if isinstance(entry_max, (int, float)) else None,
+        )
+    return None, None
+
+
 def _condition_match(
     condition: dict[str, Any],
     *,
@@ -368,14 +404,19 @@ def _condition_match(
             {"drug_class": args.get("drug_class") or "PPI"},
             clinical_dictionaries=clinical_dictionaries,
         )
-        min_value = args.get("min")
-        max_value = args.get("max")
         matched: list[dict[str, Any]] = []
         for rx in selected:
             normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
             dose = normalized.get("dose_value")
             if not isinstance(dose, (int, float)):
+                if args.get("missing_is_outside") is True:
+                    matched.append(rx)
                 continue
+            min_value, max_value = _dose_limits_for_rx(
+                rx,
+                args=args,
+                clinical_dictionaries=clinical_dictionaries,
+            )
             if (isinstance(min_value, (int, float)) and dose < min_value) or (
                 isinstance(max_value, (int, float)) and dose > max_value
             ):
@@ -404,7 +445,11 @@ def _condition_match(
             if _normalized_value(rx, "frequency_normalized") not in allowed
         ] if allowed else []
     if op == "special_population_flag":
-        return prescriptions[:1] if bool(patient.get("special_population_or_organ_dysfunction_present")) else []
+        if not bool(patient.get("special_population_or_organ_dysfunction_present")):
+            return []
+        selector = {"drug_class": args.get("drug_class")} if args.get("drug_class") else {}
+        selected = _select_rx(prescriptions, selector, clinical_dictionaries=clinical_dictionaries)
+        return selected[:1]
     if op == "ddi_pair_in_catalog":
         anchor_class = _text(args.get("anchor_drug_class") or "PPI")
         anchor_items = _select_rx(

@@ -12,11 +12,26 @@ rules:
       review_types:
         - ppi_medication_review
       domain_variant: ppi_medication_review
-    trigger:
-      outcome: review_required
-      when_all:
-        - ppi_medication_present
-        - no_documented_ppi_indication
+    runtime_enabled: true
+    emits_finding: true
+    rule_group: indication_missing
+    finding_suffix: missing_indication
+    focus_terms:
+      - PPI
+      - indication
+      - documented indication
+    evidence_fields:
+      - medications.raw_name
+      - diagnoses
+    evaluation:
+      logic: all
+      conditions:
+        - op: has_drug_class
+          args:
+            drug_class: PPI
+        - op: missing_indication_tag
+          args:
+            drug_class: PPI
     evidence_requirements:
       case_fields:
         - diagnosis

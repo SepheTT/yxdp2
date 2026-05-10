@@ -3,6 +3,13 @@ from __future__ import annotations
 from typing import Any
 
 _PDF_WATERMARK = "Pilot 阶段，未完成临床签核"
+_RULE_GROUP_LABELS = (
+    ("indication_missing", "适应证"),
+    ("drug_selection_review", "药物选择"),
+    ("duplicate_medication", "重复用药"),
+    ("dose_out_of_range", "用法用量"),
+    ("ddi_pair_hit", "DDI"),
+)
 
 
 def table_batch_report_from_detail(detail: dict[str, Any]) -> dict[str, Any] | None:
@@ -65,9 +72,10 @@ def _table_batch_summary_lines(report: dict[str, Any]) -> list[str]:
         f"- 患者数: {_compact(summary.get('total_patients'), '0')}",
         f"- 处方数: {_compact(summary.get('total_prescriptions'), '0')}",
         f"- 信息不足计数: {_compact(summary.get('insufficient_info_count'), '0')}",
-        f"- 重复用药规则命中: {_compact(rules.get('duplicate_medication'), '0')}",
-        f"- 用法用量规则命中: {_compact(rules.get('dose_out_of_range'), '0')}",
-        f"- DDI 规则命中: {_compact(rules.get('ddi_pair_hit'), '0')}",
+        *[
+            f"- {label}规则命中: {_compact(rules.get(group), '0')}"
+            for group, label in _RULE_GROUP_LABELS
+        ],
     ]
 
 
@@ -98,7 +106,7 @@ def render_table_batch_report_markdown(report: dict[str, Any], *, shared_safe: b
         meta = _as_record(patient.get("patient_meta"))
         rule_hits = _as_record(patient.get("rule_hits"))
         prescriptions = _as_records(patient.get("prescriptions"))
-        hit_count = sum(len(_as_records(rule_hits.get(group))) for group in ("duplicate_medication", "dose_out_of_range", "ddi_pair_hit"))
+        hit_count = sum(len(_as_records(rule_hits.get(group))) for group, _label in _RULE_GROUP_LABELS)
         lines.extend([
             f"## Patient {idx}: {_compact(patient.get('patient_id'))}",
             "",
@@ -118,11 +126,7 @@ def render_table_batch_report_markdown(report: dict[str, Any], *, shared_safe: b
                     f"{_compact(raw_columns.get('raw_name'))} / {_compact(normalized.get('drug_class_normalized'))}"
                 )
             lines.append("")
-        for group, label in (
-            ("duplicate_medication", "重复用药"),
-            ("dose_out_of_range", "用法用量"),
-            ("ddi_pair_hit", "DDI"),
-        ):
+        for group, label in _RULE_GROUP_LABELS:
             hits = _as_records(rule_hits.get(group))
             if not hits:
                 continue

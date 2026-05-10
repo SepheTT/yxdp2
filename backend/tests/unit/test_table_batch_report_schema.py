@@ -94,7 +94,11 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(report["summary"]["total_patients"], 1)
         self.assertEqual(report["summary"]["total_prescriptions"], 1)
         self.assertEqual(report["summary"]["rules_triggered"]["ddi_pair_hit"], 1)
+        self.assertIn("indication_missing", report["summary"]["rules_triggered"])
+        self.assertIn("drug_selection_review", report["summary"]["rules_triggered"])
         self.assertEqual(report["summary"]["rules_triggered"]["indication_extracted"], 1)
+        self.assertTrue(report["human_facing_views"]["full_machine_readable_preserved"])
+        self.assertEqual(len(report["human_facing_views"]["issue_only_table"]), 1)
         self.assertEqual(report["patients"][0]["patient_meta"]["name_masked"], "张***")
         self.assertNotIn("张三", json.dumps(report, ensure_ascii=False))
         ddi_hit = report["patients"][0]["rule_hits"]["ddi_pair_hit"][0]
@@ -102,6 +106,46 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(ddi_hit["clinical_action"], None)
         self.assertEqual(ddi_hit["recommendation"], None)
         self.assertTrue(ddi_hit["needs_pharmacist_review"])
+
+    def test_generate_table_batch_report_emits_five_dimension_counters_and_issue_only_view(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+
+        state = self._state()
+        base = state["findings"][0]
+        for group, rule_id, dimension in (
+            ("indication_missing", "ppi_indication_required_v1", "indication"),
+            ("drug_selection_review", "ppi_selection_special_population_v1", "drug_selection"),
+            ("duplicate_medication", "ppi_duplicate_ppi_or_pcab_v1", "duplicate_medication"),
+            ("dose_out_of_range", "ppi_dose_route_frequency_required_v1", "dose_route_frequency"),
+        ):
+            finding = dict(base)
+            finding.update({
+                "finding_id": f"finding-{group}",
+                "rule_group": group,
+                "rule_id": rule_id,
+                "dimension": dimension,
+            })
+            state["findings"].append(finding)
+
+        report = generate_table_batch_report(state)["table_batch_report"]
+
+        self.assertEqual(report["summary"]["rules_triggered"], {
+            "indication_missing": 1,
+            "drug_selection_review": 1,
+            "duplicate_medication": 1,
+            "dose_out_of_range": 1,
+            "ddi_pair_hit": 1,
+            "indication_extracted": 1,
+            "drug_class_categorized": 1,
+        })
+        patient = report["patients"][0]
+        for group in ("indication_missing", "drug_selection_review", "duplicate_medication", "dose_out_of_range", "ddi_pair_hit"):
+            self.assertEqual(len(patient["rule_hits"][group]), 1)
+        issue_only = report["human_facing_views"]["issue_only_table"]
+        self.assertEqual(len(issue_only), 1)
+        self.assertEqual(issue_only[0]["rule_hit_count"], 5)
+        self.assertEqual(issue_only[0]["rule_groups"]["indication_missing"], 1)
+        self.assertEqual(len(report["patients"]), 1)
 
     def test_capacity_limit_blocks_before_partial_report(self) -> None:
         from app.graph.nodes.generate_table_batch_report import generate_table_batch_report

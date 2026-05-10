@@ -12,12 +12,44 @@ rules:
       review_types:
         - ppi_medication_review
       domain_variant: ppi_medication_review
-    trigger:
-      outcome: insufficient_info
-      when_any:
-        - missing_single_dose
-        - missing_frequency
-        - missing_route
+    runtime_enabled: true
+    emits_finding: true
+    rule_group: dose_out_of_range
+    finding_suffix: dose_route_frequency
+    focus_terms:
+      - PPI
+      - dose
+      - route
+      - frequency
+    evidence_fields:
+      - medications.raw_name
+      - medications.dose
+      - medications.frequency
+      - medications.route
+    evaluation:
+      logic: any
+      conditions:
+        - op: dose_outside_range
+          args:
+            drug_class: PPI
+            missing_is_outside: true
+        - op: route_not_allowed
+          args:
+            drug_class: PPI
+            allowed:
+              - oral
+              - iv
+              - iv_drip
+        - op: frequency_not_allowed
+          args:
+            drug_class: PPI
+            allowed:
+              - qd
+              - qn
+              - bid
+              - tid
+              - q12h
+              - prn
     evidence_requirements:
       case_fields:
         - medication_name

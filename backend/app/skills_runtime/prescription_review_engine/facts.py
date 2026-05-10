@@ -305,6 +305,7 @@ def build_table_patient_facts(
                             "medications.route",
                             "medications.duration",
                             "diagnoses",
+                            "age",
                         )
                         if (value := _cell(row, key))
                     },

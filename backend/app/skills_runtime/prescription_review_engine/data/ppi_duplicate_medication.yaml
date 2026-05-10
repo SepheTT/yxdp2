@@ -12,11 +12,6 @@ rules:
       review_types:
         - ppi_medication_review
       domain_variant: ppi_medication_review
-    trigger:
-      outcome: review_required
-      when_any:
-        - ppi_count_at_least_two
-        - ppi_and_pcab_combined
     runtime_enabled: true
     rule_group: duplicate_medication
     finding_suffix: duplicate
