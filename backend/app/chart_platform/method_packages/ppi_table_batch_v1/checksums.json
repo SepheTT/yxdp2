@@ -10,7 +10,7 @@
     },
     {
       "path": "compiled/compiled_dsl.json",
-      "sha256": "sha256:372354f96023e00c59aa3a4ff5907787cc4c5913f4a4a65d3ae39a76ddc3d876"
+      "sha256": "sha256:2f334b12478ff07e370e1d93108deb8ce9ac77900f3ec24196d50a279759657f"
     },
     {
       "path": "compiled/launch_contract.json",
@@ -50,7 +50,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:cbcc2ab12369c89612ea51b82b9aaf53146cf853cce44528c44a9162d1f0c89d"
+      "sha256": "sha256:fdfc56e773c9112cc08658d8bddb6ac84577a53a28019e3bd81f9cd6e4844d19"
     },
     {
       "path": "source/authoring_meta.json",
@@ -102,7 +102,7 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:1964a7c52898cf229b106514a76f28b83c0b3dae7b97efe84a610eaa04472422"
+      "sha256": "sha256:248ed7832fbb41ba78730bf935986ffb84b44c669b6f3d3ebb5e9d738b18ede9"
     },
     {
       "path": "source/skill_config.json",

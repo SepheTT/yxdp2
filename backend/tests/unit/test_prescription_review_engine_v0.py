@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from openpyxl import Workbook
+
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "ppi_table_batch_v1"
 
 
 def _write_sample_ppi_workbook(path: Path) -> None:
@@ -203,6 +207,62 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
             ]
             self.assertTrue(table_candidates)
             self.assertTrue(all(item.get("source_scope") == "case" for item in table_candidates))
+
+    def test_ppi_rule_engine_runs_package_rule_pack_bounded_ops(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        rule_pack = json.loads((PACKAGE_ROOT / "source" / "rule_pack.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            _write_sample_ppi_workbook(path)
+            sheet = parse_table_file(path, file_id="file-1", file_name="ppi.xlsx", parser_preset={})
+        patients, _ = build_table_patient_facts(sheet)
+
+        findings, summary = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {
+                "ppi_medication_review": {
+                    "rules": rule_pack["rules"],
+                },
+            },
+        })
+
+        self.assertEqual(summary["finding_count"], 2)
+        rule_ids = {finding["rule_id"] for finding in findings}
+        self.assertEqual(rule_ids, {
+            "ppi_duplicate_ppi_or_pcab_v1",
+            "ppi_omeprazole_clopidogrel_ddi_v1",
+        })
+        for finding in findings:
+            evaluation = finding["trigger_conditions"][0]["evaluation"]
+            self.assertIsInstance(evaluation, dict)
+            self.assertIn("conditions", evaluation)
+
+    def test_ppi_rule_engine_rejects_unsupported_rule_pack_operator(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+
+        with self.assertRaisesRegex(ValueError, "unsupported_rule_pack_operator:unsafe_rule:run_python"):
+            run_ppi_rule_engine({
+                "table_patient_facts": [],
+                "skill_dsl_bundle": {
+                    "ppi_medication_review": {
+                        "rules": [
+                            {
+                                "rule_id": "unsafe_rule",
+                                "runtime_enabled": True,
+                                "evaluation": {
+                                    "logic": "all",
+                                    "conditions": [
+                                        {"op": "run_python", "args": {}},
+                                    ],
+                                },
+                            },
+                        ],
+                    },
+                },
+            })
 
     def test_report_consumes_engine_findings_after_evidence_binding(self) -> None:
         from app.graph.nodes.generate_table_batch_report import generate_table_batch_report

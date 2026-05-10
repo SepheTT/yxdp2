@@ -85,6 +85,23 @@ class PpiTableBatchPackageV2Tests(unittest.TestCase):
 
         self.assertIn("ppi_ddi_catalog_coverage_status_invalid", codes)
 
+    def test_rule_pack_uses_bounded_ops_without_legacy_triggers(self) -> None:
+        rule_pack = _package_json("source/rule_pack.json")
+
+        allowed_ops = set(rule_pack["rule_pack_schema"]["allowed_ops"])
+        self.assertFalse(rule_pack["rule_pack_schema"]["arbitrary_code_allowed"])
+        for rule in rule_pack["rules"]:
+            self.assertNotIn("trigger", rule)
+            evaluation = rule.get("evaluation")
+            if rule.get("runtime_enabled") is True:
+                self.assertTrue(rule.get("emits_finding"))
+                self.assertIsInstance(evaluation, dict)
+                for condition in evaluation["conditions"]:
+                    self.assertIn(condition["op"], allowed_ops)
+                    self.assertIsInstance(condition["args"], dict)
+            if rule.get("runtime_enabled") is False:
+                self.assertFalse(rule.get("emits_finding"))
+
     def test_parser_preset_maps_user_excel_structure(self) -> None:
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
 

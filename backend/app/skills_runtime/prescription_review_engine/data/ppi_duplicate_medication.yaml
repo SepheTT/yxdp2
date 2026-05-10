@@ -17,6 +17,30 @@ rules:
       when_any:
         - ppi_count_at_least_two
         - ppi_and_pcab_combined
+    runtime_enabled: true
+    rule_group: duplicate_medication
+    finding_suffix: duplicate
+    focus_terms:
+      - PPI
+      - P-CAB
+      - duplicate acid suppression
+    evidence_fields:
+      - medications.raw_name
+      - medications.dose
+      - medications.frequency
+    evaluation:
+      logic: any
+      conditions:
+        - op: count_drug_class_at_least
+          args:
+            drug_class: PPI
+            min_count: 2
+        - op: has_drug_pair
+          args:
+            left:
+              drug_class: PPI
+            right:
+              drug_class: P-CAB
     evidence_requirements:
       case_fields:
         - medication_name

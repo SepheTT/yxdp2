@@ -1,5 +1,5 @@
 {
-  "compile_status": "pilot_runtime_current_dimensions_only",
+  "compile_status": "pilot_runtime_bounded_ops_current_dimensions_only",
   "domain_profile": {
     "confidence": 0.7,
     "evidence_intents": [
@@ -24,33 +24,150 @@
     ]
   },
   "rule_pack_ref": "source/rule_pack.json",
+  "rule_pack_schema": {
+    "allowed_ops": [
+      "has_drug_class",
+      "count_drug_class_at_least",
+      "has_drug_pair",
+      "missing_indication_tag",
+      "dose_outside_range",
+      "route_not_allowed",
+      "frequency_not_allowed",
+      "special_population_flag",
+      "ddi_pair_in_catalog"
+    ],
+    "arbitrary_code_allowed": false,
+    "evaluation_model": "bounded_ops_v1"
+  },
   "rules": [
     {
-      "checkpoint": "PPI/P-CAB 同组用药筛查",
-      "condition": "同一患者处方行中出现两个及以上 PPI/P-CAB 药物。",
+      "checkpoint": "Avoid duplicate PPI or PPI plus P-CAB therapy",
+      "condition": "Duplicate acid-suppression rule for PPI and P-CAB prescription review.",
+      "dimension": "duplicate_medication",
       "emits_finding": true,
-      "retrieval_query_template": "PPI P-CAB duplicate therapy rule source",
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI",
+              "min_count": 2
+            },
+            "op": "count_drug_class_at_least"
+          },
+          {
+            "args": {
+              "left": {
+                "drug_class": "PPI"
+              },
+              "right": {
+                "drug_class": "P-CAB"
+              }
+            },
+            "op": "has_drug_pair"
+          }
+        ],
+        "logic": "any"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "medications.dose",
+        "medications.frequency"
+      ],
+      "finding_suffix": "duplicate",
+      "focus_terms": [
+        "PPI",
+        "P-CAB",
+        "duplicate acid suppression"
+      ],
+      "retrieval_query_template": "ppi_guideline_general",
+      "rule_group": "duplicate_medication",
       "rule_id": "ppi_duplicate_ppi_or_pcab_v1",
       "rule_type": "deterministic_table_rule",
-      "severity": "medium"
+      "runtime_enabled": true,
+      "severity": "high"
     },
     {
-      "checkpoint": "奥美拉唑/艾司奥美拉唑与氯吡格雷同表筛查",
-      "condition": "同一患者处方行中出现奥美拉唑或艾司奥美拉唑，同时出现氯吡格雷。",
+      "checkpoint": "Avoid omeprazole or esomeprazole with clopidogrel",
+      "condition": "Core PPI DDI rule for clopidogrel interaction screening.",
+      "dimension": "ddi",
       "emits_finding": true,
-      "retrieval_query_template": "omeprazole esomeprazole clopidogrel interaction rule source",
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "left": {
+                "aliases": [
+                  "clopidogrel",
+                  "氯吡格雷"
+                ]
+              },
+              "right": {
+                "aliases": [
+                  "omeprazole",
+                  "esomeprazole",
+                  "奥美拉唑",
+                  "艾司奥美拉唑",
+                  "埃索美拉唑"
+                ]
+              }
+            },
+            "op": "has_drug_pair"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
+      "finding_suffix": "clopidogrel_omeprazole",
+      "focus_terms": [
+        "clopidogrel",
+        "omeprazole",
+        "PPI DDI"
+      ],
+      "retrieval_query_template": "ppi_ddi_guideline",
+      "rule_group": "ddi_pair_hit",
       "rule_id": "ppi_omeprazole_clopidogrel_ddi_v1",
       "rule_type": "deterministic_table_rule",
-      "severity": "medium"
+      "runtime_enabled": true,
+      "severity": "high"
     },
     {
-      "checkpoint": "PPI 与关注药物同表筛查",
-      "condition": "同一患者处方行中出现 PPI，同时出现华法林或地高辛。",
+      "checkpoint": "Review clinically significant PPI interactions",
+      "condition": "Core PPI DDI watchlist rule for clinically meaningful interaction review.",
+      "dimension": "ddi",
       "emits_finding": true,
-      "retrieval_query_template": "PPI warfarin digoxin interaction rule source",
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "anchor_drug_class": "PPI",
+              "interacting_drugs": [
+                "warfarin",
+                "digoxin"
+              ]
+            },
+            "op": "ddi_pair_in_catalog"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
+      "finding_suffix": "watchlist",
+      "focus_terms": [
+        "PPI",
+        "interaction watchlist"
+      ],
+      "retrieval_query_template": "ppi_ddi_guideline",
+      "rule_group": "ddi_pair_hit",
       "rule_id": "ppi_high_risk_ddi_watchlist_v1",
       "rule_type": "deterministic_table_rule",
-      "severity": "low"
+      "runtime_enabled": true,
+      "severity": "medium"
     }
   ],
   "source_package": "ppi_table_batch_v1"

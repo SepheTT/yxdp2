@@ -10,6 +10,7 @@ import yaml
 from app.skills_runtime.prescription_review_engine.facts import (
     canonical_drug_name,
     drug_class,
+    load_builtin_clinical_dictionaries,
 )
 
 REVIEW_TYPE = "ppi_medication_review"
@@ -19,6 +20,17 @@ RULE_GROUP_BY_DIMENSION = {
     "duplicate_medication": "duplicate_medication",
     "ddi": "ddi_pair_hit",
 }
+ALLOWED_RULE_OPS = frozenset({
+    "has_drug_class",
+    "count_drug_class_at_least",
+    "has_drug_pair",
+    "missing_indication_tag",
+    "dose_outside_range",
+    "route_not_allowed",
+    "frequency_not_allowed",
+    "special_population_flag",
+    "ddi_pair_in_catalog",
+})
 
 
 def _text(value: Any) -> str:
@@ -75,9 +87,12 @@ def _severity(rule: dict[str, Any]) -> str:
     return value if value in {"low", "medium", "high", "critical"} else "medium"
 
 
-def _rx_drug_class(rx: dict[str, Any]) -> str:
+def _rx_drug_class(rx: dict[str, Any], clinical_dictionaries: dict[str, Any] | None = None) -> str:
     normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
-    return _text(normalized.get("drug_class_normalized")) or drug_class(_raw_name(rx))
+    return _text(normalized.get("drug_class_normalized")) or drug_class(
+        _raw_name(rx),
+        clinical_dictionaries=clinical_dictionaries,
+    )
 
 
 def _raw_name(rx: dict[str, Any]) -> str:
@@ -85,9 +100,17 @@ def _raw_name(rx: dict[str, Any]) -> str:
     return _text(raw.get("raw_name") or rx.get("raw_name"))
 
 
-def _normalized_name(rx: dict[str, Any]) -> str:
+def _normalized_name(rx: dict[str, Any], clinical_dictionaries: dict[str, Any] | None = None) -> str:
     normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
-    return _text(normalized.get("drug_name_normalized")) or canonical_drug_name(_raw_name(rx))
+    return _text(normalized.get("drug_name_normalized")) or canonical_drug_name(
+        _raw_name(rx),
+        clinical_dictionaries=clinical_dictionaries,
+    )
+
+
+def _normalized_value(rx: dict[str, Any], key: str) -> str:
+    normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+    return _text(normalized.get(key))
 
 
 def _source_row(rx: dict[str, Any]) -> int:
@@ -123,6 +146,7 @@ def _finding(
     focus_terms: list[str],
     fields: list[str],
     suffix: str,
+    clinical_dictionaries: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     candidates = _cell_candidates(involved_rx, fields)
     if not candidates:
@@ -149,11 +173,19 @@ def _finding(
         "reasoning_path": "deterministic_table_rule_screening",
         "recommendation": None,
         "confidence_score": 1.0,
-        "target_medication": ", ".join(_normalized_name(rx) for rx in involved_rx if _normalized_name(rx))[:120],
+        "target_medication": ", ".join(
+            _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+            for rx in involved_rx
+            if _normalized_name(rx, clinical_dictionaries=clinical_dictionaries)
+        )[:120],
         "focus_terms": focus_terms + [rule_id, _text(rule.get("rule_name"))],
         "evidence_queries": [rule_id, _text(rule.get("rule_name")), *_as_query_terms(focus_terms)],
         "trigger_conditions": [
-            {"rule_ref": rule_id, "check": "deterministic_table_rule_hit"},
+            {
+                "rule_ref": rule_id,
+                "check": "deterministic_table_rule_hit",
+                "evaluation": rule.get("evaluation") if isinstance(rule.get("evaluation"), dict) else None,
+            },
         ],
         "involved_prescription_ids": prescription_ids,
         "involved_source_rows": source_rows,
@@ -170,21 +202,6 @@ def _as_query_terms(values: list[str]) -> list[str]:
     return [_text(value) for value in values if _text(value)]
 
 
-def _is_clopidogrel(rx: dict[str, Any]) -> bool:
-    text = _lower(f"{_raw_name(rx)} {_normalized_name(rx)}")
-    return "氯吡格雷" in text or "clopidogrel" in text
-
-
-def _is_omeprazole_or_esomeprazole(rx: dict[str, Any]) -> bool:
-    text = _lower(f"{_raw_name(rx)} {_normalized_name(rx)}")
-    return any(token in text for token in ["奥美拉唑", "艾司奥美拉唑", "埃索美拉唑", "omeprazole", "esomeprazole"])
-
-
-def _is_watchlist(rx: dict[str, Any]) -> bool:
-    text = _lower(f"{_raw_name(rx)} {_normalized_name(rx)}")
-    return any(token in text for token in ["华法林", "warfarin", "地高辛", "digoxin"])
-
-
 def _mark_triggered(patient: dict[str, Any], finding: dict[str, Any]) -> None:
     finding_id = _text(finding.get("finding_id"))
     ids = set(finding.get("involved_prescription_ids") or [])
@@ -193,57 +210,285 @@ def _mark_triggered(patient: dict[str, Any], finding: dict[str, Any]) -> None:
             rx.setdefault("triggered_rule_finding_ids", []).append(finding_id)
 
 
+def _clinical_dictionaries_from_state(state: dict[str, Any]) -> dict[str, Any]:
+    authoring_bundle = state.get("skill_authoring_bundle")
+    if isinstance(authoring_bundle, dict):
+        review_bundle = authoring_bundle.get(REVIEW_TYPE)
+        if isinstance(review_bundle, dict) and isinstance(review_bundle.get("clinical_dictionaries"), dict):
+            return review_bundle["clinical_dictionaries"]
+    return load_builtin_clinical_dictionaries()
+
+
+def _rule_evaluation(rule: dict[str, Any]) -> dict[str, Any] | None:
+    evaluation = rule.get("evaluation")
+    return evaluation if isinstance(evaluation, dict) else None
+
+
+def _rule_conditions(rule: dict[str, Any]) -> list[dict[str, Any]]:
+    evaluation = _rule_evaluation(rule)
+    conditions = evaluation.get("conditions") if isinstance(evaluation, dict) else None
+    return [item for item in conditions if isinstance(item, dict)] if isinstance(conditions, list) else []
+
+
+def validate_rule_pack_operator_specs(rules: dict[str, dict[str, Any]]) -> None:
+    for rule in rules.values():
+        rule_id = _text(rule.get("rule_id") or rule.get("id"))
+        evaluation = _rule_evaluation(rule)
+        if evaluation is None:
+            if rule.get("runtime_enabled") is True and rule.get("emits_finding") is not False:
+                raise ValueError(f"rule_pack_evaluation_missing:{rule_id}")
+            continue
+        logic = _text(evaluation.get("logic") or "all")
+        if logic not in {"all", "any"}:
+            raise ValueError(f"unsupported_rule_pack_logic:{rule_id}:{logic}")
+        conditions = _rule_conditions(rule)
+        if not conditions:
+            raise ValueError(f"rule_pack_conditions_invalid:{rule_id}")
+        for condition in conditions:
+            op = _text(condition.get("op"))
+            if op not in ALLOWED_RULE_OPS:
+                raise ValueError(f"unsupported_rule_pack_operator:{rule_id}:{op}")
+            args = condition.get("args")
+            if not isinstance(args, dict):
+                raise ValueError(f"rule_pack_operator_args_invalid:{rule_id}:{op}")
+
+
+def _merge_rx_items(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    seen: set[int] = set()
+    for item in items:
+        marker = id(item)
+        if marker in seen:
+            continue
+        seen.add(marker)
+        merged.append(item)
+    return merged
+
+
+def _rx_matches_alias(rx: dict[str, Any], aliases: list[Any], *, clinical_dictionaries: dict[str, Any]) -> bool:
+    text = _lower(f"{_raw_name(rx)} {_normalized_name(rx, clinical_dictionaries=clinical_dictionaries)}")
+    return any(_lower(alias) and _lower(alias) in text for alias in aliases)
+
+
+def _rx_matches_selector(
+    rx: dict[str, Any],
+    selector: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> bool:
+    drug_class_value = _rx_drug_class(rx, clinical_dictionaries=clinical_dictionaries)
+    if selector.get("drug_class") and drug_class_value != _text(selector.get("drug_class")):
+        return False
+    drug_classes = selector.get("drug_classes")
+    if isinstance(drug_classes, list) and drug_classes and drug_class_value not in {_text(item) for item in drug_classes}:
+        return False
+    aliases: list[Any] = []
+    for key in ("aliases", "canonical_names", "drug_names"):
+        value = selector.get(key)
+        if isinstance(value, list):
+            aliases.extend(value)
+    if aliases and not _rx_matches_alias(rx, aliases, clinical_dictionaries=clinical_dictionaries):
+        return False
+    return True
+
+
+def _select_rx(
+    prescriptions: list[dict[str, Any]],
+    selector: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any],
+) -> list[dict[str, Any]]:
+    return [
+        rx for rx in prescriptions
+        if _rx_matches_selector(rx, selector, clinical_dictionaries=clinical_dictionaries)
+    ]
+
+
+def _ddi_aliases_for_drugs(clinical_dictionaries: dict[str, Any], drugs: set[str]) -> list[str]:
+    ddi_catalog = clinical_dictionaries.get("ddi_catalog") if isinstance(clinical_dictionaries, dict) else None
+    entries = ddi_catalog.get("interacting_drugs") if isinstance(ddi_catalog, dict) else None
+    aliases: list[str] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        drug = _text(entry.get("drug"))
+        if drugs and drug not in drugs:
+            continue
+        aliases.append(drug)
+        raw_aliases = entry.get("aliases")
+        if isinstance(raw_aliases, list):
+            aliases.extend(_text(item) for item in raw_aliases if _text(item))
+    return aliases
+
+
+def _condition_match(
+    condition: dict[str, Any],
+    *,
+    patient: dict[str, Any],
+    prescriptions: list[dict[str, Any]],
+    clinical_dictionaries: dict[str, Any],
+) -> list[dict[str, Any]]:
+    op = _text(condition.get("op"))
+    args = condition.get("args") if isinstance(condition.get("args"), dict) else {}
+    if op == "has_drug_class":
+        return _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class")},
+            clinical_dictionaries=clinical_dictionaries,
+        )[:1]
+    if op == "count_drug_class_at_least":
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class")},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        try:
+            minimum = int(args.get("min_count") or 1)
+        except (TypeError, ValueError):
+            minimum = 1
+        return selected if len(selected) >= minimum else []
+    if op == "has_drug_pair":
+        left = args.get("left") if isinstance(args.get("left"), dict) else {}
+        right = args.get("right") if isinstance(args.get("right"), dict) else {}
+        left_items = _select_rx(prescriptions, left, clinical_dictionaries=clinical_dictionaries)
+        right_items = _select_rx(prescriptions, right, clinical_dictionaries=clinical_dictionaries)
+        if not left_items or not right_items:
+            return []
+        return _merge_rx_items(left_items[:1] + right_items[:1])
+    if op == "missing_indication_tag":
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        return selected if selected and not (patient.get("indication_tags") or []) else []
+    if op == "dose_outside_range":
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        min_value = args.get("min")
+        max_value = args.get("max")
+        matched: list[dict[str, Any]] = []
+        for rx in selected:
+            normalized = rx.get("normalized") if isinstance(rx.get("normalized"), dict) else {}
+            dose = normalized.get("dose_value")
+            if not isinstance(dose, (int, float)):
+                continue
+            if (isinstance(min_value, (int, float)) and dose < min_value) or (
+                isinstance(max_value, (int, float)) and dose > max_value
+            ):
+                matched.append(rx)
+        return matched
+    if op == "route_not_allowed":
+        allowed = {_text(item) for item in args.get("allowed") or [] if _text(item)}
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        return [
+            rx for rx in selected
+            if _normalized_value(rx, "route_normalized") not in allowed
+        ] if allowed else []
+    if op == "frequency_not_allowed":
+        allowed = {_text(item) for item in args.get("allowed") or [] if _text(item)}
+        selected = _select_rx(
+            prescriptions,
+            {"drug_class": args.get("drug_class") or "PPI"},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        return [
+            rx for rx in selected
+            if _normalized_value(rx, "frequency_normalized") not in allowed
+        ] if allowed else []
+    if op == "special_population_flag":
+        return prescriptions[:1] if bool(patient.get("special_population_or_organ_dysfunction_present")) else []
+    if op == "ddi_pair_in_catalog":
+        anchor_class = _text(args.get("anchor_drug_class") or "PPI")
+        anchor_items = _select_rx(
+            prescriptions,
+            {"drug_class": anchor_class},
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        target_drugs = {_text(item) for item in args.get("interacting_drugs") or [] if _text(item)}
+        aliases = _ddi_aliases_for_drugs(clinical_dictionaries, target_drugs)
+        target_items = [
+            rx for rx in prescriptions
+            if _rx_matches_alias(rx, aliases, clinical_dictionaries=clinical_dictionaries)
+        ]
+        if not anchor_items or not target_items:
+            return []
+        return _merge_rx_items(anchor_items[:1] + target_items[:1])
+    return []
+
+
+def _evaluate_rule(
+    rule: dict[str, Any],
+    *,
+    patient: dict[str, Any],
+    prescriptions: list[dict[str, Any]],
+    clinical_dictionaries: dict[str, Any],
+) -> list[dict[str, Any]]:
+    evaluation = _rule_evaluation(rule)
+    if evaluation is None or rule.get("runtime_enabled") is False or rule.get("emits_finding") is False:
+        return []
+    conditions = _rule_conditions(rule)
+    if not conditions:
+        return []
+    logic = _text(evaluation.get("logic") or "all")
+    matched_by_condition = [
+        _condition_match(
+            condition,
+            patient=patient,
+            prescriptions=prescriptions,
+            clinical_dictionaries=clinical_dictionaries,
+        )
+        for condition in conditions
+    ]
+    if logic == "all" and all(matched_by_condition):
+        return _merge_rx_items([rx for items in matched_by_condition for rx in items])
+    if logic == "any":
+        matched = [rx for items in matched_by_condition for rx in items]
+        return _merge_rx_items(matched) if matched else []
+    return []
+
+
+def _rule_evidence_fields(rule: dict[str, Any]) -> list[str]:
+    fields = rule.get("evidence_fields")
+    if isinstance(fields, list) and all(_text(item) for item in fields):
+        return [_text(item) for item in fields]
+    return ["medications.raw_name", "diagnoses"]
+
+
 def run_ppi_rule_engine(state: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     rules = _state_rule_specs(state)
+    validate_rule_pack_operator_specs(rules)
+    clinical_dictionaries = _clinical_dictionaries_from_state(state)
     patients = _as_records(state.get("table_patient_facts") or [])
     findings: list[dict[str, Any]] = []
     for patient in patients:
         prescriptions = _as_records(patient.get("prescriptions") or [])
-        acid_suppressants = [rx for rx in prescriptions if _rx_drug_class(rx) in {"PPI", "P-CAB"}]
-        ppis = [rx for rx in prescriptions if _rx_drug_class(rx) == "PPI"]
-        pcabs = [rx for rx in prescriptions if _rx_drug_class(rx) == "P-CAB"]
-        if len(ppis) >= 2 or (ppis and pcabs):
-            finding = _finding(
+        for rule_id in sorted(rules):
+            rule = rules[rule_id]
+            involved = _evaluate_rule(
+                rule,
                 patient=patient,
-                rule=rules.get("ppi_duplicate_ppi_or_pcab_v1", {"rule_id": "ppi_duplicate_ppi_or_pcab_v1"}),
-                rule_group="duplicate_medication",
-                involved_rx=acid_suppressants,
-                focus_terms=["PPI", "P-CAB", "duplicate acid suppression"],
-                fields=["medications.raw_name", "medications.dose", "medications.frequency"],
-                suffix="duplicate",
+                prescriptions=prescriptions,
+                clinical_dictionaries=clinical_dictionaries,
             )
-            if finding:
-                findings.append(finding)
-                _mark_triggered(patient, finding)
-
-        clopidogrels = [rx for rx in prescriptions if _is_clopidogrel(rx)]
-        omeprazoles = [rx for rx in prescriptions if _is_omeprazole_or_esomeprazole(rx)]
-        if clopidogrels and omeprazoles:
-            involved = clopidogrels[:1] + omeprazoles[:1]
+            if not involved:
+                continue
             finding = _finding(
                 patient=patient,
-                rule=rules.get("ppi_omeprazole_clopidogrel_ddi_v1", {"rule_id": "ppi_omeprazole_clopidogrel_ddi_v1"}),
-                rule_group="ddi_pair_hit",
+                rule=rule,
+                rule_group=_text(rule.get("rule_group")) or RULE_GROUP_BY_DIMENSION.get(_text(rule.get("dimension")), _text(rule.get("dimension"))),
                 involved_rx=involved,
-                focus_terms=["clopidogrel", "omeprazole", "PPI DDI"],
-                fields=["medications.raw_name", "diagnoses"],
-                suffix="clopidogrel_omeprazole",
-            )
-            if finding:
-                findings.append(finding)
-                _mark_triggered(patient, finding)
-
-        watchlist = [rx for rx in prescriptions if _is_watchlist(rx)]
-        if ppis and watchlist:
-            involved = ppis[:1] + watchlist[:1]
-            finding = _finding(
-                patient=patient,
-                rule=rules.get("ppi_high_risk_ddi_watchlist_v1", {"rule_id": "ppi_high_risk_ddi_watchlist_v1"}),
-                rule_group="ddi_pair_hit",
-                involved_rx=involved,
-                focus_terms=["PPI", "interaction watchlist"],
-                fields=["medications.raw_name", "diagnoses"],
-                suffix="watchlist",
+                focus_terms=[_text(item) for item in rule.get("focus_terms") or [] if _text(item)],
+                fields=_rule_evidence_fields(rule),
+                suffix=_text(rule.get("finding_suffix") or rule_id),
+                clinical_dictionaries=clinical_dictionaries,
             )
             if finding:
                 findings.append(finding)
