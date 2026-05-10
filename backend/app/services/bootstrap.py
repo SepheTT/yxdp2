@@ -621,7 +621,6 @@ PLATFORM_DEMO_SKILL_FILES = [
     "chart_qc_platform_v2.json",
     "neurology_med_risk_v1.json",
     "ppi_analysis_v1.json",
-    "ppi_table_batch_v1.json",
 ]
 
 
@@ -1503,18 +1502,17 @@ def ensure_seed_data(conn, *, ensure_retrieval_schema: bool = True) -> None:
             skill_ids=platform_demo_ids,
             ensure_retrieval_schema=False,
         )
-    if ppi_table_batch_demo_ids:
-        _ensure_seed_ppi_reference_kb(
-            conn,
-            now=now,
-            skill_ids=ppi_table_batch_demo_ids,
-            ensure_retrieval_schema=False,
-        )
-        bootstrap_ppi_rule_assets(
-            conn,
-            kb_doc_id_by_key=PPI_RULE_KB_DOC_KEYS,
-            strict_sources=True,
-        )
+    _ensure_seed_ppi_reference_kb(
+        conn,
+        now=now,
+        skill_ids=ppi_table_batch_demo_ids,
+        ensure_retrieval_schema=False,
+    )
+    bootstrap_ppi_rule_assets(
+        conn,
+        kb_doc_id_by_key=PPI_RULE_KB_DOC_KEYS,
+        strict_sources=True,
+    )
 
     _ensure_seed_chart_qc_rule_assets(conn, now=now)
     _ensure_seed_directory_table(

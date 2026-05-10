@@ -1,0 +1,68 @@
+{
+  "column_mapping": {
+    "age": [
+      "年龄"
+    ],
+    "department": [
+      "科室"
+    ],
+    "diagnoses": [
+      "诊断"
+    ],
+    "doctor_id": [
+      "医生工号"
+    ],
+    "gender": [
+      "性别"
+    ],
+    "medications.cost": [
+      "金额（元）",
+      "金额"
+    ],
+    "medications.dose": [
+      "剂量",
+      "单次剂量"
+    ],
+    "medications.frequency": [
+      "给药频次",
+      "频次"
+    ],
+    "medications.quantity": [
+      "数量"
+    ],
+    "medications.raw_name": [
+      "通用名称",
+      "药品名称",
+      "医嘱名称"
+    ],
+    "medications.route": [
+      "给药途径",
+      "途径"
+    ],
+    "medications.specification": [
+      "规格"
+    ],
+    "patient_external_id": [
+      "患者ID"
+    ],
+    "patient_id": [
+      "序号"
+    ],
+    "prescription_date": [
+      "处方日期"
+    ],
+    "prescription_id": [
+      "处方号"
+    ]
+  },
+  "max_header_rows": 3,
+  "parser_id": "ppi_table_parser_v1",
+  "prescription_group_key": "序号",
+  "required_columns": [
+    "patient_id",
+    "medications.raw_name"
+  ],
+  "schema_version": "table-parser-preset/v1",
+  "sheet_name": "处方点评工作表",
+  "sheet_strategy": "first_non_empty"
+}

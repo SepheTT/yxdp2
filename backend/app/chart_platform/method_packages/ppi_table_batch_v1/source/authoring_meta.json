@@ -1,0 +1,9 @@
+{
+  "authoring_source": "method_package",
+  "clinical_owner": null,
+  "method_owner": "clinical-platform",
+  "pilot_status": "pilot",
+  "preset_bundle_id": "ppi_table_batch_v1",
+  "product_id": "clinical_table_batch_review",
+  "schema_version": "clinical-authoring-meta/v1"
+}

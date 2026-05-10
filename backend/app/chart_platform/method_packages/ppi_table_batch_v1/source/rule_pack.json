@@ -1,0 +1,267 @@
+{
+  "coverage_status": "pilot_skeleton",
+  "dimensions": [
+    "indication",
+    "drug_selection",
+    "duplicate_medication",
+    "dose_route_frequency",
+    "ddi"
+  ],
+  "known_runtime_gap": {
+    "active_runtime_dimensions": [
+      "duplicate_medication",
+      "ddi"
+    ],
+    "note": "PR30 packages the five-dimension method skeleton. Runtime activation is PR32 scope.",
+    "planned_runtime_dimensions": [
+      "indication",
+      "drug_selection",
+      "dose_route_frequency"
+    ]
+  },
+  "product_id": "clinical_table_batch_review",
+  "review_type": "ppi_medication_review",
+  "rule_pack_id": "ppi_table_batch_v1",
+  "rules": [
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "ddi",
+      "evidence_requirements": {
+        "case_fields": [
+          "medication_name"
+        ],
+        "kb_doc_keys": [
+          "ppi_ddi_guideline"
+        ]
+      },
+      "recommendation": {
+        "action": "change_ppi_or_reassess_antiplatelet_plan",
+        "text": "Prefer a PPI with lower CYP2C19 inhibition when gastroprotection is required with clopidogrel, and document the rationale."
+      },
+      "rule_code": "PPI-DDI-001",
+      "rule_id": "ppi_omeprazole_clopidogrel_ddi_v1",
+      "rule_name": "Avoid omeprazole or esomeprazole with clopidogrel",
+      "scope": "case",
+      "severity": "high",
+      "source_asset": "ppi_ddi_core.yaml",
+      "source_text": "Core PPI DDI rule for clopidogrel interaction screening.",
+      "trigger": {
+        "outcome": "review_required",
+        "when_all": [
+          "clopidogrel_present",
+          "omeprazole_or_esomeprazole_present"
+        ]
+      }
+    },
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "ddi",
+      "evidence_requirements": {
+        "case_fields": [
+          "medication_name"
+        ],
+        "kb_doc_keys": [
+          "ppi_ddi_guideline"
+        ]
+      },
+      "recommendation": {
+        "action": "verify_interaction_management",
+        "text": "Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required."
+      },
+      "rule_code": "PPI-DDI-002",
+      "rule_id": "ppi_high_risk_ddi_watchlist_v1",
+      "rule_name": "Review clinically significant PPI interactions",
+      "scope": "case",
+      "severity": "medium",
+      "source_asset": "ppi_ddi_core.yaml",
+      "source_text": "Core PPI DDI watchlist rule for clinically meaningful interaction review.",
+      "trigger": {
+        "outcome": "review_required",
+        "when_all": [
+          "ppi_medication_present",
+          "interacting_drug_watchlist_present"
+        ]
+      },
+      "watchlist": [
+        "warfarin",
+        "digoxin",
+        "acid_dependent_targeted_antitumor_drug",
+        "antiviral_drug_with_acid_absorption_dependency",
+        "antifungal_drug_with_acid_absorption_dependency"
+      ]
+    },
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "dose_route_frequency",
+      "evidence_requirements": {
+        "case_fields": [
+          "medication_name",
+          "single_dose",
+          "frequency",
+          "route"
+        ],
+        "kb_doc_keys": [
+          "ppi_drug_label_dose"
+        ]
+      },
+      "recommendation": {
+        "action": "complete_prescription_fields",
+        "text": "Supplement route, single dose, and frequency before judging dose rationality against drug labels and guideline dosing recommendations."
+      },
+      "rule_code": "PPI-DOSE-001",
+      "rule_id": "ppi_dose_route_frequency_required_v1",
+      "rule_name": "PPI route, dose, and frequency must be reviewable",
+      "scope": "case",
+      "severity": "medium",
+      "source_asset": "ppi_dosage.yaml",
+      "source_text": "PPI dose-route-frequency completeness rule for table prescription review.",
+      "trigger": {
+        "outcome": "insufficient_info",
+        "when_any": [
+          "missing_single_dose",
+          "missing_frequency",
+          "missing_route"
+        ]
+      }
+    },
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "drug_selection",
+      "evidence_requirements": {
+        "case_fields": [
+          "age",
+          "liver_function",
+          "renal_function",
+          "medication_name"
+        ],
+        "kb_doc_keys": [
+          "ppi_guideline_special_population"
+        ]
+      },
+      "recommendation": {
+        "action": "verify_agent_choice",
+        "text": "Verify whether the selected PPI and route are appropriate for age, liver or renal dysfunction, pregnancy/lactation, and other special-population constraints."
+      },
+      "rule_code": "PPI-SEL-001",
+      "rule_id": "ppi_selection_special_population_v1",
+      "rule_name": "PPI selection should account for special populations",
+      "scope": "case",
+      "severity": "medium",
+      "source_asset": "ppi_drug_selection.yaml",
+      "source_text": "PPI drug-selection rule for special-population and organ-function review.",
+      "trigger": {
+        "outcome": "review_required",
+        "when_all": [
+          "ppi_medication_present",
+          "special_population_or_organ_dysfunction_present"
+        ]
+      }
+    },
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "duplicate_medication",
+      "evidence_requirements": {
+        "case_fields": [
+          "medication_name",
+          "medication_class"
+        ],
+        "kb_doc_keys": [
+          "ppi_guideline_general"
+        ]
+      },
+      "recommendation": {
+        "action": "remove_duplicate_acid_suppression",
+        "text": "Keep one clinically justified acid-suppressive agent unless a documented specialist rationale explains temporary combination therapy."
+      },
+      "rule_code": "PPI-DUP-001",
+      "rule_id": "ppi_duplicate_ppi_or_pcab_v1",
+      "rule_name": "Avoid duplicate PPI or PPI plus P-CAB therapy",
+      "scope": "case",
+      "severity": "high",
+      "source_asset": "ppi_duplicate_medication.yaml",
+      "source_text": "Duplicate acid-suppression rule for PPI and P-CAB prescription review.",
+      "trigger": {
+        "outcome": "review_required",
+        "when_any": [
+          "ppi_count_at_least_two",
+          "ppi_and_pcab_combined"
+        ]
+      }
+    },
+    {
+      "applies_to": {
+        "domain_variant": "ppi_medication_review",
+        "product_id": "clinical_table_batch_review",
+        "review_types": [
+          "ppi_medication_review"
+        ]
+      },
+      "capability_type": "medication_analysis",
+      "dimension": "indication",
+      "evidence_requirements": {
+        "case_fields": [
+          "diagnosis",
+          "medication_name"
+        ],
+        "kb_doc_keys": [
+          "ppi_guideline_general"
+        ]
+      },
+      "recommendation": {
+        "action": "reassess_need",
+        "text": "Confirm GERD, peptic ulcer, Hp eradication, upper GI bleeding, stress-ulcer prophylaxis, or another guideline-supported indication before continuing PPI."
+      },
+      "rule_code": "PPI-IND-001",
+      "rule_id": "ppi_indication_required_v1",
+      "rule_name": "PPI use requires a documented indication",
+      "scope": "case",
+      "severity": "high",
+      "source_asset": "ppi_indication.yaml",
+      "source_text": "PPI indication review rule for diagnosis-linked prescription assessment.",
+      "trigger": {
+        "outcome": "review_required",
+        "when_all": [
+          "ppi_medication_present",
+          "no_documented_ppi_indication"
+        ]
+      }
+    }
+  ],
+  "runtime_adapter": "clinical_table_batch",
+  "schema_version": "clinical-rule-pack/v1"
+}

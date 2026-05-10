@@ -1,0 +1,96 @@
+{
+  "capability_bundle": {
+    "accepts_file_types": [
+      "xlsx",
+      "xls",
+      "csv"
+    ],
+    "facts_contract_preset": "ppi_prescription_facts_v1",
+    "generates_rule_assets": false,
+    "needs_case_pdf": false,
+    "needs_kb_docs": true,
+    "needs_rule_assets": true,
+    "report_template_preset": "table_batch_report_v1",
+    "uses_legacy_rule_reasoner": false
+  },
+  "domain_variant": "ppi_medication_review",
+  "facts_contract_preset": "ppi_prescription_facts_v1",
+  "method_type": "medication_analysis_case_review",
+  "parser_preset": {
+    "column_mapping": {
+      "age": [
+        "年龄"
+      ],
+      "department": [
+        "科室"
+      ],
+      "diagnoses": [
+        "诊断"
+      ],
+      "doctor_id": [
+        "医生工号"
+      ],
+      "gender": [
+        "性别"
+      ],
+      "medications.cost": [
+        "金额（元）",
+        "金额"
+      ],
+      "medications.dose": [
+        "剂量",
+        "单次剂量"
+      ],
+      "medications.frequency": [
+        "给药频次",
+        "频次"
+      ],
+      "medications.quantity": [
+        "数量"
+      ],
+      "medications.raw_name": [
+        "通用名称",
+        "药品名称",
+        "医嘱名称"
+      ],
+      "medications.route": [
+        "给药途径",
+        "途径"
+      ],
+      "medications.specification": [
+        "规格"
+      ],
+      "patient_external_id": [
+        "患者ID"
+      ],
+      "patient_id": [
+        "序号"
+      ],
+      "prescription_date": [
+        "处方日期"
+      ],
+      "prescription_id": [
+        "处方号"
+      ]
+    },
+    "max_header_rows": 3,
+    "parser_id": "ppi_table_parser_v1",
+    "prescription_group_key": "序号",
+    "required_columns": [
+      "patient_id",
+      "medications.raw_name"
+    ],
+    "schema_version": "table-parser-preset/v1",
+    "sheet_name": "处方点评工作表",
+    "sheet_strategy": "first_non_empty"
+  },
+  "product_id": "clinical_table_batch_review",
+  "report_template_preset": "table_batch_report_v1",
+  "review_type": "ppi_medication_review",
+  "runtime_adapter": "clinical_table_batch",
+  "source_package": {
+    "canonical_ref": "backend/app/chart_platform/method_packages/ppi_table_batch_v1",
+    "schema_version": "portable-skill-package/v2"
+  },
+  "support_status": "pilot"
+}

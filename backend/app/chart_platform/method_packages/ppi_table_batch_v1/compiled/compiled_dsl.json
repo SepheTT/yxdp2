@@ -1,0 +1,57 @@
+{
+  "compile_status": "pilot_runtime_current_dimensions_only",
+  "domain_profile": {
+    "confidence": 0.7,
+    "evidence_intents": [
+      "规则来源",
+      "表格单元格",
+      "药师复核"
+    ],
+    "medication_classes": [
+      "PPI",
+      "P-CAB",
+      "抗血小板药",
+      "相互作用关注药物"
+    ],
+    "primary_domain": "ppi_medication_review",
+    "required_topics": [
+      "PPI",
+      "质子泵抑制剂",
+      "P-CAB",
+      "氯吡格雷",
+      "华法林",
+      "地高辛"
+    ]
+  },
+  "rule_pack_ref": "source/rule_pack.json",
+  "rules": [
+    {
+      "checkpoint": "PPI/P-CAB 同组用药筛查",
+      "condition": "同一患者处方行中出现两个及以上 PPI/P-CAB 药物。",
+      "emits_finding": true,
+      "retrieval_query_template": "PPI P-CAB duplicate therapy rule source",
+      "rule_id": "ppi_duplicate_ppi_or_pcab_v1",
+      "rule_type": "deterministic_table_rule",
+      "severity": "medium"
+    },
+    {
+      "checkpoint": "奥美拉唑/艾司奥美拉唑与氯吡格雷同表筛查",
+      "condition": "同一患者处方行中出现奥美拉唑或艾司奥美拉唑，同时出现氯吡格雷。",
+      "emits_finding": true,
+      "retrieval_query_template": "omeprazole esomeprazole clopidogrel interaction rule source",
+      "rule_id": "ppi_omeprazole_clopidogrel_ddi_v1",
+      "rule_type": "deterministic_table_rule",
+      "severity": "medium"
+    },
+    {
+      "checkpoint": "PPI 与关注药物同表筛查",
+      "condition": "同一患者处方行中出现 PPI，同时出现华法林或地高辛。",
+      "emits_finding": true,
+      "retrieval_query_template": "PPI warfarin digoxin interaction rule source",
+      "rule_id": "ppi_high_risk_ddi_watchlist_v1",
+      "rule_type": "deterministic_table_rule",
+      "severity": "low"
+    }
+  ],
+  "source_package": "ppi_table_batch_v1"
+}
