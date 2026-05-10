@@ -144,6 +144,24 @@ class Ppi0508AssetRebuildTests(unittest.TestCase):
 
     @patch("app.services.ppi_0508_asset_rebuild.archive_skill")
     @patch("app.services.ppi_0508_asset_rebuild.fetch_one")
+    def test_execute_requires_explicit_confirmation(self, mock_fetch_one, mock_archive):
+        mock_fetch_one.side_effect = [
+            _legacy_row(),
+            _canonical_row(),
+        ]
+
+        with self.assertRaisesRegex(ValueError, "ppi_0508_replacement_confirmation_required"):
+            execute_ppi_0508_replacement(
+                MagicMock(),
+                old_skill_id="legacy-ppi-0508",
+                actor_user_id="admin-1",
+                execute=True,
+            )
+
+        mock_archive.assert_not_called()
+
+    @patch("app.services.ppi_0508_asset_rebuild.archive_skill")
+    @patch("app.services.ppi_0508_asset_rebuild.fetch_one")
     def test_execute_archives_old_skill_with_replacement_marker(self, mock_fetch_one, mock_archive):
         mock_fetch_one.side_effect = [
             _legacy_row(),
@@ -157,6 +175,7 @@ class Ppi0508AssetRebuildTests(unittest.TestCase):
             old_skill_id="legacy-ppi-0508",
             actor_user_id="admin-1",
             execute=True,
+            confirm_replacement=True,
         )
 
         self.assertEqual(result["mode"], "execute")

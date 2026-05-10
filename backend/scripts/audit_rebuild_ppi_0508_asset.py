@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Audit and optionally mark a legacy PPI 0508 asset as replaced.
 
-Default mode is read-only.  Execute mode requires an explicit old skill id and
-uses the published canonical PPI table-batch demo skill as the replacement
-target unless --replacement-skill-id is provided.
+Default mode is read-only.  Execute mode requires an explicit old skill id plus
+--confirm-replacement, and uses the published canonical PPI table-batch demo
+skill as the replacement target unless --replacement-skill-id is provided.
 
 Run from the repo root:
     PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py
     PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id>
-    PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --actor-user-id <admin-id>
+    PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --confirm-replacement --actor-user-id <admin-id>
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ def _parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py\n"
             "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id>\n"
-            "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --actor-user-id <admin-id>"
+            "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --confirm-replacement --actor-user-id <admin-id>"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -45,6 +45,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--replacement-skill-id", help="Published canonical replacement skill id.")
     parser.add_argument("--actor-user-id", default="system", help="User id recorded as archived_by in execute mode.")
     parser.add_argument("--execute", action="store_true", help="Archive the old skill and write replacement markers.")
+    parser.add_argument("--confirm-replacement", action="store_true", help="Required with --execute to acknowledge the archive marker write.")
     return parser
 
 
@@ -56,6 +57,8 @@ def main() -> int:
     args = _parser().parse_args()
     if args.execute and not args.old_skill_id:
         raise SystemExit("--execute requires --old-skill-id")
+    if args.execute and not args.confirm_replacement:
+        raise SystemExit("--execute requires --confirm-replacement")
 
     with get_conn() as conn:
         if not args.old_skill_id:
@@ -75,6 +78,7 @@ def main() -> int:
             replacement_skill_id=args.replacement_skill_id,
             actor_user_id=args.actor_user_id,
             execute=bool(args.execute),
+            confirm_replacement=bool(args.confirm_replacement),
         )
         _dump(result)
         return 0

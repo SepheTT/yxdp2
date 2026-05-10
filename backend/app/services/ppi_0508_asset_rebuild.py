@@ -201,6 +201,7 @@ def execute_ppi_0508_replacement(
     replacement_skill_id: str | None = None,
     actor_user_id: str = "system",
     execute: bool = False,
+    confirm_replacement: bool = False,
 ) -> dict[str, Any]:
     plan = build_ppi_0508_replacement_plan(
         conn,
@@ -209,6 +210,8 @@ def execute_ppi_0508_replacement(
     )
     if not execute:
         return {"mode": "dry_run", **plan}
+    if not confirm_replacement:
+        raise ValueError("ppi_0508_replacement_confirmation_required")
 
     result = archive_skill(
         conn,
