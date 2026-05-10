@@ -127,6 +127,24 @@ class ProductRegistryV1Tests(unittest.TestCase):
                 os.environ["FEATURE_PRODUCT_REGISTRY_LLM_INTENT"] = original_intent
             get_settings.cache_clear()
 
+    @contextmanager
+    def _default_product_feature_flags(self):
+        keys = (
+            "FEATURE_PRODUCT_REGISTRY_V1",
+            "FEATURE_PRODUCT_REGISTRY_LLM_INTENT",
+            "FEATURE_CLINICAL_TABLE_BATCH",
+        )
+        saved = {key: os.environ.pop(key) for key in keys if key in os.environ}
+        with patch("app.core.config._load_env_file"):
+            get_settings.cache_clear()
+            try:
+                yield
+            finally:
+                for key in keys:
+                    os.environ.pop(key, None)
+                os.environ.update(saved)
+                get_settings.cache_clear()
+
     def test_registry_has_nine_three_axis_consistent_entries(self) -> None:
         entries = list_product_entries()
 
@@ -176,6 +194,20 @@ class ProductRegistryV1Tests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 list_skill_platform_products(current_user={})  # type: ignore[arg-type]
         self.assertEqual(ctx.exception.status_code, 404)
+
+    def test_default_flags_expose_ppi_table_batch_product(self) -> None:
+        with self._default_product_feature_flags():
+            settings = get_settings()
+            self.assertTrue(settings.feature_product_registry_v1)
+            self.assertFalse(settings.feature_product_registry_llm_intent)
+            self.assertTrue(settings.feature_clinical_table_batch)
+            response = list_skill_platform_products(current_user={})  # type: ignore[arg-type]
+
+        data = response["data"]
+        item = next(entry for entry in data["items"] if entry["product_id"] == "clinical_table_batch_review")
+        self.assertTrue(item["available"])
+        self.assertFalse(item["coming_soon"])
+        self.assertEqual(item["missing_capabilities"], [])
 
     def test_products_endpoint_returns_v1_entries_when_enabled(self) -> None:
         with self._feature_product_registry(True):
