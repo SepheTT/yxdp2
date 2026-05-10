@@ -10,6 +10,7 @@ from app.core.database import execute, fetch_one, loads_json
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.chart_qc_cache_service import load_valid_consistency_gate
 from app.services.library_access_service import check_user_can_read_doc
+from app.services.portable_method_package_contract import validate_portable_package_files
 
 from .chart_qc_catalog_library import load_catalog_metadata
 from .models import ALLOWED_REVIEW_TYPES
@@ -35,6 +36,8 @@ _CLINICAL_TABLE_BATCH_FACTS_CONTRACT = "ppi_prescription_facts_v1"
 _CLINICAL_TABLE_BATCH_REPORT_TEMPLATE = "table_batch_report_v1"
 _CLINICAL_TABLE_BATCH_REQUIRED_COLUMNS = {"patient_id", "medications.raw_name"}
 _CLINICAL_TABLE_BATCH_FILE_TYPES = {"xlsx", "xls", "csv"}
+_CLINICAL_TABLE_BATCH_PACKAGE_STATUSES = {"staged", "materialized"}
+_CLINICAL_TABLE_BATCH_SUPPORTED_STATUS = "supported"
 
 
 def _load_publish_version(
@@ -51,7 +54,8 @@ def _load_publish_version(
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json,
                report_template_json, facts_contract_id, catalog_id, catalog_version, catalog_hash,
-               report_template_id, authoring_bundle_json, launch_contract_json
+               report_template_id, authoring_bundle_json, launch_contract_json,
+               compiled_dsl_json, package_id
           FROM skill_versions
          WHERE skill_version_id = %s AND skill_id = %s
         """,
@@ -137,6 +141,164 @@ def _table_batch_parser_preset(bundle: dict[str, Any]) -> dict[str, Any]:
     return parser if isinstance(parser, dict) else {}
 
 
+def _table_batch_support_status(bundle: dict[str, Any]) -> str:
+    return str(bundle.get("support_status") or "").strip()
+
+
+def _load_package_files_from_root(root_path: str) -> dict[str, bytes]:
+    root = Path(str(root_path or "")).resolve()
+    if not root.exists() or not root.is_dir():
+        raise ValueError("clinical_table_batch_supported_package_bundle_missing")
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _load_supported_package(conn, version: dict[str, Any], bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, bytes]]:
+    package_id = str(version.get("package_id") or bundle.get("package_id") or "").strip()
+    if not package_id:
+        raise ValueError("clinical_table_batch_supported_package_id_missing")
+    package = fetch_one(
+        conn,
+        """
+        SELECT package_id, import_status, compatibility_status, bundle_root_path, manifest_json
+          FROM skill_packages
+         WHERE package_id = %s
+        """,
+        (package_id,),
+    )
+    if not package:
+        raise ValueError("clinical_table_batch_supported_package_unavailable")
+    if str(package.get("import_status") or "").strip() not in _CLINICAL_TABLE_BATCH_PACKAGE_STATUSES:
+        raise ValueError("clinical_table_batch_supported_package_unavailable")
+    if str(package.get("compatibility_status") or "").strip() != "compatible":
+        raise ValueError("clinical_table_batch_supported_package_unavailable")
+
+    package_manifest = _json_mapping(package.get("manifest_json"))
+    package_hash = str(package_manifest.get("package_hash") or "").strip()
+    if not package_hash.startswith("sha256:"):
+        raise ValueError("clinical_table_batch_supported_package_hash_missing")
+
+    files = _load_package_files_from_root(str(package.get("bundle_root_path") or ""))
+    issues = validate_portable_package_files(files)
+    if issues:
+        codes = ",".join(issue.code for issue in issues)
+        raise ValueError(f"clinical_table_batch_supported_package_invalid:{codes}")
+    file_manifest = _json_mapping(files.get("skill.pkg.json", b"").decode("utf-8", errors="ignore"))
+    if file_manifest.get("schema_version") != "portable-skill-package/v2":
+        raise ValueError("clinical_table_batch_supported_package_invalid:schema")
+    if str(file_manifest.get("package_hash") or "").strip() != package_hash:
+        raise ValueError("clinical_table_batch_supported_package_hash_mismatch")
+    return package_manifest, files
+
+
+def _supported_package_signoff(files: dict[str, bytes]) -> dict[str, Any]:
+    payload = files.get("signoff/clinical_signoff.json")
+    if not payload:
+        raise ValueError("clinical_table_batch_supported_signoff_missing")
+    signoff = _json_mapping(payload.decode("utf-8", errors="ignore"))
+    if signoff.get("product_validation_status") != "approved":
+        raise ValueError("clinical_table_batch_supported_product_signoff_required")
+    if signoff.get("clinical_decision_status") != "approved":
+        raise ValueError("clinical_table_batch_supported_clinical_signoff_required")
+    return signoff
+
+
+def _validate_supported_known_limits(files: dict[str, bytes]) -> None:
+    known_limits = files.get("source/known_limits.md", b"").decode("utf-8", errors="ignore").strip()
+    if not known_limits:
+        raise ValueError("clinical_table_batch_supported_known_limits_missing")
+
+
+def _validate_supported_script_policy(manifest: dict[str, Any], files: dict[str, bytes]) -> None:
+    if not any(path.startswith("scripts/") for path in files):
+        return
+    sandbox_mode = str(_deep_get(manifest, "agent_policy", "sandbox", "mode") or "").strip()
+    if sandbox_mode not in {"sandbox", "isolated"}:
+        raise ValueError("clinical_table_batch_supported_unapproved_scripts")
+
+
+def _table_batch_active_rule_ids(version: dict[str, Any]) -> list[str]:
+    compiled = _json_mapping(version.get("compiled_dsl_json"))
+    rules = compiled.get("rules") if isinstance(compiled, dict) else None
+    rule_ids: list[str] = []
+    for rule in rules if isinstance(rules, list) else []:
+        if not isinstance(rule, dict):
+            continue
+        if rule.get("runtime_enabled") is not True or rule.get("emits_finding") is not True:
+            continue
+        rule_id = str(rule.get("rule_id") or "").strip()
+        if rule_id:
+            rule_ids.append(rule_id)
+    return sorted(set(rule_ids))
+
+
+def _validate_supported_kb_source_mapping(conn, version: dict[str, Any]) -> None:
+    rule_ids = _table_batch_active_rule_ids(version)
+    if not rule_ids:
+        raise ValueError("clinical_table_batch_supported_rule_refs_missing")
+    row = fetch_one(
+        conn,
+        """
+        SELECT COUNT(DISTINCT rule_id) AS mapped_count
+          FROM rule_asset_sources
+         WHERE rule_id = ANY(%s)
+           AND (
+                kb_doc_id IS NOT NULL
+                OR source_file_id IS NOT NULL
+                OR NULLIF(source_text, '') IS NOT NULL
+           )
+        """,
+        (rule_ids,),
+    ) or {}
+    if int(row.get("mapped_count") or 0) != len(rule_ids):
+        raise ValueError("clinical_table_batch_supported_kb_source_mapping_missing")
+
+
+def _validate_supported_fixture_approval(conn, version: dict[str, Any]) -> None:
+    run_id = str(version.get("last_dryrun_run_id") or "").strip()
+    if not run_id:
+        raise ValueError("clinical_table_batch_supported_fixture_approval_missing")
+    dryrun = fetch_one(
+        conn,
+        """
+        SELECT run_id, skill_version_id, method_compile_hash, fixture_set_hash, dryrun_status, approved_at
+          FROM method_dryrun_runs
+         WHERE run_id = %s
+           AND dryrun_status = 'approved'
+           AND approved_at IS NOT NULL
+        """,
+        (run_id,),
+    )
+    if not dryrun:
+        raise ValueError("clinical_table_batch_supported_fixture_approval_missing")
+    if str(dryrun.get("skill_version_id") or "").strip() != str(version.get("skill_version_id") or "").strip():
+        raise ValueError("clinical_table_batch_supported_fixture_approval_missing")
+    if str(dryrun.get("method_compile_hash") or "").strip() != str(version.get("method_compile_hash") or "").strip():
+        raise ValueError("clinical_table_batch_supported_fixture_hash_mismatch")
+    if not str(dryrun.get("fixture_set_hash") or "").strip():
+        raise ValueError("clinical_table_batch_supported_fixture_approval_missing")
+
+
+def _validate_clinical_table_batch_supported_publish(
+    conn,
+    version: dict[str, Any],
+    bundle: dict[str, Any],
+) -> None:
+    if not str(version.get("method_version") or "").strip():
+        raise ValueError("clinical_table_batch_supported_method_version_missing")
+    if not str(version.get("method_compile_hash") or "").strip():
+        raise ValueError("clinical_table_batch_supported_method_compile_hash_missing")
+    manifest, files = _load_supported_package(conn, version, bundle)
+    _validate_supported_known_limits(files)
+    _validate_supported_script_policy(manifest, files)
+    _supported_package_signoff(files)
+    _validate_supported_kb_source_mapping(conn, version)
+    _validate_supported_fixture_approval(conn, version)
+
+
 def validate_clinical_table_batch_publish(
     conn,
     skill: dict[str, Any],
@@ -150,7 +312,6 @@ def validate_clinical_table_batch_publish(
     contract check below re-derives the canonical CTB contract; it is a sanity
     anchor for runtime invariants, not a validator for arbitrary stored JSON.
     """
-    del conn
     if str(version.get("runtime_adapter") or "").strip() != _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
         raise ValueError("clinical_table_batch_runtime_adapter_required")
     if str(skill.get("applicable_review_type") or "").strip() != _CLINICAL_TABLE_BATCH_REVIEW_TYPE:
@@ -184,6 +345,8 @@ def validate_clinical_table_batch_publish(
         raise ValueError("clinical_table_batch_launch_contract_invalid")
     if contract.get("uses_legacy_rule_reasoner") or contract.get("needs_case_pdf"):
         raise ValueError("clinical_table_batch_launch_contract_invalid")
+    if _table_batch_support_status(bundle) == _CLINICAL_TABLE_BATCH_SUPPORTED_STATUS:
+        _validate_clinical_table_batch_supported_publish(conn, version, bundle)
 
 
 def _check_production_doc_policy(row: dict[str, Any]) -> bool:
