@@ -518,6 +518,11 @@ export default function ProductTypeSelector({
               return (
                 <Card
                   key={option.artifactKind}
+                  data-testid={
+                    option.productId
+                      ? `product-option-${option.productId}`
+                      : `legacy-option-${domId(option.artifactKind)}`
+                  }
                   className={cn(
                     "gap-0",
                     isPreferred ? "border-info-border bg-info-bg/40" : "",
