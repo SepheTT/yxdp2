@@ -291,7 +291,8 @@ def parse_table_file(path: Path, *, file_id: str, file_name: str, parser_preset:
     else:
         sheet_payloads = _xlsx_matrix(path)
     selected_sheet_name = str(parser_preset.get("sheet_name") or "").strip() if isinstance(parser_preset, dict) else ""
-    if selected_sheet_name:
+    # CSV files do not have workbook sheets; "Sheet1" is only a synthetic label.
+    if selected_sheet_name and suffix != ".csv":
         sheet_payloads = [item for item in sheet_payloads if item[0] == selected_sheet_name]
 
     all_rows: list[dict[str, Any]] = []

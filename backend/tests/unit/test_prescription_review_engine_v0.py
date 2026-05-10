@@ -67,6 +67,28 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(sheet["sheets"][0]["name"], "PPI明细")
         self.assertEqual(len(sheet["rows"]), 1)
 
+    def test_parse_table_file_ignores_sheet_name_for_csv(self) -> None:
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.csv"
+            path.write_text(
+                "住院号,药品名称,剂量,频次,诊断\n"
+                "p-1,奥美拉唑肠溶胶囊,20mg,qd,胃食管反流\n",
+                encoding="utf-8",
+            )
+            sheet = parse_table_file(
+                path,
+                file_id="file-csv",
+                file_name="ppi.csv",
+                parser_preset={"sheet_name": "PPI明细"},
+            )
+
+        self.assertEqual(sheet["sheet_count"], 1)
+        self.assertEqual(sheet["sheets"][0]["name"], "Sheet1")
+        self.assertEqual(len(sheet["rows"]), 1)
+        self.assertEqual(sheet["rows"][0]["mapped_values"]["patient_id"], "p-1")
+
     def test_table_patient_facts_normalize_prescriptions(self) -> None:
         from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
