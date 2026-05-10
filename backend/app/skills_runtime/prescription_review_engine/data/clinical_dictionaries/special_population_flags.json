@@ -1,0 +1,11 @@
+{
+  "elderly_age_min": 65,
+  "keywords": [
+    "肝功能不全",
+    "肾功能不全",
+    "妊娠",
+    "哺乳",
+    "儿童"
+  ],
+  "schema_version": "clinical-special-population-flags/v1"
+}

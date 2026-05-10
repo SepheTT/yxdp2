@@ -4,6 +4,7 @@ import json
 import unittest
 
 from app.services.portable_method_package_contract import (
+    PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES,
     PORTABLE_PACKAGE_REQUIRED_FILES,
     PORTABLE_PACKAGE_REQUIRED_FILES_V2,
     PORTABLE_PACKAGE_SCHEMA_VERSION_V2,
@@ -185,6 +186,11 @@ class TestPortableMethodPackageContract(unittest.TestCase):
             set(payload["required_files_by_schema_version"][PORTABLE_PACKAGE_SCHEMA_VERSION_V2]),
             PORTABLE_PACKAGE_REQUIRED_FILES_V2,
         )
+        conditional = payload["conditional_required_files_by_schema_version"][PORTABLE_PACKAGE_SCHEMA_VERSION_V2]
+        self.assertEqual(
+            set(conditional["clinical_table_batch_review/ppi_medication_review"]),
+            PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES,
+        )
 
     def test_valid_manifest_and_checksums_pass(self) -> None:
         files = _minimal_files()
@@ -227,6 +233,25 @@ class TestPortableMethodPackageContract(unittest.TestCase):
 
         self.assertIn("package_required_file_missing", codes)
         self.assertIn("package_required_file_prefix_missing", codes)
+
+    def test_v2_ppi_table_batch_requires_dictionary_files(self) -> None:
+        files = _minimal_v2_files()
+        manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+        manifest["method"] = {
+            "product_id": "clinical_table_batch_review",
+            "method_type": "ppi_medication_review",
+            "runtime_adapter": "clinical_table_batch",
+        }
+        manifest["package_hash"] = "sha256:pending"
+        files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        files["checksums.json"] = json.dumps(build_checksums_manifest(files), ensure_ascii=False, sort_keys=True).encode("utf-8")
+        manifest["package_hash"] = compute_package_hash(files)
+        files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+
+        issues = validate_portable_package_files(files)
+        missing_paths = {issue.path for issue in issues if issue.code == "package_required_file_missing"}
+
+        self.assertTrue(PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES.issubset(missing_paths))
 
     def test_v2_rejects_invalid_signoff_status_and_assertion_kind(self) -> None:
         files = _minimal_v2_files()

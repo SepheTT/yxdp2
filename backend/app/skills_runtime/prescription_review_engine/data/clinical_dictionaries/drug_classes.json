@@ -1,0 +1,61 @@
+{
+  "classes": {
+    "H2RA": {
+      "aliases": [
+        "法莫替丁",
+        "famotidine",
+        "雷尼替丁",
+        "ranitidine"
+      ],
+      "display_name": "H2 receptor antagonist"
+    },
+    "P-CAB": {
+      "canonical_aliases": {
+        "tegoprazan": "替戈拉生",
+        "vonoprazan": "伏诺拉生",
+        "伏诺拉生": "伏诺拉生",
+        "替戈拉生": "替戈拉生"
+      },
+      "display_name": "Potassium-competitive acid blocker"
+    },
+    "PPI": {
+      "canonical_aliases": {
+        "esomeprazole": "艾司奥美拉唑",
+        "ilaprazole": "艾普拉唑",
+        "lansoprazole": "兰索拉唑",
+        "omeprazole": "奥美拉唑",
+        "pantoprazole": "泮托拉唑",
+        "rabeprazole": "雷贝拉唑",
+        "兰索拉唑": "兰索拉唑",
+        "埃索美拉唑": "艾司奥美拉唑",
+        "奥美拉唑": "奥美拉唑",
+        "泮托拉唑": "泮托拉唑",
+        "艾司奥美拉唑": "艾司奥美拉唑",
+        "艾普拉唑": "艾普拉唑",
+        "雷贝拉唑": "雷贝拉唑"
+      },
+      "display_name": "Proton pump inhibitor"
+    },
+    "antiplatelet": {
+      "aliases": [
+        "氯吡格雷",
+        "clopidogrel",
+        "阿司匹林",
+        "aspirin",
+        "替格瑞洛",
+        "ticagrelor"
+      ],
+      "display_name": "Antiplatelet"
+    },
+    "interaction_watchlist": {
+      "aliases": [
+        "华法林",
+        "warfarin",
+        "地高辛",
+        "digoxin"
+      ],
+      "display_name": "PPI interaction watchlist"
+    }
+  },
+  "schema_version": "clinical-drug-classes/v1"
+}

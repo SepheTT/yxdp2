@@ -13,6 +13,167 @@
     "report_template_preset": "table_batch_report_v1",
     "uses_legacy_rule_reasoner": false
   },
+  "clinical_dictionaries": {
+    "ddi_catalog": {
+      "coverage_status": "demo",
+      "interacting_drugs": [
+        {
+          "aliases": [
+            "氯吡格雷",
+            "clopidogrel"
+          ],
+          "category": "antiplatelet",
+          "drug": "clopidogrel"
+        },
+        {
+          "aliases": [
+            "华法林",
+            "warfarin"
+          ],
+          "category": "anticoagulant",
+          "drug": "warfarin"
+        },
+        {
+          "aliases": [
+            "地高辛",
+            "digoxin"
+          ],
+          "category": "cardiac_glycoside",
+          "drug": "digoxin"
+        }
+      ],
+      "known_limits": [
+        "DDI coverage is a curated demo watchlist, not an exhaustive interaction database.",
+        "Category placeholders in rule_pack.json must be resolved into named drugs before supported release."
+      ],
+      "schema_version": "clinical-ddi-catalog/v1"
+    },
+    "dose_table": {
+      "entries": [],
+      "known_limits": "PR32a only defines the package-owned dose table location. Dose operators are introduced in PR32b/PR32c.",
+      "schema_version": "clinical-dose-table/v1"
+    },
+    "drug_classes": {
+      "classes": {
+        "H2RA": {
+          "aliases": [
+            "法莫替丁",
+            "famotidine",
+            "雷尼替丁",
+            "ranitidine"
+          ],
+          "display_name": "H2 receptor antagonist"
+        },
+        "P-CAB": {
+          "canonical_aliases": {
+            "tegoprazan": "替戈拉生",
+            "vonoprazan": "伏诺拉生",
+            "伏诺拉生": "伏诺拉生",
+            "替戈拉生": "替戈拉生"
+          },
+          "display_name": "Potassium-competitive acid blocker"
+        },
+        "PPI": {
+          "canonical_aliases": {
+            "esomeprazole": "艾司奥美拉唑",
+            "ilaprazole": "艾普拉唑",
+            "lansoprazole": "兰索拉唑",
+            "omeprazole": "奥美拉唑",
+            "pantoprazole": "泮托拉唑",
+            "rabeprazole": "雷贝拉唑",
+            "兰索拉唑": "兰索拉唑",
+            "埃索美拉唑": "艾司奥美拉唑",
+            "奥美拉唑": "奥美拉唑",
+            "泮托拉唑": "泮托拉唑",
+            "艾司奥美拉唑": "艾司奥美拉唑",
+            "艾普拉唑": "艾普拉唑",
+            "雷贝拉唑": "雷贝拉唑"
+          },
+          "display_name": "Proton pump inhibitor"
+        },
+        "antiplatelet": {
+          "aliases": [
+            "氯吡格雷",
+            "clopidogrel",
+            "阿司匹林",
+            "aspirin",
+            "替格瑞洛",
+            "ticagrelor"
+          ],
+          "display_name": "Antiplatelet"
+        },
+        "interaction_watchlist": {
+          "aliases": [
+            "华法林",
+            "warfarin",
+            "地高辛",
+            "digoxin"
+          ],
+          "display_name": "PPI interaction watchlist"
+        }
+      },
+      "schema_version": "clinical-drug-classes/v1"
+    },
+    "indication_concepts": {
+      "concepts": {
+        "GERD": {
+          "keywords": [
+            "胃食管反流",
+            "反流性食管炎",
+            "gerd"
+          ]
+        },
+        "hp_eradication": {
+          "keywords": [
+            "幽门螺杆菌",
+            "hp感染",
+            "hp根除"
+          ]
+        },
+        "nsaid_gastroprotection": {
+          "keywords": [
+            "nsaid",
+            "非甾体",
+            "阿司匹林"
+          ]
+        },
+        "peptic_ulcer": {
+          "keywords": [
+            "消化性溃疡",
+            "胃溃疡",
+            "十二指肠溃疡"
+          ]
+        },
+        "stress_ulcer_prophylaxis": {
+          "keywords": [
+            "应激性溃疡",
+            "预防应激",
+            "sup"
+          ]
+        },
+        "upper_gi_bleeding": {
+          "keywords": [
+            "上消化道出血",
+            "消化道出血",
+            "呕血",
+            "黑便"
+          ]
+        }
+      },
+      "schema_version": "clinical-indication-concepts/v1"
+    },
+    "special_population_flags": {
+      "elderly_age_min": 65,
+      "keywords": [
+        "肝功能不全",
+        "肾功能不全",
+        "妊娠",
+        "哺乳",
+        "儿童"
+      ],
+      "schema_version": "clinical-special-population-flags/v1"
+    }
+  },
   "domain_variant": "ppi_medication_review",
   "facts_contract_preset": "ppi_prescription_facts_v1",
   "method_type": "medication_analysis_case_review",

@@ -1,0 +1,5 @@
+{
+  "entries": [],
+  "known_limits": "PR32a only defines the package-owned dose table location. Dose operators are introduced in PR32b/PR32c.",
+  "schema_version": "clinical-dose-table/v1"
+}

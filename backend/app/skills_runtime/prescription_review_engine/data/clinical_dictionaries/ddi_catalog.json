@@ -1,0 +1,34 @@
+{
+  "coverage_status": "demo",
+  "interacting_drugs": [
+    {
+      "aliases": [
+        "氯吡格雷",
+        "clopidogrel"
+      ],
+      "category": "antiplatelet",
+      "drug": "clopidogrel"
+    },
+    {
+      "aliases": [
+        "华法林",
+        "warfarin"
+      ],
+      "category": "anticoagulant",
+      "drug": "warfarin"
+    },
+    {
+      "aliases": [
+        "地高辛",
+        "digoxin"
+      ],
+      "category": "cardiac_glycoside",
+      "drug": "digoxin"
+    }
+  ],
+  "known_limits": [
+    "DDI coverage is a curated demo watchlist, not an exhaustive interaction database.",
+    "Category placeholders in rule_pack.json must be resolved into named drugs before supported release."
+  ],
+  "schema_version": "clinical-ddi-catalog/v1"
+}

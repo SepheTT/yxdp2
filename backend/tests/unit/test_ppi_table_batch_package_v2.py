@@ -59,7 +59,31 @@ class PpiTableBatchPackageV2Tests(unittest.TestCase):
         self.assertEqual(manifest["method"]["runtime_adapter"], "clinical_table_batch")
         self.assertTrue(str(manifest["source_version"]["method_version"]).strip())
         self.assertTrue(str(manifest["source_version"]["method_compile_hash"]).startswith("sha256:"))
+        self.assertIn("source/clinical_dictionaries/drug_classes.json", files)
+        self.assertEqual(_package_json("source/clinical_dictionaries/ddi_catalog.json")["coverage_status"], "demo")
         self.assertEqual(validate_portable_package_files(files), [])
+
+    def test_package_dictionaries_match_builtin_fallback(self) -> None:
+        from app.skills_runtime.prescription_review_engine.facts import load_clinical_dictionaries_from_root
+
+        builtin_root = Path(__file__).resolve().parents[2] / "app" / "skills_runtime" / "prescription_review_engine" / "data" / "clinical_dictionaries"
+        package_root = PACKAGE_ROOT / "source" / "clinical_dictionaries"
+
+        self.assertEqual(
+            load_clinical_dictionaries_from_root(package_root),
+            load_clinical_dictionaries_from_root(builtin_root),
+        )
+
+    def test_package_rejects_invalid_ddi_coverage_status(self) -> None:
+        files = _package_files()
+        path = "source/clinical_dictionaries/ddi_catalog.json"
+        catalog = json.loads(files[path].decode("utf-8"))
+        catalog["coverage_status"] = "aspirational"
+        files[path] = json.dumps(catalog, ensure_ascii=False, sort_keys=True).encode("utf-8")
+
+        codes = {issue.code for issue in validate_portable_package_files(files)}
+
+        self.assertIn("ppi_ddi_catalog_coverage_status_invalid", codes)
 
     def test_parser_preset_maps_user_excel_structure(self) -> None:
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file

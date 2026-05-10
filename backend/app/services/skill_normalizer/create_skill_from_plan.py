@@ -15,6 +15,7 @@ from app.services.skill_package_service import create_skill_package
 from app.services.skill_service import create_skill, create_skill_version
 from app.services.skill_normalizer.registry import get_registry_entry
 from app.services.skill_normalizer.product_registry_v1 import get_product_entry
+from app.skills_runtime.prescription_review_engine.facts import CLINICAL_DICTIONARY_FILES
 
 _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
 _APP_ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,13 @@ def _file_manifest_from_package(files: dict[str, bytes]) -> list[dict[str, Any]]
     if not isinstance(entries, list):
         return []
     return [dict(item) for item in entries if isinstance(item, dict)]
+
+
+def _clinical_dictionaries_from_package(files: dict[str, bytes]) -> dict[str, dict[str, Any]]:
+    return {
+        key: _package_json(files, f"source/clinical_dictionaries/{file_name}", {})
+        for key, file_name in CLINICAL_DICTIONARY_FILES.items()
+    }
 
 
 def _ensure_canonical_product_package(conn: Any, product: Any) -> _CanonicalPackageContext | None:
@@ -304,6 +312,11 @@ def create_skill_from_plan(
             authoring_meta = copy.deepcopy(_package_json(package_context.files, "source/authoring_meta.json", {}))
             skill_config = copy.deepcopy(_package_json(package_context.files, "source/skill_config.json", {}))
             compiled_dsl = copy.deepcopy(_package_json(package_context.files, "compiled/compiled_dsl.json", {}))
+            clinical_dictionaries = _clinical_dictionaries_from_package(package_context.files)
+            if isinstance(package_runtime_bundle, dict):
+                package_runtime_bundle["clinical_dictionaries"] = copy.deepcopy(clinical_dictionaries)
+            if isinstance(package_authoring_bundle, dict):
+                package_authoring_bundle["clinical_dictionaries"] = copy.deepcopy(clinical_dictionaries)
         else:
             facts_contract = load_facts_contract_preset(product.facts_contract_preset)
             report_template = load_report_template_preset(product.report_template_preset)
