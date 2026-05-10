@@ -1,23 +1,47 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from app.services.skill_normalizer.product_registry import (
     PlannerHintInvalid,
     PlannerHintRequired,
+    PlannerIntentUnresolved,
     ProductRecommendation,
     SkillCreationPlan,
 )
 from app.services.skill_normalizer.product_registry_v1 import get_product_entry
 
 
-def dry_run_skill_plan(intent: str, hint: Optional[dict[str, Any]] = None) -> SkillCreationPlan:
-    """V1 planner stub: requires hint.product_id and does no free-text intent resolution."""
+def dry_run_skill_plan(
+    intent: str,
+    hint: Optional[dict[str, Any]] = None,
+    *,
+    allow_llm_intent: bool = False,
+    intent_resolver: Optional[Callable[[str], Any]] = None,
+) -> SkillCreationPlan:
+    """V1 planner path: explicit product hints by default; LLM routing only behind a caller gate."""
     product_id = str((hint or {}).get("product_id") or "").strip()
+    confidence = 1.0
+    rationale = "hint-based draft; LLM-based intent resolution is not enabled yet"
+    unsupported_segments: list[dict[str, Any]] = []
     if not product_id:
-        raise PlannerHintRequired(
-            "V1 skill creator requires hint.product_id; free-text intent resolution is not enabled yet."
-        )
+        if not allow_llm_intent:
+            raise PlannerHintRequired(
+                "V1 skill creator requires hint.product_id; free-text intent resolution is not enabled yet."
+            )
+        if not str(intent or "").strip():
+            raise PlannerIntentUnresolved("product intent is empty")
+        if intent_resolver is None:
+            from app.services.skill_normalizer.product_intent_resolver import resolve_product_intent
+
+            intent_resolver = resolve_product_intent
+        resolution = intent_resolver(str(intent or ""))
+        product_id = str(resolution.product_id or "").strip()
+        confidence = float(resolution.confidence)
+        rationale = str(resolution.rationale or "llm-based product intent resolution").strip()
+        unsupported_segments = [{"text": text} for text in resolution.unsupported_segments]
+        if not product_id or confidence < 0.7:
+            raise PlannerIntentUnresolved("product intent could not be resolved with sufficient confidence")
 
     product = get_product_entry(product_id)
     if product is None:
@@ -40,12 +64,12 @@ def dry_run_skill_plan(intent: str, hint: Optional[dict[str, Any]] = None) -> Sk
             method_type=product.method_type,
             domain_variant=product.domain_variant,
             runtime_adapter=product.runtime_adapter,
-            confidence=1.0,
-            rationale="hint-based draft; LLM-based intent resolution is not enabled yet",
+            confidence=confidence,
+            rationale=rationale,
             suggested_capability_bundle=product.capability_bundle(),
         ),
         confirmation_questions=[],
-        unsupported_segments=[],
+        unsupported_segments=unsupported_segments,
         risk_level=risk_level,
         missing_capabilities=missing,
         fallback_plan=fallback_plan,

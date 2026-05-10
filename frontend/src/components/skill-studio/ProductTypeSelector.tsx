@@ -8,8 +8,10 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sparkles } from "lucide-react";
 import {
   ApiRequestError,
+  dryRunSkillPlatformPlan,
   listSkillPlatformProducts,
   type SkillPlatformProduct,
 } from "@/lib/api";
@@ -135,18 +137,23 @@ export default function ProductTypeSelector({
   onCreateFromDraft,
   onSelect,
   preferredProductId,
+  intentResolutionEnabled,
 }: {
   creating?: boolean;
   draftText?: string;
   onCreateFromDraft?: (option: ProductTypeOption) => void;
   onSelect: (option: ProductTypeOption) => void;
   preferredProductId?: string | null;
+  intentResolutionEnabled?: boolean;
 }) {
   const [specialtyFocus, setSpecialtyFocus] = useState("general_inpatient_pharmacy");
   const [attentionText, setAttentionText] = useState("用药时间轴, 治疗目标与疗效");
   const [registryOptions, setRegistryOptions] = useState<ProductTypeOption[]>([]);
   const [loadingRegistry, setLoadingRegistry] = useState(true);
   const [registryError, setRegistryError] = useState<string | null>(null);
+  const [resolvedProductId, setResolvedProductId] = useState<string | null>(null);
+  const [resolvingIntent, setResolvingIntent] = useState(false);
+  const [resolveMessage, setResolveMessage] = useState<string | null>(null);
   const templateParameters = useMemo(() => {
     const attention_points = attentionText
       .split(/[,，]/)
@@ -159,6 +166,10 @@ export default function ProductTypeSelector({
     };
   }, [attentionText, specialtyFocus]);
   const hasDraftText = Boolean(draftText?.trim());
+  useEffect(() => {
+    setResolvedProductId(null);
+    setResolveMessage(null);
+  }, [draftText]);
   useEffect(() => {
     let cancelled = false;
     async function loadRegistry() {
@@ -185,20 +196,46 @@ export default function ProductTypeSelector({
       cancelled = true;
     };
   }, []);
+  const activePreferredProductId = resolvedProductId || preferredProductId;
   const options = useMemo(() => {
     const source = registryOptions.length > 0 ? registryOptions : OPTIONS;
-    if (!preferredProductId) return source;
+    if (!activePreferredProductId) return source;
     return [...source].sort((a, b) => {
-      const aMatch = a.productId === preferredProductId ? 0 : 1;
-      const bMatch = b.productId === preferredProductId ? 0 : 1;
+      const aMatch = a.productId === activePreferredProductId ? 0 : 1;
+      const bMatch = b.productId === activePreferredProductId ? 0 : 1;
       return aMatch - bMatch;
     });
-  }, [preferredProductId, registryOptions]);
+  }, [activePreferredProductId, registryOptions]);
   const registryActive = registryOptions.length > 0;
+  const canResolveIntent = registryActive && Boolean(intentResolutionEnabled);
+
+  async function handleResolveIntent() {
+    const text = draftText?.trim();
+    if (!text) return;
+    setResolvingIntent(true);
+    setResolveMessage(null);
+    try {
+      const response = await dryRunSkillPlatformPlan({ intent: text });
+      const productId = response.plan.recommendation.product_id;
+      setResolvedProductId(productId);
+      const matched = registryOptions.find((option) => option.productId === productId);
+      setResolveMessage(`已匹配：${matched?.title || productId}`);
+    } catch (err) {
+      if (err instanceof ApiRequestError) {
+        const detail = err.detail;
+        const code = typeof detail === "object" && detail && "code" in detail ? String((detail as { code?: unknown }).code || "") : "";
+        setResolveMessage(code === "product_intent_unresolved" ? "当前描述还不能稳定匹配到唯一产物。" : registryErrorMessage(err));
+      } else {
+        setResolveMessage("当前描述还不能稳定匹配到唯一产物。");
+      }
+    } finally {
+      setResolvingIntent(false);
+    }
+  }
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-foreground">选择产物类型</h2>
           <p className="text-xs text-muted-foreground">
@@ -207,10 +244,29 @@ export default function ProductTypeSelector({
               : "快速创建 artifact-first 临床方法，ProductRegistry 不可用时保留 legacy 入口。"}
           </p>
         </div>
-        <Badge variant={registryActive ? "info" : "secondary"}>
-          {loadingRegistry ? "加载中" : registryActive ? "ProductRegistry V1" : "Legacy"}
-        </Badge>
+        <div className="flex shrink-0 items-center gap-2">
+          {canResolveIntent ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={creating || resolvingIntent || !hasDraftText}
+              onClick={() => void handleResolveIntent()}
+            >
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+              {resolvingIntent ? "匹配中" : "按描述匹配"}
+            </Button>
+          ) : null}
+          <Badge variant={registryActive ? "info" : "secondary"}>
+            {loadingRegistry ? "加载中" : registryActive ? "ProductRegistry V1" : "Legacy"}
+          </Badge>
+        </div>
       </div>
+      {resolveMessage ? (
+        <div className="rounded-md border border-info-border bg-info-bg px-3 py-2 text-xs text-info-fg">
+          {resolveMessage}
+        </div>
+      ) : null}
       {registryError ? (
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
           {registryError}
@@ -251,7 +307,7 @@ export default function ProductTypeSelector({
       <div className="grid gap-3 sm:grid-cols-2">
         {options.map((option) => {
           const status = productStatusBadge(option);
-          const isPreferred = Boolean(preferredProductId && option.productId === preferredProductId);
+          const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
           return (
           <Card
             key={option.artifactKind}

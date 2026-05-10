@@ -14,6 +14,7 @@ from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
 from app.services.skill_normalizer.product_registry import (
     PlannerHintInvalid,
     PlannerHintRequired,
+    PlannerIntentUnresolved,
     product_flags_from_settings,
 )
 from app.services.skill_normalizer.product_registry_v1 import get_product_entry, list_product_entries
@@ -60,11 +61,14 @@ def dry_run_skill_platform_plan(
         plan = dry_run_skill_plan(
             payload.intent,
             hint=payload.hint.model_dump(exclude_none=True) if payload.hint else None,
+            allow_llm_intent=get_settings().feature_product_registry_llm_intent,
         )
     except PlannerHintRequired as exc:
         raise HTTPException(status_code=422, detail={"code": "product_hint_required", "message": str(exc)}) from exc
     except PlannerHintInvalid as exc:
         raise HTTPException(status_code=422, detail={"code": "unknown_product_id", "message": str(exc)}) from exc
+    except PlannerIntentUnresolved as exc:
+        raise HTTPException(status_code=422, detail={"code": "product_intent_unresolved", "message": str(exc)}) from exc
     return ok({"plan": plan.payload()})
 
 
@@ -79,6 +83,7 @@ def create_skill_platform_draft(
         plan = dry_run_skill_plan(
             payload.intent,
             hint=payload.hint.model_dump(exclude_none=True) if payload.hint else None,
+            allow_llm_intent=False,
         )
         plan_payload = plan.payload()
         product_id = str(plan_payload.get("recommendation", {}).get("product_id") or "")
@@ -104,6 +109,8 @@ def create_skill_platform_draft(
         raise HTTPException(status_code=422, detail={"code": "product_hint_required", "message": str(exc)}) from exc
     except PlannerHintInvalid as exc:
         raise HTTPException(status_code=422, detail={"code": "unknown_product_id", "message": str(exc)}) from exc
+    except PlannerIntentUnresolved as exc:
+        raise HTTPException(status_code=422, detail={"code": "product_intent_unresolved", "message": str(exc)}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={"code": str(exc), "message": str(exc)}) from exc
     return ok({**result, "plan": plan_payload})

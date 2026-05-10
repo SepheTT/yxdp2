@@ -1569,7 +1569,7 @@ export type SkillPlatformProductsResponse = {
 
 export type SkillPlanDryRunRequest = {
   intent?: string;
-  hint: {
+  hint?: {
     product_id: string;
   };
 };
@@ -3972,6 +3972,7 @@ export type FeatureFlags = {
   scheduler: boolean;
   system_kb_tab: boolean;
   product_registry_v1: boolean;
+  product_registry_llm_intent: boolean;
   clinical_table_batch: boolean;
   launch_input_validator: boolean;
   launch_contract_v2_infer: boolean;
@@ -3988,6 +3989,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   scheduler: false,
   system_kb_tab: false,
   product_registry_v1: false,
+  product_registry_llm_intent: false,
   clinical_table_batch: false,
   launch_input_validator: false,
   launch_contract_v2_infer: false,

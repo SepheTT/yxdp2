@@ -142,6 +142,10 @@ class PlannerHintInvalid(ValueError):
     pass
 
 
+class PlannerIntentUnresolved(ValueError):
+    pass
+
+
 def product_flags_from_settings(settings: Any) -> dict[str, bool]:
     return {
         "FEATURE_CLINICAL_TABLE_BATCH": bool(getattr(settings, "feature_clinical_table_batch", False)),
@@ -151,6 +155,7 @@ def product_flags_from_settings(settings: Any) -> dict[str, bool]:
 __all__ = [
     "PlannerHintInvalid",
     "PlannerHintRequired",
+    "PlannerIntentUnresolved",
     "ProductEntry",
     "ProductRecommendation",
     "ProductSupportStatus",

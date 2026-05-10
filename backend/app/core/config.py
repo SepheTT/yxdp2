@@ -124,6 +124,7 @@ class Settings:
     feature_system_kb_tab: bool
     feature_skill_market: bool
     feature_product_registry_v1: bool
+    feature_product_registry_llm_intent: bool
     feature_clinical_table_batch: bool
     feature_launch_input_validator: bool
     feature_launch_contract_v2_infer: bool
@@ -469,6 +470,7 @@ def _get_settings_cached() -> Settings:
         feature_system_kb_tab=os.getenv("FEATURE_SYSTEM_KB_TAB", "false").lower() in {"1", "true", "yes", "on"},
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
         feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "false").lower() in {"1", "true", "yes", "on"},
+        feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
         feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
         feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},

@@ -338,8 +338,14 @@ function AICreatePageInner() {
 
   // Max files from backend config
   const [maxFiles, setMaxFiles] = useState(DEFAULT_MAX_FILES);
+  const [productIntentResolutionEnabled, setProductIntentResolutionEnabled] = useState(false);
   useEffect(() => {
-    getFeatureFlags().then((f) => setMaxFiles(f.studio_max_files || DEFAULT_MAX_FILES)).catch(() => {});
+    getFeatureFlags()
+      .then((f) => {
+        setMaxFiles(f.studio_max_files || DEFAULT_MAX_FILES);
+        setProductIntentResolutionEnabled(Boolean(f.product_registry_llm_intent));
+      })
+      .catch(() => {});
   }, []);
 
   // Attached files — selected before skill creation (with role tags)
@@ -866,6 +872,7 @@ function AICreatePageInner() {
                   <ProductTypeSelector
                     creating={Boolean(creatingBlueprintKind)}
                     draftText={input}
+                    intentResolutionEnabled={productIntentResolutionEnabled}
                     preferredProductId={searchParams.get("product_id")}
                     onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
                     onSelect={(option) => void handleCreateFromProductType(option)}

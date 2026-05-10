@@ -22,6 +22,7 @@ def get_features(conn=Depends(get_db)) -> dict:
         "scheduler": s.feature_scheduler,
         "system_kb_tab": s.feature_system_kb_tab,
         "product_registry_v1": s.feature_product_registry_v1,
+        "product_registry_llm_intent": s.feature_product_registry_llm_intent,
         "clinical_table_batch": s.feature_clinical_table_batch,
         "launch_input_validator": s.feature_launch_input_validator,
         "launch_contract_v2_infer": s.feature_launch_contract_v2_infer,

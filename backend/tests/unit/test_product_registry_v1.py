@@ -25,6 +25,7 @@ from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
 from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
+from app.services.skill_normalizer.product_intent_resolver import ProductIntentResolution
 from app.services.skill_normalizer.product_registry import (
     PlannerHintInvalid,
     PlannerHintRequired,
@@ -69,6 +70,26 @@ class ProductRegistryV1Tests(unittest.TestCase):
                 os.environ.pop("FEATURE_CLINICAL_TABLE_BATCH", None)
             else:
                 os.environ["FEATURE_CLINICAL_TABLE_BATCH"] = original_table_batch
+            get_settings.cache_clear()
+
+    @contextmanager
+    def _feature_product_registry_and_intent(self, *, product_registry: bool, llm_intent: bool):
+        original_registry = os.environ.get("FEATURE_PRODUCT_REGISTRY_V1")
+        original_intent = os.environ.get("FEATURE_PRODUCT_REGISTRY_LLM_INTENT")
+        os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = "true" if product_registry else "false"
+        os.environ["FEATURE_PRODUCT_REGISTRY_LLM_INTENT"] = "true" if llm_intent else "false"
+        get_settings.cache_clear()
+        try:
+            yield
+        finally:
+            if original_registry is None:
+                os.environ.pop("FEATURE_PRODUCT_REGISTRY_V1", None)
+            else:
+                os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = original_registry
+            if original_intent is None:
+                os.environ.pop("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", None)
+            else:
+                os.environ["FEATURE_PRODUCT_REGISTRY_LLM_INTENT"] = original_intent
             get_settings.cache_clear()
 
     def test_registry_has_nine_three_axis_consistent_entries(self) -> None:
@@ -207,6 +228,78 @@ class ProductRegistryV1Tests(unittest.TestCase):
     def test_dry_run_requires_product_hint_and_does_not_guess_from_text(self) -> None:
         with self.assertRaises(PlannerHintRequired):
             dry_run_skill_plan("PPI 表格批量点评")
+
+    def test_dry_run_endpoint_resolves_product_when_llm_intent_enabled(self) -> None:
+        request = SkillPlanDryRunRequest(intent="我要做 PPI Excel 表格批量筛查")
+
+        with (
+            self._feature_product_registry_and_intent(product_registry=True, llm_intent=True),
+            patch(
+                "app.services.skill_normalizer.product_intent_resolver.resolve_product_intent",
+                return_value=ProductIntentResolution(
+                    product_id="clinical_table_batch_review",
+                    confidence=0.91,
+                    rationale="matched table-batch PPI product",
+                ),
+            ) as resolver,
+        ):
+            response = dry_run_skill_platform_plan(request, current_user={})  # type: ignore[arg-type]
+
+        data = response["data"]["plan"]
+        self.assertEqual(data["recommendation"]["product_id"], "clinical_table_batch_review")
+        self.assertEqual(data["recommendation"]["confidence"], 0.91)
+        self.assertEqual(data["recommendation"]["runtime_adapter"], "clinical_table_batch")
+        resolver.assert_called_once()
+
+    def test_dry_run_endpoint_keeps_free_text_disabled_by_default(self) -> None:
+        request = SkillPlanDryRunRequest(intent="我要做 PPI Excel 表格批量筛查")
+
+        with self._feature_product_registry_and_intent(product_registry=True, llm_intent=False):
+            with self.assertRaises(HTTPException) as ctx:
+                dry_run_skill_platform_plan(request, current_user={})  # type: ignore[arg-type]
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["code"], "product_hint_required")  # type: ignore[index]
+
+    def test_dry_run_endpoint_rejects_low_confidence_intent_resolution(self) -> None:
+        request = SkillPlanDryRunRequest(intent="帮我做一个比较模糊的药学工具")
+
+        with (
+            self._feature_product_registry_and_intent(product_registry=True, llm_intent=True),
+            patch(
+                "app.services.skill_normalizer.product_intent_resolver.resolve_product_intent",
+                return_value=ProductIntentResolution(
+                    product_id="clinical_table_batch_review",
+                    confidence=0.42,
+                    rationale="low confidence",
+                ),
+            ),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                dry_run_skill_platform_plan(request, current_user={})  # type: ignore[arg-type]
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["code"], "product_intent_unresolved")  # type: ignore[index]
+
+    def test_create_draft_still_requires_explicit_product_hint_with_llm_intent_enabled(self) -> None:
+        request = SkillPlatformCreateDraftRequest(intent="我要做 PPI Excel 表格批量筛查")
+        current_user = CurrentUser(
+            user_id="creator-1",
+            role="admin",
+            display_name="Creator",
+            auth_method="debug",
+        )
+
+        with (
+            self._feature_product_registry_and_intent(product_registry=True, llm_intent=True),
+            patch("app.api.v1.skill_platform.create_skill_from_plan") as create_from_plan,
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                create_skill_platform_draft(request, conn=object(), current_user=current_user)
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["code"], "product_hint_required")  # type: ignore[index]
+        create_from_plan.assert_not_called()
 
     def test_dry_run_rejects_unknown_product_id(self) -> None:
         with self.assertRaises(PlannerHintInvalid):
