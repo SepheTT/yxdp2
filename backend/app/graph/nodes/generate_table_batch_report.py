@@ -16,7 +16,13 @@ _MAX_ANALYSIS_RESULT_BYTES = 5 * 1024 * 1024
 
 _REPORT_TITLE = "PPI 表格规则筛查 Pilot 报告（待药师复核）"
 _PILOT_WATERMARK = "Pilot 阶段，未完成临床签核"
-_RULE_GROUPS = ("duplicate_medication", "dose_out_of_range", "ddi_pair_hit")
+_RULE_GROUPS = (
+    "indication_missing",
+    "drug_selection_review",
+    "duplicate_medication",
+    "dose_out_of_range",
+    "ddi_pair_hit",
+)
 _PARSE_RATE_KEYS = (
     "merged_cell_restoration",
     "column_mapping_hit",
@@ -168,9 +174,13 @@ def _rule_group(value: Any) -> str | None:
         return None
     if text in _RULE_GROUPS:
         return text
+    if "indication" in text:
+        return "indication_missing"
+    if "selection" in text or "drug_choice" in text or "special_population" in text:
+        return "drug_selection_review"
     if "duplicate" in text or "repeat" in text:
         return "duplicate_medication"
-    if "dose" in text or "dosage" in text:
+    if "dose" in text or "dosage" in text or "route" in text or "frequency" in text:
         return "dose_out_of_range"
     if "ddi" in text or "interaction" in text:
         return "ddi_pair_hit"
@@ -262,6 +272,8 @@ def _rule_hit(finding: dict[str, Any]) -> tuple[str | None, dict[str, Any] | Non
     return group, {
         "finding_id": finding_id,
         "rule_id": rule_id,
+        "rule_group": group,
+        "dimension": str(finding.get("dimension") or _as_record(finding.get("payload") or finding.get("payload_json")).get("rule_dimension") or ""),
         "rule_kind": "deterministic",
         "trigger_description": str(finding.get("trigger_description") or f"rule_id={rule_id} 触发"),
         "involved_prescription_ids": involved_prescription_ids,
@@ -323,14 +335,18 @@ def _patient_report(
         "patient_meta": patient_meta,
         "source_rows": source_rows,
         "prescriptions": prescriptions,
-        "rule_hits": {
-            "duplicate_medication": rule_hits.get("duplicate_medication", []),
-            "dose_out_of_range": rule_hits.get("dose_out_of_range", []),
-            "ddi_pair_hit": rule_hits.get("ddi_pair_hit", []),
-        },
+        "rule_hits": {group: rule_hits.get(group, []) for group in _RULE_GROUPS},
         "facts_display": {
-            "indication_dim": {"indication_tags": indication_tags, "llm_disabled": True},
-            "drug_choice_dim": {"drug_classes": drug_class_rows, "llm_disabled": True},
+            "indication_dim": {
+                "indication_tags": indication_tags,
+                "hits": rule_hits.get("indication_missing", []),
+                "llm_disabled": True,
+            },
+            "drug_choice_dim": {
+                "drug_classes": drug_class_rows,
+                "hits": rule_hits.get("drug_selection_review", []),
+                "llm_disabled": True,
+            },
             "duplicate_dim": {"hits": rule_hits.get("duplicate_medication", [])},
             "dose_dim": {"hits": rule_hits.get("dose_out_of_range", [])},
             "ddi_dim": {
@@ -340,6 +356,38 @@ def _patient_report(
         },
         "insufficient_facts": _as_strings(raw.get("insufficient_facts") or raw.get("missing_fields")),
     }
+
+
+def _issue_only_table(patient_reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for patient in patient_reports:
+        rule_hits = _as_record(patient.get("rule_hits"))
+        hit_counts = {
+            group: len(_as_records(rule_hits.get(group)))
+            for group in _RULE_GROUPS
+        }
+        total_hits = sum(hit_counts.values())
+        if total_hits <= 0:
+            continue
+        prescriptions = _as_records(patient.get("prescriptions"))
+        rows.append({
+            "patient_id": str(patient.get("patient_id") or ""),
+            "patient_meta": _as_record(patient.get("patient_meta")),
+            "source_rows": patient.get("source_rows") if isinstance(patient.get("source_rows"), list) else [],
+            "prescription_count": len(prescriptions),
+            "rule_hit_count": total_hits,
+            "rule_groups": {group: count for group, count in hit_counts.items() if count},
+            "prescriptions": [
+                {
+                    "prescription_id": str(prescription.get("prescription_id") or ""),
+                    "source_row_idx": prescription.get("source_row_idx"),
+                    "drug_name": str(_as_record(prescription.get("raw_columns")).get("raw_name") or ""),
+                    "diagnoses": str(_as_record(prescription.get("raw_columns")).get("diagnoses") or ""),
+                }
+                for prescription in prescriptions[:20]
+            ],
+        })
+    return rows
 
 
 def _capacity_check(
@@ -454,9 +502,7 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
             "total_patients": len(patient_reports),
             "total_prescriptions": total_prescriptions,
             "rules_triggered": {
-                "duplicate_medication": len(all_rule_hits.get("duplicate_medication", [])),
-                "dose_out_of_range": len(all_rule_hits.get("dose_out_of_range", [])),
-                "ddi_pair_hit": len(all_rule_hits.get("ddi_pair_hit", [])),
+                **{group: len(all_rule_hits.get(group, [])) for group in _RULE_GROUPS},
                 "indication_extracted": indication_count,
                 "drug_class_categorized": drug_class_count,
             },
@@ -464,6 +510,10 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
             "parse_layer_pass_rate": _normalise_parse_rates(sheet),
         },
         "patients": patient_reports,
+        "human_facing_views": {
+            "issue_only_table": _issue_only_table(patient_reports),
+            "full_machine_readable_preserved": True,
+        },
     }
 
     report_bytes = len(dumps_json(table_batch_report).encode("utf-8"))

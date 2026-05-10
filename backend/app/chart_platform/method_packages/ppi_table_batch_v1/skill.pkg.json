@@ -126,7 +126,7 @@
     "runtime_adapter": "clinical_table_batch"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:54594629f0ed11de53c47ea7cbf4b9a6d8dcf4d3f9ba2a7d3eb875d3f618cbe8",
+  "package_hash": "sha256:d7ab33b5e2b9350f8129463ffacfcc9c7db318284e3950f673dadf7b11ca1558",
   "schema_version": "portable-skill-package/v2",
   "source_environment": {
     "app": "yxdp2",
@@ -142,7 +142,7 @@
   },
   "source_version": {
     "is_published": false,
-    "method_compile_hash": "sha256:1c83bd9ca40962ffefe674342d9735b3c9aa16b9338e5b57954b71da3a1cc672",
+    "method_compile_hash": "sha256:3329ad61ae08d093b62e62f8a1b76bd9c7a9db82870052f4d3f49ca27cfd5efb",
     "method_version": "ppi-table-batch-method/v1.0.0",
     "skill_version_id": "canonical-ppi-table-batch-package-v1",
     "version_label": "v1.0.0-package"

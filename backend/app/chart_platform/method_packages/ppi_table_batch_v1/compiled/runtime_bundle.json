@@ -36,8 +36,34 @@
       "schema_version": "clinical-ddi-catalog/v1"
     },
     "dose_table": {
-      "entries": [],
-      "known_limits": "PR32a only defines the package-owned dose table location. Dose operators are introduced in PR32b/PR32c.",
+      "coverage_status": "pilot_screening",
+      "entries": [
+        {
+          "allowed_frequencies": [
+            "qd",
+            "qn",
+            "bid",
+            "tid",
+            "q12h",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_class_single_dose_pilot_v1",
+          "known_limits": "Pilot screening range for obvious outliers only; supported release requires curated drug-specific dose entries.",
+          "match": {
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 80,
+          "single_dose_min": 0,
+          "source": "pilot_screening_limit"
+        }
+      ],
+      "known_limits": "Pilot screening range for obvious outliers and missing dose fields only; not a supported drug-label dose table.",
       "schema_version": "clinical-dose-table/v1"
     },
     "drug_classes": {

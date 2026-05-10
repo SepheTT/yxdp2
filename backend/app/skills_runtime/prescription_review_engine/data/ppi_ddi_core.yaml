@@ -12,11 +12,6 @@ rules:
       review_types:
         - ppi_medication_review
       domain_variant: ppi_medication_review
-    trigger:
-      outcome: review_required
-      when_all:
-        - clopidogrel_present
-        - omeprazole_or_esomeprazole_present
     runtime_enabled: true
     rule_group: ddi_pair_hit
     finding_suffix: clopidogrel_omeprazole
@@ -64,11 +59,6 @@ rules:
       review_types:
         - ppi_medication_review
       domain_variant: ppi_medication_review
-    trigger:
-      outcome: review_required
-      when_all:
-        - ppi_medication_present
-        - interacting_drug_watchlist_present
     runtime_enabled: true
     rule_group: ddi_pair_hit
     finding_suffix: watchlist

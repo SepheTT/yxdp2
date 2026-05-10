@@ -25,6 +25,22 @@ def _write_sample_ppi_workbook(path: Path) -> None:
     wb.save(path)
 
 
+def _write_five_dimension_ppi_workbook(path: Path) -> None:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "PPI明细"
+    ws.append(["住院号", "患者姓名", "年龄", "药品名称", "剂量", "频次", "给药途径", "诊断"])
+    ws.append(["p-indication", "张三", "45岁", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "头痛"])
+    ws.append(["p-selection", "李四", "45岁", "雷贝拉唑钠肠溶片", "20mg", "qd", "口服", "胃食管反流；肝功能不全"])
+    ws.append(["p-dose", "王五", "45岁", "泮托拉唑钠肠溶片", "100mg", "qd", "口服", "胃食管反流"])
+    ws.append(["p-duplicate", "赵六", "45岁", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "胃食管反流"])
+    ws.append(["p-duplicate", "赵六", "45岁", "艾司奥美拉唑片", "20mg", "qd", "口服", "胃食管反流"])
+    ws.append(["p-ddi", "钱七", "45岁", "奥美拉唑肠溶胶囊", "20mg", "qd", "口服", "胃食管反流"])
+    ws.append(["p-ddi", "钱七", "45岁", "华法林片", "2.5mg", "qd", "口服", "房颤"])
+    ws.append(["p-ok", "孙八", "45岁", "兰索拉唑肠溶片", "20mg", "qd", "口服", "胃食管反流"])
+    wb.save(path)
+
+
 class PrescriptionReviewEngineV0Tests(unittest.TestCase):
     def test_parse_table_file_emits_rows_with_table_cell_provenance(self) -> None:
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
@@ -239,6 +255,48 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
             evaluation = finding["trigger_conditions"][0]["evaluation"]
             self.assertIsInstance(evaluation, dict)
             self.assertIn("conditions", evaluation)
+
+    def test_ppi_rule_engine_activates_five_dimensions_with_negative_control(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        rule_pack = json.loads((PACKAGE_ROOT / "source" / "rule_pack.json").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi-five.xlsx"
+            _write_five_dimension_ppi_workbook(path)
+            sheet = parse_table_file(path, file_id="file-five", file_name="ppi-five.xlsx", parser_preset={})
+        patients, _ = build_table_patient_facts(sheet)
+
+        findings, summary = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {
+                "ppi_medication_review": {
+                    "rules": rule_pack["rules"],
+                },
+            },
+        })
+
+        self.assertEqual(summary["finding_count"], 5)
+        groups_by_patient: dict[str, set[str]] = {}
+        for finding in findings:
+            groups_by_patient.setdefault(finding["patient_id"], set()).add(finding["rule_group"])
+            self.assertIn(finding["dimension"], {"indication", "drug_selection", "duplicate_medication", "dose_route_frequency", "ddi"})
+            self.assertEqual(finding["evidence_status"], "needs_evidence")
+            self.assertIsInstance(finding["trigger_conditions"][0]["evaluation"], dict)
+            self.assertTrue([
+                item for item in finding["_evidence_candidates"]
+                if item.get("source_kind") == "table_cell"
+            ])
+
+        self.assertEqual(groups_by_patient, {
+            "p-indication": {"indication_missing"},
+            "p-selection": {"drug_selection_review"},
+            "p-dose": {"dose_out_of_range"},
+            "p-duplicate": {"duplicate_medication"},
+            "p-ddi": {"ddi_pair_hit"},
+        })
+        self.assertNotIn("p-ok", groups_by_patient)
 
     def test_ppi_rule_engine_rejects_unsupported_rule_pack_operator(self) -> None:
         from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
