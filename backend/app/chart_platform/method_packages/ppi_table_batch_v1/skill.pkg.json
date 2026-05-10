@@ -1,0 +1,126 @@
+{
+  "dependencies": {
+    "capabilities_file": "dependencies/capabilities.json",
+    "kb_dependencies_file": "dependencies/kb_dependencies.json",
+    "package_dependency_report_file": "dependencies/package_dependency_report.json",
+    "runtime_dependencies_file": "dependencies/runtime_dependencies.json"
+  },
+  "export_kind": "portable_method_package",
+  "export_mode": "portable",
+  "exported_at": "2026-05-10T00:00:00Z",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "sha256:e4c30ece6550e449a319a9602c7dd2a88750764f78264e520cdc44ddbd0377ff"
+    },
+    {
+      "path": "compiled/authoring_bundle.json",
+      "sha256": "sha256:a310ce9566e5d5ae6e9f5abd1fdefca0b6f6dbc60d5b53e48670ab7ede00a403"
+    },
+    {
+      "path": "compiled/compiled_dsl.json",
+      "sha256": "sha256:372354f96023e00c59aa3a4ff5907787cc4c5913f4a4a65d3ae39a76ddc3d876"
+    },
+    {
+      "path": "compiled/launch_contract.json",
+      "sha256": "sha256:19f62bca48cda22e096faa5c551db055571be40e0c1b1890e491b7cb65abd604"
+    },
+    {
+      "path": "compiled/runtime_bundle.json",
+      "sha256": "sha256:a533bc86aaf9b33b6a54fa3a0c634719990724bc208361bee019fd870965cfda"
+    },
+    {
+      "path": "dependencies/capabilities.json",
+      "sha256": "sha256:0357c310f1b45b59f6a2aa4d02712d896132f9c1facc64a4ff46b3a2c1d9b850"
+    },
+    {
+      "path": "dependencies/kb_dependencies.json",
+      "sha256": "sha256:2412abbc82f7938b128cf399adf934c522e0c0e53fcd7c2a406d8ee2ec48ee40"
+    },
+    {
+      "path": "dependencies/package_dependency_report.json",
+      "sha256": "sha256:4a1924ca10e86c1fd94aeebb52dab05c22954e289eeebf088928c1371ad87b93"
+    },
+    {
+      "path": "dependencies/runtime_dependencies.json",
+      "sha256": "sha256:5a80690dc47bade69d61e4dd004f67742eeb5377c5d010caffa1602794326d01"
+    },
+    {
+      "path": "examples/ppi_table_batch_sample_001.input.json",
+      "sha256": "sha256:64de4f56d71b9239d666790365e205bdfcd08eb019b0f472cfadd1e05918c3dd"
+    },
+    {
+      "path": "expected_outputs/ppi_table_batch_sample_001.expected.json",
+      "sha256": "sha256:f3b9b9a2905980f2f67fc4cea79fd85ecffbea6dcaeb5af339eabf9a812f6fc6"
+    },
+    {
+      "path": "signoff/clinical_signoff.json",
+      "sha256": "sha256:b4c27fa261fe173961359bb1ff8fd8d64ef98a26c1da25e30d4e4037b622f1cf"
+    },
+    {
+      "path": "source/authoring_meta.json",
+      "sha256": "sha256:24646303ba4de161937428378c7012a0138d1c90018f56e762d4b2fa2e6c45cf"
+    },
+    {
+      "path": "source/facts_contract.json",
+      "sha256": "sha256:17d347a66b3a6801937ac061440e897af0997e9e3a332b59bcc79531d8d60ae4"
+    },
+    {
+      "path": "source/input_contract.json",
+      "sha256": "sha256:c6fc185cbea34cc480fb8faeb86561dd665558ede1d3b3904143264fc05f230f"
+    },
+    {
+      "path": "source/known_limits.md",
+      "sha256": "sha256:5f8d634ee2cede90e89af40379265978286d82ea74f9254f6b4cd8fb639408ac"
+    },
+    {
+      "path": "source/parser_preset.json",
+      "sha256": "sha256:36e37f445112c7061f9aa86d9cd59d7e57dd3f0a5bf2f077a04b6e9c85f780fe"
+    },
+    {
+      "path": "source/reasoning_schema.json",
+      "sha256": "sha256:1eee6d8c39c4b406f6f41d5203e1ea11cdc5e096baec9237286a2433839226c6"
+    },
+    {
+      "path": "source/report_template.json",
+      "sha256": "sha256:94f0300b7d8df3060acf72906ae9511cad842d2fae6e1d991c24e0832c151700"
+    },
+    {
+      "path": "source/rule_pack.json",
+      "sha256": "sha256:1964a7c52898cf229b106514a76f28b83c0b3dae7b97efe84a610eaa04472422"
+    },
+    {
+      "path": "source/skill_config.json",
+      "sha256": "sha256:23aec27d6561c9dc7d1956571a0ab36c56f0a4d7b374d401d8d5fcb08ddde577"
+    }
+  ],
+  "method": {
+    "capability_type": "medication_analysis",
+    "human_review_required": true,
+    "method_type": "ppi_medication_review",
+    "product_id": "clinical_table_batch_review",
+    "runtime_adapter": "clinical_table_batch"
+  },
+  "pack_format": "clinical_method_bundle",
+  "package_hash": "sha256:1c4be57e6d2ff4f6bb4a667b736ee33f9ceeae110ab84d812675d51718c58c03",
+  "schema_version": "portable-skill-package/v2",
+  "source_environment": {
+    "app": "yxdp2",
+    "runtime_contract_version": "v2"
+  },
+  "source_skill": {
+    "domain_engine": "clinical",
+    "execution_profile": "medical_strict",
+    "skill_code": "platform-ppi-table-batch-v1",
+    "skill_id": "canonical-ppi-table-batch-package",
+    "skill_kind": "package",
+    "skill_name": "PPI 表格批量点评"
+  },
+  "source_version": {
+    "is_published": false,
+    "method_compile_hash": "sha256:483cebc32b09a38d714d2172c132e6ee88dd90aabcc61d7261b7d8d402dbe75d",
+    "method_version": "ppi-table-batch-method/v1.0.0",
+    "skill_version_id": "canonical-ppi-table-batch-package-v1",
+    "version_label": "v1.0.0-package"
+  }
+}

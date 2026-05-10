@@ -1,0 +1,27 @@
+{
+  "accepts_file_types": [
+    "xlsx",
+    "xls",
+    "csv"
+  ],
+  "contract_schema_version": "v2",
+  "entry_label": "开始表格规则筛查",
+  "export_formats": [
+    "markdown",
+    "pdf"
+  ],
+  "generates_rule_assets": false,
+  "history_mode": "runs",
+  "max_file_size_mb": 50,
+  "max_files_per_run": 1,
+  "mode": "job",
+  "needs_case_id": false,
+  "needs_case_pdf": false,
+  "needs_kb_docs": true,
+  "needs_rule_assets": true,
+  "requires_upload": true,
+  "result_surface": "table_batch_report",
+  "runner_scope": "case",
+  "supports_inline_edit": false,
+  "uses_legacy_rule_reasoner": false
+}

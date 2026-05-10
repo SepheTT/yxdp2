@@ -1,0 +1,6 @@
+{
+  "llm_reasoning": "disabled_by_default",
+  "reasoning_units": [],
+  "runtime_adapter": "clinical_table_batch",
+  "schema_version": "clinical-reasoning-schema/v1"
+}

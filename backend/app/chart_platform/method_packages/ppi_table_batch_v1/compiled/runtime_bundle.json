@@ -1,0 +1,194 @@
+{
+  "bundle_type": "clinical_method_bundle",
+  "facts_contract": {
+    "checklist_files": [],
+    "contract_id": "ppi_prescription_facts_v1",
+    "contract_name": "PPI 表格处方事实契约 V1",
+    "contract_version": "1.0.0",
+    "fact_groups": [
+      {
+        "key": "patient_identity",
+        "label": "患者行标识",
+        "required_outputs": [
+          "patient_id"
+        ]
+      },
+      {
+        "key": "prescription_rows",
+        "label": "处方行事实",
+        "required_outputs": [
+          "prescriptions.raw_name",
+          "prescriptions.dose",
+          "prescriptions.frequency",
+          "prescriptions.route",
+          "prescriptions.diagnoses"
+        ]
+      },
+      {
+        "key": "source_cell_provenance",
+        "label": "表格单元格来源",
+        "required_outputs": [
+          "source_file_id",
+          "sheet_name",
+          "row_idx",
+          "col_letter",
+          "raw_value"
+        ]
+      }
+    ],
+    "provenance_schema": {
+      "required_keys": [
+        "row_idx",
+        "sheet_name",
+        "col_letter",
+        "raw_value",
+        "evidence_subtype"
+      ],
+      "source_kind": "table_cell"
+    },
+    "required_fact_groups": [
+      "patient_identity",
+      "prescription_rows",
+      "source_cell_provenance"
+    ],
+    "required_facts": [
+      "table_patient_facts.patient_id",
+      "table_patient_facts.prescriptions",
+      "table_patient_facts.prescriptions.raw_name",
+      "table_patient_facts.prescriptions.source_cell",
+      "table_patient_facts.insufficient_facts"
+    ],
+    "section_result_contract": {
+      "detail_max_chars": 160,
+      "evidence_max_chars": 120,
+      "mode": "table_batch_rows",
+      "required_keys": [
+        "patient_id",
+        "prescriptions",
+        "insufficient_facts"
+      ]
+    },
+    "source_schema_id": "table_batch_prescription_v1"
+  },
+  "human_review_required": true,
+  "llm_explanation_enabled_by_default": false,
+  "method_type": "medication_analysis_case_review",
+  "parser_preset": {
+    "column_mapping": {
+      "age": [
+        "年龄"
+      ],
+      "department": [
+        "科室"
+      ],
+      "diagnoses": [
+        "诊断"
+      ],
+      "doctor_id": [
+        "医生工号"
+      ],
+      "gender": [
+        "性别"
+      ],
+      "medications.cost": [
+        "金额（元）",
+        "金额"
+      ],
+      "medications.dose": [
+        "剂量",
+        "单次剂量"
+      ],
+      "medications.frequency": [
+        "给药频次",
+        "频次"
+      ],
+      "medications.quantity": [
+        "数量"
+      ],
+      "medications.raw_name": [
+        "通用名称",
+        "药品名称",
+        "医嘱名称"
+      ],
+      "medications.route": [
+        "给药途径",
+        "途径"
+      ],
+      "medications.specification": [
+        "规格"
+      ],
+      "patient_external_id": [
+        "患者ID"
+      ],
+      "patient_id": [
+        "序号"
+      ],
+      "prescription_date": [
+        "处方日期"
+      ],
+      "prescription_id": [
+        "处方号"
+      ]
+    },
+    "max_header_rows": 3,
+    "parser_id": "ppi_table_parser_v1",
+    "prescription_group_key": "序号",
+    "required_columns": [
+      "patient_id",
+      "medications.raw_name"
+    ],
+    "schema_version": "table-parser-preset/v1",
+    "sheet_name": "处方点评工作表",
+    "sheet_strategy": "first_non_empty"
+  },
+  "product_id": "clinical_table_batch_review",
+  "report_template": {
+    "footer_note": "本报告为规则筛查 Pilot 输出，所有命中项均需药师复核后使用。",
+    "format": "table_batch_report_v2",
+    "header": {
+      "title": "PPI 表格规则筛查 Pilot 报告（待药师复核）",
+      "watermark": "Pilot 阶段，未完成临床签核"
+    },
+    "metrics": [
+      {
+        "key": "patient_count",
+        "label": "患者数"
+      },
+      {
+        "key": "prescription_count",
+        "label": "处方行数"
+      },
+      {
+        "key": "rule_hit_count",
+        "label": "规则命中数"
+      },
+      {
+        "key": "insufficient_patient_count",
+        "label": "信息不足患者数"
+      }
+    ],
+    "sections": [
+      {
+        "key": "summary",
+        "kind": "table_batch_summary",
+        "title": "一、批量筛查概览"
+      },
+      {
+        "key": "patient_groups",
+        "kind": "patient_table_groups",
+        "title": "二、按患者分组"
+      },
+      {
+        "key": "evidence_cells",
+        "kind": "table_cell_evidence",
+        "title": "三、表格证据定位"
+      }
+    ],
+    "template_id": "table_batch_report_v1",
+    "template_name": "表格批量规则筛查报告模板 V1"
+  },
+  "review_type": "ppi_medication_review",
+  "rule_pack_ref": "source/rule_pack.json",
+  "runtime_adapter": "clinical_table_batch",
+  "schema_version": "clinical-method-runtime-bundle/v1"
+}

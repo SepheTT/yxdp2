@@ -3,7 +3,6 @@ from __future__ import annotations
 import sys
 import unittest
 import os
-import json
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
@@ -551,17 +550,10 @@ class ProductRegistryV1Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clinical_table_batch_confirmation_answers_required"):
             create_skill_from_plan(object(), plan, owner_user_id="user-1")
 
-    def test_ppi_table_batch_demo_skill_asset_is_registered(self) -> None:
-        self.assertIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)
+    def test_ppi_table_batch_demo_json_is_retired(self) -> None:
+        self.assertNotIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)
         path = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "demo_skills" / "ppi_table_batch_v1.json"
-        payload = json.loads(path.read_text(encoding="utf-8"))
-
-        self.assertEqual(payload["product_id"], "clinical_table_batch_review")
-        self.assertEqual(payload["runtime_adapter"], "clinical_table_batch")
-        self.assertEqual(payload["facts_contract_preset"], "ppi_prescription_facts_v1")
-        self.assertEqual(payload["report_template_preset"], "table_batch_report_v1")
-        self.assertEqual(payload["launch_contract"]["result_surface"], "table_batch_report")
-        self.assertEqual(payload["authoring_bundle"]["parser_preset"]["required_columns"], ["patient_id", "medications.raw_name"])
+        self.assertFalse(path.exists())
 
     def test_create_skill_from_plan_rejects_publish_in_pr1(self) -> None:
         plan = dry_run_skill_plan(
