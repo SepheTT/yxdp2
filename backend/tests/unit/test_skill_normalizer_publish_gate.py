@@ -291,6 +291,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
         report_template_id: str = "table_batch_report_v1",
         support_status: str | None = None,
         package_id: str | None = None,
+        bundle_package_id: str | None = None,
         method_version: str | None = None,
         method_compile_hash: str | None = None,
         compiled_dsl: dict | None = None,
@@ -333,8 +334,9 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
         }
         if support_status is not None:
             authoring_bundle["support_status"] = support_status
-        if package_id is not None:
-            authoring_bundle["package_id"] = package_id
+        bundle_package_id = package_id if bundle_package_id is None else bundle_package_id
+        if bundle_package_id is not None:
+            authoring_bundle["package_id"] = bundle_package_id
         if parser_preset is not None:
             authoring_bundle["parser_preset"] = parser_preset
         execute(
@@ -413,6 +415,9 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
     def _table_batch_package_root(self) -> Path:
         return Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "ppi_table_batch_v1"
 
+    def _temporary_table_batch_package_dir(self):
+        return tempfile.TemporaryDirectory(dir=str(self._table_batch_package_root().parent))
+
     def _read_package_files(self, root: Path) -> dict[str, bytes]:
         return {
             path.relative_to(root).as_posix(): path.read_bytes()
@@ -422,6 +427,16 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
 
     def _write_json_file(self, path: Path, payload: dict) -> None:
         path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+    def _refresh_package_hashes(self, package_root: Path) -> dict:
+        files = self._read_package_files(package_root)
+        checksums = build_checksums_manifest(files)
+        self._write_json_file(package_root / "checksums.json", checksums)
+        files = self._read_package_files(package_root)
+        manifest = json.loads((package_root / "skill.pkg.json").read_text(encoding="utf-8"))
+        manifest["package_hash"] = compute_package_hash(files)
+        self._write_json_file(package_root / "skill.pkg.json", manifest)
+        return manifest
 
     def _copy_table_batch_package(self, tmpdir: str, *, approve_signoff: bool = False) -> tuple[Path, dict]:
         package_root = Path(tmpdir) / "ppi_table_batch_v1"
@@ -436,14 +451,8 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 "signed_by": "test-clinical-reviewer",
             })
             self._write_json_file(signoff_path, signoff)
-
-            files = self._read_package_files(package_root)
-            checksums = build_checksums_manifest(files)
-            self._write_json_file(package_root / "checksums.json", checksums)
-            files = self._read_package_files(package_root)
-            manifest = json.loads((package_root / "skill.pkg.json").read_text(encoding="utf-8"))
-            manifest["package_hash"] = compute_package_hash(files)
-            self._write_json_file(package_root / "skill.pkg.json", manifest)
+            manifest = self._refresh_package_hashes(package_root)
+            return package_root, manifest
 
         manifest = json.loads((package_root / "skill.pkg.json").read_text(encoding="utf-8"))
         return package_root, manifest
@@ -457,6 +466,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
         package_id: str | None = None,
         import_status: str = "staged",
         compatibility_status: str = "compatible",
+        bundle_root_path: Path | None = None,
     ) -> str:
         resolved_package_id = package_id or str(manifest.get("package_id") or f"pkg-{uuid.uuid4().hex}")
         now = utc_now_iso()
@@ -478,7 +488,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 "clinical_table_batch_review",
                 str(package_root),
                 "clinical_method_bundle",
-                str(package_root),
+                str(bundle_root_path or package_root),
                 dumps_json(manifest),
                 dumps_json(checksums),
                 compatibility_status,
@@ -568,8 +578,9 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             str(rule.get("rule_id"))
             for rule in compiled_dsl.get("rules", [])
             if isinstance(rule, dict)
-            and rule.get("runtime_enabled") is True
-            and rule.get("emits_finding") is True
+            and rule.get("runtime_enabled") is not False
+            and rule.get("emits_finding") is not False
+            and isinstance(rule.get("evaluation"), dict)
             and rule.get("rule_id")
         )
 
@@ -712,8 +723,63 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
             self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_id_missing")
             conn.rollback()
 
+    def test_clinical_table_batch_supported_status_is_case_insensitive(self) -> None:
+        with get_conn() as conn:
+            package_root = self._table_batch_package_root()
+            manifest = json.loads((package_root / "skill.pkg.json").read_text(encoding="utf-8"))
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            skill_id, version_id = self._insert_table_batch_skill_and_version(
+                conn,
+                support_status="SUPPORTED",
+                method_version=method_version,
+                method_compile_hash=method_compile_hash,
+                compiled_dsl=compiled_dsl,
+            )
+
+            with self.assertRaises(ValueError) as ctx:
+                validate_skill_publish(
+                    conn,
+                    skill_id,
+                    version_id,
+                    user_id="admin",
+                    is_admin=True,
+                )
+
+            self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_id_missing")
+            conn.rollback()
+
+    def test_clinical_table_batch_supported_requires_package_id_column(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=manifest)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=None,
+                    bundle_package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_id_missing")
+                conn.rollback()
+
     def test_clinical_table_batch_supported_requires_method_version_and_compile_hash(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with self._temporary_table_batch_package_dir() as tmpdir:
             package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
             compiled_dsl = self._table_batch_compiled_dsl(package_root)
             method_version, method_compile_hash = self._table_batch_method_source(manifest)
@@ -759,7 +825,7 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 conn.rollback()
 
     def test_clinical_table_batch_supported_requires_package_manifest_hash(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with self._temporary_table_batch_package_dir() as tmpdir:
             package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
             compiled_dsl = self._table_batch_compiled_dsl(package_root)
             method_version, method_compile_hash = self._table_batch_method_source(manifest)
@@ -788,8 +854,139 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_hash_missing")
                 conn.rollback()
 
-    def test_clinical_table_batch_supported_requires_signoff(self) -> None:
+    def test_clinical_table_batch_supported_rejects_unavailable_package(self) -> None:
+        cases = (
+            {"import_status": "failed", "compatibility_status": "compatible"},
+            {"import_status": "staged", "compatibility_status": "warn"},
+        )
+        for case in cases:
+            with self.subTest(**case), self._temporary_table_batch_package_dir() as tmpdir:
+                package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+                compiled_dsl = self._table_batch_compiled_dsl(package_root)
+                method_version, method_compile_hash = self._table_batch_method_source(manifest)
+                with get_conn() as conn:
+                    package_id = self._insert_table_batch_package(
+                        conn,
+                        package_root=package_root,
+                        manifest=manifest,
+                        import_status=case["import_status"],
+                        compatibility_status=case["compatibility_status"],
+                    )
+                    skill_id, version_id = self._insert_table_batch_skill_and_version(
+                        conn,
+                        support_status="supported",
+                        package_id=package_id,
+                        method_version=method_version,
+                        method_compile_hash=method_compile_hash,
+                        compiled_dsl=compiled_dsl,
+                    )
+
+                    with self.assertRaises(ValueError) as ctx:
+                        validate_skill_publish(
+                            conn,
+                            skill_id,
+                            version_id,
+                            user_id="admin",
+                            is_admin=True,
+                        )
+
+                    self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_unavailable")
+                    conn.rollback()
+
+    def test_clinical_table_batch_supported_rejects_missing_package_bundle(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            missing_root = self._table_batch_package_root().parent / f"missing-{uuid.uuid4().hex}"
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(
+                    conn,
+                    package_root=package_root,
+                    manifest=manifest,
+                    bundle_root_path=missing_root,
+                )
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_bundle_missing")
+                conn.rollback()
+
+    def test_clinical_table_batch_supported_rejects_package_outside_app_root(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=manifest)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_outside_app_root")
+                conn.rollback()
+
+    def test_clinical_table_batch_supported_rejects_package_hash_mismatch(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            bad_manifest = dict(manifest)
+            bad_manifest["package_hash"] = "sha256:" + ("0" * 64)
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=bad_manifest)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_package_hash_mismatch")
+                conn.rollback()
+
+    def test_clinical_table_batch_supported_requires_signoff(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
             package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=False)
             compiled_dsl = self._table_batch_compiled_dsl(package_root)
             method_version, method_compile_hash = self._table_batch_method_source(manifest)
@@ -816,8 +1013,41 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_product_signoff_required")
                 conn.rollback()
 
+    def test_clinical_table_batch_supported_requires_clinical_signoff(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            signoff_path = package_root / "signoff" / "clinical_signoff.json"
+            signoff = json.loads(signoff_path.read_text(encoding="utf-8"))
+            signoff["clinical_decision_status"] = "pending"
+            self._write_json_file(signoff_path, signoff)
+            manifest = self._refresh_package_hashes(package_root)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=manifest)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_clinical_signoff_required")
+                conn.rollback()
+
     def test_clinical_table_batch_supported_requires_kb_source_mapping(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with self._temporary_table_batch_package_dir() as tmpdir:
             package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
             compiled_dsl = self._table_batch_compiled_dsl(package_root)
             compiled_dsl = {
@@ -855,8 +1085,47 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_kb_source_mapping_missing")
                 conn.rollback()
 
+    def test_clinical_table_batch_supported_counts_engine_active_rule_truthiness(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            compiled_dsl = {
+                **compiled_dsl,
+                "rules": [
+                    {
+                        **compiled_dsl["rules"][0],
+                        "rule_id": f"truthy-active-rule-{uuid.uuid4().hex}",
+                        "runtime_enabled": 1,
+                        "emits_finding": "true",
+                    }
+                ],
+            }
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=manifest)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_kb_source_mapping_missing")
+                conn.rollback()
+
     def test_clinical_table_batch_supported_requires_fixture_approval(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with self._temporary_table_batch_package_dir() as tmpdir:
             package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
             compiled_dsl = self._table_batch_compiled_dsl(package_root)
             method_version, method_compile_hash = self._table_batch_method_source(manifest)
@@ -885,8 +1154,85 @@ class TestSkillNormalizerPublishGate(unittest.TestCase):
                 self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_fixture_approval_missing")
                 conn.rollback()
 
+    def test_clinical_table_batch_supported_rejects_fixture_hash_mismatch(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            rule_ids = self._table_batch_active_rule_ids(compiled_dsl)
+            run_id = str(uuid.uuid4())
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=manifest)
+                self._insert_table_batch_rule_sources(conn, rule_ids=rule_ids)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                    last_dryrun_run_id=run_id,
+                )
+                self._insert_table_batch_method_dryrun(
+                    conn,
+                    run_id=run_id,
+                    version_id=version_id,
+                    method_compile_hash="sha256:" + ("1" * 64),
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_fixture_hash_mismatch")
+                conn.rollback()
+
+    def test_clinical_table_batch_supported_rejects_empty_fixture_set_hash(self) -> None:
+        with self._temporary_table_batch_package_dir() as tmpdir:
+            package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
+            compiled_dsl = self._table_batch_compiled_dsl(package_root)
+            method_version, method_compile_hash = self._table_batch_method_source(manifest)
+            rule_ids = self._table_batch_active_rule_ids(compiled_dsl)
+            run_id = str(uuid.uuid4())
+            with get_conn() as conn:
+                package_id = self._insert_table_batch_package(conn, package_root=package_root, manifest=manifest)
+                self._insert_table_batch_rule_sources(conn, rule_ids=rule_ids)
+                skill_id, version_id = self._insert_table_batch_skill_and_version(
+                    conn,
+                    support_status="supported",
+                    package_id=package_id,
+                    method_version=method_version,
+                    method_compile_hash=method_compile_hash,
+                    compiled_dsl=compiled_dsl,
+                    last_dryrun_run_id=run_id,
+                )
+                self._insert_table_batch_method_dryrun(
+                    conn,
+                    run_id=run_id,
+                    version_id=version_id,
+                    method_compile_hash=method_compile_hash,
+                    fixture_set_hash="",
+                )
+
+                with self.assertRaises(ValueError) as ctx:
+                    validate_skill_publish(
+                        conn,
+                        skill_id,
+                        version_id,
+                        user_id="admin",
+                        is_admin=True,
+                    )
+
+                self.assertEqual(str(ctx.exception), "clinical_table_batch_supported_fixture_approval_missing")
+                conn.rollback()
+
     def test_clinical_table_batch_supported_allows_approved_package(self) -> None:
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with self._temporary_table_batch_package_dir() as tmpdir:
             package_root, manifest = self._copy_table_batch_package(tmpdir, approve_signoff=True)
             compiled_dsl = self._table_batch_compiled_dsl(package_root)
             method_version, method_compile_hash = self._table_batch_method_source(manifest)
