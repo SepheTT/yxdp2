@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import replace
+import importlib
+import json
 import sys
 import unittest
 import os
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -36,7 +40,27 @@ from app.services.skill_normalizer.product_registry_v1 import (
 from app.services.skill_service import resolve_preferred_entry_shell
 
 
+creator_module = importlib.import_module("app.services.skill_normalizer.create_skill_from_plan")
+
+
 class ProductRegistryV1Tests(unittest.TestCase):
+    def _ppi_package_context(self) -> SimpleNamespace:
+        root = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "ppi_table_batch_v1"
+        files = {
+            path.relative_to(root).as_posix(): path.read_bytes()
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+        }
+        manifest = json.loads((root / "skill.pkg.json").read_text(encoding="utf-8"))
+        return SimpleNamespace(
+            package_id="canonical-ppi-table-batch-package",
+            bundle_root=root,
+            manifest=manifest,
+            files=files,
+            method_version=manifest["source_version"]["method_version"],
+            method_compile_hash=manifest["source_version"]["method_compile_hash"],
+        )
+
     def _table_batch_confirmation_answers(self) -> dict[str, object]:
         return {
             "table_sheet_name": "PPI明细",
@@ -121,6 +145,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertEqual(entry.runtime_adapter, "clinical_table_batch")
         self.assertEqual(entry.support_status, "pilot")
         self.assertIn("xlsx", entry.accepts_file_types)
+        self.assertEqual(entry.canonical_package_id, "canonical-ppi-table-batch-package")
+        self.assertEqual(entry.canonical_package_path, "chart_platform/method_packages/ppi_table_batch_v1")
 
     def test_payload_marks_unavailable_when_feature_flag_disabled(self) -> None:
         entry = get_product_entry("clinical_table_batch_review")
@@ -522,17 +548,30 @@ class ProductRegistryV1Tests(unittest.TestCase):
                 "app.services.skill_normalizer.create_skill_from_plan.create_skill_version",
                 return_value="version-ppi-table",
             ) as create_version,
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan._ensure_canonical_product_package",
+                return_value=self._ppi_package_context(),
+            ) as ensure_package,
         ):
             result = create_skill_from_plan(object(), plan, owner_user_id="user-1")
 
         self.assertEqual(result, {"skill_id": "skill-ppi-table", "skill_version_id": "version-ppi-table"})
+        ensure_package.assert_called_once()
         version_payload = create_version.call_args.args[2]
         authoring_bundle = version_payload["authoring_bundle"]
 
         self.assertEqual(version_payload["runtime_adapter"], "clinical_table_batch")
+        self.assertEqual(version_payload["package_id"], "canonical-ppi-table-batch-package")
+        self.assertEqual(version_payload["method_version"], "ppi-table-batch-method/v1.0.0")
+        self.assertTrue(str(version_payload["method_compile_hash"]).startswith("sha256:"))
+        self.assertEqual(version_payload["runtime_bundle"]["parser_preset"]["sheet_name"], "PPI明细")
         self.assertEqual(version_payload["facts_contract"]["contract_id"], "ppi_prescription_facts_v1")
         self.assertEqual(version_payload["report_template"]["template_id"], "table_batch_report_v1")
         self.assertEqual(version_payload["launch_contract"]["result_surface"], "table_batch_report")
+        self.assertEqual(authoring_bundle["package_id"], "canonical-ppi-table-batch-package")
+        self.assertTrue(str(authoring_bundle["package_hash"]).startswith("sha256:"))
+        self.assertEqual(authoring_bundle["method_version"], version_payload["method_version"])
+        self.assertEqual(authoring_bundle["method_compile_hash"], version_payload["method_compile_hash"])
         self.assertEqual(authoring_bundle["product_id"], "clinical_table_batch_review")
         self.assertEqual(authoring_bundle["confirmation_answers"]["table_sheet_name"], "PPI明细")
         self.assertEqual(authoring_bundle["parser_preset"]["required_columns"], ["patient_id", "medications.raw_name"])
@@ -549,6 +588,121 @@ class ProductRegistryV1Tests(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "clinical_table_batch_confirmation_answers_required"):
             create_skill_from_plan(object(), plan, owner_user_id="user-1")
+
+    def test_canonical_product_package_can_be_created_from_repo_asset(self) -> None:
+        entry = get_product_entry("clinical_table_batch_review")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+
+        with (
+            patch("app.services.skill_normalizer.create_skill_from_plan.fetch_one", return_value=None),
+            patch("app.services.skill_normalizer.create_skill_from_plan.create_skill_package", return_value="canonical-ppi-table-batch-package") as create_package,
+        ):
+            context = creator_module._ensure_canonical_product_package(object(), entry)
+
+        self.assertIsNotNone(context)
+        assert context is not None
+        self.assertEqual(context.package_id, "canonical-ppi-table-batch-package")
+        self.assertEqual(context.method_version, "ppi-table-batch-method/v1.0.0")
+        self.assertTrue(context.method_compile_hash.startswith("sha256:"))
+        kwargs = create_package.call_args.kwargs
+        self.assertEqual(kwargs["package_id"], "canonical-ppi-table-batch-package")
+        self.assertEqual(kwargs["owner_user_id"], "system")
+        self.assertEqual(kwargs["source_type"], "repo_canonical_method_package")
+        self.assertEqual(kwargs["compatibility_status"], "compatible")
+        self.assertEqual(kwargs["manifest"]["package_hash"], context.manifest["package_hash"])
+
+    def test_canonical_product_package_missing_fails_closed(self) -> None:
+        entry = get_product_entry("clinical_table_batch_review")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        broken = replace(entry, canonical_package_path="chart_platform/method_packages/not-found")
+
+        with self.assertRaisesRegex(ValueError, "canonical_package_missing"):
+            creator_module._ensure_canonical_product_package(object(), broken)
+
+    def test_canonical_product_package_outside_app_root_fails_closed(self) -> None:
+        entry = get_product_entry("clinical_table_batch_review")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        broken = replace(entry, canonical_package_path="../../../../tmp/ppi-package")
+
+        with self.assertRaisesRegex(ValueError, "canonical_package_outside_app_root"):
+            creator_module._ensure_canonical_product_package(object(), broken)
+
+    def test_canonical_product_package_unavailable_fails_closed(self) -> None:
+        entry = get_product_entry("clinical_table_batch_review")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+
+        cases = (
+            {"import_status": "failed", "compatibility_status": "compatible"},
+            {"import_status": "staged", "compatibility_status": "warn"},
+            {"import_status": "detected", "compatibility_status": "compatible"},
+            {"import_status": "", "compatibility_status": "compatible"},
+        )
+        for row in cases:
+            with self.subTest(row=row):
+                with patch(
+                    "app.services.skill_normalizer.create_skill_from_plan.fetch_one",
+                    return_value={"package_id": "canonical-ppi-table-batch-package", **row},
+                ):
+                    with self.assertRaisesRegex(ValueError, "canonical_package_unavailable"):
+                        creator_module._ensure_canonical_product_package(object(), entry)
+
+    def test_create_skill_version_persists_package_method_provenance(self) -> None:
+        from app.services.skill_service import create_skill_version
+
+        with (
+            patch(
+                "app.services.skill_service.fetch_one",
+                side_effect=[
+                    {
+                        "skill_id": "skill-1",
+                        "execution_profile": "medical_strict",
+                        "skill_scope": "case",
+                        "capability_type": "medication_analysis",
+                        "applicable_review_type": "ppi_medication_review",
+                    },
+                    None,
+                    None,
+                    None,
+                ],
+            ),
+            patch("app.services.skill_service.execute") as execute,
+            patch(
+                "app.services.skill_service.resolve_skill_authoring_bundle",
+                return_value={
+                    "section_schema": None,
+                    "facts_contract": None,
+                    "report_template": None,
+                    "authoring_meta": None,
+                    "reasoning_schema": None,
+                },
+            ),
+        ):
+            version_id = create_skill_version(
+                object(),
+                "skill-1",
+                {
+                    "version_label": "draft-v1",
+                    "clinical_intent": "PPI 表格批量点评",
+                    "logic_notes": "package-backed draft",
+                    "skill_config": {},
+                    "runtime_adapter": "clinical_table_batch",
+                    "package_id": "canonical-ppi-table-batch-package",
+                    "method_version": "ppi-table-batch-method/v1.0.0",
+                    "method_compile_hash": "sha256:compile",
+                    "compiled_dsl": {"dsl_schema_version": "clinical_table_batch_compiled_dsl/v1"},
+                },
+            )
+
+        self.assertTrue(version_id)
+        params = execute.call_args.args[2]
+        self.assertIn("canonical-ppi-table-batch-package", params)
+        self.assertIn("ppi-table-batch-method/v1.0.0", params)
+        self.assertIn("sha256:compile", params)
+        self.assertIn('{"dsl_schema_version": "clinical_table_batch_compiled_dsl/v1"}', params)
 
     def test_ppi_table_batch_demo_json_is_retired(self) -> None:
         self.assertNotIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)

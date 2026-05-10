@@ -69,6 +69,8 @@ def get_product_registry_v1() -> dict[str, ProductEntry]:
             pilot_signoff_required=True,
             enabled_feature_flag="FEATURE_CLINICAL_TABLE_BATCH",
             canonical_creation_url="/skill-studio/ai-create?product_id=clinical_table_batch_review",
+            canonical_package_id="canonical-ppi-table-batch-package",
+            canonical_package_path="chart_platform/method_packages/ppi_table_batch_v1",
             owner="clinical-platform",
         ),
         ProductEntry(
