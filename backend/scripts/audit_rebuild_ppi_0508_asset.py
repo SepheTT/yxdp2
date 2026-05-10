@@ -8,7 +8,8 @@ skill as the replacement target unless --replacement-skill-id is provided.
 Run from the repo root:
     PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py
     PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id>
-    PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --confirm-replacement --actor-user-id <admin-id>
+    PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --output-path tasks/ppi-0508-replacement-dry-run.json
+    PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --confirm-replacement --actor-user-id <admin-id> --output-path tasks/ppi-0508-replacement-execute.json
 """
 
 from __future__ import annotations
@@ -37,7 +38,8 @@ def _parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py\n"
             "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id>\n"
-            "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --confirm-replacement --actor-user-id <admin-id>"
+            "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --output-path tasks/ppi-0508-replacement-dry-run.json\n"
+            "  PYTHONPATH=backend backend/.venv/bin/python backend/scripts/audit_rebuild_ppi_0508_asset.py --old-skill-id <id> --execute --confirm-replacement --actor-user-id <admin-id> --output-path tasks/ppi-0508-replacement-execute.json"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -46,11 +48,17 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--actor-user-id", default="system", help="User id recorded as archived_by in execute mode.")
     parser.add_argument("--execute", action="store_true", help="Archive the old skill and write replacement markers.")
     parser.add_argument("--confirm-replacement", action="store_true", help="Required with --execute to acknowledge the archive marker write.")
+    parser.add_argument("--output-path", help="Optional path for writing the JSON audit result.")
     return parser
 
 
-def _dump(payload: dict[str, Any]) -> None:
-    print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
+def _dump(payload: dict[str, Any], *, output_path: str | None = None) -> None:
+    text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True)
+    print(text)
+    if output_path:
+        path = Path(output_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text + "\n", encoding="utf-8")
 
 
 def main() -> int:
@@ -68,7 +76,8 @@ def main() -> int:
                     "execute": False,
                     "candidates": find_ppi_0508_candidates(conn),
                     "next_step": "Pass --old-skill-id to build a replacement plan; add --execute only after review.",
-                }
+                },
+                output_path=args.output_path,
             )
             return 0
 
@@ -80,7 +89,7 @@ def main() -> int:
             execute=bool(args.execute),
             confirm_replacement=bool(args.confirm_replacement),
         )
-        _dump(result)
+        _dump(result, output_path=args.output_path)
         return 0
 
 
