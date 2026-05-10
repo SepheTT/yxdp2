@@ -154,6 +154,15 @@ function unsupportedSegmentText(item: Record<string, unknown>): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function unsupportedSegmentsFromDetail(detail: unknown): string[] {
+  if (!detail || typeof detail !== "object" || !("unsupported_segments" in detail)) return [];
+  const rawItems = (detail as { unsupported_segments?: unknown }).unsupported_segments;
+  if (!Array.isArray(rawItems)) return [];
+  return rawItems
+    .map((item) => (item && typeof item === "object" ? unsupportedSegmentText(item as Record<string, unknown>) : String(item || "").trim()))
+    .filter(Boolean);
+}
+
 export default function ProductTypeSelector({
   creating,
   draftText,
@@ -282,7 +291,13 @@ export default function ProductTypeSelector({
       if (err instanceof ApiRequestError) {
         const detail = err.detail;
         const code = typeof detail === "object" && detail && "code" in detail ? String((detail as { code?: unknown }).code || "") : "";
-        setResolveMessage(code === "product_intent_unresolved" ? "当前描述还不能稳定匹配到唯一产物。" : registryErrorMessage(err));
+        if (code === "product_intent_unresolved") {
+          const unsupported = unsupportedSegmentsFromDetail(detail);
+          const suffix = unsupported.length > 0 ? `；未覆盖：${unsupported.join("、")}` : "";
+          setResolveMessage(`当前描述还不能稳定匹配到唯一产物${suffix}。`);
+        } else {
+          setResolveMessage(registryErrorMessage(err));
+        }
       } else {
         setResolveMessage("当前描述还不能稳定匹配到唯一产物。");
       }

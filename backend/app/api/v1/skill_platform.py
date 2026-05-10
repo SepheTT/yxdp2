@@ -41,6 +41,14 @@ def _ensure_product_registry_enabled() -> None:
         raise HTTPException(status_code=404, detail="product registry is disabled")
 
 
+def _product_intent_unresolved_detail(exc: PlannerIntentUnresolved) -> dict[str, Any]:
+    detail: dict[str, Any] = {"code": "product_intent_unresolved", "message": str(exc)}
+    unsupported_segments = list(getattr(exc, "unsupported_segments", []) or [])
+    if unsupported_segments:
+        detail["unsupported_segments"] = unsupported_segments
+    return detail
+
+
 @router.get("/products")
 def list_skill_platform_products(
     current_user: CurrentUser = Depends(require_role("member")),
@@ -68,7 +76,7 @@ def dry_run_skill_platform_plan(
     except PlannerHintInvalid as exc:
         raise HTTPException(status_code=422, detail={"code": "unknown_product_id", "message": str(exc)}) from exc
     except PlannerIntentUnresolved as exc:
-        raise HTTPException(status_code=422, detail={"code": "product_intent_unresolved", "message": str(exc)}) from exc
+        raise HTTPException(status_code=422, detail=_product_intent_unresolved_detail(exc)) from exc
     return ok({"plan": plan.payload()})
 
 
@@ -110,7 +118,7 @@ def create_skill_platform_draft(
     except PlannerHintInvalid as exc:
         raise HTTPException(status_code=422, detail={"code": "unknown_product_id", "message": str(exc)}) from exc
     except PlannerIntentUnresolved as exc:
-        raise HTTPException(status_code=422, detail={"code": "product_intent_unresolved", "message": str(exc)}) from exc
+        raise HTTPException(status_code=422, detail=_product_intent_unresolved_detail(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail={"code": str(exc), "message": str(exc)}) from exc
     return ok({**result, "plan": plan_payload})

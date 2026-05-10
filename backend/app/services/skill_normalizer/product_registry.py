@@ -143,7 +143,9 @@ class PlannerHintInvalid(ValueError):
 
 
 class PlannerIntentUnresolved(ValueError):
-    pass
+    def __init__(self, message: str, *, unsupported_segments: Optional[list[dict[str, Any]]] = None) -> None:
+        super().__init__(message)
+        self.unsupported_segments = list(unsupported_segments or [])
 
 
 def product_flags_from_settings(settings: Any) -> dict[str, bool]:
