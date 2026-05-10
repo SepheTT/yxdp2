@@ -33,6 +33,8 @@ class ProductEntry:
     enabled_feature_flag: Optional[str] = None
     canonical_creation_url: str = "/skill-studio/ai-create"
     canonical_maintenance_url_template: str = "/skills/{skill_id}"
+    canonical_package_id: Optional[str] = None
+    canonical_package_path: Optional[str] = None
     missing_capabilities: tuple[str, ...] = ()
     registry_version: int = 1
     last_verified_at: Optional[str] = None

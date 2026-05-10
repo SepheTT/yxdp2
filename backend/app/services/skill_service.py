@@ -1443,7 +1443,13 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
 
     validation_result = "warn"
     validation_messages: list[str] = ["not compiled"]
-    if runtime_mode == "workflow":
+    explicit_compiled_dsl = payload.get("compiled_dsl")
+    if runtime_mode != "workflow" and isinstance(explicit_compiled_dsl, dict) and explicit_compiled_dsl:
+        compiled_dsl = explicit_compiled_dsl
+        validation_result = str(payload.get("validation_result") or "ok")
+        raw_messages = payload.get("validation_messages")
+        validation_messages = raw_messages if isinstance(raw_messages, list) else ["compiled_dsl_supplied"]
+    elif runtime_mode == "workflow":
         validation_messages = ["workflow_not_validated"]
     elif compile_inputs_unchanged and previous_compiled_dsl:
         compiled_dsl = previous_compiled_dsl
@@ -1465,8 +1471,9 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
           validation_result, validation_messages_json, is_published, release_note,
           runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
           package_id, runtime_adapter, runtime_bundle_json, authoring_bundle_json,
-          launch_contract_json, entry_shell_policy, output_object_types_json, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          launch_contract_json, entry_shell_policy, output_object_types_json,
+          method_version, method_compile_hash, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             version_id,
@@ -1501,6 +1508,8 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             dumps_json(launch_contract) if launch_contract is not None else None,
             entry_shell_policy,
             dumps_json(output_object_types),
+            payload.get("method_version"),
+            payload.get("method_compile_hash"),
             utc_now_iso(),
         ),
     )
