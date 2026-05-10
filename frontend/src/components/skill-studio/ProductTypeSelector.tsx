@@ -494,12 +494,27 @@ export default function ProductTypeSelector({
               const status = productStatusBadge(option);
               const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
               const previewVisible = planPreviewProductId === option.productId;
+              const hasPlanPreview = previewVisible && Boolean(planPreview);
+              const isPreviewing = previewingProductId === option.productId;
               const previewConfirmationQuestions = planPreview?.confirmation_questions ?? [];
               const productConfirmationAnswers = option.productId
                 ? confirmationAnswersByProductId[option.productId] || {}
                 : {};
               const missingRequiredConfirmation = previewVisible
                 && requiredConfirmationMissing(previewConfirmationQuestions, productConfirmationAnswers);
+              const requiresRegistryPreview = Boolean(option.productId && !hasPlanPreview);
+              const createDisabled = creating || option.enabled === false || missingRequiredConfirmation || isPreviewing;
+              const createLabel = creating
+                ? "创建中..."
+                : isPreviewing
+                ? "预览中..."
+                : option.enabled === false
+                ? disabledActionLabel(option)
+                : requiresRegistryPreview
+                ? previewVisible ? "重新预览三轴" : "先预览三轴"
+                : missingRequiredConfirmation
+                  ? "补全确认"
+                  : "创建这个 skill";
               return (
                 <Card
                   key={option.artifactKind}
@@ -626,26 +641,26 @@ export default function ProductTypeSelector({
                           variant="outline"
                           size="sm"
                           className="w-full"
-                          disabled={creating || previewingProductId === option.productId || option.enabled === false}
+                          disabled={creating || isPreviewing || option.enabled === false}
                           onClick={() => void handlePreviewPlan(option)}
                         >
-                          {previewingProductId === option.productId ? "预览中..." : "预览三轴"}
+                          {isPreviewing ? "预览中..." : "预览三轴"}
                         </Button>
                       ) : null}
                       <Button
                         type="button"
                         size="sm"
                         className="w-full"
-                        disabled={creating || option.enabled === false || missingRequiredConfirmation}
-                        onClick={() => onSelect(option.productId ? { ...option, confirmationAnswers: productConfirmationAnswers } : { ...option, templateParameters })}
+                        disabled={createDisabled}
+                        onClick={() => {
+                          if (option.productId && !hasPlanPreview) {
+                            void handlePreviewPlan(option);
+                            return;
+                          }
+                          onSelect(option.productId ? { ...option, confirmationAnswers: productConfirmationAnswers } : { ...option, templateParameters });
+                        }}
                       >
-                        {creating
-                          ? "创建中..."
-                          : option.enabled === false
-                          ? disabledActionLabel(option)
-                          : missingRequiredConfirmation
-                            ? "补全确认"
-                            : "创建这个 skill"}
+                        {createLabel}
                       </Button>
                     </div>
                     {!option.productId && option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (
