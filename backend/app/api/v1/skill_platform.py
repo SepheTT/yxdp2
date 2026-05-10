@@ -34,6 +34,7 @@ class SkillPlanDryRunRequest(BaseModel):
 class SkillPlatformCreateDraftRequest(BaseModel):
     intent: str = Field(default="")
     hint: Optional[SkillPlanHint] = None
+    confirmation_answers: dict[str, Any] = Field(default_factory=dict)
 
 
 def _ensure_product_registry_enabled() -> None:
@@ -47,6 +48,62 @@ def _product_intent_unresolved_detail(exc: PlannerIntentUnresolved) -> dict[str,
     if unsupported_segments:
         detail["unsupported_segments"] = unsupported_segments
     return detail
+
+
+_TABLE_COLUMN_MAPPING_REQUIRED_KEYS = ("patient_id", "medications.raw_name")
+
+
+def _normalize_confirmation_answers(
+    plan_payload: dict[str, Any],
+    raw_answers: dict[str, Any] | None,
+) -> dict[str, Any]:
+    questions = plan_payload.get("confirmation_questions")
+    if not isinstance(questions, list):
+        return {}
+    answers = raw_answers if isinstance(raw_answers, dict) else {}
+    normalized: dict[str, Any] = {}
+    missing: list[str] = []
+    for question in questions:
+        if not isinstance(question, dict):
+            continue
+        question_id = str(question.get("id") or "").strip()
+        if not question_id:
+            continue
+        answer_type = str(question.get("answer_type") or "").strip()
+        answer = answers.get(question_id)
+        is_required = bool(question.get("required"))
+        if answer_type == "column_mapping":
+            cleaned = {
+                str(key).strip(): str(value).strip()
+                for key, value in (answer.items() if isinstance(answer, dict) else [])
+                if str(key).strip() and str(value).strip()
+            }
+            if cleaned:
+                normalized[question_id] = cleaned
+            required_keys = _TABLE_COLUMN_MAPPING_REQUIRED_KEYS if question_id == "table_column_mapping" else ()
+            if is_required and (
+                not cleaned
+                or any(not str(cleaned.get(key) or "").strip() for key in required_keys)
+            ):
+                missing.append(question_id)
+            continue
+
+        text_answer = str(answer or "").strip()
+        if text_answer:
+            normalized[question_id] = text_answer
+        if is_required and not text_answer:
+            missing.append(question_id)
+
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "confirmation_answers_required",
+                "missing_confirmation_answers": missing,
+                "message": "required confirmation answers are missing",
+            },
+        )
+    return normalized
 
 
 @router.get("/products")
@@ -107,6 +164,9 @@ def create_skill_platform_draft(
                     "message": "product is not available for draft creation",
                 },
             )
+        confirmation_answers = _normalize_confirmation_answers(plan_payload, payload.confirmation_answers)
+        if confirmation_answers:
+            plan_payload["confirmation_answers"] = confirmation_answers
         result = create_skill_from_plan(
             conn,
             plan_payload,

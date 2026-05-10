@@ -29,6 +29,7 @@ import { ArrowLeft, Loader2, Send, Paperclip, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   STUDIO_AI_CREATE_API,
+  ApiRequestError,
   createSkillFromBlueprint,
   createSkillFromChatDraft,
   createSkillFromDecisionTreeTemplate,
@@ -403,6 +404,7 @@ function AICreatePageInner() {
         ? await createSkillPlatformDraft({
             intent: option.title,
             hint: { product_id: option.productId },
+            confirmation_answers: option.confirmationAnswers,
           })
         : option.archetype === "decision_tree"
         ? await createSkillFromDecisionTreeTemplate({
@@ -441,7 +443,11 @@ function AICreatePageInner() {
       }
       setEditorRefreshTrigger((n) => n + 1);
     } catch (err) {
-      setStreamError(err instanceof Error ? err.message : "创建 artifact-first skill 失败");
+      if (err instanceof ApiRequestError && err.error_code === "confirmation_answers_required") {
+        setStreamError("请先在预览三轴中补全创建前确认。");
+      } else {
+        setStreamError(err instanceof Error ? err.message : "创建 artifact-first skill 失败");
+      }
     } finally {
       setCreatingBlueprintKind(null);
     }

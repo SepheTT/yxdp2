@@ -1577,6 +1577,8 @@ export type SkillPlanDryRunRequest = {
   };
 };
 
+export type SkillPlanConfirmationAnswers = Record<string, unknown>;
+
 export type SkillPlanConfirmationQuestion = {
   id: string;
   required: boolean;
@@ -1613,6 +1615,7 @@ export type SkillPlatformCreateDraftRequest = {
   hint: {
     product_id: string;
   };
+  confirmation_answers?: SkillPlanConfirmationAnswers;
 };
 
 export type SkillPlatformCreateDraftResponse = {

@@ -290,6 +290,9 @@ def parse_table_file(path: Path, *, file_id: str, file_name: str, parser_preset:
         sheet_payloads = _xls_matrix(path)
     else:
         sheet_payloads = _xlsx_matrix(path)
+    selected_sheet_name = str(parser_preset.get("sheet_name") or "").strip() if isinstance(parser_preset, dict) else ""
+    if selected_sheet_name:
+        sheet_payloads = [item for item in sheet_payloads if item[0] == selected_sheet_name]
 
     all_rows: list[dict[str, Any]] = []
     sheets: list[dict[str, Any]] = []
