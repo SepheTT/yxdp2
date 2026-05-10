@@ -1,0 +1,60 @@
+{
+  "golden_set_id": "ppi-table-batch-v1-desensitized",
+  "schema_version": "golden_set_manifest_v1",
+  "status": "pilot_automated_acceptance",
+  "product_id": "clinical_table_batch_review",
+  "runtime_adapter": "clinical_table_batch",
+  "pilot_status": "pilot_unsigned_by_clinician",
+  "source": {
+    "fixture": "backend.tests.unit.test_table_batch_pilot_acceptance",
+    "fixture_builder": "_write_desensitized_pilot_workbook",
+    "contains_phi": false
+  },
+  "coverage": {
+    "files": 1,
+    "sheets": 2,
+    "patients": 2,
+    "prescriptions": 5,
+    "scenarios": [
+      "merged_cells",
+      "multi_sheet",
+      "shifted_header",
+      "ppi_duplicate_pair",
+      "ppi_antiplatelet_pair",
+      "ppi_watchlist_pair",
+      "table_cell_provenance",
+      "reference_kb_evidence",
+      "pilot_watermark"
+    ]
+  },
+  "acceptance_gates": [
+    {
+      "gate": "parser_required_columns",
+      "expectation": "required_column_hit_count == required_column_count"
+    },
+    {
+      "gate": "parser_cell_provenance",
+      "expectation": "merged-cell fallback provenance keeps merged_from_coord"
+    },
+    {
+      "gate": "deterministic_engine",
+      "expectation": "findings are generated only when table_cell candidates exist"
+    },
+    {
+      "gate": "dual_evidence",
+      "expectation": "each rendered rule hit has table_cell_evidences and kb_chunk_evidences"
+    },
+    {
+      "gate": "v2_report_contract",
+      "expectation": "schema_version == v2 and pilot_status == pilot_unsigned_by_clinician"
+    },
+    {
+      "gate": "v0_output_safety",
+      "expectation": "clinical_action and recommendation remain null"
+    }
+  ],
+  "clinical_status": {
+    "five_axis_review": "pending",
+    "notes": "This manifest records automated Pilot acceptance only. It is not a clinical signoff artifact."
+  }
+}

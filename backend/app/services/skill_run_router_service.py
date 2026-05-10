@@ -953,6 +953,10 @@ def list_skill_runs(
             END AS review_types_json,
             srv.status,
             CASE
+                WHEN srv.runner_scope = 'case' THEN rr.result_schema_version
+                ELSE NULL
+            END AS result_schema_version,
+            CASE
                 WHEN srv.runner_scope = 'case' THEN COALESCE(rr.final_outcome, '')
                 ELSE ''
             END AS final_outcome,

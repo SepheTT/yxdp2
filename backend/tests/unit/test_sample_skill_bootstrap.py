@@ -141,53 +141,58 @@ class SampleSkillBootstrapTests(unittest.TestCase):
         manual_source_id = f"manual-source::{rule_id}::{uuid.uuid4()}"
         now = utc_now_iso()
 
-        with get_conn() as conn:
-            execute(
-                conn,
-                """
-                INSERT INTO rule_asset_sources(
-                  source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
-                  source_text, source_trace_json, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                (
-                    manual_source_id,
-                    rule_id,
-                    None,
-                    SEED_PPI_REFERENCE_DOC_ID,
-                    None,
-                    None,
-                    "manual hospital guideline source",
-                    dumps_json({"source_kind": "hospital_pdf", "seed": False}),
-                    now,
-                ),
-            )
-            conn.commit()
+        try:
+            with get_conn() as conn:
+                execute(
+                    conn,
+                    """
+                    INSERT INTO rule_asset_sources(
+                      source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
+                      source_text, source_trace_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        manual_source_id,
+                        rule_id,
+                        None,
+                        SEED_PPI_REFERENCE_DOC_ID,
+                        None,
+                        None,
+                        "manual hospital guideline source",
+                        dumps_json({"source_kind": "hospital_pdf", "seed": False}),
+                        now,
+                    ),
+                )
+                conn.commit()
 
-        with get_conn() as conn:
-            ensure_seed_data(conn)
-            conn.commit()
+            with get_conn() as conn:
+                ensure_seed_data(conn)
+                conn.commit()
 
-        with get_conn() as conn:
-            manual_row = fetch_one(
-                conn,
-                "SELECT source_trace_json FROM rule_asset_sources WHERE source_id = %s",
-                (manual_source_id,),
-            )
-            seed_rows = fetch_all(
-                conn,
-                """
-                SELECT source_id, source_trace_json
-                FROM rule_asset_sources
-                WHERE rule_id = %s AND source_id LIKE %s
-                """,
-                (rule_id, f"{rule_id}:%"),
-            )
+            with get_conn() as conn:
+                manual_row = fetch_one(
+                    conn,
+                    "SELECT source_trace_json FROM rule_asset_sources WHERE source_id = %s",
+                    (manual_source_id,),
+                )
+                seed_rows = fetch_all(
+                    conn,
+                    """
+                    SELECT source_id, source_trace_json
+                    FROM rule_asset_sources
+                    WHERE rule_id = %s AND source_id LIKE %s
+                    """,
+                    (rule_id, f"{rule_id}:%"),
+                )
 
-        self.assertIsNotNone(manual_row)
-        self.assertIn("hospital_pdf", str((manual_row or {}).get("source_trace_json")))
-        self.assertTrue(seed_rows)
-        self.assertTrue(all('"seed": true' in str(row["source_trace_json"]) for row in seed_rows))
+            self.assertIsNotNone(manual_row)
+            self.assertIn("hospital_pdf", str((manual_row or {}).get("source_trace_json")))
+            self.assertTrue(seed_rows)
+            self.assertTrue(all('"seed": true' in str(row["source_trace_json"]) for row in seed_rows))
+        finally:
+            with get_conn() as conn:
+                execute(conn, "DELETE FROM rule_asset_sources WHERE source_id = %s", (manual_source_id,))
+                conn.commit()
 
     def test_seed_sample_skills_expose_expected_run_config(self) -> None:
         medication_skill = self._get_skill("sample-case-medication-analysis-v1")

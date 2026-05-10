@@ -112,6 +112,7 @@ export type ReviewListItem = {
   patient_id_masked: string;
   review_types: ReviewType[];
   status: RunStatus;
+  result_schema_version?: string | null;
   final_outcome: FinalOutcome | "";
   created_at: string;
   duration_ms?: number | null;

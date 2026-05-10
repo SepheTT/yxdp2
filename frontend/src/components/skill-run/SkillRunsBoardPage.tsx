@@ -37,6 +37,7 @@ import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { SectionSkeleton } from "@/components/shared/SectionSkeleton";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { PilotStatusBanner, isTableBatchPilotSchema } from "@/components/PilotStatusBanner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -496,6 +497,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                           isCancellableSkillRunStatus(record.status);
                         const cancelRequested = record.status === "cancel_requested";
                         const outcomeMeta = OUTCOME_META[record.final_outcome] ?? null;
+                        const isTableBatchPilot = isTableBatchPilotSchema(record.result_schema_version);
 
                         return (
                           <TableRow key={record.run_id} className="group">
@@ -536,6 +538,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                                 ) : (
                                   <Badge variant="outline">{isCaseRun ? "未标注类型" : "通用运行"}</Badge>
                                 )}
+                                {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                               </div>
                             </TableCell>
                             <TableCell className="align-top">
