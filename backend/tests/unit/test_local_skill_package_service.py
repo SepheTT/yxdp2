@@ -22,7 +22,7 @@ Body content here.
 """
 
 
-def _portable_bundle_files() -> dict[str, bytes]:
+def _portable_bundle_files(*, schema_version: str = "portable-skill-package/v1") -> dict[str, bytes]:
     from app.services.portable_method_package_contract import build_checksums_manifest, compute_package_hash, sha256_uri
 
     files: dict[str, bytes] = {
@@ -42,8 +42,42 @@ def _portable_bundle_files() -> dict[str, bytes]:
         "dependencies/runtime_dependencies.json": b'{"schema_version":"runtime-dependencies/v1","runtime_adapter":"clinical_case"}',
         "dependencies/package_dependency_report.json": b'{"schema_version":"package-dependency-report/v1","status":"compatible"}',
     }
+    if schema_version == "portable-skill-package/v2":
+        files.update({
+            "source/input_contract.json": json.dumps({
+                "schema_version": "clinical-input-contract/v1",
+                "input_kind": "table_file",
+                "accepted_file_types": ["xlsx"],
+                "max_files_per_run": 1,
+                "requires_upload": True,
+                "grouping": {
+                    "group_key": "serial_no",
+                    "source_column": "序号",
+                    "semantic": "prescription_group",
+                },
+            }, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+            "source/parser_preset.json": json.dumps({
+                "schema_version": "table-parser-preset/v1",
+                "parser_id": "ppi_table_parser_v1",
+                "sheet_strategy": "first_non_empty",
+                "prescription_group_key": "序号",
+                "column_mapping": {},
+                "required_columns": ["patient_id", "medications.raw_name"],
+            }, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+            "source/rule_pack.json": b'{"schema_version":"clinical-rule-pack/v1","rule_pack_id":"ppi_table_batch_v1","review_type":"ppi_medication_review","dimensions":["indication"],"rules":[]}',
+            "source/authoring_meta.json": json.dumps({
+                "schema_version": "clinical-authoring-meta/v1",
+                "authoring_source": "method_package",
+                "method_owner": "clinical-platform",
+                "pilot_status": "pilot",
+            }, ensure_ascii=False, sort_keys=True).encode("utf-8"),
+            "source/known_limits.md": b"# Known limits\n\nPilot only.\n",
+            "examples/sample_case_001.input.json": b'{"schema_version":"clinical-example-input/v1","example_id":"sample_case_001","input_kind":"table_file","deidentified":true}',
+            "expected_outputs/sample_case_001.expected.json": b'{"schema_version":"clinical-expected-output/v1","example_id":"sample_case_001","assertions":[{"assertion_id":"report_section_present_overview","kind":"report_section_present","args":{"section":"overview"},"expected":true}]}',
+            "signoff/clinical_signoff.json": b'{"schema_version":"clinical-signoff/v1","product_validation_status":"pending","clinical_decision_status":"pending"}',
+        })
     manifest = {
-        "schema_version": "portable-skill-package/v1",
+        "schema_version": schema_version,
         "export_kind": "portable_method_package",
         "pack_format": "clinical_method_bundle",
         "export_mode": "portable",
@@ -52,7 +86,7 @@ def _portable_bundle_files() -> dict[str, bytes]:
         "source_skill": {"skill_id": "source-skill", "skill_name": "Source"},
         "source_version": {
             "skill_version_id": "source-version",
-            "method_version": "portable-v1",
+            "method_version": "portable-v2" if schema_version == "portable-skill-package/v2" else "portable-v1",
             "method_compile_hash": "sha256:compile",
         },
         "method": {"method_type": "medication_analysis_case_review", "runtime_adapter": "clinical_case"},
@@ -153,6 +187,52 @@ class TestLocalSkillPackageService(unittest.TestCase):
         self.assertEqual(
             mock_create_package.call_args.kwargs["manifest"]["portable_schema_version"],
             "portable-skill-package/v1",
+        )
+        self.assertEqual(
+            mock_create_package.call_args.kwargs["compatibility_report"]["portable_package"]["status"],
+            "compatible",
+        )
+        mock_update_package.assert_called_once()
+
+    @patch("app.services.local_skill_package_service.get_skill_package")
+    @patch("app.services.local_skill_package_service.update_skill_package_materialization")
+    @patch("app.services.local_skill_package_service.create_skill_package", return_value="pkg-portable-v2")
+    def test_import_local_portable_v2_package_records_contract_validation(
+        self,
+        mock_create_package,
+        mock_update_package,
+        mock_get_package,
+    ) -> None:
+        from app.services.local_skill_package_service import LocalPackageUpload, import_local_skill_package
+
+        files = _portable_bundle_files(schema_version="portable-skill-package/v2")
+        with tempfile.TemporaryDirectory() as tmp:
+            uploads_dir = Path(tmp) / "uploads"
+            mock_get_package.return_value = {
+                "package_id": "pkg-portable-v2",
+                "bundle_root_path": str(uploads_dir / "skill_packages" / "pkg-portable-v2" / "bundle"),
+                "pack_format": "clinical_method_bundle",
+                "compatibility_status": "compatible",
+            }
+            with patch(
+                "app.services.local_skill_package_service.get_settings",
+                return_value=SimpleNamespace(uploads_dir=uploads_dir),
+            ):
+                result = import_local_skill_package(
+                    MagicMock(),
+                    owner_user_id="user-1",
+                    files=[
+                        LocalPackageUpload(filename=Path(path).name, relative_path=path, content=payload)
+                        for path, payload in files.items()
+                    ],
+                )
+
+        self.assertEqual(result["package_id"], "pkg-portable-v2")
+        self.assertEqual(result["pack_format"], "clinical_method_bundle")
+        self.assertEqual(mock_create_package.call_args.kwargs["compatibility_status"], "compatible")
+        self.assertEqual(
+            mock_create_package.call_args.kwargs["manifest"]["portable_schema_version"],
+            "portable-skill-package/v2",
         )
         self.assertEqual(
             mock_create_package.call_args.kwargs["compatibility_report"]["portable_package"]["status"],
