@@ -12,7 +12,7 @@
       "duplicate_medication",
       "ddi"
     ],
-    "note": "PR30 packages the five-dimension method skeleton. Runtime activation is PR32 scope.",
+    "note": "PR32b packages bounded op evaluation for current active dimensions. Planned dimension activation remains PR32c scope.",
     "planned_runtime_dimensions": [
       "indication",
       "drug_selection",
@@ -22,6 +22,21 @@
   "product_id": "clinical_table_batch_review",
   "review_type": "ppi_medication_review",
   "rule_pack_id": "ppi_table_batch_v1",
+  "rule_pack_schema": {
+    "allowed_ops": [
+      "has_drug_class",
+      "count_drug_class_at_least",
+      "has_drug_pair",
+      "missing_indication_tag",
+      "dose_outside_range",
+      "route_not_allowed",
+      "frequency_not_allowed",
+      "special_population_flag",
+      "ddi_pair_in_catalog"
+    ],
+    "arbitrary_code_allowed": false,
+    "evaluation_model": "bounded_ops_v1"
+  },
   "rules": [
     {
       "applies_to": {
@@ -33,6 +48,36 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "ddi",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "left": {
+                "aliases": [
+                  "clopidogrel",
+                  "氯吡格雷"
+                ]
+              },
+              "right": {
+                "aliases": [
+                  "omeprazole",
+                  "esomeprazole",
+                  "奥美拉唑",
+                  "艾司奥美拉唑",
+                  "埃索美拉唑"
+                ]
+              }
+            },
+            "op": "has_drug_pair"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
       "evidence_requirements": {
         "case_fields": [
           "medication_name"
@@ -41,24 +86,25 @@
           "ppi_ddi_guideline"
         ]
       },
+      "finding_suffix": "clopidogrel_omeprazole",
+      "focus_terms": [
+        "clopidogrel",
+        "omeprazole",
+        "PPI DDI"
+      ],
       "recommendation": {
         "action": "change_ppi_or_reassess_antiplatelet_plan",
         "text": "Prefer a PPI with lower CYP2C19 inhibition when gastroprotection is required with clopidogrel, and document the rationale."
       },
       "rule_code": "PPI-DDI-001",
+      "rule_group": "ddi_pair_hit",
       "rule_id": "ppi_omeprazole_clopidogrel_ddi_v1",
       "rule_name": "Avoid omeprazole or esomeprazole with clopidogrel",
+      "runtime_enabled": true,
       "scope": "case",
       "severity": "high",
       "source_asset": "ppi_ddi_core.yaml",
-      "source_text": "Core PPI DDI rule for clopidogrel interaction screening.",
-      "trigger": {
-        "outcome": "review_required",
-        "when_all": [
-          "clopidogrel_present",
-          "omeprazole_or_esomeprazole_present"
-        ]
-      }
+      "source_text": "Core PPI DDI rule for clopidogrel interaction screening."
     },
     {
       "applies_to": {
@@ -70,6 +116,26 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "ddi",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "anchor_drug_class": "PPI",
+              "interacting_drugs": [
+                "warfarin",
+                "digoxin"
+              ]
+            },
+            "op": "ddi_pair_in_catalog"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
       "evidence_requirements": {
         "case_fields": [
           "medication_name"
@@ -78,24 +144,24 @@
           "ppi_ddi_guideline"
         ]
       },
+      "finding_suffix": "watchlist",
+      "focus_terms": [
+        "PPI",
+        "interaction watchlist"
+      ],
       "recommendation": {
         "action": "verify_interaction_management",
         "text": "Check clinical relevance, monitoring needs, and whether timing adjustment, alternative therapy, or drug replacement is required."
       },
       "rule_code": "PPI-DDI-002",
+      "rule_group": "ddi_pair_hit",
       "rule_id": "ppi_high_risk_ddi_watchlist_v1",
       "rule_name": "Review clinically significant PPI interactions",
+      "runtime_enabled": true,
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_ddi_core.yaml",
       "source_text": "Core PPI DDI watchlist rule for clinically meaningful interaction review.",
-      "trigger": {
-        "outcome": "review_required",
-        "when_all": [
-          "ppi_medication_present",
-          "interacting_drug_watchlist_present"
-        ]
-      },
       "watchlist": [
         "warfarin",
         "digoxin",
@@ -114,6 +180,45 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "dose_route_frequency",
+      "emits_finding": false,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI",
+              "max": 999,
+              "min": 0
+            },
+            "op": "dose_outside_range"
+          },
+          {
+            "args": {
+              "allowed": [
+                "oral",
+                "iv",
+                "iv_drip"
+              ],
+              "drug_class": "PPI"
+            },
+            "op": "route_not_allowed"
+          },
+          {
+            "args": {
+              "allowed": [
+                "qd",
+                "qn",
+                "bid",
+                "tid",
+                "q12h",
+                "prn"
+              ],
+              "drug_class": "PPI"
+            },
+            "op": "frequency_not_allowed"
+          }
+        ],
+        "logic": "any"
+      },
       "evidence_requirements": {
         "case_fields": [
           "medication_name",
@@ -132,18 +237,11 @@
       "rule_code": "PPI-DOSE-001",
       "rule_id": "ppi_dose_route_frequency_required_v1",
       "rule_name": "PPI route, dose, and frequency must be reviewable",
+      "runtime_enabled": false,
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_dosage.yaml",
-      "source_text": "PPI dose-route-frequency completeness rule for table prescription review.",
-      "trigger": {
-        "outcome": "insufficient_info",
-        "when_any": [
-          "missing_single_dose",
-          "missing_frequency",
-          "missing_route"
-        ]
-      }
+      "source_text": "PPI dose-route-frequency completeness rule for table prescription review."
     },
     {
       "applies_to": {
@@ -155,6 +253,22 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "drug_selection",
+      "emits_finding": false,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "has_drug_class"
+          },
+          {
+            "args": {},
+            "op": "special_population_flag"
+          }
+        ],
+        "logic": "all"
+      },
       "evidence_requirements": {
         "case_fields": [
           "age",
@@ -173,17 +287,11 @@
       "rule_code": "PPI-SEL-001",
       "rule_id": "ppi_selection_special_population_v1",
       "rule_name": "PPI selection should account for special populations",
+      "runtime_enabled": false,
       "scope": "case",
       "severity": "medium",
       "source_asset": "ppi_drug_selection.yaml",
-      "source_text": "PPI drug-selection rule for special-population and organ-function review.",
-      "trigger": {
-        "outcome": "review_required",
-        "when_all": [
-          "ppi_medication_present",
-          "special_population_or_organ_dysfunction_present"
-        ]
-      }
+      "source_text": "PPI drug-selection rule for special-population and organ-function review."
     },
     {
       "applies_to": {
@@ -195,6 +303,35 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "duplicate_medication",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI",
+              "min_count": 2
+            },
+            "op": "count_drug_class_at_least"
+          },
+          {
+            "args": {
+              "left": {
+                "drug_class": "PPI"
+              },
+              "right": {
+                "drug_class": "P-CAB"
+              }
+            },
+            "op": "has_drug_pair"
+          }
+        ],
+        "logic": "any"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "medications.dose",
+        "medications.frequency"
+      ],
       "evidence_requirements": {
         "case_fields": [
           "medication_name",
@@ -204,24 +341,25 @@
           "ppi_guideline_general"
         ]
       },
+      "finding_suffix": "duplicate",
+      "focus_terms": [
+        "PPI",
+        "P-CAB",
+        "duplicate acid suppression"
+      ],
       "recommendation": {
         "action": "remove_duplicate_acid_suppression",
         "text": "Keep one clinically justified acid-suppressive agent unless a documented specialist rationale explains temporary combination therapy."
       },
       "rule_code": "PPI-DUP-001",
+      "rule_group": "duplicate_medication",
       "rule_id": "ppi_duplicate_ppi_or_pcab_v1",
       "rule_name": "Avoid duplicate PPI or PPI plus P-CAB therapy",
+      "runtime_enabled": true,
       "scope": "case",
       "severity": "high",
       "source_asset": "ppi_duplicate_medication.yaml",
-      "source_text": "Duplicate acid-suppression rule for PPI and P-CAB prescription review.",
-      "trigger": {
-        "outcome": "review_required",
-        "when_any": [
-          "ppi_count_at_least_two",
-          "ppi_and_pcab_combined"
-        ]
-      }
+      "source_text": "Duplicate acid-suppression rule for PPI and P-CAB prescription review."
     },
     {
       "applies_to": {
@@ -233,6 +371,24 @@
       },
       "capability_type": "medication_analysis",
       "dimension": "indication",
+      "emits_finding": false,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "has_drug_class"
+          },
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "missing_indication_tag"
+          }
+        ],
+        "logic": "all"
+      },
       "evidence_requirements": {
         "case_fields": [
           "diagnosis",
@@ -249,17 +405,11 @@
       "rule_code": "PPI-IND-001",
       "rule_id": "ppi_indication_required_v1",
       "rule_name": "PPI use requires a documented indication",
+      "runtime_enabled": false,
       "scope": "case",
       "severity": "high",
       "source_asset": "ppi_indication.yaml",
-      "source_text": "PPI indication review rule for diagnosis-linked prescription assessment.",
-      "trigger": {
-        "outcome": "review_required",
-        "when_all": [
-          "ppi_medication_present",
-          "no_documented_ppi_indication"
-        ]
-      }
+      "source_text": "PPI indication review rule for diagnosis-linked prescription assessment."
     }
   ],
   "runtime_adapter": "clinical_table_batch",

@@ -174,6 +174,15 @@ def _minimal_manifest(files: dict[str, bytes]) -> dict[str, object]:
     }
 
 
+def _refresh_manifest_and_checksums(files: dict[str, bytes]) -> None:
+    manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+    manifest["package_hash"] = "sha256:pending"
+    files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    files["checksums.json"] = json.dumps(build_checksums_manifest(files), ensure_ascii=False, sort_keys=True).encode("utf-8")
+    manifest["package_hash"] = compute_package_hash(files)
+    files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+
+
 class TestPortableMethodPackageContract(unittest.TestCase):
     def test_contract_payload_exposes_required_files(self) -> None:
         payload = portable_contract_payload()
@@ -190,6 +199,10 @@ class TestPortableMethodPackageContract(unittest.TestCase):
         self.assertEqual(
             set(conditional["clinical_table_batch_review/ppi_medication_review"]),
             PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES,
+        )
+        self.assertIn(
+            "ddi_pair_in_catalog",
+            payload["rule_pack_allowed_ops_by_schema_version"][PORTABLE_PACKAGE_SCHEMA_VERSION_V2],
         )
 
     def test_valid_manifest_and_checksums_pass(self) -> None:
@@ -252,6 +265,52 @@ class TestPortableMethodPackageContract(unittest.TestCase):
         missing_paths = {issue.path for issue in issues if issue.code == "package_required_file_missing"}
 
         self.assertTrue(PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES.issubset(missing_paths))
+
+    def test_v2_rule_pack_rejects_unsupported_operator_and_code_execution(self) -> None:
+        files = _minimal_v2_files()
+        rule_pack = json.loads(files["source/rule_pack.json"].decode("utf-8"))
+        rule_pack["rule_pack_schema"] = {
+            "allowed_ops": ["has_drug_class", "run_python"],
+            "arbitrary_code_allowed": True,
+            "evaluation_model": "bounded_ops_v1",
+        }
+        rule_pack["rules"] = [
+            {
+                "rule_id": "unsafe_rule",
+                "runtime_enabled": True,
+                "emits_finding": True,
+                "evaluation": {
+                    "logic": "all",
+                    "conditions": [
+                        {"op": "run_python", "args": {"code": "print('no')"}},
+                    ],
+                },
+            }
+        ]
+        files["source/rule_pack.json"] = json.dumps(rule_pack, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        _refresh_manifest_and_checksums(files)
+
+        codes = {issue.code for issue in validate_portable_package_files(files)}
+
+        self.assertIn("rule_pack_arbitrary_code_allowed", codes)
+        self.assertIn("rule_pack_operator_unsupported", codes)
+
+    def test_v2_runtime_enabled_rule_requires_bounded_evaluation(self) -> None:
+        files = _minimal_v2_files()
+        rule_pack = json.loads(files["source/rule_pack.json"].decode("utf-8"))
+        rule_pack["rules"] = [
+            {
+                "rule_id": "runtime_rule_without_evaluation",
+                "runtime_enabled": True,
+                "emits_finding": True,
+            }
+        ]
+        files["source/rule_pack.json"] = json.dumps(rule_pack, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        _refresh_manifest_and_checksums(files)
+
+        codes = {issue.code for issue in validate_portable_package_files(files)}
+
+        self.assertIn("rule_pack_evaluation_missing", codes)
 
     def test_v2_rejects_invalid_signoff_status_and_assertion_kind(self) -> None:
         files = _minimal_v2_files()

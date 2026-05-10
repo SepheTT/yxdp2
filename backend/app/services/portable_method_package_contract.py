@@ -57,6 +57,18 @@ PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES = frozenset({
 _V2_SHEET_STRATEGIES = frozenset({"first_non_empty", "user_select"})
 _V2_SIGNOFF_STATUSES = frozenset({"pending", "approved", "rejected", "expired"})
 _V2_DDI_COVERAGE_STATUSES = frozenset({"demo", "curated", "complete"})
+_V2_RULE_PACK_EVALUATION_LOGICS = frozenset({"all", "any"})
+_V2_RULE_PACK_ALLOWED_OPS = frozenset({
+    "has_drug_class",
+    "count_drug_class_at_least",
+    "has_drug_pair",
+    "missing_indication_tag",
+    "dose_outside_range",
+    "route_not_allowed",
+    "frequency_not_allowed",
+    "special_population_flag",
+    "ddi_pair_in_catalog",
+})
 _V2_EXPECTED_ASSERTION_KINDS = frozenset({
     "finding_count_at_least",
     "finding_present",
@@ -301,6 +313,88 @@ def _validate_v2_rule_pack(value: Any, path: str) -> list[PortablePackageIssue]:
     for key in ("dimensions", "rules"):
         if not isinstance(value.get(key), list):
             issues.append(_json_issue("rule_pack_list_invalid", f"{path}#/{key}", f"rule_pack {key} must be a list"))
+    rule_pack_schema = value.get("rule_pack_schema")
+    if isinstance(rule_pack_schema, dict):
+        if rule_pack_schema.get("arbitrary_code_allowed") is not False:
+            issues.append(_json_issue(
+                "rule_pack_arbitrary_code_allowed",
+                f"{path}#/rule_pack_schema/arbitrary_code_allowed",
+                "rule_pack arbitrary_code_allowed must be false",
+            ))
+        allowed_ops = rule_pack_schema.get("allowed_ops")
+        if isinstance(allowed_ops, list):
+            for index, op in enumerate(allowed_ops):
+                if str(op or "").strip() not in _V2_RULE_PACK_ALLOWED_OPS:
+                    issues.append(_json_issue(
+                        "rule_pack_operator_unsupported",
+                        f"{path}#/rule_pack_schema/allowed_ops/{index}",
+                        "rule_pack allowed_ops contains an unsupported operator",
+                    ))
+    rules = value.get("rules")
+    if isinstance(rules, list):
+        for index, rule in enumerate(rules):
+            rule_path = f"{path}#/rules/{index}"
+            if not isinstance(rule, dict):
+                issues.append(_json_issue("rule_pack_rule_invalid", rule_path, "rule_pack rule must be an object"))
+                continue
+            rule_id = str(rule.get("rule_id") or rule.get("id") or f"rule_{index}").strip()
+            if not rule_id:
+                issues.append(_json_issue("rule_pack_rule_id_missing", f"{rule_path}/rule_id", "rule_pack rule_id is required"))
+            issues.extend(_validate_v2_rule_evaluation(rule, rule_path, rule_id=rule_id or f"rule_{index}"))
+    return issues
+
+
+def _validate_v2_rule_evaluation(
+    rule: dict[str, Any],
+    path: str,
+    *,
+    rule_id: str,
+) -> list[PortablePackageIssue]:
+    evaluation = rule.get("evaluation")
+    if evaluation is None:
+        if rule.get("runtime_enabled") is True and rule.get("emits_finding") is not False:
+            return [_json_issue(
+                "rule_pack_evaluation_missing",
+                f"{path}/evaluation",
+                "runtime-enabled rule_pack rules must declare evaluation",
+            )]
+        return []
+    if not isinstance(evaluation, dict):
+        return [_json_issue("rule_pack_evaluation_invalid", f"{path}/evaluation", "rule_pack evaluation must be an object")]
+
+    issues: list[PortablePackageIssue] = []
+    logic = str(evaluation.get("logic") or "all").strip()
+    if logic not in _V2_RULE_PACK_EVALUATION_LOGICS:
+        issues.append(_json_issue(
+            "rule_pack_logic_unsupported",
+            f"{path}/evaluation/logic",
+            f"rule_pack evaluation logic is unsupported for {rule_id}",
+        ))
+    conditions = evaluation.get("conditions")
+    if not isinstance(conditions, list) or not conditions:
+        return issues + [_json_issue(
+            "rule_pack_conditions_invalid",
+            f"{path}/evaluation/conditions",
+            "rule_pack evaluation conditions must be a non-empty list",
+        )]
+    for index, condition in enumerate(conditions):
+        condition_path = f"{path}/evaluation/conditions/{index}"
+        if not isinstance(condition, dict):
+            issues.append(_json_issue("rule_pack_condition_invalid", condition_path, "rule_pack condition must be an object"))
+            continue
+        op = str(condition.get("op") or "").strip()
+        if op not in _V2_RULE_PACK_ALLOWED_OPS:
+            issues.append(_json_issue(
+                "rule_pack_operator_unsupported",
+                f"{condition_path}/op",
+                f"rule_pack operator is unsupported for {rule_id}",
+            ))
+        if not isinstance(condition.get("args"), dict):
+            issues.append(_json_issue(
+                "rule_pack_operator_args_invalid",
+                f"{condition_path}/args",
+                "rule_pack condition args must be an object",
+            ))
     return issues
 
 
@@ -751,6 +845,9 @@ def portable_contract_payload() -> dict[str, Any]:
             PORTABLE_PACKAGE_SCHEMA_VERSION_V2: {
                 "clinical_table_batch_review/ppi_medication_review": sorted(PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES),
             },
+        },
+        "rule_pack_allowed_ops_by_schema_version": {
+            PORTABLE_PACKAGE_SCHEMA_VERSION_V2: sorted(_V2_RULE_PACK_ALLOWED_OPS),
         },
         "checksums_schema_version": PORTABLE_CHECKSUMS_SCHEMA_VERSION,
     }

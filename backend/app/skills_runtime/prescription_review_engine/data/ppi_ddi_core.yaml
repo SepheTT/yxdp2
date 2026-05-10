@@ -17,6 +17,32 @@ rules:
       when_all:
         - clopidogrel_present
         - omeprazole_or_esomeprazole_present
+    runtime_enabled: true
+    rule_group: ddi_pair_hit
+    finding_suffix: clopidogrel_omeprazole
+    focus_terms:
+      - clopidogrel
+      - omeprazole
+      - PPI DDI
+    evidence_fields:
+      - medications.raw_name
+      - diagnoses
+    evaluation:
+      logic: all
+      conditions:
+        - op: has_drug_pair
+          args:
+            left:
+              aliases:
+                - clopidogrel
+                - 氯吡格雷
+            right:
+              aliases:
+                - omeprazole
+                - esomeprazole
+                - 奥美拉唑
+                - 艾司奥美拉唑
+                - 埃索美拉唑
     evidence_requirements:
       case_fields:
         - medication_name
@@ -43,6 +69,24 @@ rules:
       when_all:
         - ppi_medication_present
         - interacting_drug_watchlist_present
+    runtime_enabled: true
+    rule_group: ddi_pair_hit
+    finding_suffix: watchlist
+    focus_terms:
+      - PPI
+      - interaction watchlist
+    evidence_fields:
+      - medications.raw_name
+      - diagnoses
+    evaluation:
+      logic: all
+      conditions:
+        - op: ddi_pair_in_catalog
+          args:
+            anchor_drug_class: PPI
+            interacting_drugs:
+              - warfarin
+              - digoxin
     watchlist:
       - warfarin
       - digoxin
