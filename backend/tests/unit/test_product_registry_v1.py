@@ -13,11 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from fastapi import HTTPException
 
 from app.api.v1.skill_platform import (
+    SkillPlatformCreateDraftRequest,
     SkillPlanDryRunRequest,
+    create_skill_platform_draft,
     dry_run_skill_platform_plan,
     list_skill_platform_products,
 )
 from app.core.config import get_settings
+from app.schemas.auth import CurrentUser
 from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
@@ -46,6 +49,26 @@ class ProductRegistryV1Tests(unittest.TestCase):
                 os.environ.pop("FEATURE_PRODUCT_REGISTRY_V1", None)
             else:
                 os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = original
+            get_settings.cache_clear()
+
+    @contextmanager
+    def _feature_product_registry_and_table_batch(self, *, product_registry: bool, table_batch: bool):
+        original_registry = os.environ.get("FEATURE_PRODUCT_REGISTRY_V1")
+        original_table_batch = os.environ.get("FEATURE_CLINICAL_TABLE_BATCH")
+        os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = "true" if product_registry else "false"
+        os.environ["FEATURE_CLINICAL_TABLE_BATCH"] = "true" if table_batch else "false"
+        get_settings.cache_clear()
+        try:
+            yield
+        finally:
+            if original_registry is None:
+                os.environ.pop("FEATURE_PRODUCT_REGISTRY_V1", None)
+            else:
+                os.environ["FEATURE_PRODUCT_REGISTRY_V1"] = original_registry
+            if original_table_batch is None:
+                os.environ.pop("FEATURE_CLINICAL_TABLE_BATCH", None)
+            else:
+                os.environ["FEATURE_CLINICAL_TABLE_BATCH"] = original_table_batch
             get_settings.cache_clear()
 
     def test_registry_has_nine_three_axis_consistent_entries(self) -> None:
@@ -107,6 +130,68 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertNotIn("enabled_feature_flag", data["items"][0])
         self.assertNotIn("owner", data["items"][0])
         self.assertNotIn("canonical_maintenance_url_template", data["items"][0])
+
+    def test_create_draft_endpoint_uses_server_side_plan_and_user_scope(self) -> None:
+        request = SkillPlatformCreateDraftRequest(
+            intent="PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+        )
+        current_user = CurrentUser(
+            user_id="creator-1",
+            role="admin",
+            display_name="Creator",
+            auth_method="debug",
+            department="dept-1",
+        )
+
+        with (
+            self._feature_product_registry_and_table_batch(product_registry=True, table_batch=True),
+            patch(
+                "app.api.v1.skill_platform.create_skill_from_plan",
+                return_value={"skill_id": "skill-ppi", "skill_version_id": "version-ppi"},
+            ) as create_from_plan,
+        ):
+            response = create_skill_platform_draft(request, conn=object(), current_user=current_user)
+
+        data = response["data"]
+        self.assertEqual(data["skill_id"], "skill-ppi")
+        self.assertEqual(data["skill_version_id"], "version-ppi")
+        self.assertEqual(data["plan"]["recommendation"]["product_id"], "clinical_table_batch_review")
+        self.assertEqual(data["plan"]["recommendation"]["runtime_adapter"], "clinical_table_batch")
+        _, plan_payload = create_from_plan.call_args.args[:2]
+        self.assertEqual(plan_payload["recommendation"]["product_id"], "clinical_table_batch_review")
+        self.assertEqual(create_from_plan.call_args.kwargs["owner_user_id"], "creator-1")
+        self.assertEqual(create_from_plan.call_args.kwargs["department_id"], "dept-1")
+
+    def test_create_draft_endpoint_rejects_product_disabled_by_feature_flag(self) -> None:
+        request = SkillPlatformCreateDraftRequest(
+            intent="PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+        )
+        current_user = CurrentUser(
+            user_id="creator-1",
+            role="admin",
+            display_name="Creator",
+            auth_method="debug",
+        )
+
+        with (
+            self._feature_product_registry_and_table_batch(product_registry=True, table_batch=False),
+            patch("app.api.v1.skill_platform.create_skill_from_plan") as create_from_plan,
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                create_skill_platform_draft(request, conn=object(), current_user=current_user)
+
+        self.assertEqual(ctx.exception.status_code, 400)
+        detail = ctx.exception.detail
+        self.assertIsInstance(detail, dict)
+        assert isinstance(detail, dict)
+        self.assertEqual(detail["code"], "product_not_available")
+        self.assertEqual(
+            detail["missing_capabilities"],
+            ["feature_flag_disabled:FEATURE_CLINICAL_TABLE_BATCH"],
+        )
+        create_from_plan.assert_not_called()
 
     def test_dry_run_endpoint_is_feature_gated(self) -> None:
         request = SkillPlanDryRunRequest(

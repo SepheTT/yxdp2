@@ -1598,6 +1598,14 @@ export type SkillPlanDryRunResponse = {
   plan: SkillCreationPlan;
 };
 
+export type SkillPlatformCreateDraftRequest = SkillPlanDryRunRequest;
+
+export type SkillPlatformCreateDraftResponse = {
+  skill_id: string;
+  skill_version_id: string;
+  plan: SkillCreationPlan;
+};
+
 function withQuery(path: string, query?: Record<string, string | number | undefined | null>): string {
   if (!query) {
     return path;
@@ -2528,6 +2536,15 @@ export async function dryRunSkillPlatformPlan(
   payload: SkillPlanDryRunRequest,
 ): Promise<SkillPlanDryRunResponse> {
   return requestJson<SkillPlanDryRunResponse>("/skill-platform/dry-run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSkillPlatformDraft(
+  payload: SkillPlatformCreateDraftRequest,
+): Promise<SkillPlatformCreateDraftResponse> {
+  return requestJson<SkillPlatformCreateDraftResponse>("/skill-platform/drafts", {
     method: "POST",
     body: JSON.stringify(payload),
   });

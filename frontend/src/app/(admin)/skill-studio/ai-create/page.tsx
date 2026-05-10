@@ -32,6 +32,7 @@ import {
   createSkillFromBlueprint,
   createSkillFromChatDraft,
   createSkillFromDecisionTreeTemplate,
+  createSkillPlatformDraft,
   createSkillFromWeightedScoringTemplate,
   getUserId,
   getAuthToken,
@@ -392,7 +393,12 @@ function AICreatePageInner() {
     setStreamError(null);
     setCreatingBlueprintKind(option.artifactKind);
     try {
-      const result = option.archetype === "decision_tree"
+      const result = option.productId
+        ? await createSkillPlatformDraft({
+            intent: option.title,
+            hint: { product_id: option.productId },
+          })
+        : option.archetype === "decision_tree"
         ? await createSkillFromDecisionTreeTemplate({
             template_id: option.templateId,
             name: option.title,
@@ -412,13 +418,17 @@ function AICreatePageInner() {
             });
       updateSkillSession(result.skill_id);
       setSolidifySummary(
-        option.archetype === "decision_tree"
+        option.productId
+          ? `已根据 ProductRegistry 创建 ${option.title} draft。该版本尚未发布，请在右侧编辑器确认三轴、输入契约和 Pilot 状态后再发布。`
+          : option.archetype === "decision_tree"
           ? "已创建 PPI/SUP 决策树 skill。该版本通过关键词扫描 + 决策分支生成结果（开发演示），请在右侧编辑器确认说明后再运行。"
           : option.archetype === "weighted_scoring"
             ? "已创建集采药品综合评分 skill。该版本使用确定性加权评分生成 artifact，请在右侧评分页签用结构化样例预览后再运行。"
-          : null
+            : null
       );
-      if (option.archetype === "decision_tree") {
+      if (option.productId) {
+        toast.success(`已创建 ${option.title} draft`);
+      } else if (option.archetype === "decision_tree") {
         toast.success("已创建 PPI/SUP 决策树 skill");
       } else if (option.archetype === "weighted_scoring") {
         toast.success("已创建集采药品综合评分 skill");
@@ -856,6 +866,7 @@ function AICreatePageInner() {
                   <ProductTypeSelector
                     creating={Boolean(creatingBlueprintKind)}
                     draftText={input}
+                    preferredProductId={searchParams.get("product_id")}
                     onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
                     onSelect={(option) => void handleCreateFromProductType(option)}
                   />

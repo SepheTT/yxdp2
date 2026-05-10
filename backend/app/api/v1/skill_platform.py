@@ -5,17 +5,18 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from app.api.deps import require_role
+from app.api.deps import get_db, require_role
 from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
 from app.schemas.common import ok
+from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
 from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
 from app.services.skill_normalizer.product_registry import (
     PlannerHintInvalid,
     PlannerHintRequired,
     product_flags_from_settings,
 )
-from app.services.skill_normalizer.product_registry_v1 import list_product_entries
+from app.services.skill_normalizer.product_registry_v1 import get_product_entry, list_product_entries
 
 router = APIRouter(prefix="/skill-platform", tags=["skill-platform"])
 
@@ -25,6 +26,11 @@ class SkillPlanHint(BaseModel):
 
 
 class SkillPlanDryRunRequest(BaseModel):
+    intent: str = Field(default="")
+    hint: Optional[SkillPlanHint] = None
+
+
+class SkillPlatformCreateDraftRequest(BaseModel):
     intent: str = Field(default="")
     hint: Optional[SkillPlanHint] = None
 
@@ -60,3 +66,44 @@ def dry_run_skill_platform_plan(
     except PlannerHintInvalid as exc:
         raise HTTPException(status_code=422, detail={"code": "unknown_product_id", "message": str(exc)}) from exc
     return ok({"plan": plan.payload()})
+
+
+@router.post("/drafts")
+def create_skill_platform_draft(
+    payload: SkillPlatformCreateDraftRequest,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    _ensure_product_registry_enabled()
+    try:
+        plan = dry_run_skill_plan(
+            payload.intent,
+            hint=payload.hint.model_dump(exclude_none=True) if payload.hint else None,
+        )
+        plan_payload = plan.payload()
+        product_id = str(plan_payload.get("recommendation", {}).get("product_id") or "")
+        product = get_product_entry(product_id)
+        product_payload = product.payload(feature_flags=product_flags_from_settings(get_settings())) if product else None
+        if not product_payload or not product_payload.get("available"):
+            missing = product_payload.get("missing_capabilities") if isinstance(product_payload, dict) else []
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "product_not_available",
+                    "missing_capabilities": [str(item) for item in missing],
+                    "message": "product is not available for draft creation",
+                },
+            )
+        result = create_skill_from_plan(
+            conn,
+            plan_payload,
+            owner_user_id=current_user.user_id,
+            department_id=current_user.department,
+        )
+    except PlannerHintRequired as exc:
+        raise HTTPException(status_code=422, detail={"code": "product_hint_required", "message": str(exc)}) from exc
+    except PlannerHintInvalid as exc:
+        raise HTTPException(status_code=422, detail={"code": "unknown_product_id", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"code": str(exc), "message": str(exc)}) from exc
+    return ok({**result, "plan": plan_payload})
