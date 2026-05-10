@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,6 +13,7 @@ import {
   ApiRequestError,
   dryRunSkillPlatformPlan,
   listSkillPlatformProducts,
+  type SkillCreationPlan,
   type SkillPlatformProduct,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -30,6 +31,7 @@ export type ProductTypeOption = {
   runtimeAdapter?: string;
   acceptsFileTypes?: string[];
   missingCapabilities?: string[];
+  comingSoon?: boolean;
   templateParameters?: {
     specialty_focus?: string;
     attention_points?: string[];
@@ -95,16 +97,22 @@ function productStatusBadge(option: ProductTypeOption): { label: string; variant
   if (option.enabled === false && option.missingCapabilities && option.missingCapabilities.length > 0) {
     return { label: "未就绪", variant: "warning" };
   }
+  if (option.comingSoon || option.supportStatus === "planned") {
+    return { label: "规划中", variant: "secondary" };
+  }
   if (option.supportStatus === "pilot") {
     return { label: "Pilot", variant: "info" };
   }
   if (option.supportStatus === "supported") {
     return { label: "可用", variant: "success" };
   }
-  if (option.supportStatus === "planned") {
-    return { label: "规划中", variant: "secondary" };
-  }
-  return { label: option.enabled === false ? "实测中" : "可用", variant: option.enabled === false ? "secondary" : "success" };
+  return { label: option.enabled === false ? "未就绪" : "可用", variant: option.enabled === false ? "warning" : "success" };
+}
+
+function disabledActionLabel(option: ProductTypeOption): string {
+  if (option.missingCapabilities && option.missingCapabilities.length > 0) return "未就绪";
+  if (option.comingSoon || option.supportStatus === "planned") return "规划中";
+  return "未就绪";
 }
 
 function productToOption(item: SkillPlatformProduct): ProductTypeOption {
@@ -119,6 +127,7 @@ function productToOption(item: SkillPlatformProduct): ProductTypeOption {
     runtimeAdapter: item.runtime_adapter,
     acceptsFileTypes: item.accepts_file_types,
     missingCapabilities: item.missing_capabilities,
+    comingSoon: item.coming_soon,
   };
 }
 
@@ -129,6 +138,15 @@ function registryErrorMessage(error: unknown): string {
     return typeof error.detail === "string" ? error.detail : error.message;
   }
   return "加载 ProductRegistry 失败，显示 legacy 创建入口。";
+}
+
+function planPreviewErrorMessage(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    if (error.status === 404) return "ProductRegistry 未启用，无法预览。";
+    if (error.status === 401 || error.status === 403) return "当前账号无权预览。";
+    return typeof error.detail === "string" ? error.detail : error.message;
+  }
+  return "创建计划预览失败。";
 }
 
 function unsupportedSegmentText(item: Record<string, unknown>): string {
@@ -159,6 +177,11 @@ export default function ProductTypeSelector({
   const [resolvedProductId, setResolvedProductId] = useState<string | null>(null);
   const [resolvingIntent, setResolvingIntent] = useState(false);
   const [resolveMessage, setResolveMessage] = useState<string | null>(null);
+  const [previewingProductId, setPreviewingProductId] = useState<string | null>(null);
+  const [planPreviewProductId, setPlanPreviewProductId] = useState<string | null>(null);
+  const [planPreview, setPlanPreview] = useState<SkillCreationPlan | null>(null);
+  const [planPreviewError, setPlanPreviewError] = useState<string | null>(null);
+  const previewRequestSeqRef = useRef(0);
   const templateParameters = useMemo(() => {
     const attention_points = attentionText
       .split(/[,，]/)
@@ -174,6 +197,9 @@ export default function ProductTypeSelector({
   useEffect(() => {
     setResolvedProductId(null);
     setResolveMessage(null);
+    setPlanPreview(null);
+    setPlanPreviewProductId(null);
+    setPlanPreviewError(null);
   }, [draftText]);
   useEffect(() => {
     let cancelled = false;
@@ -202,10 +228,9 @@ export default function ProductTypeSelector({
     };
   }, []);
   const activePreferredProductId = resolvedProductId || preferredProductId;
-  const options = useMemo(() => {
-    const source = registryOptions.length > 0 ? registryOptions : OPTIONS;
-    if (!activePreferredProductId) return source;
-    return [...source].sort((a, b) => {
+  const sortedRegistryOptions = useMemo(() => {
+    if (!activePreferredProductId) return registryOptions;
+    return [...registryOptions].sort((a, b) => {
       const aMatch = a.productId === activePreferredProductId ? 0 : 1;
       const bMatch = b.productId === activePreferredProductId ? 0 : 1;
       return aMatch - bMatch;
@@ -213,6 +238,29 @@ export default function ProductTypeSelector({
   }, [activePreferredProductId, registryOptions]);
   const registryActive = registryOptions.length > 0;
   const canResolveIntent = registryActive && Boolean(intentResolutionEnabled);
+  const optionGroups = registryActive
+    ? [
+        {
+          key: "registry",
+          title: "ProductRegistry",
+          description: "按产品能力矩阵创建，生成三轴与运行时契约草稿。",
+          options: sortedRegistryOptions,
+        },
+        {
+          key: "legacy",
+          title: "Legacy 模板",
+          description: "保留旧版 artifact-first 模板入口，便于兼容现有工作流。",
+          options: OPTIONS,
+        },
+      ]
+    : [
+        {
+          key: "legacy",
+          title: "Legacy 模板",
+          description: "ProductRegistry 不可用时使用旧版 artifact-first 模板。",
+          options: OPTIONS,
+        },
+      ];
 
   async function handleResolveIntent() {
     const text = draftText?.trim();
@@ -240,6 +288,33 @@ export default function ProductTypeSelector({
       }
     } finally {
       setResolvingIntent(false);
+    }
+  }
+
+  async function handlePreviewPlan(option: ProductTypeOption) {
+    const productId = option.productId;
+    if (!productId) return;
+    const requestSeq = previewRequestSeqRef.current + 1;
+    previewRequestSeqRef.current = requestSeq;
+    setPreviewingProductId(productId);
+    setPlanPreviewError(null);
+    try {
+      const response = await dryRunSkillPlatformPlan({
+        intent: draftText?.trim() || option.title,
+        hint: { product_id: productId },
+      });
+      if (previewRequestSeqRef.current !== requestSeq) return;
+      setPlanPreviewProductId(productId);
+      setPlanPreview(response.plan);
+    } catch (err) {
+      if (previewRequestSeqRef.current !== requestSeq) return;
+      setPlanPreviewProductId(productId);
+      setPlanPreview(null);
+      setPlanPreviewError(planPreviewErrorMessage(err));
+    } finally {
+      if (previewRequestSeqRef.current === requestSeq) {
+        setPreviewingProductId(null);
+      }
     }
   }
 
@@ -282,106 +357,144 @@ export default function ProductTypeSelector({
           {registryError}
         </div>
       ) : null}
-      {!registryActive ? (
-        <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="artifact-specialty-focus" className="text-xs">专科/场景侧重</Label>
-            <Select value={specialtyFocus} onValueChange={setSpecialtyFocus}>
-              <SelectTrigger id="artifact-specialty-focus" className="h-8 text-xs">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {SPECIALTY_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="artifact-attention-points" className="text-xs">生成关注点</Label>
-            <Input
-              id="artifact-attention-points"
-              value={attentionText}
-              onChange={(event) => setAttentionText(event.target.value)}
-              className="h-8 text-xs"
-              placeholder="用逗号分隔，例如 用药时间轴, 肝肾功能"
-            />
-          </div>
-          <p className="text-[11px] leading-5 text-muted-foreground sm:col-span-2">
-            模板参数会作为各章节生成提示，不会改变固定章节结构。
-          </p>
+      <div className="grid gap-3 rounded-md border border-border-faint bg-secondary/40 p-3 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="artifact-specialty-focus" className="text-xs">Legacy 专科/场景侧重</Label>
+          <Select value={specialtyFocus} onValueChange={setSpecialtyFocus}>
+            <SelectTrigger id="artifact-specialty-focus" className="h-8 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SPECIALTY_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
-      ) : null}
-      <div className="grid gap-3 sm:grid-cols-2">
-        {options.map((option) => {
-          const status = productStatusBadge(option);
-          const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
-          return (
-          <Card
-            key={option.artifactKind}
-            className={cn(
-              "gap-0",
-              isPreferred ? "border-info-border bg-info-bg/40" : "",
-            )}
-          >
-            <CardHeader className="pb-2">
-              <div className="flex items-start justify-between gap-2">
-                <CardTitle className="text-sm">{option.title}</CardTitle>
-                <Badge variant={status.variant}>{status.label}</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="min-h-[40px] text-xs leading-5 text-muted-foreground">{option.description}</p>
-              {option.productId ? (
-                <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
-                  <div>product: {option.productId}</div>
-                  <div>runtime: {option.runtimeAdapter || "-"}</div>
-                  <div>input: {(option.acceptsFileTypes || []).join(", ") || "-"}</div>
-                </div>
-              ) : null}
-              {option.archetype === "decision_tree" ? (
-                <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
-                  条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
-                </div>
-              ) : null}
-              {option.archetype === "weighted_scoring" ? (
-                <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
-                  指标：一致性评价、指南推荐、安全性、供应稳定性、降价幅度；输出：总分、等级、明细依据。
-                </div>
-              ) : null}
-              {option.missingCapabilities && option.missingCapabilities.length > 0 ? (
-                <div className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-[11px] leading-5 text-warning-fg">
-                  {option.missingCapabilities.join(" / ")}
-                </div>
-              ) : null}
-              <Button
-                type="button"
-                size="sm"
-                className="w-full"
-                disabled={creating || option.enabled === false}
-                onClick={() => onSelect({ ...option, templateParameters })}
-              >
-                {creating ? "创建中..." : option.enabled === false ? "未就绪" : "创建这个 skill"}
-              </Button>
-              {!option.productId && option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-full"
-                  disabled={creating || !hasDraftText}
-                  onClick={() => onCreateFromDraft({ ...option, templateParameters })}
-                >
-                  根据当前描述固化
-                </Button>
-              ) : null}
-            </CardContent>
-          </Card>
-          );
-        })}
+        <div className="space-y-1.5">
+          <Label htmlFor="artifact-attention-points" className="text-xs">Legacy 生成关注点</Label>
+          <Input
+            id="artifact-attention-points"
+            value={attentionText}
+            onChange={(event) => setAttentionText(event.target.value)}
+            className="h-8 text-xs"
+            placeholder="用逗号分隔，例如 用药时间轴, 肝肾功能"
+          />
+        </div>
+        <p className="text-[11px] leading-5 text-muted-foreground sm:col-span-2">
+          这些参数仅用于 Legacy 模板，不影响 ProductRegistry 产物。
+        </p>
       </div>
+      {optionGroups.map((group) => (
+        <div key={group.key} className="space-y-2">
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.title}</h3>
+            <p className="text-[11px] leading-5 text-muted-foreground">{group.description}</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {group.options.map((option) => {
+              const status = productStatusBadge(option);
+              const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
+              const previewVisible = planPreviewProductId === option.productId;
+              return (
+                <Card
+                  key={option.artifactKind}
+                  className={cn(
+                    "gap-0",
+                    isPreferred ? "border-info-border bg-info-bg/40" : "",
+                  )}
+                >
+                  <CardHeader className="pb-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <CardTitle className="text-sm">{option.title}</CardTitle>
+                      <Badge variant={status.variant}>{status.label}</Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <p className="min-h-[40px] text-xs leading-5 text-muted-foreground">{option.description}</p>
+                    {option.productId ? (
+                      <div className="space-y-1 rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                        <div>product: {option.productId}</div>
+                        <div>runtime: {option.runtimeAdapter || "-"}</div>
+                        <div>input: {(option.acceptsFileTypes || []).join(", ") || "-"}</div>
+                      </div>
+                    ) : null}
+                    {previewVisible ? (
+                      <div className="rounded-md border border-info-border bg-info-bg px-2.5 py-2 text-[11px] leading-5 text-info-fg">
+                        {planPreview ? (
+                          <>
+                            <div>review: {planPreview.recommendation.review_type}</div>
+                            <div>method: {planPreview.recommendation.method_type}</div>
+                            <div>runtime: {planPreview.recommendation.runtime_adapter}</div>
+                            <div>risk: {planPreview.risk_level}</div>
+                            {planPreview.missing_capabilities.length > 0 ? (
+                              <div>missing: {planPreview.missing_capabilities.join(" / ")}</div>
+                            ) : null}
+                          </>
+                        ) : (
+                          planPreviewError || "创建计划预览失败。"
+                        )}
+                      </div>
+                    ) : null}
+                    {option.archetype === "decision_tree" ? (
+                      <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                        条件：机械通气、凝血异常、出血史、休克/ICU、激素；输出：命中明细、风险聚合、建议动作。
+                      </div>
+                    ) : null}
+                    {option.archetype === "weighted_scoring" ? (
+                      <div className="rounded-md border border-border-faint bg-secondary/40 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+                        指标：一致性评价、指南推荐、安全性、供应稳定性、降价幅度；输出：总分、等级、明细依据。
+                      </div>
+                    ) : null}
+                    {option.missingCapabilities && option.missingCapabilities.length > 0 ? (
+                      <div className="rounded-md border border-warning-border bg-warning-bg px-2.5 py-2 text-[11px] leading-5 text-warning-fg">
+                        {option.missingCapabilities.join(" / ")}
+                      </div>
+                    ) : null}
+                    <div className="grid gap-2">
+                      {option.productId ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="w-full"
+                          disabled={creating || previewingProductId === option.productId || option.enabled === false}
+                          onClick={() => void handlePreviewPlan(option)}
+                        >
+                          {previewingProductId === option.productId ? "预览中..." : "预览三轴"}
+                        </Button>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="w-full"
+                        disabled={creating || option.enabled === false}
+                        onClick={() => onSelect(option.productId ? option : { ...option, templateParameters })}
+                      >
+                        {creating ? "创建中..." : option.enabled === false ? disabledActionLabel(option) : "创建这个 skill"}
+                      </Button>
+                    </div>
+                    {!option.productId && option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        disabled={creating || !hasDraftText}
+                        onClick={() => onCreateFromDraft({ ...option, templateParameters })}
+                      >
+                        根据当前描述固化
+                      </Button>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }
