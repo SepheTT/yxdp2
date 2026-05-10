@@ -38,6 +38,7 @@ _CLINICAL_TABLE_BATCH_REQUIRED_COLUMNS = {"patient_id", "medications.raw_name"}
 _CLINICAL_TABLE_BATCH_FILE_TYPES = {"xlsx", "xls", "csv"}
 _CLINICAL_TABLE_BATCH_PACKAGE_STATUSES = {"staged", "materialized"}
 _CLINICAL_TABLE_BATCH_SUPPORTED_STATUS = "supported"
+_APP_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load_publish_version(
@@ -142,11 +143,14 @@ def _table_batch_parser_preset(bundle: dict[str, Any]) -> dict[str, Any]:
 
 
 def _table_batch_support_status(bundle: dict[str, Any]) -> str:
-    return str(bundle.get("support_status") or "").strip()
+    return str(bundle.get("support_status") or "").strip().lower()
 
 
 def _load_package_files_from_root(root_path: str) -> dict[str, bytes]:
     root = Path(str(root_path or "")).resolve()
+    app_root = _APP_ROOT.resolve()
+    if root != app_root and app_root not in root.parents:
+        raise ValueError("clinical_table_batch_supported_package_outside_app_root")
     if not root.exists() or not root.is_dir():
         raise ValueError("clinical_table_batch_supported_package_bundle_missing")
     return {
@@ -157,7 +161,8 @@ def _load_package_files_from_root(root_path: str) -> dict[str, bytes]:
 
 
 def _load_supported_package(conn, version: dict[str, Any], bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, bytes]]:
-    package_id = str(version.get("package_id") or bundle.get("package_id") or "").strip()
+    del bundle
+    package_id = str(version.get("package_id") or "").strip()
     if not package_id:
         raise ValueError("clinical_table_batch_supported_package_id_missing")
     package = fetch_one(
@@ -227,7 +232,9 @@ def _table_batch_active_rule_ids(version: dict[str, Any]) -> list[str]:
     for rule in rules if isinstance(rules, list) else []:
         if not isinstance(rule, dict):
             continue
-        if rule.get("runtime_enabled") is not True or rule.get("emits_finding") is not True:
+        if rule.get("runtime_enabled") is False or rule.get("emits_finding") is False:
+            continue
+        if not isinstance(rule.get("evaluation"), dict):
             continue
         rule_id = str(rule.get("rule_id") or "").strip()
         if rule_id:
