@@ -74,6 +74,11 @@ def compute_lifecycle_impact(conn: Any, skill_id: str) -> dict:
         "SELECT COUNT(*) AS cnt FROM skill_market_listings WHERE skill_id = %s",
         (skill_id,),
     )
+    replacement_refs = fetch_one(
+        conn,
+        "SELECT COUNT(*) AS cnt FROM skills WHERE replaced_by_skill_id = %s",
+        (skill_id,),
+    )
 
     return {
         "active_install_count": (active_installs or {}).get("cnt", 0),
@@ -82,6 +87,7 @@ def compute_lifecycle_impact(conn: Any, skill_id: str) -> dict:
         "pinned_session_count": (pinned_sessions or {}).get("cnt", 0),
         "scheduled_task_count": (scheduled_tasks or {}).get("cnt", 0),
         "listing_count": (listings or {}).get("cnt", 0),
+        "replacement_of_count": (replacement_refs or {}).get("cnt", 0),
     }
 
 
@@ -104,6 +110,9 @@ def get_lifecycle_impact(conn: Any, skill_id: str) -> dict:
     return {
         "skill_id": skill_id,
         "status": status,
+        "replaced_by_skill_id": skill.get("replaced_by_skill_id"),
+        "replaced_at": skill.get("replaced_at"),
+        "replacement_reason": skill.get("replacement_reason"),
         **impact,
         "can_archive": can_archive,
         "can_restore": can_restore,
@@ -127,6 +136,8 @@ def _can_delete(status: str, impact: dict) -> tuple[bool, list[str]]:
         reasons.append("pinned_session_exists")
     if impact.get("scheduled_task_count", 0) > 0:
         reasons.append("scheduled_task_exists")
+    if impact.get("replacement_of_count", 0) > 0:
+        reasons.append("replacement_target_exists")
     return len(reasons) == 0, reasons
 
 
@@ -139,6 +150,8 @@ def archive_skill(
     *,
     archived_by: str,
     reason: str = "",
+    replaced_by_skill_id: str | None = None,
+    replacement_reason: str | None = None,
 ) -> dict:
     """Archive a published skill. Returns skill + impact summary."""
     from app.services.chat_service import utc_now_iso
@@ -149,15 +162,44 @@ def archive_skill(
     if skill.get("status") != "published":
         raise ValueError("only published skills can be archived")
 
+    replacement_id = str(replaced_by_skill_id or "").strip() or None
+    if replacement_id:
+        if replacement_id == skill_id:
+            raise ValueError("replacement skill must differ")
+        replacement = fetch_one(
+            conn,
+            "SELECT skill_id, status, replaced_by_skill_id FROM skills WHERE skill_id = %s",
+            (replacement_id,),
+        )
+        if not replacement:
+            raise ValueError("replacement skill not found")
+        if str(replacement.get("status") or "") != "published":
+            raise ValueError("replacement skill must be published")
+        if str(replacement.get("replaced_by_skill_id") or "").strip() == skill_id:
+            raise ValueError("replacement cycle is not allowed")
+
     now = utc_now_iso()
+    replaced_at = now if replacement_id else None
+    replacement_note = (
+        (str(replacement_reason or "").strip() or str(reason or "").strip() or None)
+        if replacement_id
+        else None
+    )
 
     # 1. Update skill status
     execute(
         conn,
         """UPDATE skills
-           SET status = 'archived', archived_at = %s, archived_by = %s, archived_reason = %s, updated_at = %s
+           SET status = 'archived',
+               archived_at = %s,
+               archived_by = %s,
+               archived_reason = %s,
+               replaced_by_skill_id = %s,
+               replaced_at = %s,
+               replacement_reason = %s,
+               updated_at = %s
            WHERE skill_id = %s""",
-        (now, archived_by, reason, now, skill_id),
+        (now, archived_by, reason, replacement_id, replaced_at, replacement_note, now, skill_id),
     )
 
     # 2. Archive market listings
@@ -210,7 +252,14 @@ def restore_skill(conn: Any, skill_id: str) -> dict:
     execute(
         conn,
         """UPDATE skills
-           SET status = 'published', archived_at = NULL, archived_by = NULL, archived_reason = NULL, updated_at = %s
+           SET status = 'published',
+               archived_at = NULL,
+               archived_by = NULL,
+               archived_reason = NULL,
+               replaced_by_skill_id = NULL,
+               replaced_at = NULL,
+               replacement_reason = NULL,
+               updated_at = %s
            WHERE skill_id = %s""",
         (now, skill_id),
     )
@@ -254,6 +303,15 @@ def guarded_delete_skill(conn: Any, skill_id: str, *, force: bool = False) -> di
     else:
         # Force mode: clean every FK ref to skills.skill_id that delete_skill
         # doesn't already cover (PostgreSQL FKs are all ON DELETE NO ACTION).
+        execute(
+            conn,
+            """UPDATE skills
+               SET replaced_by_skill_id = NULL,
+                   replaced_at = NULL,
+                   replacement_reason = NULL
+               WHERE replaced_by_skill_id = %s""",
+            (skill_id,),
+        )
         # chat_sessions.pinned_skill_id → NULL (preserve session, just unpin)
         execute(conn, "UPDATE chat_sessions SET pinned_skill_id = NULL WHERE pinned_skill_id = %s", (skill_id,))
         # Drop dependent rows

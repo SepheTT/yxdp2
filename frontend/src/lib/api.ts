@@ -818,6 +818,9 @@ export type SkillItem = {
   archived_at?: string | null;
   archived_by?: string | null;
   archived_reason?: string | null;
+  replaced_by_skill_id?: string | null;
+  replaced_at?: string | null;
+  replacement_reason?: string | null;
   created_at: string;
   updated_at: string;
   current_version?: string | null;
@@ -2468,7 +2471,7 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
   return response.blob();
 }
 
-export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean; active_published?: boolean; lifecycle_state?: "drift" }): Promise<SkillItem[]> {
+export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean; active_published?: boolean; lifecycle_state?: "drift" | "replaced" }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
       category: filters?.category,
@@ -2486,12 +2489,16 @@ export async function listSkills(filters?: { category?: string; status?: string;
 export interface SkillLifecycleImpact {
   skill_id: string;
   status: string;
+  replaced_by_skill_id?: string | null;
+  replaced_at?: string | null;
+  replacement_reason?: string | null;
   active_install_count: number;
   archived_install_count: number;
   historical_run_count: number;
   pinned_session_count: number;
   scheduled_task_count: number;
   listing_count: number;
+  replacement_of_count: number;
   can_archive: boolean;
   can_restore: boolean;
   can_delete: boolean;
@@ -2502,11 +2509,19 @@ export async function getSkillLifecycleImpact(skillId: string): Promise<SkillLif
   return requestJson<SkillLifecycleImpact>(`/skills/${skillId}/lifecycle-impact`);
 }
 
-export async function archiveSkill(skillId: string, reason?: string): Promise<unknown> {
+export async function archiveSkill(
+  skillId: string,
+  reason?: string,
+  options?: { replaced_by_skill_id?: string; replacement_reason?: string },
+): Promise<unknown> {
   return requestJson(`/skills/${skillId}/archive`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...userHeaders() },
-    body: JSON.stringify({ reason: reason || "" }),
+    body: JSON.stringify({
+      reason: reason || "",
+      replaced_by_skill_id: options?.replaced_by_skill_id,
+      replacement_reason: options?.replacement_reason,
+    }),
   });
 }
 

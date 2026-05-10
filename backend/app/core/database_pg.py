@@ -265,6 +265,9 @@ skills = Table(
     Column("domain_profile_json", Text),
     Column("default_launch_contract_json", Text),
     Column("publish_restricted", Boolean, nullable=False, server_default="false"),
+    Column("replaced_by_skill_id", String),
+    Column("replaced_at", String),
+    Column("replacement_reason", Text),
 )
 
 skill_packages = Table(
@@ -3826,10 +3829,17 @@ def init_pg_tables() -> None:
             "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_at VARCHAR",
             "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_by VARCHAR",
             "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_reason TEXT",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS replaced_by_skill_id VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS replaced_at VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS replacement_reason TEXT",
         ]:
             conn.execute(text(_col_sql))
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS idx_skills_department_status ON skills(department_id, status)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_skills_replaced_by ON skills(replaced_by_skill_id) "
+            "WHERE replaced_by_skill_id IS NOT NULL"
         ))
 
         # skills.department_id backfill: use updated_by -> users.department

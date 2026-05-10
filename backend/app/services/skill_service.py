@@ -841,13 +841,15 @@ def list_skills(
     params: list = list(vis_params)
 
     lifecycle_state = str(lifecycle_state or "").strip() or None
-    if lifecycle_state and lifecycle_state != "drift":
+    if lifecycle_state and lifecycle_state not in {"drift", "replaced"}:
         raise ValueError("unsupported_lifecycle_state")
 
     if category:
         query += " AND skill_category = %s"
         params.append(category)
-    if lifecycle_state == "drift":
+    if lifecycle_state == "replaced":
+        query += " AND NULLIF(BTRIM(replaced_by_skill_id), '') IS NOT NULL"
+    elif lifecycle_state == "drift":
         query += " AND status != 'archived' AND NULLIF(BTRIM(archived_at), '') IS NOT NULL"
     else:
         if status:
@@ -858,6 +860,8 @@ def list_skills(
             query += " AND status != 'archived'"
         if role != "admin":
             query += " AND NULLIF(BTRIM(archived_at), '') IS NULL"
+        if not status:
+            query += " AND NULLIF(BTRIM(replaced_by_skill_id), '') IS NULL"
     if keyword:
         # ILIKE: case-insensitive substring. Chinese is case-neutral so LIKE/ILIKE
         # are equivalent for 中文, but English names/codes/tags benefit.

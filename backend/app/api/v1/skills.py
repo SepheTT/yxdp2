@@ -420,7 +420,7 @@ def get_skills(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
-    if lifecycle_state and lifecycle_state != "drift":
+    if lifecycle_state and lifecycle_state not in {"drift", "replaced"}:
         raise HTTPException(status_code=422, detail="unsupported_lifecycle_state")
     if lifecycle_state and current_user.role != "admin":
         raise HTTPException(status_code=403, detail="lifecycle_state_admin_only")
@@ -732,6 +732,8 @@ def archive_skill_item(
             conn, skill_id,
             archived_by=current_user.user_id,
             reason=(payload or {}).get("reason", ""),
+            replaced_by_skill_id=(payload or {}).get("replaced_by_skill_id"),
+            replacement_reason=(payload or {}).get("replacement_reason"),
         )
         return ok(result)
     except ValueError as exc:
