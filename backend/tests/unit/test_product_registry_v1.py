@@ -38,6 +38,18 @@ from app.services.skill_service import resolve_preferred_entry_shell
 
 
 class ProductRegistryV1Tests(unittest.TestCase):
+    def _table_batch_confirmation_answers(self) -> dict[str, object]:
+        return {
+            "table_sheet_name": "PPI明细",
+            "table_column_mapping": {
+                "patient_id": "住院流水号",
+                "medications.raw_name": "医嘱项目",
+                "medications.dose": "单次用量",
+                "medications.frequency": "给药频率",
+                "diagnoses": "诊断名称",
+            },
+        }
+
     @contextmanager
     def _feature_product_registry(self, value: bool):
         original = os.environ.get("FEATURE_PRODUCT_REGISTRY_V1")
@@ -156,6 +168,7 @@ class ProductRegistryV1Tests(unittest.TestCase):
         request = SkillPlatformCreateDraftRequest(
             intent="PPI 表格批量点评",
             hint={"product_id": "clinical_table_batch_review"},
+            confirmation_answers=self._table_batch_confirmation_answers(),
         )
         current_user = CurrentUser(
             user_id="creator-1",
@@ -181,8 +194,41 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertEqual(data["plan"]["recommendation"]["runtime_adapter"], "clinical_table_batch")
         _, plan_payload = create_from_plan.call_args.args[:2]
         self.assertEqual(plan_payload["recommendation"]["product_id"], "clinical_table_batch_review")
+        self.assertEqual(plan_payload["confirmation_answers"]["table_sheet_name"], "PPI明细")
+        self.assertEqual(
+            plan_payload["confirmation_answers"]["table_column_mapping"]["medications.raw_name"],
+            "医嘱项目",
+        )
         self.assertEqual(create_from_plan.call_args.kwargs["owner_user_id"], "creator-1")
         self.assertEqual(create_from_plan.call_args.kwargs["department_id"], "dept-1")
+
+    def test_create_draft_endpoint_requires_table_batch_confirmation_answers(self) -> None:
+        request = SkillPlatformCreateDraftRequest(
+            intent="PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+            confirmation_answers={"table_sheet_name": "PPI明细"},
+        )
+        current_user = CurrentUser(
+            user_id="creator-1",
+            role="admin",
+            display_name="Creator",
+            auth_method="debug",
+        )
+
+        with (
+            self._feature_product_registry_and_table_batch(product_registry=True, table_batch=True),
+            patch("app.api.v1.skill_platform.create_skill_from_plan") as create_from_plan,
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                create_skill_platform_draft(request, conn=object(), current_user=current_user)
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        detail = ctx.exception.detail
+        self.assertIsInstance(detail, dict)
+        assert isinstance(detail, dict)
+        self.assertEqual(detail["code"], "confirmation_answers_required")
+        self.assertEqual(detail["missing_confirmation_answers"], ["table_column_mapping"])
+        create_from_plan.assert_not_called()
 
     def test_create_draft_endpoint_rejects_product_disabled_by_feature_flag(self) -> None:
         request = SkillPlatformCreateDraftRequest(
@@ -466,6 +512,7 @@ class ProductRegistryV1Tests(unittest.TestCase):
             "PPI 表格批量点评",
             hint={"product_id": "clinical_table_batch_review"},
         ).payload()
+        plan["confirmation_answers"] = self._table_batch_confirmation_answers()
 
         with (
             patch(
@@ -488,8 +535,21 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertEqual(version_payload["report_template"]["template_id"], "table_batch_report_v1")
         self.assertEqual(version_payload["launch_contract"]["result_surface"], "table_batch_report")
         self.assertEqual(authoring_bundle["product_id"], "clinical_table_batch_review")
+        self.assertEqual(authoring_bundle["confirmation_answers"]["table_sheet_name"], "PPI明细")
         self.assertEqual(authoring_bundle["parser_preset"]["required_columns"], ["patient_id", "medications.raw_name"])
+        self.assertEqual(authoring_bundle["parser_preset"]["sheet_name"], "PPI明细")
+        self.assertIn("住院流水号", authoring_bundle["parser_preset"]["column_mapping"]["patient_id"])
+        self.assertIn("医嘱项目", authoring_bundle["parser_preset"]["column_mapping"]["medications.raw_name"])
         self.assertIn("medications.raw_name", authoring_bundle["parser_preset"]["column_mapping"])
+
+    def test_create_skill_from_plan_requires_table_batch_confirmation_answers(self) -> None:
+        plan = dry_run_skill_plan(
+            "PPI 表格批量点评",
+            hint={"product_id": "clinical_table_batch_review"},
+        ).payload()
+
+        with self.assertRaisesRegex(ValueError, "clinical_table_batch_confirmation_answers_required"):
+            create_skill_from_plan(object(), plan, owner_user_id="user-1")
 
     def test_ppi_table_batch_demo_skill_asset_is_registered(self) -> None:
         self.assertIn("ppi_table_batch_v1.json", PLATFORM_DEMO_SKILL_FILES)

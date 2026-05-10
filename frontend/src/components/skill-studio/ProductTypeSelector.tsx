@@ -14,6 +14,7 @@ import {
   dryRunSkillPlatformPlan,
   listSkillPlatformProducts,
   type SkillCreationPlan,
+  type SkillPlanConfirmationAnswers,
   type SkillPlanConfirmationQuestion,
   type SkillPlatformProduct,
 } from "@/lib/api";
@@ -33,6 +34,7 @@ export type ProductTypeOption = {
   acceptsFileTypes?: string[];
   missingCapabilities?: string[];
   comingSoon?: boolean;
+  confirmationAnswers?: SkillPlanConfirmationAnswers;
   templateParameters?: {
     specialty_focus?: string;
     attention_points?: string[];
@@ -92,6 +94,14 @@ const SPECIALTY_OPTIONS = [
   { value: "cardiology", label: "心血管" },
   { value: "gastroenterology", label: "消化/肝胆" },
   { value: "icu", label: "重症医学" },
+];
+
+const TABLE_COLUMN_MAPPING_FIELDS = [
+  { key: "patient_id", label: "患者 ID", required: true },
+  { key: "medications.raw_name", label: "药品名称", required: true },
+  { key: "medications.dose", label: "剂量", required: false },
+  { key: "medications.frequency", label: "频次", required: false },
+  { key: "diagnoses", label: "诊断", required: false },
 ];
 
 function productStatusBadge(option: ProductTypeOption): { label: string; variant: "success" | "info" | "secondary" | "warning" | "outline" } {
@@ -176,6 +186,35 @@ function confirmationQuestionText(item: SkillPlanConfirmationQuestion): string {
   return `${required} · ${confirmationAnswerTypeLabel(item.answer_type)} · ${question}`;
 }
 
+function asAnswerRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function textAnswer(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function requiredConfirmationMissing(
+  questions: SkillPlanConfirmationQuestion[],
+  answers: SkillPlanConfirmationAnswers,
+): boolean {
+  return questions.some((item) => {
+    if (!item.required) return false;
+    const answer = answers[item.id];
+    if (item.answer_type === "column_mapping") {
+      const mapping = asAnswerRecord(answer);
+      return TABLE_COLUMN_MAPPING_FIELDS
+        .filter((field) => field.required)
+        .some((field) => !textAnswer(mapping[field.key]).trim());
+    }
+    return !textAnswer(answer).trim();
+  });
+}
+
+function domId(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]/g, "-");
+}
+
 export default function ProductTypeSelector({
   creating,
   draftText,
@@ -203,6 +242,7 @@ export default function ProductTypeSelector({
   const [planPreviewProductId, setPlanPreviewProductId] = useState<string | null>(null);
   const [planPreview, setPlanPreview] = useState<SkillCreationPlan | null>(null);
   const [planPreviewError, setPlanPreviewError] = useState<string | null>(null);
+  const [confirmationAnswersByProductId, setConfirmationAnswersByProductId] = useState<Record<string, SkillPlanConfirmationAnswers>>({});
   const previewRequestSeqRef = useRef(0);
   const templateParameters = useMemo(() => {
     const attention_points = attentionText
@@ -222,6 +262,7 @@ export default function ProductTypeSelector({
     setPlanPreview(null);
     setPlanPreviewProductId(null);
     setPlanPreviewError(null);
+    setConfirmationAnswersByProductId({});
   }, [draftText]);
   useEffect(() => {
     let cancelled = false;
@@ -346,6 +387,33 @@ export default function ProductTypeSelector({
     }
   }
 
+  function updateConfirmationAnswer(productId: string, questionId: string, value: unknown) {
+    setConfirmationAnswersByProductId((prev) => ({
+      ...prev,
+      [productId]: {
+        ...(prev[productId] || {}),
+        [questionId]: value,
+      },
+    }));
+  }
+
+  function updateColumnMappingAnswer(productId: string, questionId: string, fieldKey: string, value: string) {
+    setConfirmationAnswersByProductId((prev) => {
+      const answers = prev[productId] || {};
+      const mapping = asAnswerRecord(answers[questionId]);
+      return {
+        ...prev,
+        [productId]: {
+          ...answers,
+          [questionId]: {
+            ...mapping,
+            [fieldKey]: value,
+          },
+        },
+      };
+    });
+  }
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-3">
@@ -427,6 +495,11 @@ export default function ProductTypeSelector({
               const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
               const previewVisible = planPreviewProductId === option.productId;
               const previewConfirmationQuestions = planPreview?.confirmation_questions ?? [];
+              const productConfirmationAnswers = option.productId
+                ? confirmationAnswersByProductId[option.productId] || {}
+                : {};
+              const missingRequiredConfirmation = previewVisible
+                && requiredConfirmationMissing(previewConfirmationQuestions, productConfirmationAnswers);
               return (
                 <Card
                   key={option.artifactKind}
@@ -468,11 +541,61 @@ export default function ProductTypeSelector({
                             {previewConfirmationQuestions.length > 0 ? (
                               <div className="mt-1 border-t border-info-border/70 pt-1">
                                 <div className="font-medium">创建前确认</div>
-                                <ul className="mt-0.5 space-y-0.5">
-                                  {previewConfirmationQuestions.map((item) => (
-                                    <li key={item.id}>{confirmationQuestionText(item)}</li>
-                                  ))}
-                                </ul>
+                                <div className="mt-1 space-y-2">
+                                  {previewConfirmationQuestions.map((item) => {
+                                    const questionId = item.id;
+                                    const answer = productConfirmationAnswers[questionId];
+                                    if (item.answer_type === "column_mapping") {
+                                      const mapping = asAnswerRecord(answer);
+                                      return (
+                                        <div key={questionId} className="space-y-1">
+                                          <div>{confirmationQuestionText(item)}</div>
+                                          <div className="grid gap-1.5 sm:grid-cols-2">
+                                            {TABLE_COLUMN_MAPPING_FIELDS.map((field) => {
+                                              const inputId = domId(`${option.productId}-${questionId}-${field.key}`);
+                                              return (
+                                                <div key={field.key} className="space-y-1">
+                                                  <Label htmlFor={inputId} className="text-[11px] font-normal">
+                                                    {field.label}{field.required ? " *" : ""}
+                                                  </Label>
+                                                  <Input
+                                                    id={inputId}
+                                                    value={textAnswer(mapping[field.key])}
+                                                    onChange={(event) => updateColumnMappingAnswer(
+                                                      option.productId || "",
+                                                      questionId,
+                                                      field.key,
+                                                      event.target.value,
+                                                    )}
+                                                    className="h-7 bg-background text-[11px]"
+                                                  />
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      );
+                                    }
+                                    const inputId = domId(`${option.productId}-${questionId}`);
+                                    return (
+                                      <div key={questionId} className="space-y-1">
+                                        <Label htmlFor={inputId} className="text-[11px] font-normal">
+                                          {confirmationQuestionText(item)}
+                                        </Label>
+                                        <Input
+                                          id={inputId}
+                                          value={textAnswer(answer)}
+                                          onChange={(event) => updateConfirmationAnswer(
+                                            option.productId || "",
+                                            questionId,
+                                            event.target.value,
+                                          )}
+                                          className="h-7 bg-background text-[11px]"
+                                        />
+                                      </div>
+                                    );
+                                  })}
+                                </div>
                               </div>
                             ) : null}
                           </>
@@ -513,10 +636,16 @@ export default function ProductTypeSelector({
                         type="button"
                         size="sm"
                         className="w-full"
-                        disabled={creating || option.enabled === false}
-                        onClick={() => onSelect(option.productId ? option : { ...option, templateParameters })}
+                        disabled={creating || option.enabled === false || missingRequiredConfirmation}
+                        onClick={() => onSelect(option.productId ? { ...option, confirmationAnswers: productConfirmationAnswers } : { ...option, templateParameters })}
                       >
-                        {creating ? "创建中..." : option.enabled === false ? disabledActionLabel(option) : "创建这个 skill"}
+                        {creating
+                          ? "创建中..."
+                          : option.enabled === false
+                          ? disabledActionLabel(option)
+                          : missingRequiredConfirmation
+                            ? "补全确认"
+                            : "创建这个 skill"}
                       </Button>
                     </div>
                     {!option.productId && option.enabled !== false && option.archetype === "linear_artifact" && onCreateFromDraft ? (

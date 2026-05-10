@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import Any
 from uuid import uuid4
 
@@ -27,6 +28,61 @@ _PPI_TABLE_BATCH_PARSER_PRESET: dict[str, Any] = {
     },
     "required_columns": ["patient_id", "medications.raw_name"],
 }
+
+_TABLE_BATCH_REQUIRED_COLUMN_MAPPING_KEYS = ("patient_id", "medications.raw_name")
+
+
+def _confirmation_answers(plan: dict[str, Any]) -> dict[str, Any]:
+    raw = plan.get("confirmation_answers") if isinstance(plan, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key): value for key, value in raw.items() if str(key or "").strip()}
+
+
+def _missing_table_batch_confirmation_answers(answers: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    if not str(answers.get("table_sheet_name") or "").strip():
+        missing.append("table_sheet_name")
+    column_mapping = answers.get("table_column_mapping")
+    if not isinstance(column_mapping, dict) or any(
+        not str(column_mapping.get(key) or "").strip()
+        for key in _TABLE_BATCH_REQUIRED_COLUMN_MAPPING_KEYS
+    ):
+        missing.append("table_column_mapping")
+    return missing
+
+
+def _merge_parser_column_mapping(parser_preset: dict[str, Any], mapping: dict[str, Any]) -> None:
+    raw_column_mapping = parser_preset.setdefault("column_mapping", {})
+    if not isinstance(raw_column_mapping, dict):
+        raw_column_mapping = {}
+        parser_preset["column_mapping"] = raw_column_mapping
+
+    for key, value in mapping.items():
+        canonical = str(key or "").strip()
+        alias = str(value or "").strip()
+        if not canonical or not alias:
+            continue
+        existing = raw_column_mapping.get(canonical)
+        if isinstance(existing, list):
+            aliases = [str(item) for item in existing if str(item or "").strip()]
+        elif str(existing or "").strip():
+            aliases = [str(existing)]
+        else:
+            aliases = []
+        if alias not in aliases:
+            aliases.insert(0, alias)
+        raw_column_mapping[canonical] = aliases
+
+
+def _apply_table_batch_confirmation_answers(parser_preset: dict[str, Any], answers: dict[str, Any]) -> None:
+    sheet_name = str(answers.get("table_sheet_name") or "").strip()
+    if sheet_name:
+        parser_preset["sheet_name"] = sheet_name
+
+    column_mapping = answers.get("table_column_mapping")
+    if isinstance(column_mapping, dict):
+        _merge_parser_column_mapping(parser_preset, column_mapping)
 
 
 def _table_batch_launch_contract(product: Any) -> dict[str, Any]:
@@ -68,6 +124,7 @@ def create_skill_from_plan(
         raise ValueError(f"unknown product_id: {product_id}")
     if product.support_status not in {"supported", "pilot"}:
         raise ValueError(f"product {product_id} is not creatable in V1")
+    confirmation_answers = _confirmation_answers(plan)
     registry_entry = get_registry_entry(product.review_type)
     capability_type = (registry_entry.capability_type if registry_entry else None) or product.method_type
     facts_contract = None
@@ -75,11 +132,14 @@ def create_skill_from_plan(
     parser_preset = None
     launch_contract = None
     if product.runtime_adapter == _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        if _missing_table_batch_confirmation_answers(confirmation_answers):
+            raise ValueError("clinical_table_batch_confirmation_answers_required")
         if not product.facts_contract_preset or not product.report_template_preset:
             raise ValueError("clinical_table_batch_presets_missing")
         facts_contract = load_facts_contract_preset(product.facts_contract_preset)
         report_template = load_report_template_preset(product.report_template_preset)
-        parser_preset = dict(_PPI_TABLE_BATCH_PARSER_PRESET)
+        parser_preset = copy.deepcopy(_PPI_TABLE_BATCH_PARSER_PRESET)
+        _apply_table_batch_confirmation_answers(parser_preset, confirmation_answers)
         launch_contract = _table_batch_launch_contract(product)
 
     skill_code = f"{product.product_id}-draft-{uuid4().hex[:12]}"
@@ -112,6 +172,8 @@ def create_skill_from_plan(
         "capability_bundle": product.capability_bundle(),
         "creator_plan_schema_version": plan.get("plan_schema_version", "v1"),
     }
+    if confirmation_answers:
+        authoring_bundle["confirmation_answers"] = confirmation_answers
     version_payload: dict[str, Any] = {
         "version_label": "creator-draft-v1",
         "clinical_intent": str(plan.get("user_intent") or product.description),

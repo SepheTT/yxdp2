@@ -43,6 +43,30 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(drug_cell["provenance"]["col_letter"], "C")
         self.assertEqual(drug_cell["provenance"]["evidence_subtype"], "primary")
 
+    def test_parse_table_file_honors_parser_preset_sheet_name(self) -> None:
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "说明"
+            ws.append(["导出时间", "2026-05-10"])
+            ppi = wb.create_sheet("PPI明细")
+            ppi.append(["住院号", "药品名称", "剂量", "频次", "诊断"])
+            ppi.append(["p-1", "奥美拉唑肠溶胶囊", "20mg", "qd", "胃食管反流"])
+            wb.save(path)
+            sheet = parse_table_file(
+                path,
+                file_id="file-1",
+                file_name="ppi.xlsx",
+                parser_preset={"sheet_name": "PPI明细"},
+            )
+
+        self.assertEqual(sheet["sheet_count"], 1)
+        self.assertEqual(sheet["sheets"][0]["name"], "PPI明细")
+        self.assertEqual(len(sheet["rows"]), 1)
+
     def test_table_patient_facts_normalize_prescriptions(self) -> None:
         from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
