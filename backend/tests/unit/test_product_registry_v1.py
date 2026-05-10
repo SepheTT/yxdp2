@@ -25,7 +25,7 @@ from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
 from app.services.skill_normalizer.dry_run_planner import dry_run_skill_plan
-from app.services.skill_normalizer.product_intent_resolver import ProductIntentResolution
+from app.services.skill_normalizer.product_intent_resolver import ProductIntentResolution, resolve_product_intent
 from app.services.skill_normalizer.product_registry import (
     PlannerHintInvalid,
     PlannerHintRequired,
@@ -280,6 +280,81 @@ class ProductRegistryV1Tests(unittest.TestCase):
 
         self.assertEqual(ctx.exception.status_code, 422)
         self.assertEqual(ctx.exception.detail["code"], "product_intent_unresolved")  # type: ignore[index]
+
+    def test_dry_run_endpoint_rejects_llm_product_outside_registry(self) -> None:
+        request = SkillPlanDryRunRequest(intent="我要做一个不存在的产物")
+
+        class FakeClient:
+            def call_structured(self, **_kwargs):
+                return {
+                    "product_id": "chart_qc_v99_review",
+                    "confidence": 0.91,
+                    "rationale": "hallucinated product",
+                    "unsupported_segments": [],
+                }, {}
+
+        with (
+            self._feature_product_registry_and_intent(product_registry=True, llm_intent=True),
+            patch("app.services.skill_normalizer.product_intent_resolver.get_llm_client", return_value=FakeClient()),
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                dry_run_skill_platform_plan(request, current_user={})  # type: ignore[arg-type]
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail["code"], "product_intent_unresolved")  # type: ignore[index]
+
+    def test_product_intent_resolver_drops_unknown_product_id(self) -> None:
+        with self._feature_product_registry_and_table_batch(product_registry=True, table_batch=True):
+            result = resolve_product_intent(
+                "我要做一个不存在的产物",
+                llm_invoke=lambda **_: {
+                    "product_id": "chart_qc_v99_review",
+                    "confidence": 0.91,
+                    "rationale": "hallucinated product",
+                    "unsupported_segments": [],
+                },
+            )
+
+        self.assertIsNone(result.product_id)
+        self.assertEqual(result.confidence, 0.0)
+
+    def test_product_intent_resolver_drops_invalid_schema(self) -> None:
+        with self._feature_product_registry_and_table_batch(product_registry=True, table_batch=True):
+            result = resolve_product_intent(
+                "我要做 PPI Excel 表格批量筛查",
+                llm_invoke=lambda **_: {
+                    "product_id": "clinical_table_batch_review",
+                    "confidence": 0.91,
+                    "rationale": "matched",
+                    "unsupported_segments": [],
+                    "extra_field": "junk",
+                },
+            )
+
+        self.assertIsNone(result.product_id)
+        self.assertEqual(result.confidence, 0.0)
+
+    def test_product_intent_resolver_catalog_excludes_disabled_products(self) -> None:
+        captured_context: dict[str, object] = {}
+
+        def fake_llm(**kwargs):
+            captured_context.update(kwargs.get("context") or {})
+            return {
+                "product_id": "clinical_table_batch_review",
+                "confidence": 0.91,
+                "rationale": "matched disabled product",
+                "unsupported_segments": [],
+            }
+
+        with self._feature_product_registry_and_table_batch(product_registry=True, table_batch=False):
+            result = resolve_product_intent("我要做 PPI Excel 表格批量筛查", llm_invoke=fake_llm)
+
+        allowed_products = captured_context["allowed_products"]
+        assert isinstance(allowed_products, list)
+        allowed_ids = {str(item.get("product_id")) for item in allowed_products if isinstance(item, dict)}
+        self.assertNotIn("clinical_table_batch_review", allowed_ids)
+        self.assertIsNone(result.product_id)
+        self.assertEqual(result.confidence, 0.0)
 
     def test_create_draft_still_requires_explicit_product_hint_with_llm_intent_enabled(self) -> None:
         request = SkillPlatformCreateDraftRequest(intent="我要做 PPI Excel 表格批量筛查")

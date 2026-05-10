@@ -131,6 +131,11 @@ function registryErrorMessage(error: unknown): string {
   return "加载 ProductRegistry 失败，显示 legacy 创建入口。";
 }
 
+function unsupportedSegmentText(item: Record<string, unknown>): string {
+  const value = item.text ?? item.reason ?? item.description;
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export default function ProductTypeSelector({
   creating,
   draftText,
@@ -219,7 +224,12 @@ export default function ProductTypeSelector({
       const productId = response.plan.recommendation.product_id;
       setResolvedProductId(productId);
       const matched = registryOptions.find((option) => option.productId === productId);
-      setResolveMessage(`已匹配：${matched?.title || productId}`);
+      const unavailable = matched?.enabled === false ? "（当前未就绪，暂不可创建）" : "";
+      const unsupported = response.plan.unsupported_segments
+        .map(unsupportedSegmentText)
+        .filter(Boolean);
+      const suffix = unsupported.length > 0 ? `；未覆盖：${unsupported.join("、")}` : "";
+      setResolveMessage(`已匹配：${matched?.title || productId}${unavailable}${suffix}`);
     } catch (err) {
       if (err instanceof ApiRequestError) {
         const detail = err.detail;

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from app.core.config import get_settings
 from app.llm.client import get_llm_client
+from app.services.skill_normalizer.product_registry import product_flags_from_settings
 from app.services.skill_normalizer.product_registry_v1 import list_product_entries
 
 
@@ -47,7 +49,11 @@ class ProductIntentResolution(BaseModel):
 
 def _product_catalog() -> list[dict[str, Any]]:
     catalog: list[dict[str, Any]] = []
+    feature_flags = product_flags_from_settings(get_settings())
     for entry in list_product_entries():
+        payload = entry.payload(feature_flags=feature_flags)
+        if not payload.get("available"):
+            continue
         catalog.append(
             {
                 "product_id": entry.product_id,
@@ -64,15 +70,36 @@ def _product_catalog() -> list[dict[str, Any]]:
     return catalog
 
 
+def _unresolved(rationale: str) -> ProductIntentResolution:
+    return ProductIntentResolution(product_id=None, confidence=0.0, rationale=rationale)
+
+
+def _coerce_resolution(raw: Any, *, allowed_product_ids: set[str]) -> ProductIntentResolution:
+    try:
+        if isinstance(raw, ProductIntentResolution):
+            resolution = raw
+        else:
+            if isinstance(raw, BaseModel):
+                raw = raw.model_dump()
+            resolution = ProductIntentResolution.model_validate(raw)
+    except (TypeError, ValueError, ValidationError):
+        return _unresolved("resolver returned an invalid schema")
+
+    if resolution.product_id and resolution.product_id not in allowed_product_ids:
+        return _unresolved("resolver returned a product outside the allowed catalog")
+    return resolution
+
+
 def resolve_product_intent(
     intent: str,
     *,
     llm_invoke: Optional[Callable[..., Any]] = None,
 ) -> ProductIntentResolution:
     text = str(intent or "").strip()
+    catalog = _product_catalog()
     context = {
         "user_intent": text,
-        "allowed_products": _product_catalog(),
+        "allowed_products": catalog,
     }
     if llm_invoke is None:
         raw, _meta = get_llm_client().call_structured(
@@ -89,11 +116,8 @@ def resolve_product_intent(
         )
         if isinstance(raw, tuple):
             raw = raw[0]
-    if isinstance(raw, ProductIntentResolution):
-        return raw
-    if isinstance(raw, BaseModel):
-        raw = raw.model_dump()
-    return ProductIntentResolution.model_validate(raw)
+    allowed_product_ids = {str(item.get("product_id") or "") for item in catalog if item.get("product_id")}
+    return _coerce_resolution(raw, allowed_product_ids=allowed_product_ids)
 
 
 __all__ = ["ProductIntentResolution", "resolve_product_intent"]

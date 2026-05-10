@@ -1598,7 +1598,12 @@ export type SkillPlanDryRunResponse = {
   plan: SkillCreationPlan;
 };
 
-export type SkillPlatformCreateDraftRequest = SkillPlanDryRunRequest;
+export type SkillPlatformCreateDraftRequest = {
+  intent?: string;
+  hint: {
+    product_id: string;
+  };
+};
 
 export type SkillPlatformCreateDraftResponse = {
   skill_id: string;
