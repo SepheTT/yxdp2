@@ -14,6 +14,7 @@ import {
   dryRunSkillPlatformPlan,
   listSkillPlatformProducts,
   type SkillCreationPlan,
+  type SkillPlanConfirmationQuestion,
   type SkillPlatformProduct,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -161,6 +162,18 @@ function unsupportedSegmentsFromDetail(detail: unknown): string[] {
   return rawItems
     .map((item) => (item && typeof item === "object" ? unsupportedSegmentText(item as Record<string, unknown>) : String(item || "").trim()))
     .filter(Boolean);
+}
+
+function confirmationAnswerTypeLabel(answerType: string): string {
+  if (answerType === "column_mapping") return "列映射";
+  if (answerType === "text") return "文本";
+  return answerType || "确认";
+}
+
+function confirmationQuestionText(item: SkillPlanConfirmationQuestion): string {
+  const question = item.question.trim() || item.id;
+  const required = item.required ? "必填" : "可选";
+  return `${required} · ${confirmationAnswerTypeLabel(item.answer_type)} · ${question}`;
 }
 
 export default function ProductTypeSelector({
@@ -413,6 +426,7 @@ export default function ProductTypeSelector({
               const status = productStatusBadge(option);
               const isPreferred = Boolean(activePreferredProductId && option.productId === activePreferredProductId);
               const previewVisible = planPreviewProductId === option.productId;
+              const previewConfirmationQuestions = planPreview?.confirmation_questions ?? [];
               return (
                 <Card
                   key={option.artifactKind}
@@ -437,7 +451,11 @@ export default function ProductTypeSelector({
                       </div>
                     ) : null}
                     {previewVisible ? (
-                      <div className="rounded-md border border-info-border bg-info-bg px-2.5 py-2 text-[11px] leading-5 text-info-fg">
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="rounded-md border border-info-border bg-info-bg px-2.5 py-2 text-[11px] leading-5 text-info-fg"
+                      >
                         {planPreview ? (
                           <>
                             <div>review: {planPreview.recommendation.review_type}</div>
@@ -446,6 +464,16 @@ export default function ProductTypeSelector({
                             <div>risk: {planPreview.risk_level}</div>
                             {planPreview.missing_capabilities.length > 0 ? (
                               <div>missing: {planPreview.missing_capabilities.join(" / ")}</div>
+                            ) : null}
+                            {previewConfirmationQuestions.length > 0 ? (
+                              <div className="mt-1 border-t border-info-border/70 pt-1">
+                                <div className="font-medium">创建前确认</div>
+                                <ul className="mt-0.5 space-y-0.5">
+                                  {previewConfirmationQuestions.map((item) => (
+                                    <li key={item.id}>{confirmationQuestionText(item)}</li>
+                                  ))}
+                                </ul>
+                              </div>
                             ) : null}
                           </>
                         ) : (
