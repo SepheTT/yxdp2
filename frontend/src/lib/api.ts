@@ -1577,6 +1577,13 @@ export type SkillPlanDryRunRequest = {
   };
 };
 
+export type SkillPlanConfirmationQuestion = {
+  id: string;
+  required: boolean;
+  answer_type: string;
+  question: string;
+};
+
 export type SkillCreationPlan = {
   user_intent: string;
   recommendation: {
@@ -1589,7 +1596,7 @@ export type SkillCreationPlan = {
     rationale: string;
     suggested_capability_bundle: Record<string, unknown>;
   };
-  confirmation_questions: Array<Record<string, unknown>>;
+  confirmation_questions: SkillPlanConfirmationQuestion[];
   unsupported_segments: Array<Record<string, unknown>>;
   risk_level: "low" | "medium" | "high";
   missing_capabilities: string[];
