@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import tempfile
 import unittest
 from pathlib import Path
@@ -113,6 +114,67 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         second = patient["prescriptions"][1]
         self.assertEqual(second["normalized"]["drug_name_normalized"], "艾司奥美拉唑")
         self.assertGreater(metrics["drug_class_normalization"], 0)
+
+    def test_table_patient_facts_use_package_dictionary_overrides(self) -> None:
+        from app.skills_runtime.prescription_review_engine.facts import (
+            build_table_patient_facts,
+            load_builtin_clinical_dictionaries,
+        )
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        dictionaries = copy.deepcopy(load_builtin_clinical_dictionaries())
+        dictionaries["drug_classes"]["classes"]["PPI"]["canonical_aliases"]["trialprazole"] = "试验拉唑"
+        dictionaries["indication_concepts"]["concepts"]["trial_indication"] = {"keywords": ["试验适应证"]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "PPI明细"
+            ws.append(["住院号", "患者姓名", "药品名称", "剂量", "频次", "给药途径", "诊断"])
+            ws.append(["p-9", "李四", "trialprazole片", "10mg", "qd", "口服", "试验适应证"])
+            wb.save(path)
+            sheet = parse_table_file(path, file_id="file-override", file_name="ppi.xlsx", parser_preset={})
+
+        patients, _ = build_table_patient_facts(sheet, clinical_dictionaries=dictionaries)
+
+        prescription = patients[0]["prescriptions"][0]
+        self.assertEqual(prescription["normalized"]["drug_class_normalized"], "PPI")
+        self.assertEqual(prescription["normalized"]["drug_name_normalized"], "试验拉唑")
+        self.assertIn("trial_indication", patients[0]["indication_tags"])
+
+    def test_extract_table_facts_reads_package_dictionaries_from_state(self) -> None:
+        from app.graph.nodes.extract_table_facts import extract_table_facts
+        from app.skills_runtime.prescription_review_engine.facts import load_builtin_clinical_dictionaries
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        dictionaries = copy.deepcopy(load_builtin_clinical_dictionaries())
+        dictionaries["drug_classes"]["classes"]["PPI"]["canonical_aliases"]["packageprazole"] = "包内拉唑"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "PPI明细"
+            ws.append(["住院号", "患者姓名", "药品名称", "剂量", "频次", "给药途径", "诊断"])
+            ws.append(["p-10", "王五", "packageprazole片", "10mg", "qd", "口服", "胃食管反流"])
+            wb.save(path)
+            sheet = parse_table_file(path, file_id="file-state", file_name="ppi.xlsx", parser_preset={})
+
+        state = {
+            "expanded_table_sheet": sheet,
+            "skill_authoring_bundle": {
+                "ppi_medication_review": {
+                    "clinical_dictionaries": dictionaries,
+                },
+            },
+            "flags": {},
+            "errors": [],
+        }
+        result = extract_table_facts(state)
+
+        self.assertFalse(result["flags"].get("blocked"))
+        prescription = result["table_patient_facts"][0]["prescriptions"][0]
+        self.assertEqual(prescription["normalized"]["drug_class_normalized"], "PPI")
+        self.assertEqual(prescription["normalized"]["drug_name_normalized"], "包内拉唑")
 
     def test_ppi_rule_engine_emits_duplicate_and_ddi_with_table_cell_candidates(self) -> None:
         from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine

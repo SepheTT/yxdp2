@@ -5,6 +5,8 @@ from typing import Any
 from app.graph.state import GraphState
 from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
 
+PPI_REVIEW_TYPE = "ppi_medication_review"
+
 
 def _block(state: GraphState, *, message: str, **extra: Any) -> GraphState:
     state.setdefault("flags", {})["blocked"] = True
@@ -18,6 +20,17 @@ def _block(state: GraphState, *, message: str, **extra: Any) -> GraphState:
     return state
 
 
+def _clinical_dictionaries_from_state(state: GraphState) -> dict[str, Any] | None:
+    authoring_bundle = state.get("skill_authoring_bundle")
+    if not isinstance(authoring_bundle, dict):
+        return None
+    review_bundle = authoring_bundle.get(PPI_REVIEW_TYPE)
+    if not isinstance(review_bundle, dict):
+        return None
+    dictionaries = review_bundle.get("clinical_dictionaries")
+    return dictionaries if isinstance(dictionaries, dict) else None
+
+
 def extract_table_facts(state: GraphState) -> GraphState:
     """Normalize parsed table rows into patient-level prescription facts."""
     sheet = state.get("expanded_table_sheet")
@@ -25,7 +38,10 @@ def extract_table_facts(state: GraphState) -> GraphState:
         return _block(state, message="expanded_table_sheet_missing")
 
     try:
-        patients, metrics = build_table_patient_facts(sheet)
+        patients, metrics = build_table_patient_facts(
+            sheet,
+            clinical_dictionaries=_clinical_dictionaries_from_state(state),
+        )
     except Exception as exc:  # noqa: BLE001 - graph node must fail closed
         return _block(
             state,

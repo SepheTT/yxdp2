@@ -1,44 +1,21 @@
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
+from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
-PPI_NAMES = {
-    "omeprazole": "奥美拉唑",
-    "奥美拉唑": "奥美拉唑",
-    "esomeprazole": "艾司奥美拉唑",
-    "埃索美拉唑": "艾司奥美拉唑",
-    "艾司奥美拉唑": "艾司奥美拉唑",
-    "pantoprazole": "泮托拉唑",
-    "泮托拉唑": "泮托拉唑",
-    "lansoprazole": "兰索拉唑",
-    "兰索拉唑": "兰索拉唑",
-    "rabeprazole": "雷贝拉唑",
-    "雷贝拉唑": "雷贝拉唑",
-    "ilaprazole": "艾普拉唑",
-    "艾普拉唑": "艾普拉唑",
+CLINICAL_DICTIONARY_FILES = {
+    "drug_classes": "drug_classes.json",
+    "indication_concepts": "indication_concepts.json",
+    "dose_table": "dose_table.json",
+    "ddi_catalog": "ddi_catalog.json",
+    "special_population_flags": "special_population_flags.json",
 }
 
-PCAB_NAMES = {
-    "vonoprazan": "伏诺拉生",
-    "伏诺拉生": "伏诺拉生",
-    "tegoprazan": "替戈拉生",
-    "替戈拉生": "替戈拉生",
-}
-
-H2RA_NAMES = {"法莫替丁", "famotidine", "雷尼替丁", "ranitidine"}
-ANTIPLATELET_NAMES = {"氯吡格雷", "clopidogrel", "阿司匹林", "aspirin", "替格瑞洛", "ticagrelor"}
-WATCHLIST_NAMES = {"华法林", "warfarin", "地高辛", "digoxin"}
-
-INDICATION_KEYWORDS: dict[str, list[str]] = {
-    "GERD": ["胃食管反流", "反流性食管炎", "gerd"],
-    "peptic_ulcer": ["消化性溃疡", "胃溃疡", "十二指肠溃疡"],
-    "hp_eradication": ["幽门螺杆菌", "hp感染", "hp根除"],
-    "upper_gi_bleeding": ["上消化道出血", "消化道出血", "呕血", "黑便"],
-    "stress_ulcer_prophylaxis": ["应激性溃疡", "预防应激", "sup"],
-    "nsaid_gastroprotection": ["nsaid", "非甾体", "阿司匹林"],
-}
+_BUILTIN_DICTIONARY_ROOT = Path(__file__).with_name("data") / "clinical_dictionaries"
 
 
 def _text(value: Any) -> str:
@@ -53,31 +30,84 @@ def _alias_items(mapping: dict[str, str]) -> list[tuple[str, str]]:
     return sorted(mapping.items(), key=lambda item: len(item[0]), reverse=True)
 
 
-def canonical_drug_name(raw_name: Any) -> str:
+def _load_dictionary_file(path: Path) -> dict[str, Any]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    return value if isinstance(value, dict) else {}
+
+
+def load_clinical_dictionaries_from_root(root: Path) -> dict[str, dict[str, Any]]:
+    return {
+        key: _load_dictionary_file(root / file_name)
+        for key, file_name in CLINICAL_DICTIONARY_FILES.items()
+    }
+
+
+@lru_cache(maxsize=1)
+def load_builtin_clinical_dictionaries() -> dict[str, dict[str, Any]]:
+    return load_clinical_dictionaries_from_root(_BUILTIN_DICTIONARY_ROOT)
+
+
+def _clinical_dictionaries(value: dict[str, Any] | None = None) -> dict[str, Any]:
+    if isinstance(value, dict) and any(key in value for key in CLINICAL_DICTIONARY_FILES):
+        return value
+    return load_builtin_clinical_dictionaries()
+
+
+def _drug_classes(clinical_dictionaries: dict[str, Any] | None = None) -> dict[str, Any]:
+    dictionaries = _clinical_dictionaries(clinical_dictionaries)
+    payload = dictionaries.get("drug_classes") if isinstance(dictionaries, dict) else None
+    classes = payload.get("classes") if isinstance(payload, dict) else None
+    return classes if isinstance(classes, dict) else {}
+
+
+def _class_payload(class_id: str, clinical_dictionaries: dict[str, Any] | None = None) -> dict[str, Any]:
+    payload = _drug_classes(clinical_dictionaries).get(class_id)
+    return payload if isinstance(payload, dict) else {}
+
+
+def _canonical_aliases(class_id: str, clinical_dictionaries: dict[str, Any] | None = None) -> dict[str, str]:
+    aliases = _class_payload(class_id, clinical_dictionaries).get("canonical_aliases")
+    if not isinstance(aliases, dict):
+        return {}
+    return {
+        str(alias): str(canonical)
+        for alias, canonical in aliases.items()
+        if str(alias or "").strip() and str(canonical or "").strip()
+    }
+
+
+def _class_aliases(class_id: str, clinical_dictionaries: dict[str, Any] | None = None) -> set[str]:
+    payload = _class_payload(class_id, clinical_dictionaries)
+    aliases = payload.get("aliases")
+    result = {str(item) for item in aliases if str(item or "").strip()} if isinstance(aliases, list) else set()
+    result.update(_canonical_aliases(class_id, clinical_dictionaries))
+    return result
+
+
+def canonical_drug_name(raw_name: Any, clinical_dictionaries: dict[str, Any] | None = None) -> str:
     text = _text(raw_name)
     lowered = text.lower()
-    for alias, canonical in _alias_items({**PPI_NAMES, **PCAB_NAMES}):
+    canonical_aliases: dict[str, str] = {}
+    for class_id in ("PPI", "P-CAB"):
+        canonical_aliases.update(_canonical_aliases(class_id, clinical_dictionaries))
+    for alias, canonical in _alias_items(canonical_aliases):
         if alias.lower() in lowered or alias in text:
             return canonical
-    for name in sorted(H2RA_NAMES | ANTIPLATELET_NAMES | WATCHLIST_NAMES):
+    secondary_aliases: set[str] = set()
+    for class_id in ("H2RA", "antiplatelet", "interaction_watchlist"):
+        secondary_aliases.update(_class_aliases(class_id, clinical_dictionaries))
+    for name in sorted(secondary_aliases):
         if name.lower() in lowered or name in text:
             return name
     return text[:80]
 
 
-def drug_class(raw_name: Any) -> str:
+def drug_class(raw_name: Any, clinical_dictionaries: dict[str, Any] | None = None) -> str:
     text = _text(raw_name)
     lowered = text.lower()
-    if any(alias.lower() in lowered or alias in text for alias in PPI_NAMES):
-        return "PPI"
-    if any(alias.lower() in lowered or alias in text for alias in PCAB_NAMES):
-        return "P-CAB"
-    if any(name.lower() in lowered or name in text for name in H2RA_NAMES):
-        return "H2RA"
-    if any(name.lower() in lowered or name in text for name in ANTIPLATELET_NAMES):
-        return "antiplatelet"
-    if any(name.lower() in lowered or name in text for name in WATCHLIST_NAMES):
-        return "interaction_watchlist"
+    for class_id in ("PPI", "P-CAB", "H2RA", "antiplatelet", "interaction_watchlist"):
+        if any(alias.lower() in lowered or alias in text for alias in _class_aliases(class_id, clinical_dictionaries)):
+            return class_id
     return "other"
 
 
@@ -145,21 +175,34 @@ def parse_duration_days(value: Any) -> float | None:
         return None
 
 
-def indication_tags(*values: Any) -> list[str]:
+def indication_tags(*values: Any, clinical_dictionaries: dict[str, Any] | None = None) -> list[str]:
     text = " ".join(_lower(value) for value in values if _text(value))
     tags: list[str] = []
-    for tag, keywords in INDICATION_KEYWORDS.items():
-        if any(keyword.lower() in text for keyword in keywords):
-            tags.append(tag)
+    dictionaries = _clinical_dictionaries(clinical_dictionaries)
+    payload = dictionaries.get("indication_concepts") if isinstance(dictionaries, dict) else None
+    concepts = payload.get("concepts") if isinstance(payload, dict) else None
+    for tag, concept in (concepts or {}).items():
+        keywords = concept.get("keywords") if isinstance(concept, dict) else []
+        keyword_items = keywords if isinstance(keywords, list) else []
+        if any(str(keyword).lower() in text for keyword in keyword_items if str(keyword or "").strip()):
+            tags.append(str(tag))
     return tags
 
 
-def is_special_population(*values: Any) -> bool:
+def is_special_population(*values: Any, clinical_dictionaries: dict[str, Any] | None = None) -> bool:
     text = " ".join(_lower(value) for value in values if _text(value))
-    if any(token in text for token in ["肝功能不全", "肾功能不全", "妊娠", "哺乳", "儿童"]):
+    dictionaries = _clinical_dictionaries(clinical_dictionaries)
+    payload = dictionaries.get("special_population_flags") if isinstance(dictionaries, dict) else None
+    keywords = payload.get("keywords") if isinstance(payload, dict) else []
+    if any(str(token).lower() in text for token in keywords if str(token or "").strip()):
         return True
+    elderly_age_min = payload.get("elderly_age_min", 65) if isinstance(payload, dict) else 65
+    try:
+        elderly_age = int(elderly_age_min)
+    except (TypeError, ValueError):
+        elderly_age = 65
     age_match = re.search(r"(\d{2,3})", text)
-    return bool(age_match and int(age_match.group(1)) >= 65)
+    return bool(age_match and int(age_match.group(1)) >= elderly_age)
 
 
 def _field(row: dict[str, Any], key: str) -> str:
@@ -173,7 +216,11 @@ def _cell(row: dict[str, Any], key: str) -> dict[str, Any] | None:
     return value if isinstance(value, dict) else None
 
 
-def build_table_patient_facts(sheet: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, float]]:
+def build_table_patient_facts(
+    sheet: dict[str, Any],
+    *,
+    clinical_dictionaries: dict[str, Any] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, float]]:
     rows = [row for row in sheet.get("rows") or [] if isinstance(row, dict)]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -198,9 +245,9 @@ def build_table_patient_facts(sheet: dict[str, Any]) -> tuple[list[dict[str, Any
             frequency = normalize_frequency(_field(row, "medications.frequency"))
             route = normalize_route(_field(row, "medications.route"))
             duration_days = parse_duration_days(_field(row, "medications.duration"))
-            tags = indication_tags(diagnoses, raw_name)
+            tags = indication_tags(diagnoses, raw_name, clinical_dictionaries=clinical_dictionaries)
             patient_tags.update(tags)
-            rx_class = drug_class(raw_name)
+            rx_class = drug_class(raw_name, clinical_dictionaries=clinical_dictionaries)
             if rx_class != "other":
                 class_count += 1
             if dose_value is not None:
@@ -236,7 +283,10 @@ def build_table_patient_facts(sheet: dict[str, Any]) -> tuple[list[dict[str, Any
                         "doctor_id": _field(row, "doctor_id"),
                     },
                     "normalized": {
-                        "drug_name_normalized": canonical_drug_name(raw_name),
+                        "drug_name_normalized": canonical_drug_name(
+                            raw_name,
+                            clinical_dictionaries=clinical_dictionaries,
+                        ),
                         "drug_class_normalized": rx_class,
                         "dose_value": dose_value,
                         "dose_unit": dose_unit,
@@ -280,6 +330,7 @@ def build_table_patient_facts(sheet: dict[str, Any]) -> tuple[list[dict[str, Any
                 "special_population_or_organ_dysfunction_present": is_special_population(
                     patient_meta.get("age_group"),
                     " ".join(_field(row, "diagnoses") for row in patient_rows),
+                    clinical_dictionaries=clinical_dictionaries,
                 ),
                 "insufficient_facts": sorted(missing),
                 "row_count": len(patient_rows),

@@ -15,7 +15,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:a310ce9566e5d5ae6e9f5abd1fdefca0b6f6dbc60d5b53e48670ab7ede00a403"
+      "sha256": "sha256:95fb137205a86dc835f0b94f624cd352e919f7ec8ae0ecf40a442b9112dc0ff3"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -27,7 +27,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:a533bc86aaf9b33b6a54fa3a0c634719990724bc208361bee019fd870965cfda"
+      "sha256": "sha256:9a7b1cfa706d3af39415466cb543e5d898a72eaecdf337d0f5d30f7501644e72"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -58,8 +58,32 @@
       "sha256": "sha256:b4c27fa261fe173961359bb1ff8fd8d64ef98a26c1da25e30d4e4037b622f1cf"
     },
     {
+      "path": "skill.pkg.json",
+      "sha256": "sha256:3d8c7a2f8b0b8e085f1691f1fdb86456d7b0641c884bb4a8972964a030942b54"
+    },
+    {
       "path": "source/authoring_meta.json",
       "sha256": "sha256:24646303ba4de161937428378c7012a0138d1c90018f56e762d4b2fa2e6c45cf"
+    },
+    {
+      "path": "source/clinical_dictionaries/ddi_catalog.json",
+      "sha256": "sha256:0f62c8a3733b08e758a1bb67e7318e4ba02c3991b8f3a2409dcafcab3c6c36b3"
+    },
+    {
+      "path": "source/clinical_dictionaries/dose_table.json",
+      "sha256": "sha256:34db2298c9b80caf01eaaa6b29b9c960f30bbe392fab28ef20e513dbdf15fae8"
+    },
+    {
+      "path": "source/clinical_dictionaries/drug_classes.json",
+      "sha256": "sha256:240764e002571fceb80441577f811d9f736ef3ae175d7da263188a7f5c6ff2eb"
+    },
+    {
+      "path": "source/clinical_dictionaries/indication_concepts.json",
+      "sha256": "sha256:abae84f99c4350bf657f646918370a4ba9c9620e51ac6f1ccf612379593a1340"
+    },
+    {
+      "path": "source/clinical_dictionaries/special_population_flags.json",
+      "sha256": "sha256:40c1898524ee01889f7f0e96d123358da4b1569ff2b004827d43e529ba47fca8"
     },
     {
       "path": "source/facts_contract.json",
@@ -71,7 +95,7 @@
     },
     {
       "path": "source/known_limits.md",
-      "sha256": "sha256:5f8d634ee2cede90e89af40379265978286d82ea74f9254f6b4cd8fb639408ac"
+      "sha256": "sha256:ec18702086fe9f5a8ab61bd598459186712a734b21f846af67e001e2b0678d32"
     },
     {
       "path": "source/parser_preset.json",
@@ -102,7 +126,7 @@
     "runtime_adapter": "clinical_table_batch"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:1c4be57e6d2ff4f6bb4a667b736ee33f9ceeae110ab84d812675d51718c58c03",
+  "package_hash": "sha256:9666be1f70584e0a19182072699e6d4b2c1dae8c4afa95ee7c36fc2997062211",
   "schema_version": "portable-skill-package/v2",
   "source_environment": {
     "app": "yxdp2",
@@ -118,7 +142,7 @@
   },
   "source_version": {
     "is_published": false,
-    "method_compile_hash": "sha256:483cebc32b09a38d714d2172c132e6ee88dd90aabcc61d7261b7d8d402dbe75d",
+    "method_compile_hash": "sha256:75dc06747be745b9a1add8126cacbe0b7978321044663c282bbd76047c38a7d4",
     "method_version": "ppi-table-batch-method/v1.0.0",
     "skill_version_id": "canonical-ppi-table-batch-package-v1",
     "version_label": "v1.0.0-package"

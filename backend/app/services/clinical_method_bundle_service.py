@@ -511,6 +511,13 @@ def extract_clinical_method_components(
             if isinstance(value, dict)
         },
     )
+    clinical_dictionaries = (
+        raw_authoring.get("clinical_dictionaries")
+        if isinstance(raw_authoring, dict) and isinstance(raw_authoring.get("clinical_dictionaries"), dict)
+        else runtime_bundle.get("clinical_dictionaries")
+    )
+    if isinstance(clinical_dictionaries, dict):
+        resolved_authoring["clinical_dictionaries"] = copy.deepcopy(clinical_dictionaries)
     return {
         "source": "runtime_bundle",
         "authoring_bundle": resolved_authoring,
@@ -584,6 +591,8 @@ def resolve_clinical_runtime_context(
                 if isinstance(authoring_bundle.get(field_name), dict)
             },
         )
+        if isinstance(authoring_bundle.get("clinical_dictionaries"), dict):
+            resolved_authoring["clinical_dictionaries"] = copy.deepcopy(authoring_bundle["clinical_dictionaries"])
         return {
             "source": "authoring_bundle",
             "authoring_bundle": resolved_authoring,

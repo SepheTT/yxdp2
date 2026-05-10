@@ -1,0 +1,48 @@
+{
+  "concepts": {
+    "GERD": {
+      "keywords": [
+        "胃食管反流",
+        "反流性食管炎",
+        "gerd"
+      ]
+    },
+    "hp_eradication": {
+      "keywords": [
+        "幽门螺杆菌",
+        "hp感染",
+        "hp根除"
+      ]
+    },
+    "nsaid_gastroprotection": {
+      "keywords": [
+        "nsaid",
+        "非甾体",
+        "阿司匹林"
+      ]
+    },
+    "peptic_ulcer": {
+      "keywords": [
+        "消化性溃疡",
+        "胃溃疡",
+        "十二指肠溃疡"
+      ]
+    },
+    "stress_ulcer_prophylaxis": {
+      "keywords": [
+        "应激性溃疡",
+        "预防应激",
+        "sup"
+      ]
+    },
+    "upper_gi_bleeding": {
+      "keywords": [
+        "上消化道出血",
+        "消化道出血",
+        "呕血",
+        "黑便"
+      ]
+    }
+  },
+  "schema_version": "clinical-indication-concepts/v1"
+}

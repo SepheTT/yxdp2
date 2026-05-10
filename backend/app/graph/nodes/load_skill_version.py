@@ -801,6 +801,7 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 "input_asset_roles",
                 "renderer_hint",
                 "minimum_structure_checks",
+                "clinical_dictionaries",
             ):
                 if key in raw_authoring_bundle:
                     resolved_authoring_bundle[key] = raw_authoring_bundle[key]

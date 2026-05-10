@@ -6,7 +6,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:a310ce9566e5d5ae6e9f5abd1fdefca0b6f6dbc60d5b53e48670ab7ede00a403"
+      "sha256": "sha256:95fb137205a86dc835f0b94f624cd352e919f7ec8ae0ecf40a442b9112dc0ff3"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -18,7 +18,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:a533bc86aaf9b33b6a54fa3a0c634719990724bc208361bee019fd870965cfda"
+      "sha256": "sha256:9a7b1cfa706d3af39415466cb543e5d898a72eaecdf337d0f5d30f7501644e72"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -50,11 +50,31 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:c9e3e4251ce2fbabe1887f89ca76310ebb4076388d96d9caec51316356756154"
+      "sha256": "sha256:cbcc2ab12369c89612ea51b82b9aaf53146cf853cce44528c44a9162d1f0c89d"
     },
     {
       "path": "source/authoring_meta.json",
       "sha256": "sha256:24646303ba4de161937428378c7012a0138d1c90018f56e762d4b2fa2e6c45cf"
+    },
+    {
+      "path": "source/clinical_dictionaries/ddi_catalog.json",
+      "sha256": "sha256:0f62c8a3733b08e758a1bb67e7318e4ba02c3991b8f3a2409dcafcab3c6c36b3"
+    },
+    {
+      "path": "source/clinical_dictionaries/dose_table.json",
+      "sha256": "sha256:34db2298c9b80caf01eaaa6b29b9c960f30bbe392fab28ef20e513dbdf15fae8"
+    },
+    {
+      "path": "source/clinical_dictionaries/drug_classes.json",
+      "sha256": "sha256:240764e002571fceb80441577f811d9f736ef3ae175d7da263188a7f5c6ff2eb"
+    },
+    {
+      "path": "source/clinical_dictionaries/indication_concepts.json",
+      "sha256": "sha256:abae84f99c4350bf657f646918370a4ba9c9620e51ac6f1ccf612379593a1340"
+    },
+    {
+      "path": "source/clinical_dictionaries/special_population_flags.json",
+      "sha256": "sha256:40c1898524ee01889f7f0e96d123358da4b1569ff2b004827d43e529ba47fca8"
     },
     {
       "path": "source/facts_contract.json",
