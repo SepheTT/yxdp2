@@ -23,6 +23,26 @@ _RULE_GROUPS = (
     "dose_out_of_range",
     "ddi_pair_hit",
 )
+_RULE_GROUP_LABELS = {
+    "indication_missing": "适应证评估",
+    "drug_selection_review": "药物选择",
+    "duplicate_medication": "重复用药",
+    "dose_out_of_range": "用法用量",
+    "ddi_pair_hit": "相互作用 DDI",
+}
+_RULE_GROUP_REVIEW_POINTS = {
+    "indication_missing": "诊断中未抽取到 PPI 使用指征标签，需结合病历与指南依据复核。",
+    "drug_selection_review": "处方存在特殊人群或器官功能标记，需复核 PPI 品种选择依据。",
+    "duplicate_medication": "同一处方内命中同类抑酸药重复或 PPI/P-CAB 合用规则。",
+    "dose_out_of_range": "给药剂量、途径或频次命中 package 内置筛查规则。",
+    "ddi_pair_hit": "处方内药物组合命中 DDI 字典或重点关注清单。",
+}
+_MANAGEMENT_ACTIONS = (
+    "复核命中患者的原始表格行、诊断字段与药品字段，确认列映射和合并处方是否正确。",
+    "对适应证标签缺失的处方，补充消化道诊断、根除 Hp、应激预防或其他用药依据后再形成药师意见。",
+    "对重复用药、剂量/途径/频次和 DDI 命中项，逐条核对说明书、院内规则和已绑定参考文献。",
+    "本报告仅提供 deterministic 规则筛查结果；最终用药评价需药师结合完整病历与患者情况复核。",
+)
 _PARSE_RATE_KEYS = (
     "merged_cell_restoration",
     "column_mapping_hit",
@@ -313,6 +333,7 @@ def _patient_report(
         "gender": str(patient_meta_raw.get("gender") or raw.get("gender") or ""),
         "age_group": str(patient_meta_raw.get("age_group") or raw.get("age_group") or ""),
         "department": str(patient_meta_raw.get("department") or raw.get("department") or ""),
+        "patient_external_id": str(patient_meta_raw.get("patient_external_id") or raw.get("patient_external_id") or ""),
     }
 
     indication_tags = _unique([
@@ -388,6 +409,136 @@ def _issue_only_table(patient_reports: list[dict[str, Any]]) -> list[dict[str, A
             ],
         })
     return rows
+
+
+def _prescription_text(prescription: dict[str, Any]) -> str:
+    raw_columns = _as_record(prescription.get("raw_columns"))
+    normalized = _as_record(prescription.get("normalized"))
+    name = str(raw_columns.get("raw_name") or "")
+    parts = [name] if name else []
+    dose_value = normalized.get("dose_value")
+    dose_unit = str(normalized.get("dose_unit") or "")
+    if isinstance(dose_value, (int, float)):
+        parts.append(f"{dose_value:g}{dose_unit}")
+    route = str(normalized.get("route_normalized") or "")
+    frequency = str(normalized.get("frequency_normalized") or "")
+    if route:
+        parts.append(route)
+    if frequency:
+        parts.append(frequency)
+    return " ".join(parts) or "-"
+
+
+def _patient_prescription_ids(prescriptions: list[dict[str, Any]]) -> str:
+    return "、".join(_unique([
+        str(item.get("prescription_serial_no") or item.get("prescription_id") or "")
+        for item in prescriptions
+    ])) or "-"
+
+
+def _patient_diagnoses(prescriptions: list[dict[str, Any]]) -> str:
+    diagnoses = _unique([
+        str(_as_record(item.get("raw_columns")).get("diagnoses") or "")
+        for item in prescriptions
+    ])
+    return "；".join(diagnoses) or "-"
+
+
+def _ppi_medication_summary(prescriptions: list[dict[str, Any]]) -> str:
+    ppi_rows = []
+    for prescription in prescriptions:
+        normalized = _as_record(prescription.get("normalized"))
+        drug_class = str(normalized.get("drug_class_normalized") or "").upper()
+        if drug_class in {"PPI", "P-CAB", "PCAB"}:
+            ppi_rows.append(_prescription_text(prescription))
+    if not ppi_rows:
+        ppi_rows = [_prescription_text(item) for item in prescriptions]
+    return "；".join(_unique(ppi_rows)) or "-"
+
+
+def _hit_summary(rule_hits: dict[str, Any]) -> tuple[int, str]:
+    texts: list[str] = []
+    total = 0
+    for group in _RULE_GROUPS:
+        hits = _as_records(rule_hits.get(group))
+        if not hits:
+            continue
+        total += len(hits)
+        label = _RULE_GROUP_LABELS.get(group, group)
+        rule_ids = _unique([str(hit.get("rule_id") or "") for hit in hits])
+        texts.append(f"{label}: {', '.join(rule_ids) if rule_ids else len(hits)}")
+    return total, "；".join(texts) or "-"
+
+
+def _rule_hit_prescription_count(prescriptions: list[dict[str, Any]]) -> int:
+    return sum(1 for item in prescriptions if _as_strings(item.get("triggered_rule_finding_ids")))
+
+
+def _business_rows(patient_reports: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+    all_rows: list[dict[str, Any]] = []
+    hit_rows: list[dict[str, Any]] = []
+    hit_prescription_count = 0
+    for patient in patient_reports:
+        prescriptions = _as_records(patient.get("prescriptions"))
+        meta = _as_record(patient.get("patient_meta"))
+        rule_hits = _as_record(patient.get("rule_hits"))
+        hit_count, issue_text = _hit_summary(rule_hits)
+        patient_hit_prescriptions = _rule_hit_prescription_count(prescriptions)
+        if hit_count and patient_hit_prescriptions == 0:
+            patient_hit_prescriptions = len(prescriptions)
+        hit_prescription_count += patient_hit_prescriptions
+        row = {
+            "serial_no": str(patient.get("patient_id") or ""),
+            "prescription_no": _patient_prescription_ids(prescriptions),
+            "patient_id": str(meta.get("patient_external_id") or "-"),
+            "department": str(meta.get("department") or ""),
+            "diagnoses": _patient_diagnoses(prescriptions),
+            "ppi_medications": _ppi_medication_summary(prescriptions),
+            "screening_status": "规则命中，需药师复核" if hit_count else "未命中规则",
+            "issue_summary": issue_text,
+            "rule_hit_count": hit_count,
+        }
+        all_rows.append(row)
+        if hit_count:
+            hit_rows.append({key: value for key, value in row.items() if key != "screening_status"})
+    return all_rows, hit_rows, hit_prescription_count
+
+
+def _reason_analysis(patient_reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for group in _RULE_GROUPS:
+        patient_count = 0
+        finding_count = 0
+        for patient in patient_reports:
+            hits = _as_records(_as_record(patient.get("rule_hits")).get(group))
+            if hits:
+                patient_count += 1
+                finding_count += len(hits)
+        rows.append({
+            "rule_group": group,
+            "dimension": _RULE_GROUP_LABELS.get(group, group),
+            "patient_count": patient_count,
+            "finding_count": finding_count,
+            "review_point": _RULE_GROUP_REVIEW_POINTS.get(group, ""),
+        })
+    return rows
+
+
+def _business_summary(
+    total_patients: int,
+    total_prescriptions: int,
+    hit_rows: list[dict[str, Any]],
+    hit_prescription_count: int,
+) -> dict[str, Any]:
+    hit_patient_count = len(hit_rows)
+    rate = round((hit_patient_count / total_patients * 100), 2) if total_patients else 0.0
+    return {
+        "reviewed_patient_count": total_patients,
+        "reviewed_prescription_count": total_prescriptions,
+        "rule_hit_prescription_count": hit_prescription_count,
+        "rule_hit_patient_count": hit_patient_count,
+        "rule_hit_rate_percent": rate,
+    }
 
 
 def _capacity_check(
@@ -487,6 +638,14 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
         if _as_record(prescription.get("normalized")).get("drug_class_normalized")
     )
     insufficient_count = sum(1 for patient in patient_reports if patient.get("insufficient_facts"))
+    prescription_rows, rule_hit_rows, rule_hit_prescription_count = _business_rows(patient_reports)
+    business_summary = _business_summary(
+        len(patient_reports),
+        total_prescriptions,
+        rule_hit_rows,
+        rule_hit_prescription_count,
+    )
+    reason_analysis = _reason_analysis(patient_reports)
 
     table_batch_report = {
         "schema_version": "v2",
@@ -512,6 +671,11 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
         "patients": patient_reports,
         "human_facing_views": {
             "issue_only_table": _issue_only_table(patient_reports),
+            "prescription_screening_table": prescription_rows,
+            "rule_hit_detail_table": rule_hit_rows,
+            "reason_analysis": reason_analysis,
+            "management_actions": list(_MANAGEMENT_ACTIONS),
+            "business_summary": business_summary,
             "full_machine_readable_preserved": True,
         },
     }

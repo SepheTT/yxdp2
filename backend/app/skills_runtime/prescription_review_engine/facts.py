@@ -319,6 +319,7 @@ def build_table_patient_facts(
             "gender": _field(first, "gender"),
             "department": _field(first, "department"),
             "age_group": _field(first, "age"),
+            "patient_external_id": _field(first, "patient_external_id"),
         }
         patients.append(
             {

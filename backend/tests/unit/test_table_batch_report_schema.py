@@ -99,6 +99,14 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(report["summary"]["rules_triggered"]["indication_extracted"], 1)
         self.assertTrue(report["human_facing_views"]["full_machine_readable_preserved"])
         self.assertEqual(len(report["human_facing_views"]["issue_only_table"]), 1)
+        self.assertEqual(report["human_facing_views"]["business_summary"]["reviewed_prescription_count"], 1)
+        self.assertEqual(report["human_facing_views"]["business_summary"]["rule_hit_prescription_count"], 1)
+        self.assertEqual(report["human_facing_views"]["business_summary"]["rule_hit_patient_count"], 1)
+        self.assertEqual(report["human_facing_views"]["prescription_screening_table"][0]["screening_status"], "规则命中，需药师复核")
+        self.assertIn("相互作用 DDI", report["human_facing_views"]["prescription_screening_table"][0]["issue_summary"])
+        self.assertEqual(report["human_facing_views"]["rule_hit_detail_table"][0]["serial_no"], "patient-1")
+        self.assertEqual(report["human_facing_views"]["reason_analysis"][-1]["dimension"], "相互作用 DDI")
+        self.assertTrue(report["human_facing_views"]["management_actions"])
         self.assertEqual(report["patients"][0]["patient_meta"]["name_masked"], "张***")
         self.assertNotIn("张三", json.dumps(report, ensure_ascii=False))
         ddi_hit = report["patients"][0]["rule_hits"]["ddi_pair_hit"][0]
@@ -146,6 +154,67 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(issue_only[0]["rule_hit_count"], 5)
         self.assertEqual(issue_only[0]["rule_groups"]["indication_missing"], 1)
         self.assertEqual(len(report["patients"]), 1)
+
+    def test_business_views_count_hit_prescriptions_and_external_patient_id(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+
+        state = self._state()
+        state["table_patient_facts"][0]["patient_meta"]["patient_external_id"] = "MRN-001"
+        state["table_patient_facts"][0]["prescriptions"] = [
+            {
+                "prescription_id": "rx-1",
+                "prescription_serial_no": "53416",
+                "source_row_idx": 2,
+                "raw_columns": {"raw_name": "奥美拉唑", "diagnoses": "胃食管反流"},
+                "normalized": {"drug_class_normalized": "PPI"},
+                "triggered_rule_finding_ids": ["f-1"],
+            },
+            {
+                "prescription_id": "rx-2",
+                "prescription_serial_no": "53417",
+                "source_row_idx": 3,
+                "raw_columns": {"raw_name": "华法林", "diagnoses": "房颤"},
+                "normalized": {"drug_class_normalized": "interaction_watchlist"},
+                "triggered_rule_finding_ids": ["f-1"],
+            },
+            {
+                "prescription_id": "rx-3",
+                "prescription_serial_no": "53418",
+                "source_row_idx": 4,
+                "raw_columns": {"raw_name": "维生素C", "diagnoses": "胃食管反流"},
+                "normalized": {},
+                "triggered_rule_finding_ids": [],
+            },
+        ]
+        state["table_patient_facts"].append({
+            "patient_id": "patient-2",
+            "patient_meta": {"department": "消化内科"},
+            "source_rows": [5],
+            "prescriptions": [
+                {
+                    "prescription_id": "rx-ok",
+                    "prescription_serial_no": "53419",
+                    "source_row_idx": 5,
+                    "raw_columns": {"raw_name": "兰索拉唑", "diagnoses": "胃食管反流"},
+                    "normalized": {"drug_class_normalized": "PPI"},
+                    "triggered_rule_finding_ids": [],
+                }
+            ],
+        })
+
+        report = generate_table_batch_report(state)["table_batch_report"]
+        views = report["human_facing_views"]
+
+        self.assertEqual(views["business_summary"]["reviewed_patient_count"], 2)
+        self.assertEqual(views["business_summary"]["reviewed_prescription_count"], 4)
+        self.assertEqual(views["business_summary"]["rule_hit_patient_count"], 1)
+        self.assertEqual(views["business_summary"]["rule_hit_prescription_count"], 2)
+        self.assertEqual(views["business_summary"]["rule_hit_rate_percent"], 50.0)
+        self.assertEqual(views["prescription_screening_table"][0]["patient_id"], "MRN-001")
+        self.assertEqual(views["prescription_screening_table"][0]["prescription_no"], "53416、53417、53418")
+        self.assertEqual(views["prescription_screening_table"][1]["patient_id"], "-")
+        self.assertEqual(views["prescription_screening_table"][1]["screening_status"], "未命中规则")
+        self.assertEqual(len(views["rule_hit_detail_table"]), 1)
 
     def test_capacity_limit_blocks_before_partial_report(self) -> None:
         from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
@@ -256,6 +325,10 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         pdf = render_table_batch_report_pdf(report)
 
         self.assertIn("PPI 表格规则筛查 Pilot 报告", markdown)
+        self.assertIn("### 一、点评结果概况", markdown)
+        self.assertIn("### 二、处方筛查明细表", markdown)
+        self.assertIn("| 序号 | 处方号 | 患者ID | 科室 | 诊断 | PPI药品名称及用法用量 | 筛查状态 | 存在问题 |", markdown)
+        self.assertIn("### 五、药师复核与管理动作", markdown)
         self.assertIn("需药师复核", markdown)
         self.assertNotIn("张三", markdown)
         self.assertTrue(pdf.startswith(b"%PDF"))
@@ -279,6 +352,8 @@ class TableBatchReportSchemaTests(unittest.TestCase):
 
         self.assertEqual(content_type, "text/markdown; charset=utf-8")
         self.assertIn("PPI 表格规则筛查 Pilot 报告", text)
+        self.assertIn("### 三、规则命中处方明细表", text)
+        self.assertIn("规则命中率", text)
         self.assertIn("需药师复核", text)
         self.assertNotIn("张三", text)
 
@@ -303,6 +378,7 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertIn("PPI 表格规则筛查 Pilot 报告", text)
         self.assertIn("共享视图", text)
         self.assertIn("Pilot status: pilot_unsigned_by_clinician", text)
+        self.assertNotIn("处方筛查明细表", text)
         self.assertNotIn("patient-1", text)
         self.assertNotIn("奥美拉唑", text)
         self.assertNotIn("Sheet1", text)

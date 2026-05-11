@@ -135,6 +135,31 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(second["normalized"]["drug_name_normalized"], "艾司奥美拉唑")
         self.assertGreater(metrics["drug_class_normalization"], 0)
 
+    def test_table_patient_facts_preserve_patient_external_id_metadata(self) -> None:
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+
+        sheet = {
+            "rows": [
+                {
+                    "row_idx": 2,
+                    "mapped_values": {
+                        "patient_id": "1",
+                        "patient_external_id": "HOSP-001",
+                        "patient_name": "张三",
+                        "department": "消化内科",
+                        "medications.raw_name": "奥美拉唑肠溶胶囊",
+                        "diagnoses": "胃食管反流",
+                    },
+                    "cell_evidence": {},
+                }
+            ]
+        }
+
+        patients, _ = build_table_patient_facts(sheet)
+
+        self.assertEqual(patients[0]["patient_id"], "1")
+        self.assertEqual(patients[0]["patient_meta"]["patient_external_id"], "HOSP-001")
+
     def test_table_patient_facts_use_package_dictionary_overrides(self) -> None:
         from app.skills_runtime.prescription_review_engine.facts import (
             build_table_patient_facts,
