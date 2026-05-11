@@ -36,6 +36,25 @@ def _compact(value: Any, default: str = "-") -> str:
     return text if text else default
 
 
+def _md_cell(value: Any) -> str:
+    return _compact(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _markdown_table(headers: list[str], keys: list[str], rows: list[dict[str, Any]], *, limit: int = 200) -> list[str]:
+    if not rows:
+        return ["_无记录_", ""]
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    for row in rows[:limit]:
+        lines.append("| " + " | ".join(_md_cell(row.get(key)) for key in keys) + " |")
+    if len(rows) > limit:
+        lines.append("| " + " | ".join("..." for _ in headers) + " |")
+    lines.append("")
+    return lines
+
+
 def _rule_hit_lines(hit: dict[str, Any]) -> list[str]:
     evidence = _as_record(hit.get("evidence"))
     cell_refs = _as_records(evidence.get("table_cell_evidences"))
@@ -79,6 +98,60 @@ def _table_batch_summary_lines(report: dict[str, Any]) -> list[str]:
     ]
 
 
+def _business_section_lines(report: dict[str, Any]) -> list[str]:
+    views = _as_record(report.get("human_facing_views"))
+    business = _as_record(views.get("business_summary"))
+    prescription_rows = _as_records(views.get("prescription_screening_table"))
+    hit_rows = _as_records(views.get("rule_hit_detail_table"))
+    reason_rows = _as_records(views.get("reason_analysis"))
+    actions = [str(item) for item in views.get("management_actions") or [] if str(item or "").strip()]
+    lines = [
+        "### 一、点评结果概况",
+        "",
+        f"- 审核患者数: {_compact(business.get('reviewed_patient_count'), '0')}",
+        f"- 审核处方数: {_compact(business.get('reviewed_prescription_count'), '0')}",
+        f"- 规则命中处方数: {_compact(business.get('rule_hit_prescription_count'), '0')}",
+        f"- 规则命中患者数: {_compact(business.get('rule_hit_patient_count'), '0')}",
+        f"- 规则命中率: {_compact(business.get('rule_hit_rate_percent'), '0')}%",
+        "",
+        "### 二、处方筛查明细表",
+        "",
+    ]
+    lines.extend(_markdown_table(
+        ["序号", "处方号", "患者ID", "科室", "诊断", "PPI药品名称及用法用量", "筛查状态", "存在问题"],
+        ["serial_no", "prescription_no", "patient_id", "department", "diagnoses", "ppi_medications", "screening_status", "issue_summary"],
+        prescription_rows,
+    ))
+    lines.extend([
+        "### 三、规则命中处方明细表",
+        "",
+    ])
+    lines.extend(_markdown_table(
+        ["序号", "处方号", "患者ID", "科室", "诊断", "PPI药品名称及用法用量", "存在问题"],
+        ["serial_no", "prescription_no", "patient_id", "department", "diagnoses", "ppi_medications", "issue_summary"],
+        hit_rows,
+    ))
+    lines.extend([
+        "### 四、主要规则命中原因分析",
+        "",
+    ])
+    lines.extend(_markdown_table(
+        ["维度", "命中患者数", "命中次数", "复核要点"],
+        ["dimension", "patient_count", "finding_count", "review_point"],
+        reason_rows,
+    ))
+    lines.extend([
+        "### 五、药师复核与管理动作",
+        "",
+    ])
+    if actions:
+        lines.extend([f"- {item}" for item in actions])
+    else:
+        lines.append("- 需药师结合原始表格、病历信息和已绑定参考文献复核。")
+    lines.append("")
+    return lines
+
+
 def render_table_batch_report_markdown(report: dict[str, Any], *, shared_safe: bool = False) -> str:
     patients = _as_records(report.get("patients"))
     lines = [
@@ -102,6 +175,7 @@ def render_table_batch_report_markdown(report: dict[str, Any], *, shared_safe: b
         f"- Product: {_compact(report.get('product_id'))}",
         f"- Source file: {_compact(report.get('source_file_id'))}",
     ]
+    lines.extend(_business_section_lines(report))
     for idx, patient in enumerate(patients, start=1):
         meta = _as_record(patient.get("patient_meta"))
         rule_hits = _as_record(patient.get("rule_hits"))
