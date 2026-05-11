@@ -554,6 +554,85 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(candidates[0]["chunk_id"], "chunk-rule")
         self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "rule_asset_sources")
 
+    def test_bound_reference_docs_take_precedence_over_seed_ppi_rule_source(self) -> None:
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
+
+        state = {
+            "run_id": "run-ppi",
+            "case_id": "case-1",
+            "case_version": 1,
+            "user_id": "user-1",
+            "skill_ids_used": ["skill-1"],
+            "chunks": [],
+            "runtime_options": {"strict_mode": False},
+            "findings": [
+                {
+                    "finding_id": "finding-1",
+                    "finding_type": "issue",
+                    "review_type": "ppi_medication_review",
+                    "_rule_refs": ["ppi_indication_required_v1"],
+                    "evidence_queries": ["PPI indication rule"],
+                }
+            ],
+        }
+        kb_hit = {
+            "chunk_id": "chunk-uploaded",
+            "doc_id": "doc-uploaded",
+            "doc_title": "质子泵抑制剂临床应用指导原则",
+            "text": "PPI 适应证复核参考文本。",
+            "source_scope": "kb",
+            "retrieval_score": 1.0,
+        }
+
+        with (
+            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+            patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
+            patch(
+                "app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids",
+                return_value=["doc-uploaded", "seed-ppi-prescription-review-reference-kb"],
+            ),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=["doc-uploaded"]),
+            patch("app.graph.nodes.retrieve_evidence.index_case_chunks"),
+            patch(
+                "app.graph.nodes.retrieve_evidence.fetch_all",
+                return_value=[{"kb_doc_id": "seed-ppi-prescription-review-reference-kb"}],
+            ),
+            patch(
+                "app.graph.nodes.retrieve_evidence.get_settings",
+                return_value=SimpleNamespace(
+                    feature_linearrag=False,
+                    vector_backend="mock",
+                    llm_mock_mode=False,
+                    evidence_rerank_strategy="bge",
+                    evidence_rerank_top_k=8,
+                    evidence_rerank_llm_fallback_enabled=False,
+                ),
+            ),
+            patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch(
+                "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
+                return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
+            ),
+        ):
+            result = retrieve_evidence(state, object())
+
+        self.assertEqual(search_kb.call_args.kwargs["doc_ids"], ["doc-uploaded"])
+        self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "selected_skills")
+
+    def test_runtime_reference_scope_wins_when_runtime_and_rule_refs_exist(self) -> None:
+        from app.graph.nodes.retrieve_evidence import _resolve_finding_kb_scope_doc_ids
+
+        doc_ids, scope = _resolve_finding_kb_scope_doc_ids(
+            runtime_reference_doc_ids=["doc-runtime"],
+            selected_bound_doc_ids=["doc-selected"],
+            fallback_bound_doc_ids=["doc-fallback"],
+            rule_ref_doc_ids=["doc-rule"],
+        )
+
+        self.assertEqual(doc_ids, ["doc-runtime"])
+        self.assertEqual(scope, "resolved_reference_scope")
+
     def test_rule_asset_doc_ids_respect_readable_scope(self) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 

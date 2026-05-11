@@ -21,6 +21,8 @@ from app.graph.domain_profile import DomainProfile
 from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
 from app.services.library_access_service import resolve_readable_doc_ids
 
+_SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
+
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
     "氯吡格雷": ["氯吡格雷", "波立维", "clopidogrel"],
@@ -190,6 +192,50 @@ def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
         seen.add(value)
         doc_ids.append(value)
     return doc_ids
+
+
+def _is_internal_seed_reference_doc_id(doc_id: str) -> bool:
+    return str(doc_id or "").strip() == _SEED_PPI_REFERENCE_DOC_ID
+
+
+def _dedupe_doc_ids(doc_ids: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in doc_ids:
+        doc_id = str(item or "").strip()
+        if not doc_id or doc_id in seen:
+            continue
+        seen.add(doc_id)
+        result.append(doc_id)
+    return result
+
+
+def _resolve_finding_kb_scope_doc_ids(
+    *,
+    runtime_reference_doc_ids: list[str],
+    selected_bound_doc_ids: list[str],
+    fallback_bound_doc_ids: list[str],
+    rule_ref_doc_ids: list[str],
+) -> tuple[list[str], str]:
+    if runtime_reference_doc_ids:
+        return _dedupe_doc_ids(runtime_reference_doc_ids), "resolved_reference_scope"
+
+    doc_ids = _dedupe_doc_ids([*selected_bound_doc_ids, *rule_ref_doc_ids])
+    if doc_ids:
+        non_seed_doc_ids = [doc_id for doc_id in doc_ids if not _is_internal_seed_reference_doc_id(doc_id)]
+        if non_seed_doc_ids:
+            doc_ids = non_seed_doc_ids
+        scopes: list[str] = []
+        if any(doc_id in selected_bound_doc_ids for doc_id in doc_ids):
+            scopes.append("selected_skills")
+        if any(doc_id in rule_ref_doc_ids for doc_id in doc_ids):
+            scopes.append("rule_asset_sources")
+        return doc_ids, "+".join(scopes) or "selected_skills"
+
+    fallback_doc_ids = _dedupe_doc_ids(fallback_bound_doc_ids)
+    if fallback_doc_ids:
+        return fallback_doc_ids, "all_bound_fallback"
+    return [], "none"
 
 
 def _is_noisy_text(value: str) -> bool:
@@ -921,21 +967,12 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     f_case_hits = fallback_hits
                     case_fallback_used = True
         rule_ref_doc_ids = _rule_ref_doc_ids(_finding_rule_refs(finding))
-        if rule_ref_doc_ids:
-            f_kb_doc_ids = rule_ref_doc_ids
-            f_kb_scope = "rule_asset_sources"
-        elif runtime_reference_doc_ids:
-            f_kb_doc_ids = list(runtime_reference_doc_ids)
-            f_kb_scope = "resolved_reference_scope"
-        else:
-            f_kb_doc_ids = list(selected_bound_doc_ids)
-            f_kb_scope = "selected_skills"
-            if not f_kb_doc_ids:
-                f_kb_doc_ids = list(fallback_bound_doc_ids)
-                if f_kb_doc_ids:
-                    f_kb_scope = "all_bound_fallback"
-                else:
-                    f_kb_scope = "none"
+        f_kb_doc_ids, f_kb_scope = _resolve_finding_kb_scope_doc_ids(
+            runtime_reference_doc_ids=runtime_reference_doc_ids,
+            selected_bound_doc_ids=selected_bound_doc_ids,
+            fallback_bound_doc_ids=fallback_bound_doc_ids,
+            rule_ref_doc_ids=rule_ref_doc_ids,
+        )
         f_kb_binding_count = len(f_kb_doc_ids)
         _linearrag_used = False
         _linearrag_fallback_reason = None
