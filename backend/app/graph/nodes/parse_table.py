@@ -65,6 +65,9 @@ def parse_table(state: GraphState) -> GraphState:
             file_name=name,
             mapped_column_keys=diagnostics.get("mapped_column_keys") or [],
         )
+    for warning in sheet.get("parser_warnings") or []:
+        if isinstance(warning, dict):
+            state.setdefault("warnings", []).append({"node": "parse_table", **warning})
 
     state["expanded_table_sheet"] = sheet
     return state

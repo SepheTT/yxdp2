@@ -74,6 +74,61 @@ def table_batch_readiness_summary(conn: Any, version: dict[str, Any] | None) -> 
         "method_compile_hash": method_compile_hash,
     }
 
+
+def get_table_batch_authoring_readiness_report(
+    conn: Any,
+    *,
+    skill_id: str,
+    run_id: str,
+) -> dict[str, Any]:
+    run = fetch_one(
+        conn,
+        """
+        SELECT run_id, status, error_text, result_schema_version, analysis_result_json,
+               created_at, ended_at
+          FROM review_runs
+         WHERE run_id = %s
+           AND primary_skill_id = %s
+           AND run_purpose = 'authoring_dryrun'
+        """,
+        (run_id, skill_id),
+    )
+    if not run:
+        raise ValueError("table_batch_dryrun_not_found")
+
+    analysis = _as_record(run.get("analysis_result_json"))
+    report = _as_record(analysis.get("table_batch_report"))
+    if str(run.get("result_schema_version") or "") != _TABLE_BATCH_REPORT_SCHEMA_VERSION:
+        raise ValueError("table_batch_readiness_report_schema_mismatch")
+    if str(report.get("schema_version") or "") != "v2":
+        raise ValueError("table_batch_readiness_report_missing")
+
+    dryrun = fetch_one(
+        conn,
+        """
+        SELECT run_id, skill_version_id, method_compile_hash, fixture_set_hash,
+               dryrun_status, approved_at, approved_by, updated_at
+          FROM method_dryrun_runs
+         WHERE run_id = %s
+        """,
+        (run_id,),
+    ) or {}
+    return {
+        "run_id": str(run.get("run_id") or ""),
+        "status": str(run.get("status") or ""),
+        "error_text": str(run.get("error_text") or ""),
+        "result_schema_version": str(run.get("result_schema_version") or ""),
+        "created_at": run.get("created_at"),
+        "ended_at": run.get("ended_at"),
+        "dryrun_status": str(dryrun.get("dryrun_status") or ""),
+        "approved_at": dryrun.get("approved_at"),
+        "fixture_set_hash": str(dryrun.get("fixture_set_hash") or ""),
+        "summary": _as_record(report.get("summary")),
+        "human_facing_views": _as_record(report.get("human_facing_views")),
+        "report": report,
+    }
+
+
 def _bound_reference_doc_ids(conn: Any, skill_id: str) -> list[str]:
     rows = fetch_all(
         conn,

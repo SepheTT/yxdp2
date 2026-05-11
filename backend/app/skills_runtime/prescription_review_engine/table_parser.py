@@ -290,10 +290,27 @@ def parse_table_file(path: Path, *, file_id: str, file_name: str, parser_preset:
         sheet_payloads = _xls_matrix(path)
     else:
         sheet_payloads = _xlsx_matrix(path)
+    parser_warnings: list[dict[str, Any]] = []
     selected_sheet_name = str(parser_preset.get("sheet_name") or "").strip() if isinstance(parser_preset, dict) else ""
     # CSV files do not have workbook sheets; "Sheet1" is only a synthetic label.
     if selected_sheet_name and suffix != ".csv":
-        sheet_payloads = [item for item in sheet_payloads if item[0] == selected_sheet_name]
+        selected_payloads = [item for item in sheet_payloads if item[0] == selected_sheet_name]
+        sheet_strategy = str(parser_preset.get("sheet_strategy") or "").strip() if isinstance(parser_preset, dict) else ""
+        if selected_payloads or sheet_strategy != "first_non_empty":
+            sheet_payloads = selected_payloads
+        else:
+            fallback_payloads = [
+                item for item in sheet_payloads
+                if any(any(str(cell or "").strip() for cell in row) for row in item[1])
+            ]
+            sheet_payloads = fallback_payloads[:1]
+            if sheet_payloads:
+                parser_warnings.append({
+                    "code": "sheet_name_fallback",
+                    "configured_sheet_name": selected_sheet_name,
+                    "selected_sheet_name": sheet_payloads[0][0],
+                    "sheet_strategy": sheet_strategy,
+                })
 
     all_rows: list[dict[str, Any]] = []
     sheets: list[dict[str, Any]] = []
@@ -345,5 +362,7 @@ def parse_table_file(path: Path, *, file_id: str, file_name: str, parser_preset:
             "required_column_hit_count": required_hit,
             "required_column_count": len(REQUIRED_CANONICAL_COLUMNS),
             "mapped_column_keys": sorted(mapped_keys),
+            "warnings": parser_warnings,
         },
+        "parser_warnings": parser_warnings,
     }

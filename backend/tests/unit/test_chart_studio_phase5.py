@@ -297,6 +297,43 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 422)
         self.assertEqual(ctx.exception.detail, "table_batch_package_version_required")
 
+    @patch("app.api.v1.chart_studio.get_table_batch_authoring_readiness_report")
+    @patch("app.api.v1.chart_studio.resolve_latest_for_authoring")
+    @patch("app.api.v1.chart_studio._check_skill_write_access")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_table_batch_dryrun_report_endpoint_returns_authoring_report(
+        self,
+        mock_fetch_one,
+        mock_check_access,
+        mock_resolve_latest,
+        mock_get_report,
+    ) -> None:
+        from app.api.v1.chart_studio import get_table_batch_dryrun_report
+
+        mock_fetch_one.return_value = self._skill_row()
+        mock_check_access.return_value = None
+        mock_resolve_latest.return_value = {
+            "runtime_adapter": "clinical_table_batch",
+            "package_id": "canonical-ppi-table-batch-package",
+        }
+        mock_get_report.return_value = {
+            "run_id": "run-1",
+            "status": "success",
+            "summary": {"total_patients": 10},
+            "human_facing_views": {"business_summary": {"rule_hit_patient_count": 10}},
+        }
+
+        conn = object()
+        response = get_table_batch_dryrun_report(
+            "skill-1",
+            "run-1",
+            conn=conn,
+            current_user=_admin_user(),
+        )
+
+        self.assertEqual(response["data"]["run_id"], "run-1")
+        mock_get_report.assert_called_once_with(conn, skill_id="skill-1", run_id="run-1")
+
     @patch("app.api.v1.chart_studio.publish_version", return_value=[])
     @patch("app.api.v1.chart_studio.execute")
     @patch("app.api.v1.chart_studio._check_skill_write_access")

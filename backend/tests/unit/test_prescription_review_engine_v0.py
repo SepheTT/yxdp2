@@ -88,6 +88,44 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(sheet["sheets"][0]["name"], "PPI明细")
         self.assertEqual(len(sheet["rows"]), 1)
 
+    def test_parse_table_file_falls_back_when_configured_sheet_name_is_missing(self) -> None:
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Sheet1"
+            ws.append(["处方点评工作表", "", "", "", ""])
+            ws.append(["序号", "患者ID", "诊断", "通用名称", "剂量"])
+            ws.append(["1", "MRN-001", "胃食管反流", "奥美拉唑肠溶胶囊", "20mg"])
+            wb.save(path)
+            sheet = parse_table_file(
+                path,
+                file_id="file-1",
+                file_name="ppi.xlsx",
+                parser_preset={
+                    "sheet_name": "处方点评工作表",
+                    "sheet_strategy": "first_non_empty",
+                    "column_mapping": {
+                        "patient_id": ["序号"],
+                        "patient_external_id": ["患者ID"],
+                        "diagnoses": ["诊断"],
+                        "medications.raw_name": ["通用名称"],
+                        "medications.dose": ["剂量"],
+                    },
+                },
+            )
+
+        self.assertEqual(sheet["sheet_count"], 1)
+        self.assertEqual(sheet["sheets"][0]["name"], "Sheet1")
+        self.assertEqual(len(sheet["rows"]), 1)
+        self.assertEqual(sheet["rows"][0]["mapped_values"]["patient_id"], "1")
+        self.assertEqual(sheet["rows"][0]["mapped_values"]["patient_external_id"], "MRN-001")
+        self.assertEqual(sheet["parser_warnings"][0]["code"], "sheet_name_fallback")
+        self.assertEqual(sheet["parser_warnings"][0]["configured_sheet_name"], "处方点评工作表")
+        self.assertEqual(sheet["parser_warnings"][0]["selected_sheet_name"], "Sheet1")
+
     def test_parse_table_file_ignores_sheet_name_for_csv(self) -> None:
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
 
@@ -159,6 +197,57 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
 
         self.assertEqual(patients[0]["patient_id"], "1")
         self.assertEqual(patients[0]["patient_meta"]["patient_external_id"], "HOSP-001")
+
+    def test_table_patient_facts_recognize_high_value_ppi_indication_synonyms(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+
+        diagnoses_by_patient = {
+            "p-esophagitis": ("食管炎", "GERD"),
+            "p-erosive": ("糜烂性食管炎", "GERD"),
+            "p-gerd": ("胃食管反流病", "GERD"),
+            "p-ulcer": ("十二指肠球部溃疡", "peptic_ulcer"),
+            "p-hp": ("幽门螺杆菌感染", "hp_eradication"),
+            "p-bleed": ("柏油样便", "upper_gi_bleeding"),
+            "p-zollinger": ("卓-艾综合征", "pathologic_hypersecretion"),
+        }
+        sheet = {
+            "rows": [
+                {
+                    "row_idx": index,
+                    "mapped_values": {
+                        "patient_id": patient_id,
+                        "medications.raw_name": "雷贝拉唑钠肠溶片",
+                        "medications.dose": "10mg",
+                        "medications.frequency": "qd",
+                        "medications.route": "口服",
+                        "diagnoses": diagnosis,
+                    },
+                    "cell_evidence": {},
+                }
+                for index, (patient_id, (diagnosis, _tag)) in enumerate(diagnoses_by_patient.items(), start=2)
+            ]
+        }
+
+        patients, _ = build_table_patient_facts(sheet)
+        tags_by_patient = {patient["patient_id"]: patient["indication_tags"] for patient in patients}
+        for patient_id, (_diagnosis, tag) in diagnoses_by_patient.items():
+            self.assertIn(tag, tags_by_patient[patient_id])
+
+        rule_pack = json.loads((PACKAGE_ROOT / "source" / "rule_pack.json").read_text(encoding="utf-8"))
+        findings, _ = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {
+                "ppi_medication_review": {
+                    "rules": rule_pack["rules"],
+                },
+            },
+        })
+
+        self.assertFalse([
+            finding for finding in findings
+            if finding.get("rule_group") == "indication_missing"
+        ])
 
     def test_table_patient_facts_use_package_dictionary_overrides(self) -> None:
         from app.skills_runtime.prescription_review_engine.facts import (
@@ -464,6 +553,85 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         candidates = result["findings"][0]["_evidence_candidates"]
         self.assertEqual(candidates[0]["chunk_id"], "chunk-rule")
         self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "rule_asset_sources")
+
+    def test_bound_reference_docs_take_precedence_over_seed_ppi_rule_source(self) -> None:
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
+
+        state = {
+            "run_id": "run-ppi",
+            "case_id": "case-1",
+            "case_version": 1,
+            "user_id": "user-1",
+            "skill_ids_used": ["skill-1"],
+            "chunks": [],
+            "runtime_options": {"strict_mode": False},
+            "findings": [
+                {
+                    "finding_id": "finding-1",
+                    "finding_type": "issue",
+                    "review_type": "ppi_medication_review",
+                    "_rule_refs": ["ppi_indication_required_v1"],
+                    "evidence_queries": ["PPI indication rule"],
+                }
+            ],
+        }
+        kb_hit = {
+            "chunk_id": "chunk-uploaded",
+            "doc_id": "doc-uploaded",
+            "doc_title": "质子泵抑制剂临床应用指导原则",
+            "text": "PPI 适应证复核参考文本。",
+            "source_scope": "kb",
+            "retrieval_score": 1.0,
+        }
+
+        with (
+            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+            patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
+            patch(
+                "app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids",
+                return_value=["doc-uploaded", "seed-ppi-prescription-review-reference-kb"],
+            ),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=["doc-uploaded"]),
+            patch("app.graph.nodes.retrieve_evidence.index_case_chunks"),
+            patch(
+                "app.graph.nodes.retrieve_evidence.fetch_all",
+                return_value=[{"kb_doc_id": "seed-ppi-prescription-review-reference-kb"}],
+            ),
+            patch(
+                "app.graph.nodes.retrieve_evidence.get_settings",
+                return_value=SimpleNamespace(
+                    feature_linearrag=False,
+                    vector_backend="mock",
+                    llm_mock_mode=False,
+                    evidence_rerank_strategy="bge",
+                    evidence_rerank_top_k=8,
+                    evidence_rerank_llm_fallback_enabled=False,
+                ),
+            ),
+            patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch(
+                "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
+                return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
+            ),
+        ):
+            result = retrieve_evidence(state, object())
+
+        self.assertEqual(search_kb.call_args.kwargs["doc_ids"], ["doc-uploaded"])
+        self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "selected_skills")
+
+    def test_runtime_reference_scope_wins_when_runtime_and_rule_refs_exist(self) -> None:
+        from app.graph.nodes.retrieve_evidence import _resolve_finding_kb_scope_doc_ids
+
+        doc_ids, scope = _resolve_finding_kb_scope_doc_ids(
+            runtime_reference_doc_ids=["doc-runtime"],
+            selected_bound_doc_ids=["doc-selected"],
+            fallback_bound_doc_ids=["doc-fallback"],
+            rule_ref_doc_ids=["doc-rule"],
+        )
+
+        self.assertEqual(doc_ids, ["doc-runtime"])
+        self.assertEqual(scope, "resolved_reference_scope")
 
     def test_rule_asset_doc_ids_respect_readable_scope(self) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence

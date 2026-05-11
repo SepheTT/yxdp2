@@ -124,6 +124,7 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
 
         version_row = {
             "skill_version_id": "v-1",
+            "package_id": "canonical-ppi-table-batch-package",
             "validation_result": "ok",
             "clinical_intent": "test",
             "rule_templates_json": "[]",
@@ -193,10 +194,99 @@ class TestPublishVersionGeneralFlexible(unittest.TestCase):
             "catalog_version",
             "catalog_hash",
             "report_template_id",
+            "package_id",
         ):
             self.assertIn(key, prefetched_version)
         self.assertEqual(prefetched_skill["skill_code"], "chart-qc")
         self.assertEqual(prefetched_skill["capability_type"], "chart_qc")
+
+    @patch("app.services.skill_normalizer.publish_readiness.resolve_publish_readiness")
+    @patch("app.services.skill_normalizer.publish_gate.validate_skill_publish")
+    @patch("app.services.skill_service.utc_now_iso", return_value="2026-01-01T00:00:00Z")
+    @patch("app.services.skill_service.execute")
+    @patch("app.services.skill_service.fetch_one")
+    def test_publish_prefetch_preserves_package_id_for_table_batch_readiness(
+        self,
+        mock_fetch_one,
+        _mock_execute,
+        _mock_now,
+        _mock_validate_publish,
+        mock_readiness,
+    ):
+        """Regression: package-backed table-batch publish readiness depends on
+        skill_versions.package_id, so publish_version must not drop it when it
+        refetches the version row before resolving readiness.
+        """
+        from app.services.skill_service import publish_version
+
+        version_row = {
+            "skill_version_id": "v-1",
+            "package_id": "canonical-ppi-table-batch-package",
+            "validation_result": "ok",
+            "clinical_intent": "test",
+            "rule_templates_json": "[]",
+            "input_schema_json": "{}",
+            "runtime_mode": "default",
+            "agent_policy_json": None,
+            "origin_listing_id": None,
+            "compiled_dsl_json": "{}",
+            "authoring_source": "product_registry_v1",
+            "source_type": "package",
+            "method_source_doc_id": None,
+            "source_doc_ids_json": "[]",
+            "method_version": "ppi-table-batch-method/v1.0.0",
+            "method_compile_hash": "sha256:method",
+            "last_dryrun_run_id": "run-table-batch-readiness-1",
+            "dryrun_approved_at": "2026-01-01T00:00:00Z",
+            "runtime_adapter": "clinical_table_batch",
+            "section_schema_json": "{}",
+            "facts_contract_json": "{}",
+            "report_template_json": "{}",
+            "facts_contract_id": "ppi_prescription_facts_v1",
+            "catalog_id": None,
+            "catalog_version": None,
+            "catalog_hash": None,
+            "report_template_id": "table_batch_report_v1",
+            "authoring_bundle_json": "{}",
+            "launch_contract_json": "{}",
+        }
+        skill_row = {
+            "skill_id": "skill-1",
+            "skill_code": "ppi-table-batch",
+            "status": "draft",
+            "archived_at": None,
+            "execution_profile": "medical_strict",
+            "visibility_scope": "private",
+            "owner_user_id": "author-1",
+            "updated_by": "author-1",
+            "publish_restricted": 0,
+            "applicable_review_type": "case_review",
+            "capability_type": "evaluate",
+        }
+
+        def side_effect(_conn, sql, _params=()):
+            sql_lower = sql.lower()
+            if "from skill_versions" in sql_lower:
+                return version_row
+            if "from skills" in sql_lower:
+                return skill_row
+            return None
+
+        mock_fetch_one.side_effect = side_effect
+        mock_readiness.return_value = SimpleNamespace(
+            kind="dryrun_required",
+            approved=True,
+            source_run_id="run-table-batch-readiness-1",
+            reason=None,
+        )
+        mock_conn = MagicMock()
+
+        publish_version(mock_conn, "skill-1", "v-1", "release note", user_id="author-1")
+
+        kwargs = mock_readiness.call_args.kwargs
+        prefetched_version = kwargs["prefetched_version"]
+        self.assertEqual(prefetched_version["package_id"], "canonical-ppi-table-batch-package")
+        self.assertEqual(prefetched_version["runtime_adapter"], "clinical_table_batch")
 
     @patch("app.services.skill_service.utc_now_iso", return_value="2026-01-01T00:00:00Z")
     @patch("app.services.skill_service.execute")

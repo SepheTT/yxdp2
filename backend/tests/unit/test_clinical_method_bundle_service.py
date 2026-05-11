@@ -110,6 +110,22 @@ class TestClinicalMethodBundleService(unittest.TestCase):
         )
 
         self.assertEqual(context["authoring_bundle"]["clinical_dictionaries"], dictionaries)
+        self.assertEqual(context["runtime_adapter"], "clinical_table_batch")
+
+    def test_authoring_bundle_preserves_clinical_table_batch_runtime_adapter(self) -> None:
+        context = resolve_clinical_runtime_context(
+            review_type="ppi_medication_review",
+            capability_type="medication_analysis",
+            authoring_bundle={
+                "runtime_adapter": "clinical_table_batch",
+                "facts_contract": {"contract_id": "ppi_prescription_facts_v1"},
+                "report_template": {"template_id": "table_batch_report_v1"},
+                "authoring_meta": {"preset_refs": {}},
+            },
+        )
+
+        self.assertEqual(context["runtime_adapter"], "clinical_table_batch")
+        self.assertEqual(context["clinical_mode"], "clinical_case")
 
     def test_resolve_policy_missing_enabled_uses_policy_thresholds(self) -> None:
         schema = {

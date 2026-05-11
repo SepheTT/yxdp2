@@ -231,6 +231,8 @@ def _normalize_clinical_runtime_adapter(raw: Any) -> str:
     value = str(raw or "").strip().lower()
     if value == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return CLINICAL_EVENT_RUNTIME_ADAPTER
+    if value == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        return CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
     return CLINICAL_CASE_RUNTIME_ADAPTER
 
 
