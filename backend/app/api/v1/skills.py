@@ -47,7 +47,12 @@ from app.services.skill_service import (
     rollback_skill,
     validate_version,
 )
-from app.services.skill_package_service import get_skill_package, list_skill_packages
+from app.services.skill_package_service import (
+    get_skill_package,
+    list_skill_package_files,
+    list_skill_packages,
+    read_skill_package_file,
+)
 from app.services.skill_normalizer.restriction import grant_approval_token, lift_restriction
 from app.services.local_skill_package_service import (
     LocalPackageUpload,
@@ -474,6 +479,48 @@ def get_skill_package_item(
     if not item:
         raise HTTPException(status_code=404, detail="skill package not found")
     return ok(item)
+
+
+@router.get("/packages/{package_id}/files")
+def get_skill_package_files(
+    package_id: str,
+    include_system: bool = Query(default=True),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = list_skill_package_files(
+            conn,
+            package_id,
+            owner_user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            include_system=include_system,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+@router.get("/packages/{package_id}/files/content")
+def get_skill_package_file_content(
+    package_id: str,
+    path: str = Query(..., min_length=1),
+    include_system: bool = Query(default=True),
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = read_skill_package_file(
+            conn,
+            package_id,
+            path=path,
+            owner_user_id=current_user.user_id,
+            is_admin=current_user.role == "admin",
+            include_system=include_system,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
 
 
 @router.post("/packages/import-local")

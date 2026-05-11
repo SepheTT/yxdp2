@@ -2270,7 +2270,7 @@ def publish_version(
     version = fetch_one(
         conn,
         """
-        SELECT skill_version_id, validation_result, clinical_intent, rule_templates_json, input_schema_json,
+        SELECT skill_version_id, package_id, validation_result, clinical_intent, rule_templates_json, input_schema_json,
                runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json,
                authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,

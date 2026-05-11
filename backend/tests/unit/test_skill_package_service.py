@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+import shutil
+import tempfile
+import unittest
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+from app.core.config import get_settings
+from app.services.skill_package_service import (
+    list_skill_package_files,
+    read_skill_package_file,
+)
+
+
+class SkillPackageServiceTests(unittest.TestCase):
+    def _storage_package_root(self) -> Path:
+        root = get_settings().storage_root / "test-skill-package-files" / str(uuid.uuid4())
+        root.mkdir(parents=True, exist_ok=True)
+        self.addCleanup(lambda: shutil.rmtree(root, ignore_errors=True))
+        return root
+
+    def _package_row(self, root: Path) -> dict[str, object]:
+        return {
+            "package_id": "pkg-test",
+            "owner_user_id": "system",
+            "bundle_root_path": str(root),
+        }
+
+    def test_list_skill_package_files_from_bundle_root(self) -> None:
+        root = self._storage_package_root()
+        (root / "source" / "clinical_dictionaries").mkdir(parents=True)
+        (root / "source" / "clinical_dictionaries" / "indication_concepts.json").write_text(
+            '{"schema_version":"v1"}',
+            encoding="utf-8",
+        )
+        (root / "compiled").mkdir()
+        (root / "compiled" / "compiled_dsl.json").write_text('{"rules":[]}', encoding="utf-8")
+
+        with patch(
+            "app.services.skill_package_service.get_skill_package",
+            return_value=self._package_row(root),
+        ):
+            result = list_skill_package_files(
+                object(),
+                "pkg-test",
+                owner_user_id="doctor-1",
+                is_admin=False,
+            )
+
+        paths = [item["path"] for item in result["files"]]
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(
+            paths,
+            [
+                "compiled/compiled_dsl.json",
+                "source/clinical_dictionaries/indication_concepts.json",
+            ],
+        )
+        self.assertEqual(result["files"][1]["directory"], "source/clinical_dictionaries")
+
+    def test_read_skill_package_file_rejects_traversal(self) -> None:
+        root = self._storage_package_root()
+        (root / "source").mkdir()
+        (root / "source" / "rule_pack.json").write_text('{"rules":[]}', encoding="utf-8")
+
+        with patch(
+            "app.services.skill_package_service.get_skill_package",
+            return_value=self._package_row(root),
+        ):
+            result = read_skill_package_file(
+                object(),
+                "pkg-test",
+                path="source/rule_pack.json",
+                owner_user_id="doctor-1",
+                is_admin=False,
+            )
+            self.assertEqual(result["path"], "source/rule_pack.json")
+            self.assertEqual(result["content"], '{"rules":[]}')
+
+            with self.assertRaisesRegex(ValueError, "invalid_package_file_path"):
+                read_skill_package_file(
+                    object(),
+                    "pkg-test",
+                    path="../secret.txt",
+                    owner_user_id="doctor-1",
+                    is_admin=False,
+                )
+
+            with self.assertRaisesRegex(ValueError, "invalid_package_file_path"):
+                read_skill_package_file(
+                    object(),
+                    "pkg-test",
+                    path=".env",
+                    owner_user_id="doctor-1",
+                    is_admin=False,
+                )
+
+    def test_rejects_bundle_root_outside_allowed_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir, patch(
+            "app.services.skill_package_service.get_skill_package",
+            return_value=self._package_row(Path(tmpdir)),
+        ):
+            with self.assertRaisesRegex(ValueError, "package_bundle_outside_allowed_root"):
+                list_skill_package_files(
+                    object(),
+                    "pkg-test",
+                    owner_user_id="doctor-1",
+                    is_admin=False,
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()

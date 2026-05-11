@@ -163,6 +163,97 @@ class TableBatchAuthoringReadinessServiceTests(unittest.TestCase):
         version_update = next(item for item in executed if item[0].startswith("UPDATE skill_versions SET last_dryrun_run_id"))
         self.assertEqual(version_update[1], (run_id, "2026-05-11T00:00:00+00:00", "version-1"))
 
+    def test_get_report_returns_authoring_dryrun_business_views(self) -> None:
+        from app.services.table_batch_authoring_readiness_service import get_table_batch_authoring_readiness_report
+
+        report = {
+            "schema_version": "v2",
+            "summary": {"total_patients": 10, "total_prescriptions": 19},
+            "human_facing_views": {
+                "business_summary": {
+                    "reviewed_patient_count": 10,
+                    "reviewed_prescription_count": 19,
+                    "rule_hit_patient_count": 10,
+                    "rule_hit_prescription_count": 19,
+                },
+                "prescription_screening_table": [{"serial_no": "1"}],
+                "rule_hit_detail_table": [{"serial_no": "1"}],
+            },
+        }
+        rows = [
+            {
+                "run_id": "run-1",
+                "status": "success",
+                "error_text": None,
+                "result_schema_version": "table_batch_report_v2",
+                "analysis_result_json": dumps_json({"table_batch_report": report}),
+                "created_at": "2026-05-11T00:00:00+00:00",
+                "ended_at": "2026-05-11T00:00:05+00:00",
+            },
+            {
+                "run_id": "run-1",
+                "skill_version_id": "version-1",
+                "method_compile_hash": "sha256:method",
+                "fixture_set_hash": "sha256:fixture",
+                "dryrun_status": "approved",
+                "approved_at": "2026-05-11T00:00:06+00:00",
+                "approved_by": "user-1",
+                "updated_at": "2026-05-11T00:00:06+00:00",
+            },
+        ]
+
+        with patch(
+            "app.services.table_batch_authoring_readiness_service.fetch_one",
+            side_effect=self._fetch_sequence(rows),
+        ):
+            result = get_table_batch_authoring_readiness_report(object(), skill_id="skill-1", run_id="run-1")
+
+        self.assertEqual(result["run_id"], "run-1")
+        self.assertEqual(result["result_schema_version"], "table_batch_report_v2")
+        self.assertEqual(result["dryrun_status"], "approved")
+        self.assertEqual(result["fixture_set_hash"], "sha256:fixture")
+        self.assertEqual(result["summary"]["total_patients"], 10)
+        self.assertEqual(result["human_facing_views"]["business_summary"]["rule_hit_prescription_count"], 19)
+
+    def test_get_report_rejects_missing_authoring_dryrun(self) -> None:
+        from app.services.table_batch_authoring_readiness_service import get_table_batch_authoring_readiness_report
+
+        with patch("app.services.table_batch_authoring_readiness_service.fetch_one", return_value=None):
+            with self.assertRaisesRegex(ValueError, "table_batch_dryrun_not_found"):
+                get_table_batch_authoring_readiness_report(object(), skill_id="skill-1", run_id="run-missing")
+
+    def test_get_report_rejects_schema_mismatch(self) -> None:
+        from app.services.table_batch_authoring_readiness_service import get_table_batch_authoring_readiness_report
+
+        row = {
+            "run_id": "run-1",
+            "status": "success",
+            "error_text": None,
+            "result_schema_version": "legacy_report_v1",
+            "analysis_result_json": dumps_json({"table_batch_report": {"schema_version": "v2"}}),
+            "created_at": "2026-05-11T00:00:00+00:00",
+            "ended_at": "2026-05-11T00:00:05+00:00",
+        }
+        with patch("app.services.table_batch_authoring_readiness_service.fetch_one", return_value=row):
+            with self.assertRaisesRegex(ValueError, "table_batch_readiness_report_schema_mismatch"):
+                get_table_batch_authoring_readiness_report(object(), skill_id="skill-1", run_id="run-1")
+
+    def test_get_report_rejects_missing_table_batch_report(self) -> None:
+        from app.services.table_batch_authoring_readiness_service import get_table_batch_authoring_readiness_report
+
+        row = {
+            "run_id": "run-1",
+            "status": "success",
+            "error_text": None,
+            "result_schema_version": "table_batch_report_v2",
+            "analysis_result_json": dumps_json({"table_batch_report": {"schema_version": "v1"}}),
+            "created_at": "2026-05-11T00:00:00+00:00",
+            "ended_at": "2026-05-11T00:00:05+00:00",
+        }
+        with patch("app.services.table_batch_authoring_readiness_service.fetch_one", return_value=row):
+            with self.assertRaisesRegex(ValueError, "table_batch_readiness_report_missing"):
+                get_table_batch_authoring_readiness_report(object(), skill_id="skill-1", run_id="run-1")
+
 
 if __name__ == "__main__":
     unittest.main()

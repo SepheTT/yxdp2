@@ -3,18 +3,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, FileSpreadsheet, Loader2, Upload, AlertTriangle } from "lucide-react";
+import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, RefreshCw, Upload, AlertTriangle } from "lucide-react";
 import {
   chartStudioGetAuthoring,
+  chartStudioGetTableBatchDryRunReport,
   chartStudioRunTableBatchDryRun,
   chartStudioUpdateAuthoring,
   chartStudioValidate,
   chartStudioImportPreview,
   chartStudioImportConfirm,
+  listSkillPackageFiles,
+  readSkillPackageFile,
   uploadFiles,
   type ChartAuthoringResponse,
+  type ChartTableBatchDryRunReport,
   type ChartValidationResult,
   type ImportPreviewResult,
+  type SkillPackageFile,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -88,6 +93,35 @@ function opLabel(value: unknown): string {
   return labels[key] || key || "未知条件";
 }
 
+function textValue(value: unknown, fallback = "-"): string {
+  const text = String(value ?? "").trim();
+  return text || fallback;
+}
+
+function numberValue(value: unknown): string {
+  return typeof value === "number" ? String(value) : textValue(value, "0");
+}
+
+function formatPackageFileSize(value: unknown): string {
+  const bytes = typeof value === "number" ? value : Number(value || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function packageDirectoryLabel(value: string): string {
+  if (value === "root") return "包根目录";
+  if (value === "compiled") return "编译产物";
+  if (value === "source") return "源规则/契约";
+  if (value === "source/clinical_dictionaries") return "临床词典";
+  if (value === "dependencies") return "依赖声明";
+  if (value === "examples") return "示例输入";
+  if (value === "expected_outputs") return "预期输出";
+  if (value === "signoff") return "签署模板";
+  return value;
+}
+
 function PackageBackedTableBatchPanel({
   authoring,
   onDryRunPassed,
@@ -97,19 +131,78 @@ function PackageBackedTableBatchPanel({
 }) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [running, setRunning] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [dryRunReport, setDryRunReport] = useState<ChartTableBatchDryRunReport | null>(null);
+  const [packageFiles, setPackageFiles] = useState<SkillPackageFile[]>([]);
+  const [packageFilesLoading, setPackageFilesLoading] = useState(false);
+  const [packageFilesError, setPackageFilesError] = useState<string | null>(null);
+  const [packageFilePreview, setPackageFilePreview] = useState<(SkillPackageFile & { content: string }) | null>(null);
+  const [packageFilePreviewLoading, setPackageFilePreviewLoading] = useState(false);
   const bundle = asRecord(authoring.authoring) || {};
   const parserPreset = asRecord(bundle.parser_preset) || {};
   const columnMapping = asRecord(parserPreset.column_mapping) || {};
   const compiledDsl = asRecord(authoring.compiled_dsl) || {};
   const rules = asRecords(compiledDsl.rules);
   const readiness = asRecord(authoring.table_batch_readiness) || {};
+  const packageId = String(authoring.version.package_id || "").trim();
   const approved = readiness.approved === true;
+  const latestRunId = String(readiness.run_id || "");
+  const reportViews = asRecord(dryRunReport?.human_facing_views) || {};
+  const businessSummary = asRecord(reportViews.business_summary) || {};
+  const screeningRows = asRecords(reportViews.prescription_screening_table);
+  const hitRows = asRecords(reportViews.rule_hit_detail_table);
   const rulesByDimension = rules.reduce<Record<string, Array<Record<string, unknown>>>>((acc, rule) => {
     const dimension = String(rule.dimension || "unknown");
     acc[dimension] = [...(acc[dimension] || []), rule];
     return acc;
   }, {});
   const dimensions = Object.keys(rulesByDimension).sort((a, b) => dimLabel(a).localeCompare(dimLabel(b), "zh-CN"));
+  const packageFileGroups = useMemo(() => {
+    const grouped = packageFiles.reduce<Record<string, SkillPackageFile[]>>((acc, file) => {
+      const key = String(file.directory || "root");
+      acc[key] = [...(acc[key] || []), file];
+      return acc;
+    }, {});
+    return Object.keys(grouped)
+      .sort((a, b) => packageDirectoryLabel(a).localeCompare(packageDirectoryLabel(b), "zh-CN"))
+      .map((directory) => ({ directory, files: grouped[directory].sort((a, b) => a.path.localeCompare(b.path)) }));
+  }, [packageFiles]);
+
+  const loadPackageFiles = useCallback(async () => {
+    if (!packageId) {
+      setPackageFiles([]);
+      return;
+    }
+    setPackageFilesLoading(true);
+    setPackageFilesError(null);
+    try {
+      const result = await listSkillPackageFiles(packageId);
+      setPackageFiles(result.files || []);
+    } catch (err) {
+      setPackageFilesError(err instanceof Error ? err.message : "读取 package 资源文件失败");
+    } finally {
+      setPackageFilesLoading(false);
+    }
+  }, [packageId]);
+
+  useEffect(() => {
+    void loadPackageFiles();
+  }, [loadPackageFiles]);
+
+  async function openPackageFile(file: SkillPackageFile): Promise<void> {
+    if (!packageId) return;
+    setPackageFilePreview(null);
+    setPackageFilePreviewLoading(true);
+    try {
+      const result = await readSkillPackageFile(packageId, file.path);
+      setPackageFilePreview(result);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "读取 package 文件失败");
+    } finally {
+      setPackageFilePreviewLoading(false);
+    }
+  }
 
   async function runDryRun(): Promise<void> {
     if (!selectedFile) {
@@ -128,6 +221,24 @@ function PackageBackedTableBatchPanel({
       toast.error(err instanceof Error ? err.message : "table-batch 试跑失败");
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function loadDryRunReport(runId = latestRunId): Promise<void> {
+    const normalizedRunId = String(runId || "").trim();
+    if (!normalizedRunId) {
+      toast.warning("还没有可查看的 table-batch 试跑记录");
+      return;
+    }
+    setReportOpen(true);
+    setReportLoading(true);
+    try {
+      const result = await chartStudioGetTableBatchDryRunReport(authoring.skill_id, normalizedRunId);
+      setDryRunReport(result);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "读取 table-batch 试跑报告失败");
+    } finally {
+      setReportLoading(false);
     }
   }
 
@@ -222,6 +333,66 @@ function PackageBackedTableBatchPanel({
               </div>
             </div>
             <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-sm font-medium">Package 资源文件</div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2"
+                  disabled={packageFilesLoading}
+                  onClick={() => void loadPackageFiles()}
+                >
+                  {packageFilesLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+              <div className="mb-2 text-muted-foreground">
+                这里展示当前 package-backed skill 随包携带的规则、词典、编译产物和签署模板。
+              </div>
+              {packageFilesError ? (
+                <div className="rounded-md bg-destructive/10 px-2 py-2 text-destructive">{packageFilesError}</div>
+              ) : packageFilesLoading && packageFiles.length === 0 ? (
+                <div className="flex items-center gap-2 py-3 text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  正在读取资源文件...
+                </div>
+              ) : packageFiles.length === 0 ? (
+                <div className="py-3 text-muted-foreground">暂无可显示的 package 文件。</div>
+              ) : (
+                <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                  {packageFileGroups.map((group) => (
+                    <div key={group.directory}>
+                      <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground">
+                        <span>{packageDirectoryLabel(group.directory)}</span>
+                        <span>{group.files.length} 个</span>
+                      </div>
+                      <div className="space-y-1">
+                        {group.files.map((file) => (
+                          <button
+                            key={file.path}
+                            type="button"
+                            className="flex w-full items-start gap-2 rounded-md border px-2 py-2 text-left hover:bg-secondary"
+                            onClick={() => void openPackageFile(file)}
+                          >
+                            <FileText className="mt-0.5 h-3.5 w-3.5 flex-none text-muted-foreground" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-mono text-[11px]">{file.path}</span>
+                              <span className="text-[11px] text-muted-foreground">{formatPackageFileSize(file.size_bytes)}</span>
+                            </span>
+                            <Eye className="mt-0.5 h-3.5 w-3.5 flex-none text-muted-foreground" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
               <div className="mb-2 text-sm font-medium">发布试跑</div>
               <div className="space-y-2">
                 <div className="text-muted-foreground">
@@ -240,11 +411,159 @@ function PackageBackedTableBatchPanel({
                   {running ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
                   {running ? "试跑中..." : "上传并运行试跑"}
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  disabled={!latestRunId || reportLoading}
+                  onClick={() => void loadDryRunReport()}
+                >
+                  {reportLoading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <BookOpenText className="mr-1 h-3.5 w-3.5" />}
+                  查看试跑报告
+                </Button>
               </div>
             </div>
           </div>
         </div>
       </CardContent>
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1280px]">
+          <DialogHeader>
+            <DialogTitle>table-batch 试跑报告</DialogTitle>
+            <DialogDescription>
+              {dryRunReport?.run_id ? `Run ID: ${dryRunReport.run_id}` : "读取最近一次发布前试跑的业务摘要和命中明细。"}
+            </DialogDescription>
+          </DialogHeader>
+          {reportLoading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在读取试跑报告...
+            </div>
+          ) : dryRunReport ? (
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">审核序号数</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.reviewed_patient_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">处方/药品行</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.reviewed_prescription_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">命中处方数</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_prescription_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">命中序号数</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_patient_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">命中率</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_rate_percent)}%</div>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-sm font-medium">处方筛查明细表</div>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[1120px] text-left text-xs">
+                    <thead className="bg-secondary text-muted-foreground">
+                      <tr>
+                        <th className="px-2 py-2">序号</th>
+                        <th className="px-2 py-2">处方号</th>
+                        <th className="px-2 py-2">患者ID</th>
+                        <th className="px-2 py-2">科室</th>
+                        <th className="px-2 py-2">诊断</th>
+                        <th className="px-2 py-2">PPI药品名称及用法用量</th>
+                        <th className="px-2 py-2">筛查状态</th>
+                        <th className="px-2 py-2">存在问题</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {screeningRows.slice(0, 20).map((row, index) => (
+                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top">
+                          <td className="px-2 py-2">{textValue(row.serial_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.prescription_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.patient_id)}</td>
+                          <td className="px-2 py-2">{textValue(row.department)}</td>
+                          <td className="px-2 py-2">{textValue(row.diagnoses)}</td>
+                          <td className="px-2 py-2">{textValue(row.ppi_medications)}</td>
+                          <td className="px-2 py-2">{textValue(row.screening_status)}</td>
+                          <td className="px-2 py-2">{textValue(row.issue_summary)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {screeningRows.length > 20 ? (
+                  <div className="mt-1 text-xs text-muted-foreground">仅显示前 20 行，共 {screeningRows.length} 行。</div>
+                ) : null}
+              </div>
+
+              <div>
+                <div className="mb-2 text-sm font-medium">规则命中处方明细表</div>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[1040px] text-left text-xs">
+                    <thead className="bg-secondary text-muted-foreground">
+                      <tr>
+                        <th className="px-2 py-2">序号</th>
+                        <th className="px-2 py-2">处方号</th>
+                        <th className="px-2 py-2">患者ID</th>
+                        <th className="px-2 py-2">科室</th>
+                        <th className="px-2 py-2">诊断</th>
+                        <th className="px-2 py-2">PPI药品名称及用法用量</th>
+                        <th className="px-2 py-2">存在问题</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {hitRows.slice(0, 20).map((row, index) => (
+                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top">
+                          <td className="px-2 py-2">{textValue(row.serial_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.prescription_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.patient_id)}</td>
+                          <td className="px-2 py-2">{textValue(row.department)}</td>
+                          <td className="px-2 py-2">{textValue(row.diagnoses)}</td>
+                          <td className="px-2 py-2">{textValue(row.ppi_medications)}</td>
+                          <td className="px-2 py-2">{textValue(row.issue_summary)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {hitRows.length > 20 ? (
+                  <div className="mt-1 text-xs text-muted-foreground">仅显示前 20 行，共 {hitRows.length} 行。</div>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div className="py-8 text-sm text-muted-foreground">暂无可展示的试跑报告。</div>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!packageFilePreview || packageFilePreviewLoading} onOpenChange={(open) => { if (!open) setPackageFilePreview(null); }}>
+        <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1100px]">
+          <DialogHeader>
+            <DialogTitle className="break-all text-base">{packageFilePreview?.path || "Package 文件"}</DialogTitle>
+            <DialogDescription>
+              {packageFilePreview
+                ? `${packageDirectoryLabel(packageFilePreview.directory)} · ${formatPackageFileSize(packageFilePreview.size_bytes)}`
+                : "正在读取 package 文件内容。"}
+            </DialogDescription>
+          </DialogHeader>
+          {packageFilePreviewLoading && !packageFilePreview ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在读取文件内容...
+            </div>
+          ) : (
+            <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-4 font-mono text-xs leading-5">
+              {packageFilePreview?.content || ""}
+            </pre>
+          )}
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

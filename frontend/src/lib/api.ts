@@ -222,6 +222,7 @@ export type ReviewDetail = {
   visibility_scope?: string | null;
   review_types?: ReviewType[];
   status: RunStatus;
+  result_schema_version?: string | null;
   final_outcome: FinalOutcome;
   overall_risk_level?: "high" | "medium" | "low" | null;
   overall_summary?: string | null;
@@ -249,6 +250,7 @@ export type ReviewDetail = {
   case_skill_runs?: CaseSkillRun[];
   artifacts?: CaseReviewArtifact[];
   findings: FindingItem[];
+  table_batch_report?: Record<string, unknown> | null;
   doctor_report?: DoctorReport | null;
   // Phase 1: approval fields
   approval_status?: string | null;
@@ -1081,6 +1083,14 @@ export type SkillPackage = {
   materialized_version_id?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+};
+
+export type SkillPackageFile = {
+  path: string;
+  filename: string;
+  directory: string;
+  size_bytes: number;
+  extension: string;
 };
 
 export type LocalSkillPackageImportResult = {
@@ -2672,6 +2682,32 @@ export async function getSkillPackage(
 ): Promise<SkillPackage> {
   return requestJson<SkillPackage>(
     withQuery(`/skills/packages/${packageId}`, {
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function listSkillPackageFiles(
+  packageId: string,
+  params?: { include_system?: boolean },
+): Promise<{ package_id: string; bundle_root_path: string; files: SkillPackageFile[]; total: number }> {
+  return requestJson(
+    withQuery(`/skills/packages/${packageId}/files`, {
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function readSkillPackageFile(
+  packageId: string,
+  path: string,
+  params?: { include_system?: boolean },
+): Promise<SkillPackageFile & { content: string }> {
+  return requestJson(
+    withQuery(`/skills/packages/${packageId}/files/content`, {
+      path,
       include_system:
         typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
     }),
@@ -6342,6 +6378,28 @@ export async function chartStudioRunTableBatchDryRun(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export type ChartTableBatchDryRunReport = {
+  run_id: string;
+  status: string;
+  error_text?: string;
+  result_schema_version: string;
+  created_at?: string | null;
+  ended_at?: string | null;
+  dryrun_status?: string;
+  approved_at?: string | null;
+  fixture_set_hash?: string;
+  summary: Record<string, unknown>;
+  human_facing_views: Record<string, unknown>;
+  report: Record<string, unknown>;
+};
+
+export async function chartStudioGetTableBatchDryRunReport(
+  skillId: string,
+  runId: string,
+): Promise<ChartTableBatchDryRunReport> {
+  return requestJson(`/chart-studio/${skillId}/table-batch-dryrun/${encodeURIComponent(runId)}`);
 }
 
 // ── Import checkpoints ──

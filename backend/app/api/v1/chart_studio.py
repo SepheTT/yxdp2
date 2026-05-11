@@ -43,6 +43,7 @@ from app.services.skill_config_service import normalize_capability_type
 from app.services.skill_version_resolver import resolve_latest_for_authoring
 from app.services.skill_service import create_skill, create_skill_version, publish_version
 from app.services.table_batch_authoring_readiness_service import (
+    get_table_batch_authoring_readiness_report,
     is_package_backed_table_batch_version,
     run_table_batch_authoring_readiness,
     table_batch_readiness_summary,
@@ -135,7 +136,7 @@ def _load_chart_version_for_viewer(
 
 def _raise_for_value_error(exc: ValueError) -> None:
     msg = str(exc).lower()
-    if "not found" in msg:
+    if "not found" in msg or msg.endswith("_not_found"):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -566,6 +567,35 @@ def run_table_batch_dryrun(
             file_id=payload.file_id,
             user=current_user,
         )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
+
+
+# ─── GET /chart-studio/{skill_id}/table-batch-dryrun/{run_id} ──────
+
+
+@router.get("/{skill_id}/table-batch-dryrun/{run_id}")
+def get_table_batch_dryrun_report(
+    skill_id: str,
+    run_id: str,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    _check_skill_write_access(skill, current_user)
+    version = _load_chart_version_for_viewer(
+        conn,
+        skill_id,
+        viewer_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+    )
+    if not is_package_backed_table_batch_version(version):
+        raise HTTPException(422, "table_batch_package_version_required")
+    try:
+        result = get_table_batch_authoring_readiness_report(conn, skill_id=skill_id, run_id=run_id)
     except ValueError as exc:
         _raise_for_value_error(exc)
     return ok(result)
