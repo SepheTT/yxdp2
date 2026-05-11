@@ -88,6 +88,44 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(sheet["sheets"][0]["name"], "PPI明细")
         self.assertEqual(len(sheet["rows"]), 1)
 
+    def test_parse_table_file_falls_back_when_configured_sheet_name_is_missing(self) -> None:
+        from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ppi.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Sheet1"
+            ws.append(["处方点评工作表", "", "", "", ""])
+            ws.append(["序号", "患者ID", "诊断", "通用名称", "剂量"])
+            ws.append(["1", "MRN-001", "胃食管反流", "奥美拉唑肠溶胶囊", "20mg"])
+            wb.save(path)
+            sheet = parse_table_file(
+                path,
+                file_id="file-1",
+                file_name="ppi.xlsx",
+                parser_preset={
+                    "sheet_name": "处方点评工作表",
+                    "sheet_strategy": "first_non_empty",
+                    "column_mapping": {
+                        "patient_id": ["序号"],
+                        "patient_external_id": ["患者ID"],
+                        "diagnoses": ["诊断"],
+                        "medications.raw_name": ["通用名称"],
+                        "medications.dose": ["剂量"],
+                    },
+                },
+            )
+
+        self.assertEqual(sheet["sheet_count"], 1)
+        self.assertEqual(sheet["sheets"][0]["name"], "Sheet1")
+        self.assertEqual(len(sheet["rows"]), 1)
+        self.assertEqual(sheet["rows"][0]["mapped_values"]["patient_id"], "1")
+        self.assertEqual(sheet["rows"][0]["mapped_values"]["patient_external_id"], "MRN-001")
+        self.assertEqual(sheet["parser_warnings"][0]["code"], "sheet_name_fallback")
+        self.assertEqual(sheet["parser_warnings"][0]["configured_sheet_name"], "处方点评工作表")
+        self.assertEqual(sheet["parser_warnings"][0]["selected_sheet_name"], "Sheet1")
+
     def test_parse_table_file_ignores_sheet_name_for_csv(self) -> None:
         from app.skills_runtime.prescription_review_engine.table_parser import parse_table_file
 
@@ -159,6 +197,57 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
 
         self.assertEqual(patients[0]["patient_id"], "1")
         self.assertEqual(patients[0]["patient_meta"]["patient_external_id"], "HOSP-001")
+
+    def test_table_patient_facts_recognize_high_value_ppi_indication_synonyms(self) -> None:
+        from app.skills_runtime.prescription_review_engine.engine import run_ppi_rule_engine
+        from app.skills_runtime.prescription_review_engine.facts import build_table_patient_facts
+
+        diagnoses_by_patient = {
+            "p-esophagitis": ("食管炎", "GERD"),
+            "p-erosive": ("糜烂性食管炎", "GERD"),
+            "p-gerd": ("胃食管反流病", "GERD"),
+            "p-ulcer": ("十二指肠球部溃疡", "peptic_ulcer"),
+            "p-hp": ("幽门螺杆菌感染", "hp_eradication"),
+            "p-bleed": ("柏油样便", "upper_gi_bleeding"),
+            "p-zollinger": ("卓-艾综合征", "pathologic_hypersecretion"),
+        }
+        sheet = {
+            "rows": [
+                {
+                    "row_idx": index,
+                    "mapped_values": {
+                        "patient_id": patient_id,
+                        "medications.raw_name": "雷贝拉唑钠肠溶片",
+                        "medications.dose": "10mg",
+                        "medications.frequency": "qd",
+                        "medications.route": "口服",
+                        "diagnoses": diagnosis,
+                    },
+                    "cell_evidence": {},
+                }
+                for index, (patient_id, (diagnosis, _tag)) in enumerate(diagnoses_by_patient.items(), start=2)
+            ]
+        }
+
+        patients, _ = build_table_patient_facts(sheet)
+        tags_by_patient = {patient["patient_id"]: patient["indication_tags"] for patient in patients}
+        for patient_id, (_diagnosis, tag) in diagnoses_by_patient.items():
+            self.assertIn(tag, tags_by_patient[patient_id])
+
+        rule_pack = json.loads((PACKAGE_ROOT / "source" / "rule_pack.json").read_text(encoding="utf-8"))
+        findings, _ = run_ppi_rule_engine({
+            "table_patient_facts": patients,
+            "skill_dsl_bundle": {
+                "ppi_medication_review": {
+                    "rules": rule_pack["rules"],
+                },
+            },
+        })
+
+        self.assertFalse([
+            finding for finding in findings
+            if finding.get("rule_group") == "indication_missing"
+        ])
 
     def test_table_patient_facts_use_package_dictionary_overrides(self) -> None:
         from app.skills_runtime.prescription_review_engine.facts import (

@@ -1,4 +1,5 @@
 {
+  "schema_version": "portable-package-checksums/v1",
   "files": [
     {
       "path": "SKILL.md",
@@ -6,7 +7,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:347ea3a05a6241ce52556954e3c574ab3af76b9280916d27abb451d4fe28ddf4"
+      "sha256": "sha256:25dbf51b7e6d3ede0b3fb1c1a3a03fc5bff0013a743bf41cc81cd3b01868920a"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -18,7 +19,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:f20f8ecf59bf361284e725e6669775a4c8cc0d0c59aae84a95596b7b63c33636"
+      "sha256": "sha256:584369e5d84deba8d53d98a5ca4e20a3b47601c004f594f1646a8c4bd5ace75f"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -50,7 +51,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:9e8056800cacad533fed4e3a788d2dc27db34060770cf38a38ded252b3d9ebef"
+      "sha256": "sha256:ae5637dbb8ae551fd7434cbd7431b8f08619ee64c5666082024fdaf2df74de97"
     },
     {
       "path": "source/authoring_meta.json",
@@ -70,7 +71,7 @@
     },
     {
       "path": "source/clinical_dictionaries/indication_concepts.json",
-      "sha256": "sha256:abae84f99c4350bf657f646918370a4ba9c9620e51ac6f1ccf612379593a1340"
+      "sha256": "sha256:2eda2422cd19f76c66210bf5c98de2aac6807675a42454cd29ee22a788918dce"
     },
     {
       "path": "source/clinical_dictionaries/special_population_flags.json",
@@ -108,6 +109,5 @@
       "path": "source/skill_config.json",
       "sha256": "sha256:23aec27d6561c9dc7d1956571a0ab36c56f0a4d7b374d401d8d5fcb08ddde577"
     }
-  ],
-  "schema_version": "portable-package-checksums/v1"
+  ]
 }
