@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
 
 from app.api.deps import get_db, require_role
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, loads_json, utc_now_iso
@@ -41,10 +42,19 @@ from app.services.skill_authoring_service import (
 from app.services.skill_config_service import normalize_capability_type
 from app.services.skill_version_resolver import resolve_latest_for_authoring
 from app.services.skill_service import create_skill, create_skill_version, publish_version
+from app.services.table_batch_authoring_readiness_service import (
+    is_package_backed_table_batch_version,
+    run_table_batch_authoring_readiness,
+    table_batch_readiness_summary,
+)
 
 router = APIRouter(prefix="/chart-studio", tags=["chart-studio"])
 
 _PRESET_ROOT = Path(__file__).resolve().parents[2] / "chart_platform" / "presets"
+
+
+class TableBatchDryRunRequest(BaseModel):
+    file_id: str
 
 
 def _normalize_clinical_mode(raw: Any) -> str:
@@ -440,6 +450,7 @@ def get_authoring(
     else:
         rule_count = len((dsl or {}).get("rules") or []) if isinstance(dsl, dict) else 0
     validation_messages = loads_json(version.get("validation_messages_json"), [])
+    table_batch_readiness = table_batch_readiness_summary(conn, version)
 
     # KB bindings
     kb_bindings = fetch_all(
@@ -490,19 +501,29 @@ def get_authoring(
             "version_id": str(version.get("skill_version_id") or ""),
             "version_label": str(version.get("version_label") or ""),
             "is_published": bool(version.get("is_published")),
+            "package_id": str(version.get("package_id") or ""),
+            "package_hash": str((authoring_bundle.get("package_hash") if isinstance(authoring_bundle, dict) else "") or ""),
+            "package_schema_version": str((authoring_bundle.get("package_schema_version") if isinstance(authoring_bundle, dict) else "") or ""),
+            "method_version": str(version.get("method_version") or ""),
             "clinical_intent": str(clinical_intent or ""),
             "logic_notes": str(logic_notes or ""),
             "validation_result": str(version.get("validation_result") or ""),
             "validation_messages": validation_messages if isinstance(validation_messages, list) else [],
             "rule_count": rule_count,
+            "runtime_adapter": runtime_adapter,
             "facts_contract_id": str(version.get("facts_contract_id") or ""),
             "catalog_id": catalog_id,
             "catalog_version": str(version.get("catalog_version") or ""),
             "catalog_hash": str(version.get("catalog_hash") or ""),
             "report_template_id": str(version.get("report_template_id") or ""),
             "method_compile_hash": str(version.get("method_compile_hash") or ""),
+            "support_status": str((authoring_bundle.get("support_status") if isinstance(authoring_bundle, dict) else "") or ""),
+            "last_dryrun_run_id": str(version.get("last_dryrun_run_id") or ""),
+            "dryrun_approved_at": str(version.get("dryrun_approved_at") or ""),
             "chart_qc_catalog": chart_qc_catalog,
         },
+        "compiled_dsl": dsl if isinstance(dsl, dict) else None,
+        "table_batch_readiness": table_batch_readiness,
         "authoring": authoring_bundle,
         "section_summary": section_summary,
         "resolved_sources": authoring_bundle.get("resolved_sources") or {},
@@ -514,6 +535,40 @@ def get_authoring(
         "input_schema": input_schema if isinstance(input_schema, dict) else None,
         "event_trigger": event_trigger if isinstance(event_trigger, dict) else None,
     })
+
+
+# ─── POST /chart-studio/{skill_id}/table-batch-dryrun ─────────────
+
+
+@router.post("/{skill_id}/table-batch-dryrun")
+def run_table_batch_dryrun(
+    skill_id: str,
+    payload: TableBatchDryRunRequest,
+    conn=Depends(get_db),
+    current_user=Depends(require_role("member")),
+):
+    skill = fetch_one(conn, "SELECT * FROM skills WHERE skill_id = %s", (skill_id,))
+    if not skill:
+        raise HTTPException(404, "skill not found")
+    _check_skill_write_access(skill, current_user)
+    version = _load_chart_version_for_viewer(
+        conn,
+        skill_id,
+        viewer_user_id=current_user.user_id,
+        is_admin=current_user.role == "admin",
+    )
+    if not is_package_backed_table_batch_version(version):
+        raise HTTPException(422, "table_batch_package_version_required")
+    try:
+        result = run_table_batch_authoring_readiness(
+            conn,
+            skill_id=skill_id,
+            file_id=payload.file_id,
+            user=current_user,
+        )
+    except ValueError as exc:
+        _raise_for_value_error(exc)
+    return ok(result)
 
 
 # ─── PUT /chart-studio/{skill_id}/authoring ───────────────────────
@@ -535,6 +590,8 @@ def update_authoring(
     latest_version = _load_latest_chart_version(conn, skill_id)
     if not latest_version:
         raise HTTPException(404, "no version found for this skill")
+    if is_package_backed_table_batch_version(latest_version):
+        raise HTTPException(422, "package_backed_table_batch_authoring_read_only")
 
     review_type = str(skill.get("applicable_review_type") or "")
     capability_type = normalize_capability_type(skill.get("capability_type"))

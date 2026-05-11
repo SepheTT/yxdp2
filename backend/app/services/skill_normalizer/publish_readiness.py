@@ -32,7 +32,8 @@ def resolve_publish_readiness(
     version = prefetched_version or fetch_one(
         conn,
         """
-        SELECT authoring_source, last_dryrun_run_id, dryrun_approved_at
+        SELECT authoring_source, runtime_adapter, package_id, method_compile_hash,
+               last_dryrun_run_id, dryrun_approved_at
           FROM skill_versions WHERE skill_version_id = %s
         """,
         (version_id,),
@@ -42,6 +43,33 @@ def resolve_publish_readiness(
         return PublishReadiness(kind="general_skip", approved=True, source_run_id=None)
 
     authoring_source = str(version.get("authoring_source") or "manual").strip() or "manual"
+    if (
+        str(version.get("runtime_adapter") or "").strip() == "clinical_table_batch"
+        and str(version.get("package_id") or "").strip()
+    ):
+        run_id = str(version.get("last_dryrun_run_id") or "").strip() or None
+        dryrun = None
+        if run_id:
+            dryrun = fetch_one(
+                conn,
+                """
+                SELECT run_id, skill_version_id, method_compile_hash, fixture_set_hash,
+                       dryrun_status, approved_at
+                  FROM method_dryrun_runs
+                 WHERE run_id = %s
+                """,
+                (run_id,),
+            )
+        approved = bool(
+            dryrun
+            and str(dryrun.get("skill_version_id") or "") == str(version_id)
+            and str(dryrun.get("method_compile_hash") or "") == str(version.get("method_compile_hash") or "")
+            and str(dryrun.get("dryrun_status") or "") == "approved"
+            and dryrun.get("approved_at")
+            and str(dryrun.get("fixture_set_hash") or "").strip()
+        )
+        return PublishReadiness(kind="dryrun_required", approved=approved, source_run_id=run_id)
+
     if authoring_source == "nl_clinical_method_authoring_v1":
         run_id = str(version.get("last_dryrun_run_id") or "").strip() or None
         approved = bool(run_id) and bool(version.get("dryrun_approved_at"))

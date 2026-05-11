@@ -233,6 +233,70 @@ class ChartStudioPhase5Tests(unittest.TestCase):
         self.assertEqual(payload["runtime_bundle"]["reasoning_schema"]["reasoning_units"][0]["unit_id"], "new-unit")
         self.assertEqual(payload["authoring_bundle"]["section_schema"]["schema_id"], "bundle-schema")
 
+    @patch("app.api.v1.chart_studio.create_skill_version")
+    @patch("app.api.v1.chart_studio._check_skill_write_access")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_update_authoring_rejects_package_backed_table_batch_versions(
+        self,
+        mock_fetch_one,
+        mock_check_access,
+        mock_create_skill_version,
+    ) -> None:
+        from fastapi import HTTPException
+
+        from app.api.v1.chart_studio import update_authoring
+        from app.schemas.chart_studio import UpdateAuthoringRequest
+
+        mock_check_access.return_value = None
+        mock_fetch_one.side_effect = [
+            self._skill_row(),
+            {
+                "skill_version_id": "ver-ppi",
+                "runtime_adapter": "clinical_table_batch",
+                "package_id": "canonical-ppi-table-batch-package",
+            },
+        ]
+
+        with self.assertRaises(HTTPException) as ctx:
+            update_authoring(
+                "skill-1",
+                UpdateAuthoringRequest(clinical_intent="new intent"),
+                conn=object(),
+                current_user=_admin_user(),
+            )
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail, "package_backed_table_batch_authoring_read_only")
+        mock_create_skill_version.assert_not_called()
+
+    @patch("app.api.v1.chart_studio.resolve_latest_for_authoring")
+    @patch("app.api.v1.chart_studio._check_skill_write_access")
+    @patch("app.api.v1.chart_studio.fetch_one")
+    def test_table_batch_dryrun_endpoint_rejects_non_package_backed_version(
+        self,
+        mock_fetch_one,
+        mock_check_access,
+        mock_resolve_latest,
+    ) -> None:
+        from fastapi import HTTPException
+
+        from app.api.v1.chart_studio import TableBatchDryRunRequest, run_table_batch_dryrun
+
+        mock_fetch_one.return_value = self._skill_row()
+        mock_check_access.return_value = None
+        mock_resolve_latest.return_value = {"runtime_adapter": "clinical_table_batch", "package_id": ""}
+
+        with self.assertRaises(HTTPException) as ctx:
+            run_table_batch_dryrun(
+                "skill-1",
+                TableBatchDryRunRequest(file_id="file-1"),
+                conn=object(),
+                current_user=_admin_user(),
+            )
+
+        self.assertEqual(ctx.exception.status_code, 422)
+        self.assertEqual(ctx.exception.detail, "table_batch_package_version_required")
+
     @patch("app.api.v1.chart_studio.publish_version", return_value=[])
     @patch("app.api.v1.chart_studio.execute")
     @patch("app.api.v1.chart_studio._check_skill_write_access")
