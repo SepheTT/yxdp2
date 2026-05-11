@@ -6157,6 +6157,10 @@ export type ChartAuthoringVersion = {
   version_id: string;
   version_label: string;
   is_published: boolean;
+  package_id?: string | null;
+  package_hash?: string | null;
+  package_schema_version?: string | null;
+  method_version?: string | null;
   clinical_intent: string;
   logic_notes: string;
   validation_result: string;
@@ -6169,6 +6173,9 @@ export type ChartAuthoringVersion = {
   catalog_hash?: string | null;
   report_template_id?: string | null;
   method_compile_hash?: string | null;
+  support_status?: string | null;
+  last_dryrun_run_id?: string | null;
+  dryrun_approved_at?: string | null;
   chart_qc_catalog?: Record<string, unknown> | null;
 };
 
@@ -6208,6 +6215,8 @@ export type ChartAuthoringResponse = {
   reasoning_schema: Record<string, unknown> | null;
   input_schema: Record<string, unknown> | null;
   event_trigger: Record<string, unknown> | null;
+  compiled_dsl?: Record<string, unknown> | null;
+  table_batch_readiness?: Record<string, unknown> | null;
 };
 
 export type ChartValidationResult = {
@@ -6322,6 +6331,16 @@ export async function chartStudioPublish(
   return requestJson(`/chart-studio/${skillId}/publish`, {
     method: "POST",
     body: "{}",
+  });
+}
+
+export async function chartStudioRunTableBatchDryRun(
+  skillId: string,
+  payload: { file_id: string },
+): Promise<Record<string, unknown>> {
+  return requestJson(`/chart-studio/${skillId}/table-batch-dryrun`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }
 
