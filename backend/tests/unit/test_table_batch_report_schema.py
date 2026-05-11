@@ -104,6 +104,8 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(report["human_facing_views"]["business_summary"]["rule_hit_patient_count"], 1)
         self.assertEqual(report["human_facing_views"]["prescription_screening_table"][0]["screening_status"], "规则命中，需药师复核")
         self.assertIn("相互作用 DDI", report["human_facing_views"]["prescription_screening_table"][0]["issue_summary"])
+        self.assertIn("药品组合", report["human_facing_views"]["prescription_screening_table"][0]["issue_summary"])
+        self.assertTrue(report["human_facing_views"]["prescription_screening_table"][0]["issue_details"])
         self.assertEqual(report["human_facing_views"]["rule_hit_detail_table"][0]["serial_no"], "patient-1")
         self.assertEqual(report["human_facing_views"]["reason_analysis"][-1]["dimension"], "相互作用 DDI")
         self.assertTrue(report["human_facing_views"]["management_actions"])
@@ -212,6 +214,8 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertEqual(views["business_summary"]["rule_hit_rate_percent"], 50.0)
         self.assertEqual(views["prescription_screening_table"][0]["patient_id"], "MRN-001")
         self.assertEqual(views["prescription_screening_table"][0]["prescription_no"], "53416、53417、53418")
+        self.assertIn("药品组合", views["prescription_screening_table"][0]["issue_summary"])
+        self.assertTrue(views["rule_hit_detail_table"][0]["issue_details"])
         self.assertEqual(views["prescription_screening_table"][1]["patient_id"], "-")
         self.assertEqual(views["prescription_screening_table"][1]["screening_status"], "未命中规则")
         self.assertEqual(len(views["rule_hit_detail_table"]), 1)
@@ -327,11 +331,29 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertIn("PPI 表格规则筛查 Pilot 报告", markdown)
         self.assertIn("### 一、点评结果概况", markdown)
         self.assertIn("### 二、处方筛查明细表", markdown)
-        self.assertIn("| 序号 | 处方号 | 患者ID | 科室 | 诊断 | PPI药品名称及用法用量 | 筛查状态 | 存在问题 |", markdown)
+        self.assertIn("| 序号 | 处方号 | 患者ID | 科室 | 诊断 | PPI药品名称及用法用量 | 筛查状态 | 具体复核点 |", markdown)
         self.assertIn("### 五、药师复核与管理动作", markdown)
         self.assertIn("需药师复核", markdown)
+        self.assertIn("药品组合", markdown)
         self.assertNotIn("张三", markdown)
         self.assertTrue(pdf.startswith(b"%PDF"))
+
+    def test_export_service_prefers_human_facing_issue_details(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+        from app.services.report_export_service import render_table_batch_report_markdown
+
+        report = generate_table_batch_report(self._state())["table_batch_report"]
+        row = report["human_facing_views"]["prescription_screening_table"][0]
+        hit_row = report["human_facing_views"]["rule_hit_detail_table"][0]
+        row["issue_summary"] = "相互作用 DDI: ppi_ddi_watchlist_v1"
+        hit_row["issue_summary"] = "相互作用 DDI: ppi_ddi_watchlist_v1"
+        row["issue_details"] = ["具体复核点：奥美拉唑与华法林同处方，需结合 INR 和出血风险复核"]
+        hit_row["issue_details"] = ["具体复核点：奥美拉唑与华法林同处方，需结合 INR 和出血风险复核"]
+
+        markdown = render_table_batch_report_markdown(report)
+
+        self.assertIn("具体复核点", markdown)
+        self.assertIn("需结合 INR 和出血风险复核", markdown)
 
     def test_doctor_markdown_uses_table_batch_renderer(self) -> None:
         from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
@@ -356,6 +378,42 @@ class TableBatchReportSchemaTests(unittest.TestCase):
         self.assertIn("规则命中率", text)
         self.assertIn("需药师复核", text)
         self.assertNotIn("张三", text)
+
+    def test_export_report_uses_refreshed_table_batch_detail_view(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+        from app.services.report_service import export_report
+
+        report = generate_table_batch_report(self._state())["table_batch_report"]
+        report["human_facing_views"] = {
+            "prescription_screening_table": [{"issue_summary": "旧摘要"}],
+            "rule_hit_detail_table": [{"issue_summary": "旧摘要"}],
+        }
+        detail = {
+            "run_id": "run-table-report",
+            "is_shared_safe": False,
+            "analysis_result": {},
+            "table_batch_report": report,
+        }
+
+        with patch("app.services.report_service.get_review_detail", return_value=detail):
+            text, content_type = export_report(object(), "run-table-report", "doctor_markdown")
+
+        self.assertEqual(content_type, "text/markdown; charset=utf-8")
+        self.assertIn("具体复核点", text)
+        self.assertIn("药品组合", text)
+        self.assertNotIn("旧摘要", text)
+
+    def test_doctor_markdown_hides_internal_seed_ppi_chunk_id(self) -> None:
+        from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
+        from app.services.report_export_service import render_table_batch_report_markdown
+
+        state = self._state()
+        state["findings"][0]["evidence"][1]["source_chunk_id"] = "seed-ppi-prescription-review-reference-kb::chunk-1"
+        report = generate_table_batch_report(state)["table_batch_report"]
+        markdown = render_table_batch_report_markdown(report)
+
+        self.assertNotIn("seed-ppi-prescription-review-reference-kb", markdown)
+        self.assertIn("系统内置 PPI 规则依据", markdown)
 
     def test_shared_safe_doctor_markdown_hides_table_batch_details(self) -> None:
         from app.graph.nodes.generate_table_batch_report import generate_table_batch_report

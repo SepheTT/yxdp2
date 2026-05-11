@@ -3014,6 +3014,7 @@ def get_review_detail(
 
     # Enrich findings with stability fields from analysis_result_json
     ar_json = run.get("analysis_result_json")
+    table_batch_report = None
     if ar_json and findings:
         ar = loads_json(ar_json, {})
         ar_findings = ar.get("findings") or []
@@ -3029,6 +3030,13 @@ def get_review_detail(
             finding["insufficient_cause"] = ar_finding.get("insufficient_cause")
             finding["degraded_from"] = ar_finding.get("degraded_from")
             finding["raw_reasoning_path"] = ar_finding.get("raw_reasoning_path")
+    if ar_json and str(run.get("result_schema_version") or "") == "table_batch_report_v2":
+        ar = loads_json(ar_json, {})
+        candidate = ar.get("table_batch_report") if isinstance(ar, dict) else None
+        if isinstance(candidate, dict):
+            from app.graph.nodes.generate_table_batch_report import refresh_table_batch_human_facing_views
+
+            table_batch_report = refresh_table_batch_human_facing_views(candidate)
 
     citation_mix = _compute_citation_mix(findings)
 
@@ -3047,6 +3055,7 @@ def get_review_detail(
         "patient_id_masked": case["patient_id_masked"] if case else None,
         "review_types": loads_json(run["review_types_json"], []),
         "status": run["status"],
+        "result_schema_version": run.get("result_schema_version"),
         "final_outcome": run["final_outcome"],
         "engine_profile": run.get("engine_profile", "medical_strict"),
         "owner_user_id": run.get("owner_user_id"),
@@ -3075,6 +3084,7 @@ def get_review_detail(
         "case_skill_runs": runtime_findings_payload.get("case_skill_runs") or [],
         "artifacts": review_artifacts,
         "findings": findings,
+        "table_batch_report": table_batch_report,
         # Phase 1: approval fields
         "approval_status": run.get("approval_status") or "none",
         "approved_by": run.get("approved_by"),

@@ -43,6 +43,7 @@ _MANAGEMENT_ACTIONS = (
     "对重复用药、剂量/途径/频次和 DDI 命中项，逐条核对说明书、院内规则和已绑定参考文献。",
     "本报告仅提供 deterministic 规则筛查结果；最终用药评价需药师结合完整病历与患者情况复核。",
 )
+_PPI_INDICATION_EXAMPLES = "胃食管反流/食管炎、消化性溃疡、幽门螺杆菌根除、上消化道出血、应激性溃疡预防"
 _PARSE_RATE_KEYS = (
     "merged_cell_restoration",
     "column_mapping_hit",
@@ -289,6 +290,8 @@ def _rule_hit(finding: dict[str, Any]) -> tuple[str | None, dict[str, Any] | Non
     evidence_status = str(finding.get("evidence_status") or ("anchored" if table_evidence and kb_evidence else "needs_evidence"))
     if evidence_status not in {"anchored", "blocked", "needs_evidence"}:
         evidence_status = "needs_evidence"
+    trigger_conditions = _as_records(finding.get("trigger_conditions") or [])
+    evaluation = _as_record(trigger_conditions[0].get("evaluation")) if trigger_conditions else {}
     return group, {
         "finding_id": finding_id,
         "rule_id": rule_id,
@@ -298,6 +301,8 @@ def _rule_hit(finding: dict[str, Any]) -> tuple[str | None, dict[str, Any] | Non
         "trigger_description": str(finding.get("trigger_description") or f"rule_id={rule_id} 触发"),
         "involved_prescription_ids": involved_prescription_ids,
         "involved_source_rows": involved_source_rows,
+        "trigger_conditions": trigger_conditions,
+        "evaluation": evaluation,
         "evidence": {
             "table_cell_evidences": table_evidence,
             "kb_chunk_evidences": kb_evidence,
@@ -456,18 +461,116 @@ def _ppi_medication_summary(prescriptions: list[dict[str, Any]]) -> str:
     return "；".join(_unique(ppi_rows)) or "-"
 
 
-def _hit_summary(rule_hits: dict[str, Any]) -> tuple[int, str]:
-    texts: list[str] = []
+def _short_text(value: Any, *, limit: int = 140) -> str:
+    text = " ".join(str(value or "").split())
+    if len(text) <= limit:
+        return text
+    return f"{text[:limit].rstrip()}..."
+
+
+def _involved_prescriptions(hit: dict[str, Any], prescriptions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ids = set(_as_strings(hit.get("involved_prescription_ids")))
+    if not ids:
+        return prescriptions
+    selected = [
+        item
+        for item in prescriptions
+        if str(item.get("prescription_id") or "") in ids
+    ]
+    return selected or prescriptions
+
+
+def _prescription_normalized_summary(prescriptions: list[dict[str, Any]]) -> str:
+    rows: list[str] = []
+    for item in prescriptions:
+        normalized = _as_record(item.get("normalized"))
+        name = _prescription_text(item)
+        dose = normalized.get("dose_value")
+        dose_unit = str(normalized.get("dose_unit") or "")
+        dose_text = f"{dose:g}{dose_unit}" if isinstance(dose, (int, float)) else "剂量缺失"
+        route = str(normalized.get("route_normalized") or "途径缺失")
+        frequency = str(normalized.get("frequency_normalized") or "频次缺失")
+        rows.append(f"{name}（{dose_text}，{route}，{frequency}）")
+    return "；".join(_unique(rows)) or "-"
+
+
+def _hit_cell_value_summary(hit: dict[str, Any], *, limit: int = 4) -> str:
+    evidence = _as_record(hit.get("evidence"))
+    values: list[str] = []
+    for item in _as_records(evidence.get("table_cell_evidences")):
+        provenance = _as_record(item.get("provenance"))
+        raw_value = str(provenance.get("raw_value") or "").strip()
+        if not raw_value:
+            continue
+        col_name = str(provenance.get("col_name") or provenance.get("col_letter") or "字段").strip()
+        values.append(f"{col_name}: {_short_text(raw_value, limit=80)}")
+    return "；".join(_unique(values)[:limit])
+
+
+def _hit_rule_id(hit: dict[str, Any]) -> str:
+    return str(hit.get("rule_id") or "rule_id_unknown")
+
+
+def _hit_detail(
+    *,
+    group: str,
+    hit: dict[str, Any],
+    patient: dict[str, Any],
+    prescriptions: list[dict[str, Any]],
+) -> str:
+    involved = _involved_prescriptions(hit, prescriptions)
+    medications = _ppi_medication_summary(involved)
+    diagnoses = _patient_diagnoses(prescriptions)
+    cell_values = _hit_cell_value_summary(hit)
+    rule_id = _hit_rule_id(hit)
+
+    if group == "indication_missing":
+        return (
+            f"适应证评估：诊断为「{_short_text(diagnoses)}」，处方含 PPI「{_short_text(medications)}」，"
+            f"当前适应证词典未识别到 {_PPI_INDICATION_EXAMPLES} 等 PPI 指征标签；需结合病历和已绑定参考文献复核用药依据。"
+            f"（规则 {rule_id}）"
+        )
+    if group == "drug_selection_review":
+        context = cell_values or _short_text(diagnoses)
+        return (
+            f"药物选择：患者年龄、诊断或器官功能字段命中需复核信号「{context}」，同时处方含 PPI「{_short_text(medications)}」；"
+            f"需复核该品种在特殊人群/器官功能状态下的选择依据、剂量和监测要求。（规则 {rule_id}）"
+        )
+    if group == "duplicate_medication":
+        return (
+            f"重复用药：同一序号内出现多个抑酸相关药品「{_short_text(_ppi_medication_summary(involved or prescriptions))}」；"
+            f"需复核是否为重复 PPI 或 PPI/P-CAB 合用。（规则 {rule_id}）"
+        )
+    if group == "dose_out_of_range":
+        return (
+            f"用法用量：处方字段为「{_short_text(_prescription_normalized_summary(involved))}」，"
+            f"命中当前 package 的剂量、给药途径或频次筛查规则；需对照说明书和院内规则复核。（规则 {rule_id}）"
+        )
+    if group == "ddi_pair_hit":
+        return (
+            f"相互作用 DDI：同一序号内药品组合「{_short_text('；'.join(_prescription_text(item) for item in involved) or medications)}」"
+            f"命中 PPI 相互作用重点关注规则；需结合说明书/指南确认相互作用风险与处置方式。（规则 {rule_id}）"
+        )
+    label = _RULE_GROUP_LABELS.get(group, group)
+    return f"{label}：命中规则 {rule_id}，需药师结合原始表格和参考文献复核。"
+
+
+def _hit_summary(
+    rule_hits: dict[str, Any],
+    *,
+    patient: dict[str, Any],
+    prescriptions: list[dict[str, Any]],
+) -> tuple[int, str, list[str]]:
+    details: list[str] = []
     total = 0
     for group in _RULE_GROUPS:
         hits = _as_records(rule_hits.get(group))
         if not hits:
             continue
         total += len(hits)
-        label = _RULE_GROUP_LABELS.get(group, group)
-        rule_ids = _unique([str(hit.get("rule_id") or "") for hit in hits])
-        texts.append(f"{label}: {', '.join(rule_ids) if rule_ids else len(hits)}")
-    return total, "；".join(texts) or "-"
+        for hit in hits:
+            details.append(_hit_detail(group=group, hit=hit, patient=patient, prescriptions=prescriptions))
+    return total, "；".join(details) or "-", details
 
 
 def _rule_hit_prescription_count(prescriptions: list[dict[str, Any]]) -> int:
@@ -482,7 +585,7 @@ def _business_rows(patient_reports: list[dict[str, Any]]) -> tuple[list[dict[str
         prescriptions = _as_records(patient.get("prescriptions"))
         meta = _as_record(patient.get("patient_meta"))
         rule_hits = _as_record(patient.get("rule_hits"))
-        hit_count, issue_text = _hit_summary(rule_hits)
+        hit_count, issue_text, issue_details = _hit_summary(rule_hits, patient=patient, prescriptions=prescriptions)
         patient_hit_prescriptions = _rule_hit_prescription_count(prescriptions)
         if hit_count and patient_hit_prescriptions == 0:
             patient_hit_prescriptions = len(prescriptions)
@@ -496,6 +599,7 @@ def _business_rows(patient_reports: list[dict[str, Any]]) -> tuple[list[dict[str
             "ppi_medications": _ppi_medication_summary(prescriptions),
             "screening_status": "规则命中，需药师复核" if hit_count else "未命中规则",
             "issue_summary": issue_text,
+            "issue_details": issue_details,
             "rule_hit_count": hit_count,
         }
         all_rows.append(row)
@@ -539,6 +643,35 @@ def _business_summary(
         "rule_hit_patient_count": hit_patient_count,
         "rule_hit_rate_percent": rate,
     }
+
+
+def refresh_table_batch_human_facing_views(report: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(report, dict):
+        return report
+    patient_reports = _as_records(report.get("patients"))
+    if not patient_reports:
+        return report
+    total_prescriptions = sum(len(patient.get("prescriptions") or []) for patient in patient_reports)
+    prescription_rows, rule_hit_rows, rule_hit_prescription_count = _business_rows(patient_reports)
+    business_summary = _business_summary(
+        len(patient_reports),
+        total_prescriptions,
+        rule_hit_rows,
+        rule_hit_prescription_count,
+    )
+    human_views = dict(_as_record(report.get("human_facing_views")))
+    human_views.update({
+        "issue_only_table": _issue_only_table(patient_reports),
+        "prescription_screening_table": prescription_rows,
+        "rule_hit_detail_table": rule_hit_rows,
+        "reason_analysis": _reason_analysis(patient_reports),
+        "management_actions": list(_MANAGEMENT_ACTIONS),
+        "business_summary": business_summary,
+        "full_machine_readable_preserved": True,
+    })
+    refreshed = dict(report)
+    refreshed["human_facing_views"] = human_views
+    return refreshed
 
 
 def _capacity_check(
@@ -638,15 +771,6 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
         if _as_record(prescription.get("normalized")).get("drug_class_normalized")
     )
     insufficient_count = sum(1 for patient in patient_reports if patient.get("insufficient_facts"))
-    prescription_rows, rule_hit_rows, rule_hit_prescription_count = _business_rows(patient_reports)
-    business_summary = _business_summary(
-        len(patient_reports),
-        total_prescriptions,
-        rule_hit_rows,
-        rule_hit_prescription_count,
-    )
-    reason_analysis = _reason_analysis(patient_reports)
-
     table_batch_report = {
         "schema_version": "v2",
         "product_id": product_id,
@@ -669,16 +793,9 @@ def generate_table_batch_report(state: GraphState) -> GraphState:
             "parse_layer_pass_rate": _normalise_parse_rates(sheet),
         },
         "patients": patient_reports,
-        "human_facing_views": {
-            "issue_only_table": _issue_only_table(patient_reports),
-            "prescription_screening_table": prescription_rows,
-            "rule_hit_detail_table": rule_hit_rows,
-            "reason_analysis": reason_analysis,
-            "management_actions": list(_MANAGEMENT_ACTIONS),
-            "business_summary": business_summary,
-            "full_machine_readable_preserved": True,
-        },
+        "human_facing_views": {},
     }
+    table_batch_report = refresh_table_batch_human_facing_views(table_batch_report)
 
     report_bytes = len(dumps_json(table_batch_report).encode("utf-8"))
     if report_bytes > _MAX_ANALYSIS_RESULT_BYTES:
