@@ -23,6 +23,11 @@ import {
   type PublishGateReadiness,
   type SkillPackageFile,
 } from "@/lib/api";
+import {
+  comparePpiRuleDimensions,
+  ppiRuleDimensionLabel,
+  ppiRuleOperatorLabel,
+} from "@/lib/ppi-rule-dimensions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -68,34 +73,6 @@ function asRecords(value: unknown): Array<Record<string, unknown>> {
 function shortHash(value?: string | null): string {
   const text = String(value || "").trim();
   return text.length > 22 ? `${text.slice(0, 14)}...${text.slice(-6)}` : text || "-";
-}
-
-function dimLabel(value: unknown): string {
-  const key = String(value || "").trim();
-  const labels: Record<string, string> = {
-    indication: "适应证评估",
-    drug_selection: "药物选择",
-    duplicate_medication: "重复用药",
-    dose_route_frequency: "用法用量",
-    ddi: "相互作用 DDI",
-  };
-  return labels[key] || key || "未分组";
-}
-
-function opLabel(value: unknown): string {
-  const key = String(value || "").trim();
-  const labels: Record<string, string> = {
-    has_drug_class: "存在指定药物类别",
-    count_drug_class_at_least: "同类药物数量达到阈值",
-    has_drug_pair: "存在指定药物组合",
-    missing_indication_tag: "缺少适应证标签",
-    dose_outside_range: "剂量超出范围或缺失",
-    route_not_allowed: "给药途径不在允许列表",
-    frequency_not_allowed: "给药频次不在允许列表",
-    special_population_flag: "特殊人群/器官功能标记",
-    ddi_pair_in_catalog: "命中 DDI 字典",
-  };
-  return labels[key] || key || "未知条件";
 }
 
 function textValue(value: unknown, fallback = "-"): string {
@@ -162,7 +139,7 @@ function PackageBackedTableBatchPanel({
     acc[dimension] = [...(acc[dimension] || []), rule];
     return acc;
   }, {});
-  const dimensions = Object.keys(rulesByDimension).sort((a, b) => dimLabel(a).localeCompare(dimLabel(b), "zh-CN"));
+  const dimensions = Object.keys(rulesByDimension).sort(comparePpiRuleDimensions);
   const packageFileGroups = useMemo(() => {
     const grouped = packageFiles.reduce<Record<string, SkillPackageFile[]>>((acc, file) => {
       const key = String(file.directory || "root");
@@ -286,7 +263,7 @@ function PackageBackedTableBatchPanel({
                 {dimensions.map((dimension) => (
                   <div key={dimension} className="rounded-lg border bg-background px-3 py-2">
                     <div className="flex items-center justify-between gap-2">
-                      <div className="font-medium">{dimLabel(dimension)}</div>
+                      <div className="font-medium">{ppiRuleDimensionLabel(dimension)}</div>
                       <Badge variant="outline">{rulesByDimension[dimension].length} 条规则</Badge>
                     </div>
                     <div className="mt-2 space-y-1.5">
@@ -304,7 +281,7 @@ function PackageBackedTableBatchPanel({
                             </div>
                             {conditions.length > 0 ? (
                               <div className="mt-1 text-muted-foreground">
-                                {String(evaluation.logic || "all").toUpperCase()} · {conditions.map((item) => opLabel(item.op)).join(" / ")}
+                                {String(evaluation.logic || "all").toUpperCase()} · {conditions.map((item) => ppiRuleOperatorLabel(item.op)).join(" / ")}
                               </div>
                             ) : null}
                           </div>

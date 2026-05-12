@@ -12,17 +12,10 @@ from app.skills_runtime.prescription_review_engine.facts import (
     drug_class,
     load_builtin_clinical_dictionaries,
 )
+from app.skills_runtime.prescription_review_engine.dimensions import RULE_GROUP_BY_DIMENSION
 
 REVIEW_TYPE = "ppi_medication_review"
 PRODUCT_ID = "clinical_table_batch_review"
-
-RULE_GROUP_BY_DIMENSION = {
-    "indication": "indication_missing",
-    "drug_selection": "drug_selection_review",
-    "duplicate_medication": "duplicate_medication",
-    "dose_route_frequency": "dose_out_of_range",
-    "ddi": "ddi_pair_hit",
-}
 ALLOWED_RULE_OPS = frozenset({
     "has_drug_class",
     "count_drug_class_at_least",

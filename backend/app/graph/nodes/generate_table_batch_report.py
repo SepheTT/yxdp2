@@ -5,6 +5,10 @@ from typing import Any
 
 from app.core.database import dumps_json, utc_now_iso
 from app.graph.state import GraphState
+from app.skills_runtime.prescription_review_engine.dimensions import (
+    PPI_RULE_GROUP_LABELS_ZH,
+    PPI_RULE_GROUPS,
+)
 
 _MAX_ROWS = 5000
 _MAX_PATIENTS = 500
@@ -16,20 +20,8 @@ _MAX_ANALYSIS_RESULT_BYTES = 5 * 1024 * 1024
 
 _REPORT_TITLE = "PPI 表格规则筛查 Pilot 报告（待药师复核）"
 _PILOT_WATERMARK = "Pilot 阶段，未完成临床签核"
-_RULE_GROUPS = (
-    "indication_missing",
-    "drug_selection_review",
-    "duplicate_medication",
-    "dose_out_of_range",
-    "ddi_pair_hit",
-)
-_RULE_GROUP_LABELS = {
-    "indication_missing": "适应证评估",
-    "drug_selection_review": "药物选择",
-    "duplicate_medication": "重复用药",
-    "dose_out_of_range": "用法用量",
-    "ddi_pair_hit": "相互作用 DDI",
-}
+_RULE_GROUPS = PPI_RULE_GROUPS
+_RULE_GROUP_LABELS = PPI_RULE_GROUP_LABELS_ZH
 _RULE_GROUP_REVIEW_POINTS = {
     "indication_missing": "诊断中未抽取到 PPI 使用指征标签，需结合病历与指南依据复核。",
     "drug_selection_review": "处方存在特殊人群或器官功能标记，需复核 PPI 品种选择依据。",

@@ -2,13 +2,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.skills_runtime.prescription_review_engine.dimensions import (
+    PPI_RULE_GROUP_LABELS_ZH,
+    PPI_RULE_GROUPS,
+)
+
 _PDF_WATERMARK = "Pilot 阶段，未完成临床签核"
-_RULE_GROUP_LABELS = (
-    ("indication_missing", "适应证"),
-    ("drug_selection_review", "药物选择"),
-    ("duplicate_medication", "重复用药"),
-    ("dose_out_of_range", "用法用量"),
-    ("ddi_pair_hit", "DDI"),
+_RULE_GROUP_LABELS = tuple(
+    (group, PPI_RULE_GROUP_LABELS_ZH[group])
+    for group in PPI_RULE_GROUPS
 )
 _SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
 
