@@ -5,12 +5,13 @@ This is the Phase -1 v0 guard. It is intentionally narrow:
 
 1. A plan diff must be accompanied by a ledger diff, unless the HEAD commit
    message contains [plan-typo-only].
-2. The ledger diff must either consume an existing planned review entry or add
-   a new non-TBD review entry with findings.
-3. If the baseline ledger's last entry was Planned Next Review, the working
-   tree ledger must consume that same sequence.
-4. fact_check_anchors that are plain repo paths must resolve to existing files
-   or directories. Dynamic/prose/command anchors warn; more than 3 warnings fail.
+2. When the ledger changes, the ledger diff must either consume an existing
+   planned review entry or add a new non-TBD review entry with findings.
+3. When the ledger changes and the baseline ledger's last entry was Planned
+   Next Review, the working tree ledger must consume that same sequence.
+4. When the ledger changes, fact_check_anchors that are plain repo paths must
+   resolve to existing files or directories. Dynamic/prose/command anchors
+   warn; more than 3 warnings fail.
 
 Bootstrap behavior: if the ledger does not exist in origin/main or HEAD~1, all
 working-tree entries are treated as new for check 2, and check 3 is skipped with
@@ -285,19 +286,25 @@ def main(argv: list[str] | None = None) -> int:
     _check_plan_ledger_pair(plan, ledger, changed, errors)
 
     ledger_path = repo / ledger
+    plan_changed = plan.as_posix() in changed
+    ledger_changed = ledger.as_posix() in changed
+
     if not ledger_path.exists():
         errors.append(f"ledger file does not exist: {ledger}")
     else:
         working_text = ledger_path.read_text(encoding="utf-8")
-        baseline_ref, baseline_text = _baseline_ledger(ledger)
-        _check_review_entries(
-            baseline_ref=baseline_ref,
-            baseline_text=baseline_text,
-            working_text=working_text,
-            errors=errors,
-            infos=infos,
-        )
-        _check_fact_check_anchors(repo, working_text, errors, warnings)
+        if ledger_changed:
+            baseline_ref, baseline_text = _baseline_ledger(ledger)
+            _check_review_entries(
+                baseline_ref=baseline_ref,
+                baseline_text=baseline_text,
+                working_text=working_text,
+                errors=errors,
+                infos=infos,
+            )
+            _check_fact_check_anchors(repo, working_text, errors, warnings)
+        elif not plan_changed:
+            infos.append("no plan/ledger diff; skipping review-entry consumption checks")
 
     if not args.quiet:
         for item in infos:
