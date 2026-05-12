@@ -1093,6 +1093,41 @@ export type SkillPackageFile = {
   extension: string;
 };
 
+export type SkillResourceActionState = "ready" | "empty" | "disabled" | "blocked" | string;
+
+export type SkillResourceAction = {
+  state: SkillResourceActionState;
+  reason_code?: string | null;
+  message?: string | null;
+};
+
+export type SkillResourceItem = {
+  resource_id?: string | null;
+  actions?: Record<string, SkillResourceAction>;
+  [key: string]: unknown;
+};
+
+export type SkillResourceGroup = {
+  kind: "kb_document" | "package_file" | "rule_asset" | string;
+  state: SkillResourceActionState;
+  count: number;
+  actions: Record<string, SkillResourceAction>;
+  items: SkillResourceItem[];
+  reason_code?: string | null;
+  message?: string | null;
+};
+
+export type SkillResourcesResponse = {
+  schema_version: string;
+  skill_id: string;
+  version: {
+    skill_version_id?: string | null;
+    version_label?: string | null;
+    is_published: boolean;
+  };
+  groups: SkillResourceGroup[];
+};
+
 export type LocalSkillPackageImportResult = {
   package_id: string;
   pack_format: string;
@@ -2657,6 +2692,10 @@ export async function importSkillFromUrl(url: string): Promise<ImportMarkdownSki
 
 export async function getSkillDetail(skillId: string): Promise<SkillItem> {
   return requestJson<SkillItem>(`/skills/${skillId}`);
+}
+
+export async function getSkillResources(skillId: string): Promise<SkillResourcesResponse> {
+  return requestJson<SkillResourcesResponse>(`/skills/${encodeURIComponent(skillId)}/resources`);
 }
 
 export async function listSkillPackages(params?: {

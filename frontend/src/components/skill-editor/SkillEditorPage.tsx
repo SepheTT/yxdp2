@@ -63,6 +63,7 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
+import SkillResourcesOverviewPanel from "./SkillResourcesOverviewPanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
@@ -1070,15 +1071,19 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   )}
 
                   <TabsContent value="resources" className="mt-4">
-                    <SkillResourcePanel
-                      skillId={skillId}
-                      executionProfile={skill?.execution_profile}
-                      dataSourceActive={
-                        draft.required_assets.includes("data_source")
-                        || draft.run_contract.needs_data_source
-                      }
-                      showToast={showToast}
-                    />
+                    <div className="space-y-4">
+                      <SkillResourcesOverviewPanel skillId={skillId} />
+                      <Separator />
+                      <SkillResourcePanel
+                        skillId={skillId}
+                        executionProfile={skill?.execution_profile}
+                        dataSourceActive={
+                          draft.required_assets.includes("data_source")
+                          || draft.run_contract.needs_data_source
+                        }
+                        showToast={showToast}
+                      />
+                    </div>
                   </TabsContent>
                 </Tabs>
               </div>
