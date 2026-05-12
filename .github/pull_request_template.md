@@ -5,6 +5,24 @@
 - Ledger updated: yes/no
 - If no, reason:
 
+## Skill Platform Unified Entry / Resource / Readiness
+
+- Affects plan sections §0-§9: yes/no
+- Review ledger updated: yes/no/not applicable
+- Capability ledger updated: yes/no/not applicable
+- Affects production_skill_runs_view consumers: yes/no
+- Affects ProductRegistry status or creation buttons: yes/no
+- Affects publish_gate / readiness checklist mapping: yes/no
+- Affects method_compile_hash / overlay / dryrun cache: yes/no
+- Same-PR Phase 0c UI: yes/no
+- If Same-PR Phase 0c UI is yes, attach `test:capability-matrix` output:
+- V4-P0-2 old PPI plan supersession touched: yes/no
+- If yes, list both diffs:
+  - old PPI creator plan STATUS markers:
+  - review ledger Entry 4 `V4-P0-2` status/closed_by change:
+- Referenced contract/POC artifacts intentionally left untracked: yes/no/not applicable
+- If yes, follow-up baseline PR owner/deadline/blocking PR:
+
 ## Scope
 
 - In scope:
