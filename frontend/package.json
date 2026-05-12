@@ -14,6 +14,7 @@
     "test:e2e": "playwright test",
     "test:e2e:case-platform-samples": "playwright test tests/e2e/case-platform-sample-skills.spec.ts",
     "test:artifacts": "tsx src/components/chat/parseArtifacts.test.ts && tsx src/components/chat/__tests__/detectExternalResources.test.ts && tsx src/components/chat/__tests__/wrapHtmlArtifact.test.ts && tsx src/lib/run-skill-artifacts.test.ts && tsx src/components/kb/__tests__/classifyChunkContent.test.ts",
+    "test:capability-matrix": "tsx \"src/app/(admin)/skill-platform/capabilities/__tests__/CapabilityMatrixClient.test.tsx\"",
     "test:skill-builder": "tsx src/components/skill-editor/regressionGateUtils.test.ts && tsx src/components/skill-editor/archetypeBundle.test.ts",
     "test:workflow": "tsx src/lib/skill-studio-navigation.test.ts && tsx src/lib/skill-launch.test.ts && tsx src/components/skill-editor/workflow-mode/workflow-definition.test.ts && tsx src/components/skill-editor/workflow-mode/workflow-canvas-focus.test.ts && tsx src/components/skill-editor/workflow-mode/workflow-reference-analysis.test.ts",
     "test:entry-shell-guard": "node scripts/check-entry-shell-guard.mjs"
