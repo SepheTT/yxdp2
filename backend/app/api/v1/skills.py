@@ -54,6 +54,7 @@ from app.services.skill_package_service import (
     read_skill_package_file,
 )
 from app.services.skill_normalizer.restriction import grant_approval_token, lift_restriction
+from app.services.skill_normalizer.publish_gate_errors import readiness_http_detail_for_publish_gate_error
 from app.services.local_skill_package_service import (
     LocalPackageUpload,
     import_local_skill_package,
@@ -403,6 +404,9 @@ def _raise_for_value_error(exc: ValueError) -> None:
         "skill_not_in_drift",
     }:
         raise HTTPException(status_code=409, detail=raw) from exc
+    publish_gate_detail = readiness_http_detail_for_publish_gate_error(exc)
+    if publish_gate_detail:
+        raise HTTPException(status_code=422, detail=publish_gate_detail) from exc
     raise HTTPException(status_code=422, detail=raw) from exc
 
 

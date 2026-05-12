@@ -15,10 +15,12 @@ import {
   listSkillPackageFiles,
   readSkillPackageFile,
   uploadFiles,
+  getPublishGateReadinessFromError,
   type ChartAuthoringResponse,
   type ChartTableBatchDryRunReport,
   type ChartValidationResult,
   type ImportPreviewResult,
+  type PublishGateReadiness,
   type SkillPackageFile,
 } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -46,6 +48,7 @@ import { ChartRulePreviewButton } from "./ChartRulePreviewButton";
 import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPanel";
 import SkillResourcesOverviewPanel from "@/components/skill-editor/SkillResourcesOverviewPanel";
 import ClinicalOverlayGovernancePanel from "@/components/skill-editor/ClinicalOverlayGovernancePanel";
+import PublishReadinessChecklistPanel from "@/components/skill-editor/PublishReadinessChecklistPanel";
 
 type Props = {
   skillId: string;
@@ -575,6 +578,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
   const [authoring, setAuthoring] = useState<ChartAuthoringResponse | null>(null);
   const [validation, setValidation] = useState<ChartValidationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -752,6 +756,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       return;
     }
     setPublishing(true);
+    setPublishReadiness(null);
     try {
       const { chartStudioPublish } = await import("@/lib/api");
       const result = await chartStudioPublish(skillId);
@@ -762,6 +767,12 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       }
       await loadAuthoring();
     } catch (err) {
+      const readiness = getPublishGateReadinessFromError(err);
+      if (readiness) {
+        setPublishReadiness(readiness);
+        toast.error(readiness.message_zh);
+        return;
+      }
       const message = err instanceof Error ? err.message : "发布失败";
       if (message.includes("dryrun_not_approved")) {
         toast.error("发布被拒绝：请先用真实表格完成 table-batch 试跑。");
@@ -888,6 +899,15 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           {authoring.version.is_published ? "已发布" : "发布"}
         </Button>
       </div>
+
+      {publishReadiness ? (
+        <div className="border-b border-border-faint bg-background px-4 py-3">
+          <PublishReadinessChecklistPanel
+            readiness={publishReadiness}
+            onDismiss={() => setPublishReadiness(null)}
+          />
+        </div>
+      ) : null}
 
       {/* ── Unit navigator ── */}
       {!isPackageBackedTableBatch && reasoningSchema.reasoning_units.length > 0 && (

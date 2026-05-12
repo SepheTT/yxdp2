@@ -40,13 +40,15 @@ export class ApiRequestError extends Error {
   status: number;
   error_code?: string;
   detail?: string;
+  raw_detail?: unknown;
 
-  constructor(status: number, message: string, error_code?: string, detail?: string) {
+  constructor(status: number, message: string, error_code?: string, detail?: string, raw_detail?: unknown) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.error_code = error_code;
     this.detail = detail;
+    this.raw_detail = raw_detail;
   }
 }
 
@@ -86,7 +88,7 @@ function formatApiDetail(detail: Record<string, unknown>): string | undefined {
   return code;
 }
 
-function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string } {
+function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string; raw_detail?: unknown } {
   if (!isObjectRecord(value)) {
     return {};
   }
@@ -94,12 +96,47 @@ function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string
     return {
       detail: formatApiDetail(value.detail),
       error_code: typeof value.detail.code === "string" ? value.detail.code : undefined,
+      raw_detail: value.detail,
     };
   }
 
   return {
     detail: typeof value.detail === "string" ? value.detail : undefined,
     error_code: typeof value.error_code === "string" ? value.error_code : undefined,
+    raw_detail: value.detail,
+  };
+}
+
+export type PublishGateReadiness = {
+  code: string;
+  params: Record<string, unknown>;
+  legacy_message: string;
+  severity: "info" | "warning" | "error" | string;
+  message_zh: string;
+  fix_hint_zh: string;
+};
+
+export function getPublishGateReadinessFromError(error: unknown): PublishGateReadiness | null {
+  if (!(error instanceof ApiRequestError) || !isObjectRecord(error.raw_detail)) {
+    return null;
+  }
+  const readiness = error.raw_detail.publish_gate_readiness;
+  if (!isObjectRecord(readiness)) {
+    return null;
+  }
+  const code = typeof readiness.code === "string" ? readiness.code : "";
+  const message = typeof readiness.message_zh === "string" ? readiness.message_zh : "";
+  const fixHint = typeof readiness.fix_hint_zh === "string" ? readiness.fix_hint_zh : "";
+  if (!code || !message) {
+    return null;
+  }
+  return {
+    code,
+    params: isObjectRecord(readiness.params) ? readiness.params : {},
+    legacy_message: typeof readiness.legacy_message === "string" ? readiness.legacy_message : code,
+    severity: typeof readiness.severity === "string" ? readiness.severity : "error",
+    message_zh: message,
+    fix_hint_zh: fixHint,
   };
 }
 
@@ -1781,7 +1818,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
       message,
       raw.error_code ?? (isApiEnvelope<T>(payload) ? payload.error?.code : undefined),
-      raw.detail
+      raw.detail,
+      raw.raw_detail,
     );
   }
 
@@ -1790,7 +1828,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       const fallback = response.statusText || "request failed";
       const raw = getApiErrorInfo(payload);
       const message = payload.error?.message || raw.detail || fallback;
-      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail, raw.raw_detail);
     }
     return payload.data;
   }
@@ -1826,7 +1864,8 @@ async function requestFormData<T>(path: string, formData: FormData, extraHeaders
       response.status,
       message,
       raw.error_code ?? (isApiEnvelope<T>(payload) ? payload.error?.code : undefined),
-      raw.detail
+      raw.detail,
+      raw.raw_detail,
     );
   }
 
@@ -1835,7 +1874,7 @@ async function requestFormData<T>(path: string, formData: FormData, extraHeaders
       const fallback = response.statusText || "request failed";
       const raw = getApiErrorInfo(payload);
       const message = payload.error?.message || raw.detail || fallback;
-      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail, raw.raw_detail);
     }
     return payload.data;
   }
@@ -2400,7 +2439,7 @@ export async function getReviewDocumentSourceMeta(
       const fallback = retryResponse.statusText || "request failed";
       const raw = getApiErrorInfo(retryPayload);
       const message = retryPayload.error?.message || raw.detail || fallback;
-      throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail);
+      throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail, raw.raw_detail);
     }
     if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
       setCachedReviewDocumentSourceMeta(cacheKey, retryPayload.data);
@@ -2418,7 +2457,7 @@ export async function getReviewDocumentSourceMeta(
     const fallback = response.statusText || "request failed";
     const raw = getApiErrorInfo(payload);
     const message = payload.error?.message || raw.detail || fallback;
-    throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+    throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail, raw.raw_detail);
   }
 
   if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
@@ -4616,6 +4655,7 @@ async function buildApiError(response: Response): Promise<ApiRequestError> {
     message,
     info.error_code ?? (isApiEnvelope(raw) ? raw.error?.code : undefined),
     info.detail,
+    info.raw_detail,
   );
 }
 

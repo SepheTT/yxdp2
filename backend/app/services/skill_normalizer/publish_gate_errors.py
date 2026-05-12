@@ -128,3 +128,17 @@ def readiness_for_publish_gate_error(exc: BaseException) -> dict[str, Any]:
         "message_zh": _format(str(effective.get("message_zh") or ""), error),
         "fix_hint_zh": _format(str(effective.get("fix_hint_zh") or ""), error),
     }
+
+
+def readiness_http_detail_for_publish_gate_error(exc: BaseException) -> dict[str, Any] | None:
+    error = normalize_publish_gate_exception(exc)
+    payload = load_readiness_map()
+    known_codes = set((payload.get("codes") or {}).keys())
+    if not isinstance(exc, PublishGateError) and error.code not in known_codes:
+        return None
+    readiness = readiness_for_publish_gate_error(error)
+    return {
+        "code": readiness["code"],
+        "message": readiness["message_zh"],
+        "publish_gate_readiness": readiness,
+    }

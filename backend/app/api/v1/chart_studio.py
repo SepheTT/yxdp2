@@ -40,6 +40,7 @@ from app.services.skill_authoring_service import (
     load_report_template_preset,
 )
 from app.services.skill_config_service import normalize_capability_type
+from app.services.skill_normalizer.publish_gate_errors import readiness_http_detail_for_publish_gate_error
 from app.services.skill_version_resolver import resolve_latest_for_authoring
 from app.services.skill_service import create_skill, create_skill_version, publish_version
 from app.services.table_batch_authoring_readiness_service import (
@@ -138,6 +139,9 @@ def _raise_for_value_error(exc: ValueError) -> None:
     msg = str(exc).lower()
     if "not found" in msg or msg.endswith("_not_found"):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    publish_gate_detail = readiness_http_detail_for_publish_gate_error(exc)
+    if publish_gate_detail:
+        raise HTTPException(status_code=422, detail=publish_gate_detail) from exc
     raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 

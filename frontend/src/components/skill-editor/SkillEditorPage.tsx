@@ -38,8 +38,9 @@ import {
   publishSkillVersion,
   updateSkillMeta,
   revalidateSkillVersion,
+  getPublishGateReadinessFromError,
 } from "@/lib/api";
-import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
+import type { PublishGateReadiness, SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   applySkillScopeToDraft,
@@ -65,6 +66,7 @@ import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import SkillResourcesOverviewPanel from "./SkillResourcesOverviewPanel";
 import ClinicalOverlayGovernancePanel from "./ClinicalOverlayGovernancePanel";
+import PublishReadinessChecklistPanel from "./PublishReadinessChecklistPanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
@@ -133,6 +135,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageError, setPackageError] = useState<string | null>(null);
+  const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -378,6 +381,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       || selectedVersionId;
     if (!targetVersionId) return;
     setPublishing(true);
+    setPublishReadiness(null);
     try {
       const result = await publishSkillVersion(skillId, targetVersionId);
       const warnings = result.warnings ?? [];
@@ -391,6 +395,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       }
       await loadData(targetVersionId);
     } catch (err) {
+      const readiness = getPublishGateReadinessFromError(err);
+      if (readiness) {
+        setPublishReadiness(readiness);
+        showToast("error", readiness.message_zh);
+        return;
+      }
       const msg = err instanceof Error ? err.message : "发布失败";
       if (msg.includes("sandbox") && msg.includes("pass")) {
         showToast("error", "发布被拒绝：当前版本尚未通过 Sandbox 验证。请先在右侧面板运行 Sandbox 测试。");
@@ -741,6 +751,14 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             }
             saveLabel={usesDedicatedArchetypeEditor ? "专用保存" : undefined}
           />
+          {publishReadiness ? (
+            <div className="border-b border-border-faint bg-background px-4 py-3">
+              <PublishReadinessChecklistPanel
+                readiness={publishReadiness}
+                onDismiss={() => setPublishReadiness(null)}
+              />
+            </div>
+          ) : null}
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="w-[55%] overflow-y-auto border-r border-border">
