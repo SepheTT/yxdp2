@@ -64,6 +64,7 @@ import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
 import SkillResourcesOverviewPanel from "./SkillResourcesOverviewPanel";
+import ClinicalOverlayGovernancePanel from "./ClinicalOverlayGovernancePanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
@@ -1073,6 +1074,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   <TabsContent value="resources" className="mt-4">
                     <div className="space-y-4">
                       <SkillResourcesOverviewPanel skillId={skillId} />
+                      {isMedicalStrict ? <ClinicalOverlayGovernancePanel /> : null}
                       <Separator />
                       <SkillResourcePanel
                         skillId={skillId}

@@ -45,6 +45,7 @@ import { UnitDryRunPanel } from "./UnitDryRunPanel";
 import { ChartRulePreviewButton } from "./ChartRulePreviewButton";
 import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPanel";
 import SkillResourcesOverviewPanel from "@/components/skill-editor/SkillResourcesOverviewPanel";
+import ClinicalOverlayGovernancePanel from "@/components/skill-editor/ClinicalOverlayGovernancePanel";
 
 type Props = {
   skillId: string;
@@ -920,6 +921,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             title="资源视图"
             description="只读汇总此临床方法当前可见的 KB、package 文件与规则资产。"
           />
+          <ClinicalOverlayGovernancePanel compact />
 
           {/* ━━━ Section 1: 技能概要 ━━━ */}
           <Card>
