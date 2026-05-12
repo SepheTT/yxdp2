@@ -1072,7 +1072,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills.get_skills
   file: backend/app/api/v1/skills.py
-  line: 417
+  line: 418
   method: GET
   path: /skills
   function: get_skills
@@ -1083,7 +1083,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills.create_skill_item
   file: backend/app/api/v1/skills.py
-  line: 577
+  line: 578
   method: POST
   path: /skills
   function: create_skill_item
@@ -1094,7 +1094,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-available-for-workflow.get_available_skills_for_workflow
   file: backend/app/api/v1/skills.py
-  line: 594
+  line: 595
   method: GET
   path: /skills/available-for-workflow
   function: get_available_skills_for_workflow
@@ -1105,7 +1105,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-import-from-url.import_skill_from_url
   file: backend/app/api/v1/skills.py
-  line: 3281
+  line: 3304
   method: POST
   path: /skills/import-from-url
   function: import_skill_from_url
@@ -1116,7 +1116,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-import-markdown.import_markdown_to_skill
   file: backend/app/api/v1/skills.py
-  line: 620
+  line: 621
   method: POST
   path: /skills/import-markdown
   function: import_markdown_to_skill
@@ -1127,7 +1127,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-packages.get_skill_packages
   file: backend/app/api/v1/skills.py
-  line: 445
+  line: 446
   method: GET
   path: /skills/packages
   function: get_skill_packages
@@ -1138,7 +1138,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-packages-import-local.import_local_package
   file: backend/app/api/v1/skills.py
-  line: 527
+  line: 528
   method: POST
   path: /skills/packages/import-local
   function: import_local_package
@@ -1149,7 +1149,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-packages-package-id.get_skill_package_item
   file: backend/app/api/v1/skills.py
-  line: 466
+  line: 467
   method: GET
   path: /skills/packages/{package_id}
   function: get_skill_package_item
@@ -1160,7 +1160,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-packages-package-id-files.get_skill_package_files
   file: backend/app/api/v1/skills.py
-  line: 485
+  line: 486
   method: GET
   path: /skills/packages/{package_id}/files
   function: get_skill_package_files
@@ -1171,7 +1171,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-packages-package-id-files-content.get_skill_package_file_content
   file: backend/app/api/v1/skills.py
-  line: 505
+  line: 506
   method: GET
   path: /skills/packages/{package_id}/files/content
   function: get_skill_package_file_content
@@ -1182,7 +1182,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-packages-package-id-materialize.materialize_skill_package_item
   file: backend/app/api/v1/skills.py
-  line: 559
+  line: 560
   method: POST
   path: /skills/packages/{package_id}/materialize
   function: materialize_skill_package_item
@@ -1193,7 +1193,7 @@ endpoints:
   extraction: ast
 - id: api.skills.delete.skills-skill-id.delete_skill_item
   file: backend/app/api/v1/skills.py
-  line: 810
+  line: 833
   method: DELETE
   path: /skills/{skill_id}
   function: delete_skill_item
@@ -1204,7 +1204,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id.get_skill_item
   file: backend/app/api/v1/skills.py
-  line: 722
+  line: 745
   method: GET
   path: /skills/{skill_id}
   function: get_skill_item
@@ -1215,7 +1215,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-approve-next-publish.approve_next_publish
   file: backend/app/api/v1/skills.py
-  line: 3129
+  line: 3152
   method: POST
   path: /skills/{skill_id}/approve-next-publish
   function: approve_next_publish
@@ -1226,7 +1226,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-archetype-version-diff.get_archetype_version_diff
   file: backend/app/api/v1/skills.py
-  line: 2653
+  line: 2676
   method: GET
   path: /skills/{skill_id}/archetype-version-diff
   function: get_archetype_version_diff
@@ -1237,7 +1237,7 @@ endpoints:
   extraction: ast
 - id: api.skills.patch.skills-skill-id-archive.archive_skill_item
   file: backend/app/api/v1/skills.py
-  line: 765
+  line: 788
   method: PATCH
   path: /skills/{skill_id}/archive
   function: archive_skill_item
@@ -1248,7 +1248,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-compile.compile_skill_version
   file: backend/app/api/v1/skills.py
-  line: 3080
+  line: 3103
   method: POST
   path: /skills/{skill_id}/compile
   function: compile_skill_version
@@ -1259,7 +1259,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-decision-tree-draft-from-text.draft_decision_tree_light_edit_from_text
   file: backend/app/api/v1/skills.py
-  line: 2848
+  line: 2871
   method: POST
   path: /skills/{skill_id}/decision-tree-draft-from-text
   function: draft_decision_tree_light_edit_from_text
@@ -1270,7 +1270,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-decision-tree-preview.preview_decision_tree_light_edit
   file: backend/app/api/v1/skills.py
-  line: 2753
+  line: 2776
   method: POST
   path: /skills/{skill_id}/decision-tree-preview
   function: preview_decision_tree_light_edit
@@ -1281,7 +1281,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-decision-tree-preview-batch.preview_decision_tree_light_edit_batch
   file: backend/app/api/v1/skills.py
-  line: 2801
+  line: 2824
   method: POST
   path: /skills/{skill_id}/decision-tree-preview-batch
   function: preview_decision_tree_light_edit_batch
@@ -1292,7 +1292,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-decision-tree-version.save_decision_tree_light_edit
   file: backend/app/api/v1/skills.py
-  line: 2690
+  line: 2713
   method: POST
   path: /skills/{skill_id}/decision-tree-version
   function: save_decision_tree_light_edit
@@ -1303,7 +1303,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-export.export_skill
   file: backend/app/api/v1/skills.py
-  line: 666
+  line: 667
   method: GET
   path: /skills/{skill_id}/export
   function: export_skill
@@ -1314,7 +1314,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-kb-recommendations.get_kb_recommendations
   file: backend/app/api/v1/skills.py
-  line: 3171
+  line: 3194
   method: GET
   path: /skills/{skill_id}/kb-recommendations
   function: get_kb_recommendations
@@ -1325,7 +1325,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-lifecycle-impact.get_skill_lifecycle_impact
   file: backend/app/api/v1/skills.py
-  line: 747
+  line: 770
   method: GET
   path: /skills/{skill_id}/lifecycle-impact
   function: get_skill_lifecycle_impact
@@ -1336,7 +1336,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-lift-restriction.lift_skill_publish_restriction
   file: backend/app/api/v1/skills.py
-  line: 3150
+  line: 3173
   method: POST
   path: /skills/{skill_id}/lift-restriction
   function: lift_skill_publish_restriction
@@ -1347,7 +1347,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-publish.publish_skill_version
   file: backend/app/api/v1/skills.py
-  line: 3098
+  line: 3121
   method: POST
   path: /skills/{skill_id}/publish
   function: publish_skill_version
@@ -1358,7 +1358,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-regression-suites.list_regression_suites
   file: backend/app/api/v1/skills.py
-  line: 2428
+  line: 2451
   method: GET
   path: /skills/{skill_id}/regression-suites
   function: list_regression_suites
@@ -1369,7 +1369,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-regression-suites.save_regression_suite
   file: backend/app/api/v1/skills.py
-  line: 2456
+  line: 2479
   method: POST
   path: /skills/{skill_id}/regression-suites
   function: save_regression_suite
@@ -1380,7 +1380,7 @@ endpoints:
   extraction: ast
 - id: api.skills.delete.skills-skill-id-regression-suites-suite-id.delete_regression_suite
   file: backend/app/api/v1/skills.py
-  line: 2636
+  line: 2659
   method: DELETE
   path: /skills/{skill_id}/regression-suites/{suite_id}
   function: delete_regression_suite
@@ -1391,7 +1391,7 @@ endpoints:
   extraction: ast
 - id: api.skills.patch.skills-skill-id-regression-suites-suite-id.update_regression_suite
   file: backend/app/api/v1/skills.py
-  line: 2546
+  line: 2569
   method: PATCH
   path: /skills/{skill_id}/regression-suites/{suite_id}
   function: update_regression_suite
@@ -1400,9 +1400,20 @@ endpoints:
   ui_state: existing
   owner: skill-platform
   extraction: ast
+- id: api.skills.get.skills-skill-id-resources.get_skill_resources_item
+  file: backend/app/api/v1/skills.py
+  line: 723
+  method: GET
+  path: /skills/{skill_id}/resources
+  function: get_skill_resources_item
+  area: skills
+  capability: skill_registry
+  ui_state: existing
+  owner: skill-platform
+  extraction: ast
 - id: api.skills.patch.skills-skill-id-restore.restore_skill_item
   file: backend/app/api/v1/skills.py
-  line: 791
+  line: 814
   method: PATCH
   path: /skills/{skill_id}/restore
   function: restore_skill_item
@@ -1413,7 +1424,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-rollback.rollback_skill_version
   file: backend/app/api/v1/skills.py
-  line: 3189
+  line: 3212
   method: POST
   path: /skills/{skill_id}/rollback
   function: rollback_skill_version
@@ -1424,7 +1435,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-validate.validate_skill_version
   file: backend/app/api/v1/skills.py
-  line: 3089
+  line: 3112
   method: POST
   path: /skills/{skill_id}/validate
   function: validate_skill_version
@@ -1435,7 +1446,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-versions.get_skill_versions
   file: backend/app/api/v1/skills.py
-  line: 831
+  line: 854
   method: GET
   path: /skills/{skill_id}/versions
   function: get_skill_versions
@@ -1446,7 +1457,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-versions.create_skill_version_item
   file: backend/app/api/v1/skills.py
-  line: 3060
+  line: 3083
   method: POST
   path: /skills/{skill_id}/versions
   function: create_skill_version_item
@@ -1457,7 +1468,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-versions-save-and-publish.save_and_publish_version
   file: backend/app/api/v1/skills.py
-  line: 3069
+  line: 3092
   method: POST
   path: /skills/{skill_id}/versions/save-and-publish
   function: save_and_publish_version
@@ -1468,7 +1479,7 @@ endpoints:
   extraction: ast
 - id: api.skills.get.skills-skill-id-versions-version-id-portable-package.export_portable_skill_package_item
   file: backend/app/api/v1/skills.py
-  line: 692
+  line: 693
   method: GET
   path: /skills/{skill_id}/versions/{version_id}/portable-package
   function: export_portable_skill_package_item
@@ -1479,7 +1490,7 @@ endpoints:
   extraction: ast
 - id: api.skills.put.skills-skill-id-versions-version-id-revalidate.revalidate_skill_version
   file: backend/app/api/v1/skills.py
-  line: 3180
+  line: 3203
   method: PUT
   path: /skills/{skill_id}/versions/{version_id}/revalidate
   function: revalidate_skill_version
@@ -1490,7 +1501,7 @@ endpoints:
   extraction: ast
 - id: api.skills.patch.skills-skill-id-visibility.set_skill_visibility
   file: backend/app/api/v1/skills.py
-  line: 3420
+  line: 3443
   method: PATCH
   path: /skills/{skill_id}/visibility
   function: set_skill_visibility
@@ -1501,7 +1512,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-weighted-scoring-preview.preview_weighted_scoring
   file: backend/app/api/v1/skills.py
-  line: 2904
+  line: 2927
   method: POST
   path: /skills/{skill_id}/weighted-scoring-preview
   function: preview_weighted_scoring
@@ -1512,7 +1523,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-weighted-scoring-preview-batch.preview_weighted_scoring_batch
   file: backend/app/api/v1/skills.py
-  line: 2950
+  line: 2973
   method: POST
   path: /skills/{skill_id}/weighted-scoring-preview-batch
   function: preview_weighted_scoring_batch
@@ -1523,7 +1534,7 @@ endpoints:
   extraction: ast
 - id: api.skills.post.skills-skill-id-weighted-scoring-version.save_weighted_scoring_light_edit
   file: backend/app/api/v1/skills.py
-  line: 2997
+  line: 3020
   method: POST
   path: /skills/{skill_id}/weighted-scoring-version
   function: save_weighted_scoring_light_edit

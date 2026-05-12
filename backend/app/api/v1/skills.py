@@ -60,6 +60,7 @@ from app.services.local_skill_package_service import (
     materialize_local_skill_package,
 )
 from app.services.portable_method_package_export_service import export_portable_method_package
+from app.services.skill_resources_service import SkillResourcesError, get_skill_resources
 from app.services.workflow_service import list_available_skills_for_workflow
 from app.skill_runtime.archetypes import (
     compile_decision_tree_blueprint,
@@ -716,6 +717,28 @@ def export_portable_skill_package_item(
             "X-Portable-Package-Hash": result.package_hash,
         },
     )
+
+
+@router.get("/{skill_id}/resources")
+def get_skill_resources_item(
+    skill_id: str,
+    conn=Depends(get_db),
+    current_user: CurrentUser = Depends(require_role("viewer")),
+):
+    try:
+        result = get_skill_resources(
+            conn,
+            skill_id,
+            viewer_user_id=current_user.user_id,
+            role=current_user.role,
+            is_department_head=current_user.is_department_head,
+            department=current_user.department,
+        )
+    except SkillResourcesError as exc:
+        if exc.code == "skill_not_found":
+            raise HTTPException(status_code=404, detail="skill not found") from exc
+        raise HTTPException(status_code=400, detail=exc.code) from exc
+    return ok(result)
 
 
 @router.get("/{skill_id}")
