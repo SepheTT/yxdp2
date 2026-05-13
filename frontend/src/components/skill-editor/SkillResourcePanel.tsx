@@ -25,6 +25,7 @@ import {
   Plus,
   Table2,
   Trash2,
+  TriangleAlert,
   Eye,
   Upload,
   RefreshCw,
@@ -69,12 +70,20 @@ type ScriptsData = {
   scripts: SkillScript[];
   total: number;
   published_version_id: string;
+  bundle_root_path?: string | null;
+  bundle_status?: string | null;
+  reason_code?: string | null;
+  message?: string | null;
 };
 
 type BundleFilesData = {
   files: SkillBundleFile[];
   total: number;
   published_version_id: string;
+  bundle_root_path?: string | null;
+  bundle_status?: string | null;
+  reason_code?: string | null;
+  message?: string | null;
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────
@@ -356,6 +365,24 @@ export default function SkillResourcePanel({
     );
   }
 
+  function renderBundleDiagnostic(data: { reason_code?: string | null; message?: string | null; bundle_root_path?: string | null } | null | undefined) {
+    if (!data || data.reason_code !== "bundle_missing") return null;
+    return (
+      <div className="my-2 flex items-start gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs leading-5 text-warning-fg">
+        <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <div className="min-w-0">
+          <div className="font-medium">当前发布版本的资源包目录不存在</div>
+          <div className="mt-0.5 break-words">
+            {data.message || "bundle 路径失效，脚本和资源文件无法从磁盘读取。"}
+          </div>
+          {data.bundle_root_path ? (
+            <div className="mt-0.5 break-all text-warning-fg/80">{data.bundle_root_path}</div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   function renderBindingRow(binding: FileBinding) {
     const name =
       binding.file_name || binding.doc_title || binding.doc_id.slice(0, 8);
@@ -447,6 +474,8 @@ export default function SkillResourcePanel({
   const bundleRootFiles = (bundleQ.data?.files ?? []).filter(f => f.directory === "root");
   const totalRefCount = refDocs.length + bundleRefFiles.length;
   const totalSampleCount = sampleFiles.length + bundleAssetFiles.length;
+  const bundleDiagnostic = renderBundleDiagnostic(bundleQ.data);
+  const scriptDiagnostic = renderBundleDiagnostic(scriptsQ.data);
 
   // ─── Main Render ─────────────────────────────────────────────
 
@@ -474,8 +503,9 @@ export default function SkillResourcePanel({
           : bindingsQ.error
             ? renderError(bindingsQ.error, loadBindings)
             : totalRefCount === 0
-              ? renderEmpty("暂无参考文档")
+              ? bundleDiagnostic || renderEmpty("暂无参考文档")
               : <>
+                  {bundleDiagnostic}
                   {refDocs.map(renderBindingRow)}
                   {bundleRefFiles.map((file) => (
                     <div
@@ -607,8 +637,9 @@ export default function SkillResourcePanel({
           : bindingsQ.error
             ? renderError(bindingsQ.error, loadBindings)
             : totalSampleCount === 0
-              ? renderEmpty("暂无样例文件")
+              ? bundleDiagnostic || renderEmpty("暂无样例文件")
               : <>
+                  {bundleDiagnostic}
                   {sampleFiles.map(renderBindingRow)}
                   {bundleAssetFiles.map((file) => (
                     <div
@@ -713,39 +744,42 @@ export default function SkillResourcePanel({
           ) : scriptsQ.error ? (
             renderError(scriptsQ.error, loadScripts)
           ) : !scriptsQ.data || scriptsQ.data.scripts.length === 0 ? (
-            renderEmpty("暂无脚本")
+            scriptDiagnostic || renderEmpty("暂无脚本")
           ) : (
-            scriptsQ.data.scripts.map((script) => (
-              <div
-                key={script.filename}
-                className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
-              >
-                <div className="flex items-center gap-2">
-                  <span className="text-sm">{script.filename}</span>
-                  <span className="text-xs text-muted-foreground">
-                    ({formatSize(script.size_bytes)}, {script.extension})
-                  </span>
+            <>
+              {scriptDiagnostic}
+              {scriptsQ.data.scripts.map((script) => (
+                <div
+                  key={script.filename}
+                  className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-secondary group"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm">{script.filename}</span>
+                    <span className="text-xs text-muted-foreground">
+                      ({formatSize(script.size_bytes)}, {script.extension})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 w-6 p-0"
+                      onClick={() => handleViewScript(script.filename)}
+                    >
+                      <Eye className="h-3 w-3 text-muted-foreground" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 w-6 p-0"
+                      onClick={() => handleDeleteScript(script.filename)}
+                    >
+                      <Trash2 className="h-3 w-3 text-muted-foreground" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 w-6 p-0"
-                    onClick={() => handleViewScript(script.filename)}
-                  >
-                    <Eye className="h-3 w-3 text-muted-foreground" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 w-6 p-0"
-                    onClick={() => handleDeleteScript(script.filename)}
-                  >
-                    <Trash2 className="h-3 w-3 text-muted-foreground" />
-                  </Button>
-                </div>
-              </div>
-            ))
+              ))}
+            </>
           )}
         </ResourceSection>
       )}

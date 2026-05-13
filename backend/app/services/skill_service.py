@@ -65,6 +65,7 @@ ALLOWED_RUNTIME_ADAPTERS = {
     "compliance",
 }
 ALLOWED_ENTRY_SHELL_POLICIES = {"auto", "chat", "case_workspace"}
+_SKILL_SCRIPT_REF_RE = re.compile(r"/skill/scripts/([A-Za-z0-9_.-]+)")
 
 
 def _normalize_text(value: str) -> str:
@@ -80,6 +81,51 @@ def _slug_text(value: str) -> str:
 
 def _json_like_equal(left: Any, right: Any) -> bool:
     return dumps_json(left) == dumps_json(right)
+
+
+def _referenced_skill_scripts(logic_notes: Any) -> list[str]:
+    text = str(logic_notes or "")
+    seen: set[str] = set()
+    scripts: list[str] = []
+    for match in _SKILL_SCRIPT_REF_RE.finditer(text):
+        name = match.group(1).strip()
+        if not name or name in {".", ".."} or "/" in name or "\\" in name:
+            continue
+        if name not in seen:
+            seen.add(name)
+            scripts.append(name)
+    return scripts
+
+
+def _resolve_version_bundle_root(conn: Any, version: dict[str, Any]) -> str:
+    from app.core.config import normalize_stored_path
+
+    raw_root = str(version.get("bundle_root_path") or "").strip()
+    if not raw_root:
+        package_id = str(version.get("package_id") or "").strip()
+        if package_id:
+            row = fetch_one(
+                conn,
+                "SELECT bundle_root_path FROM skill_packages WHERE package_id = %s",
+                (package_id,),
+            )
+            raw_root = str((row or {}).get("bundle_root_path") or "").strip()
+    return normalize_stored_path(raw_root) if raw_root else ""
+
+
+def _validate_referenced_skill_scripts(conn: Any, version: dict[str, Any]) -> None:
+    referenced = _referenced_skill_scripts(version.get("logic_notes"))
+    if not referenced:
+        return
+    bundle_root = _resolve_version_bundle_root(conn, version)
+    if not bundle_root:
+        raise ValueError("referenced_skill_scripts_bundle_missing")
+    scripts_dir = Path(bundle_root) / "scripts"
+    if not scripts_dir.is_dir():
+        raise ValueError("referenced_skill_scripts_bundle_missing")
+    missing = [name for name in referenced if not (scripts_dir / name).is_file()]
+    if missing:
+        raise ValueError("referenced_skill_scripts_missing: " + ", ".join(missing))
 
 
 def _normalize_optional_short_text(raw: Any, *, field_name: str, max_len: int = 120) -> str | None:
@@ -1209,10 +1255,11 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
         raise ValueError(f"medical_strict skills cannot use runtime_mode={runtime_mode}")
     if runtime_mode == "workflow" and not isinstance(payload.get("workflow_definition"), dict):
         raise ValueError("workflow_definition is required for runtime_mode=workflow")
-    # Inherit execution_protocol and bundle_root_path from previous version if not explicitly set
+    # Inherit execution_protocol, bundle_root_path, and package_id from previous
+    # published version if not explicitly set.
     prev_version = fetch_one(
         conn,
-        "SELECT execution_protocol, bundle_root_path FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
+        "SELECT execution_protocol, bundle_root_path, package_id FROM skill_versions WHERE skill_id = %s AND is_published = 1 ORDER BY created_at DESC LIMIT 1",
         (skill_id,),
     )
     prev_structured_version = fetch_one(
@@ -1232,6 +1279,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
     )
     prev_protocol = (prev_version or {}).get("execution_protocol", "code_block_v1")
     prev_bundle = (prev_version or {}).get("bundle_root_path")
+    package_id = payload.get("package_id") if "package_id" in payload else (prev_version or {}).get("package_id")
 
     execution_protocol = payload.get("execution_protocol") or prev_protocol or "code_block_v1"
     if runtime_mode != "deep_agent" or execution_protocol not in ("code_block_v1", "tool_runtime_v1"):
@@ -1501,7 +1549,7 @@ def create_skill_version(conn, skill_id: str, payload: dict) -> str:
             execution_protocol,
             agent_policy_json,
             prev_bundle,  # inherit bundle_root_path from previous version
-            payload.get("package_id"),
+            package_id,
             runtime_adapter,
             dumps_json(payload.get("runtime_bundle")) if isinstance(payload.get("runtime_bundle"), dict) else None,
             dumps_json(authoring_bundle) if isinstance(authoring_bundle, dict) else None,
@@ -2164,8 +2212,16 @@ def _run_deep_agent_preflight(conn, version_id: str, version: dict) -> tuple[str
         max_steps = policy.get("max_steps")
         if isinstance(max_steps, (int, float)) and max_steps <= 0:
             errors.append("agent_policy_json.max_steps must be > 0")
-        if execution_protocol == "tool_runtime_v1" and not version.get("bundle_root_path"):
-            errors.append("tool_runtime_v1 requires bundle_root_path")
+        bundle_root = _resolve_version_bundle_root(conn, version)
+        if execution_protocol == "tool_runtime_v1":
+            if not bundle_root:
+                errors.append("tool_runtime_v1 requires bundle_root_path")
+            elif not Path(bundle_root).is_dir():
+                errors.append(f"tool_runtime_v1 bundle_root_path does not exist: {bundle_root}")
+        try:
+            _validate_referenced_skill_scripts(conn, version)
+        except ValueError as exc:
+            errors.append(str(exc))
 
     # 3. Probe Node.js availability — only when the skill requires node_runtime.
     compat_raw = version.get("compatibility_report_json")
@@ -2271,7 +2327,8 @@ def publish_version(
         conn,
         """
         SELECT skill_version_id, package_id, validation_result, clinical_intent, rule_templates_json, input_schema_json,
-               runtime_mode, agent_policy_json, origin_listing_id, compiled_dsl_json,
+               logic_notes, runtime_mode, execution_protocol, agent_policy_json, bundle_root_path,
+               origin_listing_id, compiled_dsl_json,
                authoring_source, source_type, method_source_doc_id, source_doc_ids_json,
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                runtime_adapter, section_schema_json, facts_contract_json, report_template_json,
@@ -2308,6 +2365,7 @@ def publish_version(
     )
     _assert_can_transition_to_published(skill_row)
     is_general = (skill_row or {}).get("execution_profile") == "general_flexible"
+    _validate_referenced_skill_scripts(conn, version)
 
     validate_skill_publish(
         conn,
@@ -2438,20 +2496,35 @@ def publish_version(
     )
     execute(conn, "UPDATE skills SET status = %s, updated_at = %s WHERE skill_id = %s", ("published", utc_now_iso(), skill_id))
 
+    # Phase B: Create immutable snapshot on publish. If a bundle exists, the
+    # snapshot copies it and the published version is repointed at that immutable
+    # copy so scripts/resources survive local template cleanup.
+    try:
+        from app.services.skill_snapshot_service import create_version_snapshot
+        snapshot_manifest = create_version_snapshot(conn, skill_id, version_id)
+        snapshot_bundle_root = str(snapshot_manifest.get("bundle_root_path") or "").strip()
+        if snapshot_bundle_root:
+            execute(
+                conn,
+                """
+                UPDATE skill_versions
+                   SET bundle_root_path = %s, bundle_status = 'ready'
+                 WHERE skill_id = %s AND skill_version_id = %s
+                """,
+                (snapshot_bundle_root, skill_id, version_id),
+            )
+            version = {**version, "bundle_root_path": snapshot_bundle_root, "bundle_status": "ready"}
+    except Exception as exc:
+        logger.warning("Snapshot creation failed for %s/%s: %s", skill_id[:8], version_id[:8], exc)
+        if _referenced_skill_scripts(version.get("logic_notes")):
+            raise ValueError(f"cannot publish: bundle snapshot failed: {exc}") from exc
+
     # Deep agent preflight: run on publish for deep_agent versions
     preflight_error = None
     if runtime_mode == "deep_agent":
         pf_status, pf_error = _run_deep_agent_preflight(conn, version_id, version)
         if pf_status == "failed":
             preflight_error = pf_error
-
-    # Phase B: Create immutable snapshot on publish
-    try:
-        from app.services.skill_snapshot_service import create_version_snapshot
-        create_version_snapshot(conn, skill_id, version_id)
-    except Exception as exc:
-        logger.warning("Snapshot creation failed for %s/%s: %s", skill_id[:8], version_id[:8], exc)
-        # Phase B burn-in: warn but don't block publish
 
     # Check KB bindings and return warnings
     warnings: list[str] = []

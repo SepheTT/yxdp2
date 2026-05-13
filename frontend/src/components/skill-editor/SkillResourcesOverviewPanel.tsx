@@ -87,6 +87,8 @@ const REASON_LABELS: Record<string, string> = {
   package_missing: "未绑定 package",
   package_empty: "package 无文件",
   package_not_visible: "package 不可见",
+  bundle_missing: "bundle 路径不存在",
+  bundle_empty: "bundle 尚未创建",
   read_only_resource: "只读资源",
   rule_asset_missing: "规则资产缺失",
   rule_not_published: "规则未发布",

@@ -5192,7 +5192,15 @@ export type SkillScript = {
 
 export async function listSkillScripts(
   skillId: string
-): Promise<{ scripts: SkillScript[]; total: number; published_version_id: string }> {
+): Promise<{
+  scripts: SkillScript[];
+  total: number;
+  published_version_id: string;
+  bundle_root_path?: string | null;
+  bundle_status?: "ready" | "missing" | "empty" | string;
+  reason_code?: string | null;
+  message?: string | null;
+}> {
   return requestJson(`/library/skills/${skillId}/scripts`, {
     headers: libraryHeaders(),
   });
@@ -5237,7 +5245,15 @@ export type SkillBundleFile = {
 
 export async function listSkillBundleFiles(
   skillId: string
-): Promise<{ files: SkillBundleFile[]; total: number; published_version_id: string }> {
+): Promise<{
+  files: SkillBundleFile[];
+  total: number;
+  published_version_id: string;
+  bundle_root_path?: string | null;
+  bundle_status?: "ready" | "missing" | "empty" | string;
+  reason_code?: string | null;
+  message?: string | null;
+}> {
   return requestJson(`/library/skills/${skillId}/bundle-files`, {
     headers: libraryHeaders(),
   });

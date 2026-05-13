@@ -1,0 +1,30 @@
+---
+name: 医保申诉
+description: 基于违规通知和病历原文生成医保申诉依据材料，所有非证据不足结论必须引用原文证据。
+execution_profile: general_flexible
+category: 医保合规
+runtime_mode: deep_agent
+execution_protocol: tool_runtime_v1
+---
+
+# 医保申诉
+
+本 skill 采用“脚本辅助 + 模型判断”的运行方式。模型必须先使用 `/skill/scripts/` 中的脚本完成输入识别、违规通知拆解、病历索引和候选证据召回，再基于实际原文证据形成可人工复核的申诉依据。
+
+核心约束：
+
+- 禁止跳过脚本直接撰写申诉材料。
+- 非 `insufficient_info` 的争议点必须至少有一条原文证据。
+- `excerpt` 必须来自病历、违规通知或政策文件原文，不得改写成总结句。
+- 校验脚本未通过时，不得生成最终报告。
+
+建议流程：
+
+1. 如通知来自用户消息，先逐字写入 `/work/notice_from_user.txt`。
+2. 执行 `python3 /skill/scripts/scan_inputs.py`。
+3. 执行 `python3 /skill/scripts/parse_notice.py`。
+4. 执行 `python3 /skill/scripts/index_case_text.py`。
+5. 执行 `python3 /skill/scripts/search_evidence.py`。
+6. 读取 `/work/evidence_candidates.json`，由模型形成 `/output/appeal_basis.json`。
+7. 执行 `python3 /skill/scripts/validate_appeal_basis.py`。
+8. 校验通过后执行 `python3 /skill/scripts/assemble_report.py`。

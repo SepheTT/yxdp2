@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import logging
+from pathlib import Path
 from typing import Any
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalize_stored_path
 from app.core.database import fetch_all, fetch_one, loads_json
 from app.services.kb_service import list_skill_bindings
 from app.services.skill_package_service import get_skill_package, list_skill_package_files
@@ -105,7 +106,7 @@ def _load_best_version(conn: Any, skill_id: str) -> dict[str, Any] | None:
         conn,
         """
         SELECT skill_version_id, version_label, is_published, package_id, compiled_dsl_json,
-               reasoning_schema_json, launch_contract_json, runtime_adapter
+               reasoning_schema_json, launch_contract_json, runtime_adapter, bundle_root_path
         FROM skill_versions
         WHERE skill_id = %s
         ORDER BY is_published DESC, created_at DESC
@@ -113,6 +114,46 @@ def _load_best_version(conn: Any, skill_id: str) -> dict[str, Any] | None:
         """,
         (skill_id,),
     )
+
+
+def _bundle_file_items_from_root(
+    bundle_root_path: str,
+    *,
+    resource_prefix: str,
+) -> tuple[list[dict[str, Any]], str | None]:
+    raw_root = str(bundle_root_path or "").strip()
+    if not raw_root:
+        return [], "package_missing"
+    root = Path(normalize_stored_path(raw_root))
+    if not root.exists() or not root.is_dir():
+        return [], "bundle_missing"
+
+    items: list[dict[str, Any]] = []
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_parts = path.relative_to(root).parts
+        if any(part.startswith(".") or part == "__pycache__" for part in rel_parts):
+            continue
+        rel_path = Path(*rel_parts).as_posix()
+        parent = Path(rel_path).parent.as_posix()
+        items.append(
+            {
+                "resource_id": f"{resource_prefix}:{rel_path}",
+                "path": rel_path,
+                "filename": path.name,
+                "directory": "root" if parent == "." else parent,
+                "size_bytes": path.stat().st_size,
+                "extension": path.suffix.lstrip(".").lower(),
+                "source": "bundle",
+                "actions": {
+                    "read": _action("ready"),
+                    "preview": _action("ready"),
+                    "edit": _action("disabled", reason_code="read_only_resource"),
+                },
+            }
+        )
+    return items, None
 
 
 def _kb_document_group(
@@ -178,6 +219,35 @@ def _package_file_group(
 ) -> dict[str, Any]:
     package_id = str((version or {}).get("package_id") or "").strip()
     if not package_id:
+        bundle_items, bundle_error = _bundle_file_items_from_root(
+            str((version or {}).get("bundle_root_path") or ""),
+            resource_prefix=f"bundle:{(version or {}).get('skill_version_id') or 'version'}",
+        )
+        if bundle_error == "bundle_missing":
+            return _group(
+                "package_file",
+                state="blocked",
+                items=[],
+                actions={
+                    "read": _action("blocked", reason_code="bundle_missing"),
+                    "preview": _action("blocked", reason_code="bundle_missing"),
+                    "edit": _action("disabled", reason_code="read_only_resource"),
+                },
+                reason_code="bundle_missing",
+                message="当前发布版本记录了 bundle 路径，但目录不存在。",
+            )
+        if bundle_items:
+            return _group(
+                "package_file",
+                state="ready",
+                items=bundle_items,
+                actions={
+                    "read": _action("ready"),
+                    "preview": _action("ready"),
+                    "edit": _action("disabled", reason_code="read_only_resource"),
+                },
+                message="来自当前发布版本 bundle 的只读资源文件。",
+            )
         return _group(
             "package_file",
             state="empty",
@@ -219,16 +289,46 @@ def _package_file_group(
             include_system=True,
         )
     except ValueError as exc:
+        reason = str(exc)
+        bundle_items, bundle_error = _bundle_file_items_from_root(
+            str((version or {}).get("bundle_root_path") or ""),
+            resource_prefix=f"bundle:{(version or {}).get('skill_version_id') or 'version'}",
+        )
+        if bundle_items:
+            return _group(
+                "package_file",
+                state="ready",
+                items=bundle_items,
+                actions={
+                    "read": _action("ready"),
+                    "preview": _action("ready"),
+                    "edit": _action("disabled", reason_code="read_only_resource"),
+                },
+                message=f"package 文件不可读（{reason}），已回退到当前发布版本 bundle。",
+            )
+        if reason == "package_bundle_missing" or bundle_error == "bundle_missing":
+            return _group(
+                "package_file",
+                state="blocked",
+                items=[],
+                actions={
+                    "read": _action("blocked", reason_code="bundle_missing"),
+                    "preview": _action("blocked", reason_code="bundle_missing"),
+                    "edit": _action("disabled", reason_code="read_only_resource"),
+                },
+                reason_code="bundle_missing",
+                message="当前发布版本的 package 或 bundle 目录不存在。",
+            )
         return _group(
             "package_file",
             state="blocked",
             items=[],
             actions={
-                "read": _action("blocked", reason_code=str(exc)),
-                "preview": _action("blocked", reason_code=str(exc)),
+                "read": _action("blocked", reason_code=reason),
+                "preview": _action("blocked", reason_code=reason),
                 "edit": _action("disabled", reason_code="read_only_resource"),
             },
-            reason_code=str(exc),
+            reason_code=reason,
         )
 
     items = [
