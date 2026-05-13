@@ -5,6 +5,8 @@
 import {
   buildStudioReturnView,
   buildEvalWorkbenchHref,
+  getSkillStudioEditorHref,
+  getSkillStudioEditorLabel,
   normalizeStudioEditorHref,
   normalizeStudioReturnHref,
   withStudioEvalContext,
@@ -40,17 +42,24 @@ test("normalizeStudioReturnHref keeps valid studio paths", () => {
   );
 });
 
-test("normalizeStudioReturnHref rejects external and non-studio paths", () => {
-  assert(normalizeStudioReturnHref("https://example.com/evil") === "/skill-studio");
-  assert(normalizeStudioReturnHref("/skills") === "/skill-studio");
+test("normalizeStudioReturnHref keeps safe skill return paths", () => {
+  assert(normalizeStudioReturnHref("/skills?status=published") === "/skills?status=published");
+  assert(normalizeStudioReturnHref("/my-skills") === "/my-skills");
+  assert(normalizeStudioReturnHref("/skill-packages/pkg-1") === "/skill-packages/pkg-1");
 });
 
-test("normalizeStudioEditorHref allows prompt, flow, and generic editor paths for same skill", () => {
+test("normalizeStudioReturnHref rejects external and non-studio paths", () => {
+  assert(normalizeStudioReturnHref("https://example.com/evil") === "/skill-studio");
+  assert(normalizeStudioReturnHref("/reviews") === "/skill-studio");
+});
+
+test("normalizeStudioEditorHref allows prompt, flow, chart, and generic editor paths for same skill", () => {
   assert(
     normalizeStudioEditorHref("skill-1", "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio")
       === "/skill-studio/prompt/skill-1?returnTo=%2Fskill-studio",
   );
   assert(normalizeStudioEditorHref("skill-1", "/skill-studio/flow/skill-1") === "/skill-studio/flow/skill-1");
+  assert(normalizeStudioEditorHref("skill-1", "/skill-studio/chart/skill-1") === "/skill-studio/chart/skill-1");
   assert(normalizeStudioEditorHref("skill-1", "/skills/skill-1/edit") === "/skills/skill-1/edit");
 });
 
@@ -125,6 +134,38 @@ test("buildStudioReturnView strips studio context params but keeps list controls
     "q=flow&type=workflow&returnTo=%2Ffoo&editorHref=%2Fbar&from=studio",
   );
   assert(href === "/skill-studio?q=flow&type=workflow");
+});
+
+test("getSkillStudioEditorHref routes workflow, chart, and prompt skills", () => {
+  const base = {
+    skill_id: "skill-1",
+    skill_name: "Skill",
+    skill_code: "skill",
+    skill_category: "prompt",
+    applicable_review_type: "medication_analysis_case_review",
+    status: "draft",
+    created_at: "2026-05-12T00:00:00Z",
+    updated_at: "2026-05-12T00:00:00Z",
+  } as const;
+
+  assert(getSkillStudioEditorHref(base) === "/skill-studio/prompt/skill-1");
+  assert(getSkillStudioEditorLabel(base) === "编辑");
+  assert(
+    getSkillStudioEditorHref({ ...base, skill_category: "workflow" })
+    === "/skill-studio/flow/skill-1",
+  );
+  assert(
+    getSkillStudioEditorHref({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
+    === "/skill-studio/chart/skill-1",
+  );
+  assert(
+    getSkillStudioEditorHref({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_table_batch" })
+    === "/skill-studio/chart/skill-1",
+  );
+  assert(
+    getSkillStudioEditorLabel({ ...base, execution_profile: "medical_strict", runtime_adapter: "clinical_case" })
+    === "工作台",
+  );
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
