@@ -1,0 +1,38 @@
+{
+  "assertions": [
+    {
+      "args": {
+        "section": "overview"
+      },
+      "assertion_id": "overview_section_present",
+      "expected": true,
+      "kind": "report_section_present"
+    },
+    {
+      "args": {
+        "section": "finding_details"
+      },
+      "assertion_id": "finding_details_section_present",
+      "expected": true,
+      "kind": "report_section_present"
+    },
+    {
+      "args": {
+        "rule_code": "SD-0016"
+      },
+      "assertion_id": "catalog_rule_sd0016_present",
+      "expected": "if applicable and evidence-bound",
+      "kind": "finding_present"
+    },
+    {
+      "args": {
+        "input_kind": "table_file"
+      },
+      "assertion_id": "excel_group_count_absent",
+      "expected": 0,
+      "kind": "group_count_equals"
+    }
+  ],
+  "example_id": "chart_qc_0514_sample_001",
+  "schema_version": "clinical-expected-output/v1"
+}

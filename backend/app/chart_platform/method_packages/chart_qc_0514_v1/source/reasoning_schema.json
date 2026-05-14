@@ -1,0 +1,41 @@
+{
+  "execution_mode": "catalog_first_evidence_constrained",
+  "llm_scope": "content_quality_explanation_only",
+  "no_black_box_findings": true,
+  "output_policy": {
+    "finding_without_case_evidence": "blocked",
+    "non_insufficient_finding_requires_evidence": true
+  },
+  "reasoning_id": "chart_qc_0514_reasoning_v1",
+  "rule_pack_ref": "chart_qc_0514_v1",
+  "schema_version": "clinical-reasoning-schema/v1",
+  "units": [
+    {
+      "dimensions": [
+        "document_completeness",
+        "timeliness",
+        "signature_identity",
+        "required_field_completeness",
+        "cross_document_consistency",
+        "consent_and_procedure_chain"
+      ],
+      "rule_pack_ref": "chart_qc_0514_v1",
+      "unit_id": "catalog_pdf_checkers",
+      "unit_type": "catalog_checker"
+    },
+    {
+      "dimensions": [
+        "clinical_content_quality"
+      ],
+      "requires_case_quote": true,
+      "requires_standard_reference": true,
+      "unit_id": "semantic_content_quality_guarded",
+      "unit_type": "llm_content_verifier"
+    },
+    {
+      "output_status": "needs_system_data",
+      "unit_id": "system_data_boundary_triage",
+      "unit_type": "triage"
+    }
+  ]
+}

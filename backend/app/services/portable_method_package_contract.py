@@ -54,6 +54,8 @@ PPI_TABLE_BATCH_CLINICAL_DICTIONARY_FILES = frozenset({
 })
 
 # Runtime currently consumes sheet_name; user_select is reserved for V2+ UI semantics.
+_V2_INPUT_KINDS = frozenset({"table_file", "case_pdf"})
+_V2_PARSER_PRESET_SCHEMA_VERSIONS = frozenset({"table-parser-preset/v1", "chart-section-parser-preset/v1"})
 _V2_SHEET_STRATEGIES = frozenset({"first_non_empty", "user_select"})
 _V2_SIGNOFF_STATUSES = frozenset({"pending", "approved", "rejected", "expired"})
 _V2_DDI_COVERAGE_STATUSES = frozenset({"demo", "curated", "complete"})
@@ -68,6 +70,14 @@ _V2_RULE_PACK_ALLOWED_OPS = frozenset({
     "frequency_not_allowed",
     "special_population_flag",
     "ddi_pair_in_catalog",
+    "document_present",
+    "field_presence",
+    "timeline_delta",
+    "signature_presence",
+    "cross_document_match",
+    "consent_before_event",
+    "catalog_checker",
+    "llm_content_verifier",
 })
 _V2_EXPECTED_ASSERTION_KINDS = frozenset({
     "finding_count_at_least",
@@ -267,28 +277,44 @@ def _validate_v2_input_contract(value: Any, path: str) -> list[PortablePackageIs
     if issues:
         return issues
     assert isinstance(value, dict)
-    if str(value.get("input_kind") or "").strip() != "table_file":
-        issues.append(_json_issue("input_contract_kind_unsupported", f"{path}#/input_kind", "input_contract input_kind must be table_file"))
+    input_kind = str(value.get("input_kind") or "").strip()
+    if input_kind not in _V2_INPUT_KINDS:
+        issues.append(_json_issue("input_contract_kind_unsupported", f"{path}#/input_kind", "input_contract input_kind is unsupported"))
     accepted = value.get("accepted_file_types")
     if not isinstance(accepted, list) or not all(str(item or "").strip() for item in accepted):
         issues.append(_json_issue("input_contract_file_types_invalid", f"{path}#/accepted_file_types", "input_contract accepted_file_types must be a non-empty list"))
-    grouping = value.get("grouping")
-    if not isinstance(grouping, dict):
-        issues.append(_json_issue("input_contract_grouping_missing", f"{path}#/grouping", "input_contract grouping must be an object"))
-    else:
-        for key in ("group_key", "source_column", "semantic"):
-            if not str(grouping.get(key) or "").strip():
-                issues.append(_json_issue("input_contract_grouping_field_missing", f"{path}#/grouping/{key}", f"input_contract grouping.{key} is required"))
+    if input_kind == "table_file":
+        grouping = value.get("grouping")
+        if not isinstance(grouping, dict):
+            issues.append(_json_issue("input_contract_grouping_missing", f"{path}#/grouping", "input_contract grouping must be an object"))
+        else:
+            for key in ("group_key", "source_column", "semantic"):
+                if not str(grouping.get(key) or "").strip():
+                    issues.append(_json_issue("input_contract_grouping_field_missing", f"{path}#/grouping/{key}", f"input_contract grouping.{key} is required"))
+    if input_kind == "case_pdf":
+        case_document = value.get("case_document")
+        if not isinstance(case_document, dict):
+            issues.append(_json_issue("input_contract_case_document_missing", f"{path}#/case_document", "input_contract case_document must be an object for case_pdf"))
+        elif not str(case_document.get("semantic") or "").strip():
+            issues.append(_json_issue("input_contract_case_document_semantic_missing", f"{path}#/case_document/semantic", "input_contract case_document.semantic is required for case_pdf"))
     return issues
 
 
 def _validate_v2_parser_preset(value: Any, path: str) -> list[PortablePackageIssue]:
-    issues = _schema_version(value, "table-parser-preset/v1", path)
-    if issues:
-        return issues
+    if not isinstance(value, dict):
+        return [_json_issue("package_json_not_object", f"{path}#", f"{path} must be a JSON object")]
+    schema_version = str(value.get("schema_version") or "").strip()
+    if schema_version not in _V2_PARSER_PRESET_SCHEMA_VERSIONS:
+        return [_json_issue("package_json_schema_unsupported", f"{path}#/schema_version", f"{path} schema_version is unsupported")]
     assert isinstance(value, dict)
+    issues: list[PortablePackageIssue] = []
     if not str(value.get("parser_id") or "").strip():
         issues.append(_json_issue("parser_preset_id_missing", f"{path}#/parser_id", "parser_preset parser_id is required"))
+    if schema_version == "chart-section-parser-preset/v1":
+        for key in ("section_schema_preset_id", "source_schema_id", "document_role_strategy"):
+            if not str(value.get(key) or "").strip():
+                issues.append(_json_issue("parser_preset_field_missing", f"{path}#/{key}", f"parser_preset {key} is required"))
+        return issues
     strategy = str(value.get("sheet_strategy") or "").strip()
     if strategy not in _V2_SHEET_STRATEGIES:
         issues.append(_json_issue("parser_preset_sheet_strategy_invalid", f"{path}#/sheet_strategy", "parser_preset sheet_strategy is unsupported"))

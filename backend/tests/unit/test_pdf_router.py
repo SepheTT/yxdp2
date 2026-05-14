@@ -497,6 +497,46 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         self.assertTrue(any("解析失败" in e.get("message", "") for e in result.get("errors", [])))
 
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    @patch("app.graph.nodes.parse_pdf._load_cached_pages_for_file")
+    def test_missing_pdf_uses_persisted_page_cache(self, mock_cache, mock_router):
+        from app.graph.nodes.parse_pdf import parse_pdf
+
+        mock_cache.return_value = [
+            {
+                "file_id": "file-1",
+                "file_order": 1,
+                "page_no": 1,
+                "global_page_no": 1,
+                "text": "cached page one",
+                "source": "cached_vlm_ocr",
+                "file_name": "missing.pdf",
+            },
+            {
+                "file_id": "file-1",
+                "file_order": 1,
+                "page_no": 2,
+                "global_page_no": 2,
+                "text": "cached page two",
+                "source": "cached_vlm_ocr",
+                "file_name": "missing.pdf",
+            },
+        ]
+        state = self._make_state(files=[{
+            "file_id": "file-1",
+            "stored_path": "/tmp/does-not-exist-chart-qc.pdf",
+            "storage_status": "missing",
+            "original_name": "missing.pdf",
+        }])
+
+        result = parse_pdf(state)
+
+        mock_router.assert_not_called()
+        self.assertFalse(result.get("errors", []))
+        self.assertIn("cached page one", result["parsed_text"])
+        self.assertEqual(len(result["parsed_pages"]), 2)
+        self.assertTrue(any("页面解析缓存" in w.get("message", "") for w in result.get("warnings", [])))
+
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
     def test_empty_text_with_manual_notes_still_errors(self, mock_router):
         from app.graph.nodes.parse_pdf import parse_pdf
         mock_router.return_value = _make_parse_result(text="", pages=[], total_pages=5)

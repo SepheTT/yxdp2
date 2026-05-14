@@ -1,0 +1,15 @@
+{
+  "blocking": [],
+  "schema_version": "package-dependency-report/v1",
+  "status": "compatible",
+  "warnings": [
+    {
+      "code": "catalog_signoff_pending",
+      "message": "The referenced Shandong catalog is draft_only / clinical_signoff pending."
+    },
+    {
+      "code": "semantic_reference_optional",
+      "message": "Content-quality checks require KB references for stronger explanations."
+    }
+  ]
+}

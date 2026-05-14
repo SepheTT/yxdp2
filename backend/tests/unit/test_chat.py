@@ -935,6 +935,75 @@ class TestPinnedSkillSessionRecovery(unittest.TestCase):
         self.assertEqual(mock_append.call_args.kwargs["tool_call_id"], "tc-1")
         self.assertIn("stale pinned skill run auto-recovered", mock_append.call_args.args[3])
 
+    def test_recover_stale_pending_pinned_skill_tool_call_without_run(self):
+        from types import SimpleNamespace
+
+        from app.api.v1.chat import _recover_pinned_skill_pending_tool_results
+
+        conn = MagicMock()
+        session = {
+            "session_id": "s1",
+            "user_id": "u1",
+            "session_type": "pinned_skill",
+            "pinned_skill_id": "sk1",
+        }
+        pending_rows = [
+            {
+                "message_id": "m1",
+                "tool_call_id": "tc-1",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:00:00+00:00",
+            }
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", side_effect=[pending_rows, []]), \
+             patch("app.api.v1.chat.fetch_one", return_value={"skill_name": "pptx-generator"}), \
+             patch("app.api.v1.chat.get_settings", return_value=SimpleNamespace(llm_timeout_seconds=180, sandbox_timeout_seconds=120)), \
+             patch("app.api.v1.chat._compute_run_age_seconds", return_value=601), \
+             patch("app.api.v1.chat.append_tool_result_if_absent", return_value=True) as mock_append, \
+             patch("app.services.chat_inline_artifact_service.build_skill_tool_result", return_value={
+                 "skill_name": "pptx-generator",
+                 "output": "⚠️ 技能执行失败: stale pinned skill tool call auto-recovered after 601s without a run record",
+                 "output_format": "text",
+             }):
+            recovered = _recover_pinned_skill_pending_tool_results(conn, session)
+
+        self.assertEqual(recovered, 1)
+        self.assertTrue(mock_append.called)
+        self.assertEqual(mock_append.call_args.kwargs["tool_call_id"], "tc-1")
+        self.assertIn("without a run record", mock_append.call_args.args[3])
+
+    def test_recover_pending_pinned_skill_tool_call_without_run_skips_when_recent(self):
+        from types import SimpleNamespace
+
+        from app.api.v1.chat import _recover_pinned_skill_pending_tool_results
+
+        conn = MagicMock()
+        session = {
+            "session_id": "s1",
+            "user_id": "u1",
+            "session_type": "pinned_skill",
+            "pinned_skill_id": "sk1",
+        }
+        pending_rows = [
+            {
+                "message_id": "m1",
+                "tool_call_id": "tc-1",
+                "tool_name": "run_skill",
+                "created_at": "2026-03-25T00:00:00+00:00",
+            }
+        ]
+
+        with patch("app.api.v1.chat.fetch_all", side_effect=[pending_rows, []]), \
+             patch("app.api.v1.chat.fetch_one", return_value={"skill_name": "pptx-generator"}), \
+             patch("app.api.v1.chat.get_settings", return_value=SimpleNamespace(llm_timeout_seconds=180, sandbox_timeout_seconds=120)), \
+             patch("app.api.v1.chat._compute_run_age_seconds", return_value=10), \
+             patch("app.api.v1.chat.append_tool_result_if_absent") as mock_append:
+            recovered = _recover_pinned_skill_pending_tool_results(conn, session)
+
+        self.assertEqual(recovered, 0)
+        mock_append.assert_not_called()
+
     def test_recover_running_pinned_skill_run_skips_when_recent_progress_exists(self):
         from types import SimpleNamespace
 

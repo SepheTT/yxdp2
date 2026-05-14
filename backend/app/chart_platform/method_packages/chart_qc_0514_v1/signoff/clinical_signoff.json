@@ -1,0 +1,8 @@
+{
+  "clinical_decision_status": "pending",
+  "notes": "Package is ready for technical validation; clinical catalog signoff remains pending.",
+  "product_validation_status": "pending",
+  "schema_version": "clinical-signoff/v1",
+  "signed_at": null,
+  "signed_by": null
+}

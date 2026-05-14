@@ -1583,6 +1583,25 @@ def delete_skill(conn, skill_id: str) -> None:
            (SELECT skill_version_id FROM skill_versions WHERE skill_id = %s)""",
         (skill_id,),
     )
+    execute(
+        conn,
+        """UPDATE general_runs
+           SET parent_run_id = NULL
+           WHERE parent_run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
+        (skill_id,),
+    )
+    execute(
+        conn,
+        """DELETE FROM library_saved_artifacts
+           WHERE run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
+        (skill_id,),
+    )
+    execute(
+        conn,
+        """DELETE FROM general_run_events
+           WHERE run_id IN (SELECT run_id FROM general_runs WHERE skill_id = %s)""",
+        (skill_id,),
+    )
     execute(conn, "DELETE FROM general_runs WHERE skill_id = %s", (skill_id,))
     execute(conn, "DELETE FROM skill_installs WHERE installed_skill_id = %s", (skill_id,))
     execute(conn, "DELETE FROM skill_market_listings WHERE skill_id = %s", (skill_id,))

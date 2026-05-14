@@ -494,6 +494,15 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
         (user_id, skill_id, oldest_created_at),
     )
 
+    skill_row = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id = %s", (skill_id,))
+    skill_name = str((skill_row or {}).get("skill_name") or "技能")
+    settings = get_settings()
+    stale_after_seconds = max(
+        int(settings.llm_timeout_seconds) + 60,
+        int(settings.sandbox_timeout_seconds) + 60,
+        300,
+    )
+
     runs_for_session: list[dict] = []
     for row in candidate_runs:
         try:
@@ -504,16 +513,36 @@ def _recover_pinned_skill_pending_tool_results(conn, session: dict) -> int:
             runs_for_session.append(dict(row))
 
     if not runs_for_session:
-        return 0
-
-    skill_row = fetch_one(conn, "SELECT skill_name FROM skills WHERE skill_id = %s", (skill_id,))
-    skill_name = str((skill_row or {}).get("skill_name") or "技能")
-    settings = get_settings()
-    stale_after_seconds = max(
-        int(settings.llm_timeout_seconds) + 60,
-        int(settings.sandbox_timeout_seconds) + 60,
-        300,
-    )
+        recovered_without_run = 0
+        for pending in pending_calls:
+            age_seconds = _compute_run_age_seconds({"created_at": pending.get("created_at")})
+            if age_seconds <= stale_after_seconds:
+                continue
+            reason = (
+                f"stale pinned skill tool call auto-recovered after {age_seconds}s without a run record"
+            )
+            tool_result_json = _build_recovered_pinned_skill_tool_result(
+                skill_name,
+                {
+                    "status": "failed",
+                    "runtime_mode": "deep_agent",
+                    "error_text": reason,
+                    "output": "",
+                    "warnings_json": json.dumps([reason], ensure_ascii=False),
+                },
+            )
+            inserted = append_tool_result_if_absent(
+                conn,
+                session_id,
+                "assistant",
+                tool_result_json,
+                tool_call_id=pending["tool_call_id"],
+                tool_name="run_skill",
+                tool_result_json=tool_result_json,
+            )
+            if inserted:
+                recovered_without_run += 1
+        return recovered_without_run
 
     recovered = 0
     used_run_ids: set[str] = set()

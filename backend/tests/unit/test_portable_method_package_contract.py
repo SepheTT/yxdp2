@@ -221,6 +221,54 @@ class TestPortableMethodPackageContract(unittest.TestCase):
         self.assertEqual(manifest["schema_version"], PORTABLE_PACKAGE_SCHEMA_VERSION_V2)
         self.assertEqual(validate_portable_package_files(files), [])
 
+    def test_valid_v2_case_pdf_chart_qc_package_payload_passes(self) -> None:
+        files = _minimal_v2_files()
+        input_contract = json.loads(files["source/input_contract.json"].decode("utf-8"))
+        input_contract["input_kind"] = "case_pdf"
+        input_contract["accepted_file_types"] = ["pdf"]
+        input_contract.pop("grouping", None)
+        input_contract["case_document"] = {"semantic": "inpatient_medical_record_pdf"}
+        files["source/input_contract.json"] = json.dumps(input_contract, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        files["source/parser_preset.json"] = json.dumps({
+            "schema_version": "chart-section-parser-preset/v1",
+            "parser_id": "chart_qc_section_parser_v1",
+            "section_schema_preset_id": "shandong_inpatient_cn_v1",
+            "source_schema_id": "shandong_inpatient_cn_v1",
+            "document_role_strategy": "section_heading_and_synonym_match",
+        }, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        rule_pack = json.loads(files["source/rule_pack.json"].decode("utf-8"))
+        rule_pack["rule_pack_schema"] = {
+            "allowed_ops": ["document_present", "timeline_delta", "signature_presence"],
+            "arbitrary_code_allowed": False,
+            "evaluation_model": "catalog_checkers_v1",
+        }
+        rule_pack["rules"] = [{
+            "rule_id": "chart_qc_case_pdf_rule",
+            "runtime_enabled": True,
+            "emits_finding": True,
+            "evaluation": {
+                "logic": "all",
+                "conditions": [
+                    {"op": "document_present", "args": {"section_role": "admission_record"}},
+                ],
+            },
+        }]
+        files["source/rule_pack.json"] = json.dumps(rule_pack, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+        manifest["method"] = {
+            "product_id": "chart_qc_case_review",
+            "method_type": "chart_qc_case_review",
+            "runtime_adapter": "clinical_case",
+        }
+        manifest["source_version"]["method_version"] = "chart-qc-case-pdf-v1"
+        manifest["package_hash"] = "sha256:pending"
+        files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        files["checksums.json"] = json.dumps(build_checksums_manifest(files), ensure_ascii=False, sort_keys=True).encode("utf-8")
+        manifest["package_hash"] = compute_package_hash(files)
+        files["skill.pkg.json"] = json.dumps(manifest, ensure_ascii=False, sort_keys=True).encode("utf-8")
+
+        self.assertEqual(validate_portable_package_files(files), [])
+
     def test_v1_manifest_does_not_require_v2_files(self) -> None:
         files = _minimal_files()
 
