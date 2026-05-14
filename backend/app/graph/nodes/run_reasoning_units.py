@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from app.graph.cancellation import ReviewRunCancelled
+from app.graph.nodes.chart_qc_json_parser import parse_chart_qc_json_output
 from app.graph.nodes._unit_lineage import record_unit_lineage
 from app.graph.progress import ProgressEvent
 from app.graph.state import GraphState
@@ -47,6 +48,9 @@ _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_provider_missing_choices",
     "llm_output_parse_failed",
     "llm_call_timeout",
+    "json_parse_failed",
+    "json_parse_truncated",
+    "unsupported_batched_response",
 })
 
 
@@ -993,6 +997,7 @@ def execute_review_unit_standalone(
                 selected_section_ids=section_ids,
                 qc_verifier_context=qc_verifier_context,
                 state=state,
+                model_name=str(llm_event.get("model_name") or ""),
             )
         except Exception as exc:
             _emit_reasoning_progress(
@@ -1010,6 +1015,10 @@ def execute_review_unit_standalone(
             llm_event["parse_ok"] = False
             if parsed.get("error_code"):
                 llm_event["error_code"] = parsed.get("error_code")
+            if parsed.get("validation_error"):
+                llm_event["validation_error"] = parsed.get("validation_error")
+            if parsed.get("parse_detail"):
+                llm_event["parse_detail"] = parsed.get("parse_detail")
         merged_results.extend(parsed.get("results") or [])
         merged_findings.extend(parsed.get("findings") or [])
         _emit_reasoning_progress(
@@ -1251,7 +1260,18 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     )
                     raise
                 unit_llm_events_local.append(llm_event)
-                doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
+                doc_output = _parse_document_response(
+                    llm_response,
+                    unit,
+                    review_type,
+                    unit_idx,
+                    state=state,
+                    model_name=str(llm_event.get("model_name") or ""),
+                )
+                if doc_output is None:
+                    llm_event["parse_ok"] = False
+                    llm_event["error_code"] = "llm_output_parse_failed"
+                    llm_event["validation_error"] = "document_response_parse_failed"
                 if doc_output:
                     doc_output = _validate_document_completion(doc_output, unit, state)
                 _emit_reasoning_progress(
@@ -1931,10 +1951,7 @@ def _call_llm(
             timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
         )
         content = response_json["choices"][0]["message"]["content"]
-        import re
         content = content.strip()
-        if "```" in content:
-            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
     except Exception as exc:
         is_timeout = _is_timeout_exception(exc)
         if is_timeout:
@@ -1999,34 +2016,53 @@ def _parse_review_response(
     selected_section_ids: list[str] | None = None,
     qc_verifier_context: dict[str, Any] | None = None,
     state: dict[str, Any] | None = None,
+    model_name: str = "",
 ) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
     unit_name = unit.get("unit_name", "")
+    unit_id = str(unit.get("unit_id") or unit.get("id") or unit_name or "")
     checkpoint_lookup = {
         str(cp.get("id") or "").strip(): cp
         for cp in (checkpoints or [])
         if str(cp.get("id") or "").strip()
     }
 
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+    parsed_json = parse_chart_qc_json_output(raw)
+    if not parsed_json.ok:
         logger.warning("Failed to parse LLM response for unit '%s'", unit_name)
+        detail = {
+            "task": "run_reasoning_units",
+            "unit_id": unit_id,
+            "model_name": model_name,
+            **parsed_json.diagnostic_detail(),
+        }
         _record_runtime_diagnostic(
             state,
-            code="llm_output_parse_failed",
+            code=parsed_json.error_code or "llm_output_parse_failed",
             message=f"模型输出无法解析，未完成检查单元：{unit_name}",
             unit_name=str(unit_name),
             unit_idx=unit_idx,
             review_type=review_type,
-            detail={"raw_preview": raw[:200]},
+            detail=detail,
         )
         return {
             "parsed_ok": False,
             "results": [],
             "findings": [],
-            "error_code": "llm_output_parse_failed",
+            "error_code": parsed_json.error_code or "llm_output_parse_failed",
+            "validation_error": parsed_json.error_message or "JSON parse failed",
+            "parse_detail": detail,
         }
+    if parsed_json.object_count != 1:
+        return {
+            "parsed_ok": False,
+            "results": [],
+            "findings": [],
+            "error_code": "unsupported_batched_response",
+            "validation_error": "Expected exactly one JSON object",
+            "parse_detail": parsed_json.diagnostic_detail(),
+        }
+    data = parsed_json.objects[0]
 
     if isinstance(data, dict) and "_error" in data:
         error_code = str(data.get("_error_code") or "llm_call_failed")
@@ -2148,15 +2184,38 @@ def _default_platform_confidence(result: str, severity: str) -> float:
     return 0.65
 
 
-def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: int) -> dict[str, Any] | None:
+def _parse_document_response(
+    raw: str,
+    unit: dict,
+    review_type: str,
+    unit_idx: int,
+    *,
+    state: dict[str, Any] | None = None,
+    model_name: str = "",
+) -> dict[str, Any] | None:
     """Parse LLM response for summary/education units into a report section."""
     unit_name = unit.get("unit_name", "")
+    unit_id = str(unit.get("unit_id") or unit.get("id") or unit_name or "")
     output_contract = unit.get("output_contract") if isinstance(unit.get("output_contract"), dict) else {}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+    parsed_json = parse_chart_qc_json_output(raw)
+    if not parsed_json.ok:
         logger.warning("Failed to parse document response for unit '%s'", unit_name)
+        _record_runtime_diagnostic(
+            state,
+            code=parsed_json.error_code or "llm_output_parse_failed",
+            message=f"模型输出无法解析，未完成文档型质控单元：{unit_name}",
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            detail={
+                "task": "run_reasoning_units",
+                "unit_id": unit_id,
+                "model_name": model_name,
+                **parsed_json.diagnostic_detail(),
+            },
+        )
         return None
+    data = parsed_json.objects[0]
 
     if isinstance(data, dict) and "_error" in data:
         logger.warning("LLM error for document unit '%s': %s", unit_name, data["_error"])
