@@ -45,7 +45,7 @@ load_env() {
   set +a
 
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
+    export SANDBOX_HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
   fi
 }
 
@@ -213,14 +213,15 @@ parse_args() {
 }
 
 clear_storage_paths() {
+  local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
   rm -rf \
-    "$ROOT_DIR/storage/uploads" \
-    "$ROOT_DIR/storage/parsed" \
-    "$ROOT_DIR/storage/reports" \
-    "$ROOT_DIR/storage/sandbox_staged" \
-    "$ROOT_DIR/storage/artifacts" \
-    "$ROOT_DIR/storage/bundles"
-  mkdir -p "$ROOT_DIR/storage"
+    "$storage_host_root/uploads" \
+    "$storage_host_root/parsed" \
+    "$storage_host_root/reports" \
+    "$storage_host_root/sandbox_staged" \
+    "$storage_host_root/artifacts" \
+    "$storage_host_root/bundles"
+  mkdir -p "$storage_host_root"
 }
 
 clear_qdrant_runtime() {
@@ -389,9 +390,19 @@ main() {
   fi
 
   if [[ -f "$RESTORE_DIR/storage.tar.gz" ]]; then
-    log "恢复 storage/"
+    local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
+    local storage_tmp
+    storage_tmp="$(mktemp -d)"
+    log "恢复 storage/ 到 $storage_host_root"
     clear_storage_paths
-    tar -xzf "$RESTORE_DIR/storage.tar.gz" -C "$ROOT_DIR"
+    tar -xzf "$RESTORE_DIR/storage.tar.gz" -C "$storage_tmp"
+    mkdir -p "$storage_host_root"
+    if [[ -d "$storage_tmp/storage" ]]; then
+      cp -a "$storage_tmp/storage/." "$storage_host_root/"
+    else
+      cp -a "$storage_tmp/." "$storage_host_root/"
+    fi
+    rm -rf "$storage_tmp"
   fi
 
   clear_qdrant_runtime

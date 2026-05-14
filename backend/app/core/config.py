@@ -15,6 +15,11 @@ def _parse_optional_bool(val: str | None) -> bool | None:
     return val.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _parse_bool_env(name: str, default: bool = False) -> bool:
+    parsed = _parse_optional_bool(os.getenv(name))
+    return default if parsed is None else parsed
+
+
 def _parse_csv_env(name: str) -> tuple[str, ...]:
     raw = os.getenv(name, "") or ""
     return tuple(part.strip() for part in raw.split(",") if part.strip())
@@ -49,6 +54,7 @@ class Settings:
     storage_root: Path
     external_artifact_root: Path
     file_resolver_mode: str
+    allow_missing_source_cache_fallback: bool
     uploads_dir: Path
     parsed_dir: Path
     reports_dir: Path
@@ -243,6 +249,48 @@ _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
 
 
+def _resolve_config_path(raw_path: str, *, repo_root: Path) -> Path:
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        path = repo_root / path
+    return path.resolve(strict=False)
+
+
+def _path_is_inside(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve(strict=False).relative_to(parent.resolve(strict=False))
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _resolve_storage_root(repo_root: Path) -> Path:
+    """Resolve STORAGE_ROOT and reject git-tree storage unless explicitly allowed."""
+    env_storage_root = os.getenv("STORAGE_ROOT", "").strip()
+    default_storage_root = Path.home() / ".yxdp2" / "storage"
+    storage_root = (
+        _resolve_config_path(env_storage_root, repo_root=repo_root)
+        if env_storage_root
+        else default_storage_root.resolve(strict=False)
+    )
+
+    if _path_is_inside(storage_root, repo_root):
+        if not _parse_bool_env("ALLOW_UNSAFE_REPO_STORAGE", False):
+            raise RuntimeError(
+                "STORAGE_ROOT resolves inside the git worktree, which can delete uploaded "
+                "source files during repo cleanup. Move STORAGE_ROOT outside the repo "
+                f"(for example {default_storage_root}, or another durable absolute path) "
+                "or set ALLOW_UNSAFE_REPO_STORAGE=true "
+                "only for an explicit throwaway environment."
+            )
+        logging.getLogger("app.core.config").warning(
+            "ALLOW_UNSAFE_REPO_STORAGE=true: using in-repo STORAGE_ROOT=%s. "
+            "Uploaded files may be removed by git clean or workspace cleanup.",
+            storage_root,
+        )
+    return storage_root
+
+
 def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> str:
     value = (os.getenv(env_name, default) or "").strip().lower() or default
     if value not in valid_values:
@@ -328,42 +376,16 @@ def _get_settings_cached() -> Settings:
     if evidence_rerank_strategy not in {"llm", "bge", "hybrid"}:
         evidence_rerank_strategy = "hybrid"
 
-    # Storage 3B: default STORAGE_ROOT moved out of the repo tree.
-    # The legacy default (repo_root / "storage") put user data under a
-    # path covered by .gitignore's `storage/uploads/*` rule, which meant
-    # `git clean -fdx` would silently delete everything users had uploaded.
-    # The new default sits under the user's home dir so normal repo
-    # maintenance commands can never touch it.
-    #
-    # Migration: if STORAGE_ROOT env var is set (prod / docker compose /
-    # CI), use it verbatim. Otherwise, if the legacy repo-local path
-    # exists with pre-existing data, keep using it (warn and encourage
-    # migration) — avoid surprising dev users whose data lives there.
-    # Only fresh installs land on the new out-of-repo default.
-    env_storage_root = os.getenv("STORAGE_ROOT", "").strip()
-    legacy_storage_root = repo_root / "storage"
-    new_default_storage_root = Path.home() / ".yxdp2" / "storage"
-    if env_storage_root:
-        storage_root = Path(env_storage_root)
-    elif legacy_storage_root.exists() and any(legacy_storage_root.iterdir()):
-        storage_root = legacy_storage_root
-        import warnings as _warnings
-        _warnings.warn(
-            f"STORAGE_ROOT defaulting to legacy in-repo path: {legacy_storage_root}. "
-            f"This location is inside the git tree and can be deleted by `git clean -fdx`. "
-            f"Migrate to an out-of-repo location (e.g. {new_default_storage_root}) "
-            f"or set STORAGE_ROOT env var explicitly.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    else:
-        storage_root = new_default_storage_root
+    # Storage hard gate: uploaded source files are durable application data,
+    # not repo build artifacts. Never silently fall back to repo-local storage.
+    storage_root = _resolve_storage_root(repo_root)
     file_resolver_mode = (os.getenv("FILE_RESOLVER_MODE", "legacy").strip().lower() or "legacy")
     if file_resolver_mode not in {"legacy", "strict"}:
         raise RuntimeError(
             f"FILE_RESOLVER_MODE='{file_resolver_mode}' is not valid. "
             "Must be 'legacy' or 'strict'."
         )
+    allow_missing_source_cache_fallback = _parse_bool_env("ALLOW_MISSING_SOURCE_CACHE_FALLBACK", False)
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
@@ -379,6 +401,7 @@ def _get_settings_cached() -> Settings:
         storage_root=storage_root,
         external_artifact_root=external_artifact_root,
         file_resolver_mode=file_resolver_mode,
+        allow_missing_source_cache_fallback=allow_missing_source_cache_fallback,
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,
         reports_dir=reports_dir,

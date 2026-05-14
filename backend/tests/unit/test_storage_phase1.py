@@ -24,37 +24,54 @@ class TestStorageRootDefault(unittest.TestCase):
         from app.core import config as cfg
         cfg._get_settings_cached.cache_clear()
 
-    def test_env_override_wins(self):
+    def test_env_override_wins_when_outside_repo(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             override = Path(tmp_dir) / "explicit"
             override.mkdir()
-            with patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=False):
+            with patch.dict(os.environ, {"STORAGE_ROOT": str(override)}, clear=True), patch(
+                "app.core.config._load_env_file"
+            ):
                 self._clear_settings_cache()
                 from app.core.config import get_settings
-                self.assertEqual(get_settings().storage_root, override)
+                self.assertEqual(get_settings().storage_root, override.resolve(strict=False))
         self._clear_settings_cache()
 
-    def test_legacy_repo_local_path_still_used_when_non_empty(self):
-        """If repo-local storage dir exists with data, keep using it and
-        emit a deprecation warning — don't strand dev users' data."""
-        import warnings
-        # The real repo already has storage/ populated with app.db etc.,
-        # so this test exercises the live legacy-fallback branch.
+    def test_default_ignores_legacy_repo_local_path_even_when_non_empty(self):
+        """A populated repo-local storage dir must not silently win anymore."""
         repo_root = Path(__file__).resolve().parents[3]
         legacy = repo_root / "storage"
         self.assertTrue(legacy.exists() and any(legacy.iterdir()))
 
-        env = {k: v for k, v in os.environ.items() if k != "STORAGE_ROOT"}
-        with patch.dict(os.environ, env, clear=True):
+        with patch.dict(os.environ, {}, clear=True), patch("app.core.config._load_env_file"):
             self._clear_settings_cache()
-            with warnings.catch_warnings(record=True) as caught:
-                warnings.simplefilter("always")
-                from app.core.config import get_settings
-                resolved = get_settings().storage_root
-            self.assertEqual(resolved, legacy)
-            self.assertTrue(
-                any("legacy in-repo path" in str(w.message) for w in caught),
-                "expected a DeprecationWarning about legacy in-repo path",
+            from app.core.config import get_settings
+            resolved = get_settings().storage_root
+            self.assertEqual(resolved, Path.home() / ".yxdp2" / "storage")
+            self.assertNotEqual(resolved, legacy)
+        self._clear_settings_cache()
+
+    def test_repo_local_env_storage_root_is_rejected(self):
+        with patch.dict(os.environ, {"STORAGE_ROOT": "storage"}, clear=True), patch(
+            "app.core.config._load_env_file"
+        ):
+            self._clear_settings_cache()
+            from app.core.config import get_settings
+            with self.assertRaisesRegex(RuntimeError, "inside the git worktree"):
+                get_settings()
+        self._clear_settings_cache()
+
+    def test_repo_local_env_storage_root_requires_explicit_escape_hatch(self):
+        repo_root = Path(__file__).resolve().parents[3]
+        with patch.dict(
+            os.environ,
+            {"STORAGE_ROOT": "storage", "ALLOW_UNSAFE_REPO_STORAGE": "true"},
+            clear=True,
+        ), patch("app.core.config._load_env_file"):
+            self._clear_settings_cache()
+            from app.core.config import get_settings
+            self.assertEqual(
+                get_settings().storage_root,
+                (repo_root / "storage").resolve(strict=False),
             )
         self._clear_settings_cache()
 

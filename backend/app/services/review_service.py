@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
@@ -13,6 +14,14 @@ import threading
 
 from app.core.config import get_settings
 from app.core.database import dumps_json, execute, fetch_all, fetch_one, get_conn, loads_json, utc_now_iso
+from app.core.storage import (
+    FileResolverError,
+    STORAGE_BACKEND_LOCAL,
+    STORAGE_BACKEND_VIRTUAL,
+    StorageKeyError,
+    require_local_path,
+    resolver_error_code,
+)
 from app.graph.evidence_utils import is_valid_evidence_item, normalize_evidence_source_scope
 from app.graph.profile_router import route_by_profile, run_engine_workflow
 from app.graph.progress import ProgressCallback, ProgressEvent, cleanup, push_complete, push_error, push_event
@@ -1482,6 +1491,52 @@ def _assert_kb_bindings_ready(
         )
 
 
+def _file_display_name(row: dict[str, Any]) -> str:
+    name = str(row.get("original_name") or "").strip()
+    file_id = str(row.get("file_id") or "").strip()
+    if name and file_id:
+        return f"{name}({file_id})"
+    return name or file_id or "unknown"
+
+
+def _assert_source_files_available(files: list[dict]) -> list[dict]:
+    """Fail fast when a review source file row no longer has readable local content.
+
+    This intentionally stays read-only. Library listing and startup reconcile own
+    the storage_status cache; review creation only enforces the launch gate. This
+    creation-time gate is unconditional; ALLOW_MISSING_SOURCE_CACHE_FALLBACK only
+    relaxes the run-time parse_pdf race fallback.
+    """
+    unavailable: list[str] = []
+    for row in files:
+        backend = str(row.get("storage_backend") or STORAGE_BACKEND_LOCAL).strip().lower()
+        if backend == STORAGE_BACKEND_VIRTUAL:
+            unavailable.append(f"{_file_display_name(row)} -> VIRTUAL_FILE_HAS_NO_SOURCE_CONTENT")
+            continue
+        if backend != STORAGE_BACKEND_LOCAL:
+            continue
+        try:
+            path = require_local_path(row)
+            if path.is_file() and os.access(path, os.R_OK):
+                continue
+            detail = f"{_file_display_name(row)} -> {path}"
+        except (FileResolverError, StorageKeyError) as exc:
+            code = resolver_error_code(exc) or exc.__class__.__name__
+            detail = f"{_file_display_name(row)} -> {code}"
+        except Exception as exc:
+            detail = f"{_file_display_name(row)} -> {exc.__class__.__name__}"
+        unavailable.append(detail)
+
+    if unavailable:
+        raise ValueError(
+            "source_file_missing_on_disk: 原始病例文件不可用，已停止创建分析任务；"
+            "请重新上传病例文件，或用 scripts/restore_missing_upload.py 恢复 storage 源文件。"
+            "缺失文件: "
+            + "; ".join(unavailable)
+        )
+    return files
+
+
 def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
     files: list[dict] = []
     for file_id in file_ids:
@@ -1489,7 +1544,7 @@ def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
         if not row:
             raise ValueError(f"file_id not found: {file_id}")
         files.append(row)
-    return files
+    return _assert_source_files_available(files)
 
 
 def _sanitize_debug_override_runtime(runtime_options: dict[str, Any]) -> dict[str, Any]:

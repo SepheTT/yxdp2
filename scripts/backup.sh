@@ -47,7 +47,7 @@ load_env() {
 
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
+    export SANDBOX_HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
   fi
 }
 
@@ -64,15 +64,16 @@ ensure_prereqs() {
 }
 
 ensure_directories() {
+  local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
   mkdir -p \
     "$ROOT_DIR/backups" \
     "$ROOT_DIR/infra/postgres" \
     "$ROOT_DIR/infra/redis" \
     "$ROOT_DIR/infra/qdrant" \
-    "$ROOT_DIR/storage/uploads" \
-    "$ROOT_DIR/storage/parsed" \
-    "$ROOT_DIR/storage/reports" \
-    "$ROOT_DIR/storage/sandbox_staged" \
+    "$storage_host_root/uploads" \
+    "$storage_host_root/parsed" \
+    "$storage_host_root/reports" \
+    "$storage_host_root/sandbox_staged" \
     "$STATE_DIR"
 }
 
@@ -410,8 +411,13 @@ main() {
     backup_qdrant "$backup_dir/qdrant-snapshots"
     backup_redis "$backup_dir/redis.rdb"
 
-    log "打包 storage/"
-    tar -czf "$backup_dir/storage.tar.gz" -C "$ROOT_DIR" storage
+    local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
+    if [[ -d "$storage_host_root" ]]; then
+      log "打包 storage/ ($storage_host_root)"
+      tar -czf "$backup_dir/storage.tar.gz" -C "$storage_host_root" .
+    else
+      warn "storage 根目录不存在，跳过: $storage_host_root"
+    fi
   fi
 
   write_manifest "$backup_dir"

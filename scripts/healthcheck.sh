@@ -16,6 +16,8 @@
 
 set -euo pipefail
 
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
 # ── 颜色 ──────────────────────────────────────────────────────────
 RED='\033[0;31m'
 YELLOW='\033[0;33m'
@@ -131,42 +133,66 @@ check_dir() {
     return 0
 }
 
+resolve_abs_path() {
+    python3 - "$1" <<'PY'
+from pathlib import Path
+import sys
+print(Path(sys.argv[1]).expanduser().resolve(strict=False))
+PY
+}
+
+check_outside_git_worktree() {
+    local var_name="$1"
+    local raw_path="$2"
+    local abs_path
+    abs_path="$(resolve_abs_path "$raw_path")"
+    if [[ "$abs_path" == "$ROOT_DIR" || "$abs_path" == "$ROOT_DIR/"* ]]; then
+        fail "$var_name 位于 git worktree 内，上传源文件可能被清理命令删除: $abs_path"
+        info "  修复: 设置 $var_name=$HOME/.yxdp2/storage，运行 scripts/migrate_storage_root.py；Docker Compose 还需使用 HOST_STORAGE_ROOT 挂载到 /data/storage"
+        return 1
+    fi
+    pass "$var_name 位于 git worktree 外: $abs_path"
+}
+
 # ======================================================================
 # 1. 核心环境变量
 # ======================================================================
 header "1. 核心环境变量"
 
 # 数据库
-check_var PG_DSN "PostgreSQL 连接字符串"
+check_var PG_DSN "PostgreSQL 连接字符串" || true
 
 # Redis
-check_var REDIS_URL "Redis 连接地址（ARQ 任务队列需要）"
+check_var REDIS_URL "Redis 连接地址（ARQ 任务队列需要）" || true
 
 # Qdrant
-check_var QDRANT_URL "Qdrant 向量数据库地址" warn
+check_var QDRANT_URL "Qdrant 向量数据库地址" warn || true
 
 # LLM
 LLM_MOCK="${LLM_MOCK_MODE:-false}"
 if [[ "$LLM_MOCK" == "true" ]]; then
     info "LLM_MOCK_MODE=true — 模拟模式，跳过 API 密钥检查"
 else
-    check_var LLM_API_KEY "LLM 推理 API 密钥（或设置 OPENAI_API_KEY）"
+    check_var LLM_API_KEY "LLM 推理 API 密钥（或设置 OPENAI_API_KEY）" || true
     if [[ -z "${LLM_API_KEY:-}" && -n "${OPENAI_API_KEY:-}" ]]; then
         pass "使用备用变量 OPENAI_API_KEY"
     fi
-    check_var LLM_API_BASE "LLM API 地址（或设置 OPENAI_BASE_URL）" warn
+    check_var LLM_API_BASE "LLM API 地址（或设置 OPENAI_BASE_URL）" warn || true
 fi
 
 # Embedding
-check_var EMBEDDING_API_BASE "Embedding API 地址" warn
-check_var EMBEDDING_API_KEY "Embedding API 密钥" warn
+check_var EMBEDDING_API_BASE "Embedding API 地址" warn || true
+check_var EMBEDDING_API_KEY "Embedding API 密钥" warn || true
 
 # 存储
-STORAGE_ROOT="${STORAGE_ROOT:-storage}"
-check_var STORAGE_ROOT "文件存储根目录" warn
+STORAGE_ROOT="${STORAGE_ROOT:-$HOME/.yxdp2/storage}"
+check_var STORAGE_ROOT "文件存储根目录" warn || true
+check_outside_git_worktree STORAGE_ROOT "$STORAGE_ROOT" || true
 
 # Sandbox
-check_var SANDBOX_HOST_STORAGE_ROOT "宿主机存储路径（Docker 挂载需要）" warn
+check_var SANDBOX_HOST_STORAGE_ROOT "宿主机存储路径（Docker 挂载需要）" warn || true
+HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-$STORAGE_ROOT}}"
+check_outside_git_worktree HOST_STORAGE_ROOT "$HOST_STORAGE_ROOT" || true
 
 # JWT
 if [[ -z "${JWT_SECRET:-}" ]]; then
@@ -299,14 +325,14 @@ fi
 # ======================================================================
 header "4. 存储目录"
 
-STORAGE="${STORAGE_ROOT:-storage}"
-check_dir "$STORAGE" "存储根目录"
-check_dir "$STORAGE/uploads" "上传文件目录"
+STORAGE="${STORAGE_ROOT:-$HOME/.yxdp2/storage}"
+check_dir "$STORAGE" "存储根目录" || true
+check_dir "$STORAGE/uploads" "上传文件目录" || true
 
 for subdir in parsed reports artifacts sandbox_staged; do
     dir="$STORAGE/$subdir"
     if [[ -d "$dir" ]]; then
-        check_dir "$dir" "$subdir"
+        check_dir "$dir" "$subdir" || true
     else
         info "$subdir 目录不存在 ($dir) — 首次使用时会自动创建"
     fi

@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
+from app.core.config import get_settings
 from app.core.database import fetch_all, get_conn
 from app.parsing.pdf_router import parse_pdf_routed
 from app.core.storage import require_local_path
@@ -14,6 +15,20 @@ logger = logging.getLogger(__name__)
 
 def _file_name(file_item: dict[str, Any], path: Path | None = None) -> str:
     return str(file_item.get("original_name") or (path.name if path is not None else "") or "").strip()
+
+
+def _truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _allow_missing_source_cache_fallback(state: GraphState) -> bool:
+    options = state.get("runtime_options", {}) or {}
+    override = options.get("_allow_missing_source_cache_fallback")
+    if override is not None:
+        return _truthy(override)
+    return bool(get_settings().allow_missing_source_cache_fallback)
 
 
 def _cached_page_text(row: dict[str, Any]) -> str:
@@ -106,27 +121,29 @@ def parse_pdf(state: GraphState) -> GraphState:
     cached_fallback_file_names: list[str] = []
     skipped_table_file_names: list[str] = []
     page_offset = 0
+    allow_missing_source_cache_fallback = _allow_missing_source_cache_fallback(state)
 
     for file_index, file_item in enumerate(files, start=1):
         path = require_local_path(file_item)
         has_storage_file_id = bool(str(file_item.get("file_id") or file_item.get("source_file_id") or "").strip())
         has_storage_metadata = bool(str(file_item.get("storage_key") or file_item.get("storage_status") or "").strip())
         if path.suffix.lower() == ".pdf" and not path.exists() and has_storage_file_id and has_storage_metadata:
-            cached_pages = _load_cached_pages_for_file(
-                file_item,
-                file_index=file_index,
-                page_offset=page_offset,
-            )
-            cached_page_count = _append_cached_pages(
-                cached_pages=cached_pages,
-                file_texts=file_texts,
-                pages=pages,
-            )
-            if cached_page_count:
-                cached_fallback_file_names.append(_file_name(file_item, path))
-                total_pages_all += cached_page_count
-                page_offset += max(1, cached_page_count)
-                continue
+            if allow_missing_source_cache_fallback:
+                cached_pages = _load_cached_pages_for_file(
+                    file_item,
+                    file_index=file_index,
+                    page_offset=page_offset,
+                )
+                cached_page_count = _append_cached_pages(
+                    cached_pages=cached_pages,
+                    file_texts=file_texts,
+                    pages=pages,
+                )
+                if cached_page_count:
+                    cached_fallback_file_names.append(_file_name(file_item, path))
+                    total_pages_all += cached_page_count
+                    page_offset += max(1, cached_page_count)
+                    continue
             missing_file_names.append(_file_name(file_item, path))
             page_offset += 1
             continue
@@ -208,17 +225,21 @@ def parse_pdf(state: GraphState) -> GraphState:
     # Fatal → errors (run fails); non-fatal → warnings (run succeeds)
     file_text_joined = "\n".join(file_texts)
 
-    if not file_text_joined.strip():
-        if missing_file_names:
-            state.setdefault("errors", []).append({
-                "node": "parse_pdf",
-                "message": f"PDF 解析失败：原始文件缺失且没有可用解析缓存：{', '.join(missing_file_names)}",
-            })
-        else:
-            state.setdefault("errors", []).append({
-                "node": "parse_pdf",
-                "message": "PDF 解析失败：未能从上传文件中提取任何文本内容",
-            })
+    if missing_file_names:
+        missing_reason = (
+            "原始 PDF 文件缺失且没有可用解析缓存"
+            if allow_missing_source_cache_fallback
+            else "原始 PDF 文件缺失，已停止分析（不会使用历史解析缓存继续生产分析）"
+        )
+        state.setdefault("errors", []).append({
+            "node": "parse_pdf",
+            "message": f"PDF 解析失败：{missing_reason}：{', '.join(missing_file_names)}。请重新上传或先恢复 storage 源文件。",
+        })
+    elif not file_text_joined.strip():
+        state.setdefault("errors", []).append({
+            "node": "parse_pdf",
+            "message": "PDF 解析失败：未能从上传文件中提取任何文本内容",
+        })
 
     if cached_fallback_file_names:
         state.setdefault("warnings", []).append({

@@ -34,6 +34,7 @@ QDRANT_API_KEY="${QDRANT_API_KEY:-}"
 
 REDIS_HOST="${REDIS_HOST:-127.0.0.1}"
 REDIS_PORT="${REDIS_PORT:-6379}"
+STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
 
 # ──────────────────────────────────────────
 # 参数解析
@@ -220,9 +221,9 @@ fi
 # ──────────────────────────────────────────
 # 4. 打包 storage/
 # ──────────────────────────────────────────
-if [[ "$DB_ONLY" == "false" && -d "$ROOT_DIR/storage" ]]; then
-  log "打包 storage/"
-  tar -czf "$EXPORT_DIR/storage.tar.gz" -C "$ROOT_DIR" storage
+if [[ "$DB_ONLY" == "false" && -d "$STORAGE_ROOT" ]]; then
+  log "打包 storage/ ($STORAGE_ROOT)"
+  tar -czf "$EXPORT_DIR/storage.tar.gz" -C "$STORAGE_ROOT" .
   log "storage 打包完成: $(du -h "$EXPORT_DIR/storage.tar.gz" | cut -f1)"
 fi
 

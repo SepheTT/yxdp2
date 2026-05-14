@@ -95,7 +95,7 @@ load_env() {
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
   export IMAGE_PULL_POLICY=never
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="$ROOT_DIR/storage"
+    export SANDBOX_HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
   fi
 }
 
@@ -143,11 +143,12 @@ validate_required_env() {
 }
 
 ensure_directories() {
+  local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
   mkdir -p \
-    "$ROOT_DIR/storage/uploads" \
-    "$ROOT_DIR/storage/parsed" \
-    "$ROOT_DIR/storage/reports" \
-    "$ROOT_DIR/storage/sandbox_staged" \
+    "$storage_host_root/uploads" \
+    "$storage_host_root/parsed" \
+    "$storage_host_root/reports" \
+    "$storage_host_root/sandbox_staged" \
     "$ROOT_DIR/infra/postgres" \
     "$ROOT_DIR/infra/redis" \
     "$ROOT_DIR/infra/qdrant" \

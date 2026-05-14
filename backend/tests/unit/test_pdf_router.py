@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import unittest
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -496,9 +497,9 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         result = parse_pdf(state)
         self.assertTrue(any("解析失败" in e.get("message", "") for e in result.get("errors", [])))
 
-    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
     @patch("app.graph.nodes.parse_pdf._load_cached_pages_for_file")
-    def test_missing_pdf_uses_persisted_page_cache(self, mock_cache, mock_router):
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_missing_pdf_fails_closed_even_when_page_cache_exists(self, mock_router, mock_cache):
         from app.graph.nodes.parse_pdf import parse_pdf
 
         mock_cache.return_value = [
@@ -521,6 +522,82 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
                 "file_name": "missing.pdf",
             },
         ]
+        state = self._make_state(
+            files=[{
+                "file_id": "file-1",
+                "stored_path": "/tmp/does-not-exist-chart-qc.pdf",
+                "storage_status": "missing",
+                "original_name": "missing.pdf",
+            }],
+            runtime_options={"_allow_missing_source_cache_fallback": False},
+        )
+
+        result = parse_pdf(state)
+
+        mock_router.assert_not_called()
+        mock_cache.assert_not_called()
+        self.assertTrue(any("原始 PDF 文件缺失" in e.get("message", "") for e in result.get("errors", [])))
+        self.assertNotIn("cached page one", result["parsed_text"])
+        self.assertEqual(len(result["parsed_pages"]), 0)
+        self.assertFalse(any("页面解析缓存" in w.get("message", "") for w in result.get("warnings", [])))
+
+    @patch("app.core.config._load_env_file")
+    @patch("app.graph.nodes.parse_pdf._load_cached_pages_for_file")
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_missing_pdf_default_env_fails_closed_without_runtime_override(
+        self,
+        mock_router,
+        mock_cache,
+        _mock_load_env,
+    ):
+        from app.core.config import get_settings
+        from app.graph.nodes.parse_pdf import parse_pdf
+
+        mock_cache.return_value = [
+            {
+                "file_id": "file-1",
+                "file_order": 1,
+                "page_no": 1,
+                "global_page_no": 1,
+                "text": "cached page one",
+                "source": "cached_vlm_ocr",
+                "file_name": "missing.pdf",
+            },
+        ]
+        state = self._make_state(files=[{
+            "file_id": "file-1",
+            "stored_path": "/tmp/does-not-exist-chart-qc.pdf",
+            "storage_status": "missing",
+            "original_name": "missing.pdf",
+        }])
+
+        with patch.dict(os.environ, {}, clear=True):
+            get_settings.cache_clear()
+            self.addCleanup(get_settings.cache_clear)
+            result = parse_pdf(state)
+
+        mock_router.assert_not_called()
+        mock_cache.assert_not_called()
+        self.assertTrue(any("原始 PDF 文件缺失" in e.get("message", "") for e in result.get("errors", [])))
+
+    @patch("app.graph.nodes.parse_pdf.get_settings")
+    @patch("app.graph.nodes.parse_pdf._load_cached_pages_for_file")
+    @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
+    def test_missing_pdf_cache_fallback_requires_operator_escape_hatch(self, mock_router, mock_cache, mock_settings):
+        from app.graph.nodes.parse_pdf import parse_pdf
+
+        mock_settings.return_value.allow_missing_source_cache_fallback = True
+        mock_cache.return_value = [
+            {
+                "file_id": "file-1",
+                "file_order": 1,
+                "page_no": 1,
+                "global_page_no": 1,
+                "text": "cached page one",
+                "source": "cached_vlm_ocr",
+                "file_name": "missing.pdf",
+            },
+        ]
         state = self._make_state(files=[{
             "file_id": "file-1",
             "stored_path": "/tmp/does-not-exist-chart-qc.pdf",
@@ -533,7 +610,7 @@ class TestParsePdfNodeAlerts(unittest.TestCase):
         mock_router.assert_not_called()
         self.assertFalse(result.get("errors", []))
         self.assertIn("cached page one", result["parsed_text"])
-        self.assertEqual(len(result["parsed_pages"]), 2)
+        self.assertEqual(len(result["parsed_pages"]), 1)
         self.assertTrue(any("页面解析缓存" in w.get("message", "") for w in result.get("warnings", [])))
 
     @patch("app.graph.nodes.parse_pdf.parse_pdf_routed")
