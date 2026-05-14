@@ -45,6 +45,41 @@ class TestPipelineRunner(unittest.TestCase):
         self.assertEqual(out["current_capability_type"], "pharma_analysis")
         self.assertEqual(out["current_case_skill_run"]["case_skill_run_id"], "csr-1")
 
+    def test_progress_callback_receives_step_lifecycle_and_skips(self) -> None:
+        registry = PipelineStepRegistry()
+        events = []
+
+        def _record(state, step, _context):
+            state.setdefault("visited", []).append(step.step)
+            return state
+
+        registry.register("parse_pdf", _record)
+        registry.register("llm_reason", _record)
+        plan = compile_pipeline_plan(["parse_pdf", "llm_reason"], capability_type="pharma_analysis")
+
+        out = run_compiled_pipeline(
+            plan,
+            {},
+            context=PipelineExecutionContext(
+                review_run_id="rr-1",
+                case_skill_run_id="csr-1",
+                skill_id="skill-1",
+                capability_type="pharma_analysis",
+                progress_callback=events.append,
+            ),
+            registry=registry,
+            skip_step=lambda step, _state: step.step == "llm_reason",
+        )
+
+        self.assertEqual(out["visited"], ["parse_pdf"])
+        self.assertEqual(out["pipeline_skipped_steps"], ["llm_reason"])
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [("parse_pdf", "start"), ("parse_pdf", "done"), ("llm_reason", "skip")],
+        )
+        self.assertEqual(events[0].label, "解析 PDF 文档")
+        self.assertEqual(events[0].total_steps, 2)
+
     def test_can_run_only_shared_scope(self) -> None:
         registry = PipelineStepRegistry()
         registry.register("parse_pdf", lambda state, step, context: {**state, "ran": [step.step]})

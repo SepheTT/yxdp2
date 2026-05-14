@@ -18,6 +18,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from app.graph.progress import ProgressCallback
 from app.skills_runtime.dispatch import (
     EXECUTION_PATH_V2_DECLARATIVE,
     V2RouteDecision,
@@ -231,6 +232,7 @@ def execute_v2_declarative(
     state: dict[str, Any],
     *,
     decision: V2RouteDecision,
+    progress_callback: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Drive a single case_skill_run through the declarative V2 pipeline."""
     if not decision.use_v2 or decision.plan is None:
@@ -268,6 +270,7 @@ def execute_v2_declarative(
         case_skill_run_id=case_skill_run_id,
         skill_id=skill_id,
         capability_type=capability_type,
+        progress_callback=progress_callback,
     )
 
     def _persist(state_payload: dict[str, Any]) -> None:

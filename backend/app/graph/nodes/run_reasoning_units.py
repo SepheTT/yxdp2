@@ -23,6 +23,7 @@ import time
 from typing import Any
 
 from app.graph.nodes._unit_lineage import record_unit_lineage
+from app.graph.progress import ProgressEvent
 from app.graph.state import GraphState
 from app.llm.model_router import resolve_task_model
 from app.services.clinical_method_bundle_service import (
@@ -45,6 +46,43 @@ _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_provider_missing_choices",
     "llm_output_parse_failed",
 })
+
+
+def _emit_reasoning_progress(
+    state: dict[str, Any] | None,
+    *,
+    status: str,
+    label: str,
+    detail: str = "",
+    elapsed_s: float = 0.0,
+    node: str = "run_reasoning_units",
+    unit_idx: int = 0,
+    total_units: int = 1,
+) -> None:
+    if not isinstance(state, dict):
+        return
+    callback = state.get("_progress_callback")
+    if not callable(callback):
+        return
+    try:
+        callback(
+            ProgressEvent(
+                node=node,
+                status=status,
+                label=label,
+                detail=detail,
+                elapsed_s=elapsed_s,
+                step_index=max(0, unit_idx),
+                total_steps=max(1, total_units),
+                phase=3,
+            )
+        )
+    except Exception:
+        logger.exception("run_reasoning_units progress callback failed status=%s label=%s", status, label)
+
+
+def _unit_progress_label(unit_idx: int, total_units: int, unit_name: str) -> str:
+    return f"质控单元 {unit_idx + 1}/{max(1, total_units)}：{unit_name}"
 
 
 def _record_runtime_diagnostic(
@@ -767,10 +805,31 @@ def execute_review_unit_standalone(
 
     logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
                 unit_idx + 1, total_units, unit_name, len(checkpoints))
+    unit_t0 = time.monotonic()
+    unit_label = _unit_progress_label(unit_idx, total_units, str(unit_name))
+    _emit_reasoning_progress(
+        state,
+        status="start",
+        label=unit_label,
+        detail=f"开始检查 {len(checkpoints)} 个质控点",
+        node="run_reasoning_units.unit",
+        unit_idx=unit_idx,
+        total_units=total_units,
+    )
 
     # --- Phase C: Precondition short-circuit ---
     pc_outcomes, short_circuit = _check_preconditions(unit, patient_facts, clinical_facts)
     if short_circuit:
+        _emit_reasoning_progress(
+            state,
+            status="skip",
+            label=unit_label,
+            detail="前置条件不满足，跳过该质控单元",
+            elapsed_s=time.monotonic() - unit_t0,
+            node="run_reasoning_units.unit",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
         return [], pc_outcomes, []
 
     section_texts, section_ids, missing_required_roles = _select_sections(
@@ -807,6 +866,16 @@ def execute_review_unit_standalone(
         logger.info(
             "  [%s] skipped LLM: missing required section roles %s",
             unit_name[:10], missing_labels,
+        )
+        _emit_reasoning_progress(
+            state,
+            status="skip",
+            label=unit_label,
+            detail=rationale,
+            elapsed_s=time.monotonic() - unit_t0,
+            node="run_reasoning_units.unit",
+            unit_idx=unit_idx,
+            total_units=total_units,
         )
         return [], insufficient_outcomes, []
 
@@ -858,41 +927,75 @@ def execute_review_unit_standalone(
         for cid in cp_ids:
             batch_id_map[cid] = bid
         logger.info("  [%s] batch %d/%d: %s", unit_name[:10], batch_idx + 1, len(batch_list), cp_ids)
+        batch_label = f"{unit_name} 批次 {batch_idx + 1}/{len(batch_list)}"
+        _emit_reasoning_progress(
+            state,
+            status="start",
+            label=batch_label,
+            detail="调用 LLM 检查：" + "、".join(str(cp_id) for cp_id in cp_ids if cp_id),
+            node="run_reasoning_units.batch",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
+        batch_t0 = time.monotonic()
         batch_unit = dict(unit, checkpoints=batch_cps, _batch_id=bid)
         prompt = _assemble_prompt(
             unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
             section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
         )
-        llm_response, llm_event = _call_llm(
-            prompt,
-            batch_unit,
-            settings,
-            source_context={
-                "source_kind": "review_run",
-                "source_id": str(state.get("run_id") or "unknown"),
-                "run_id": state.get("run_id"),
-                "config_version": state.get("llm_config_version"),
-                "facts_contract_id": state.get("facts_contract_id"),
-                "catalog_hash": state.get("catalog_hash"),
-            },
-        )
-        unit_llm_events.append(llm_event)
-        parsed = _parse_review_response(
-            llm_response,
-            batch_unit,
-            review_type,
-            unit_idx,
-            checkpoints=batch_cps,
-            selected_section_ids=section_ids,
-            qc_verifier_context=qc_verifier_context,
-            state=state,
-        )
+        try:
+            llm_response, llm_event = _call_llm(
+                prompt,
+                batch_unit,
+                settings,
+                source_context={
+                    "source_kind": "review_run",
+                    "source_id": str(state.get("run_id") or "unknown"),
+                    "run_id": state.get("run_id"),
+                    "config_version": state.get("llm_config_version"),
+                    "facts_contract_id": state.get("facts_contract_id"),
+                    "catalog_hash": state.get("catalog_hash"),
+                },
+            )
+            unit_llm_events.append(llm_event)
+            parsed = _parse_review_response(
+                llm_response,
+                batch_unit,
+                review_type,
+                unit_idx,
+                checkpoints=batch_cps,
+                selected_section_ids=section_ids,
+                qc_verifier_context=qc_verifier_context,
+                state=state,
+            )
+        except Exception as exc:
+            _emit_reasoning_progress(
+                state,
+                status="error",
+                label=batch_label,
+                detail=str(exc)[:200],
+                elapsed_s=time.monotonic() - batch_t0,
+                node="run_reasoning_units.batch",
+                unit_idx=unit_idx,
+                total_units=total_units,
+            )
+            raise
         if not parsed.get("parsed_ok", True):
             llm_event["parse_ok"] = False
             if parsed.get("error_code"):
                 llm_event["error_code"] = parsed.get("error_code")
         merged_results.extend(parsed.get("results") or [])
         merged_findings.extend(parsed.get("findings") or [])
+        _emit_reasoning_progress(
+            state,
+            status="done",
+            label=batch_label,
+            detail=f"完成 {len(batch_cps)} 个质控点，返回 {len(parsed.get('results') or [])} 条结果",
+            elapsed_s=time.monotonic() - batch_t0,
+            node="run_reasoning_units.batch",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
 
     logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
 
@@ -976,6 +1079,17 @@ def execute_review_unit_standalone(
                 selected_fact_paths=matched_fact_paths,
                 missing_required_inputs=missing_required_facts,
             ))
+
+    _emit_reasoning_progress(
+        state,
+        status="done",
+        label=unit_label,
+        detail=f"完成 {len(checkpoint_outcomes)} 个质控点，产生 {len(unit_findings)} 条问题",
+        elapsed_s=time.monotonic() - unit_t0,
+        node="run_reasoning_units.unit",
+        unit_idx=unit_idx,
+        total_units=total_units,
+    )
 
     return unit_findings, checkpoint_outcomes, unit_llm_events
 
@@ -1064,6 +1178,17 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 # Summary/education units — compute section/fact data locally
                 # Summary/education units don't gate on missing required roles —
                 # they're generative and best-effort on whatever sections exist.
+                unit_label = _unit_progress_label(unit_idx, len(units), str(unit_name))
+                unit_t0 = time.monotonic()
+                _emit_reasoning_progress(
+                    state,
+                    status="start",
+                    label=unit_label,
+                    detail="开始生成文档型质控产物",
+                    node="run_reasoning_units.unit",
+                    unit_idx=unit_idx,
+                    total_units=len(units),
+                )
                 _sec_texts, _sec_ids, _ = _select_sections(unit, section_files, role_map)
                 _fact_data, _, _ = _select_facts(unit, patient_facts, clinical_facts)
                 _fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
@@ -1072,23 +1197,46 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
                     section_texts=_sec_texts, fact_data=_fact_data, unit_fact_pack=_fact_pack,
                 )
-                llm_response, llm_event = _call_llm(
-                    prompt,
-                    unit,
-                    settings,
-                    source_context={
-                        "source_kind": "review_run",
-                        "source_id": str(state.get("run_id") or "unknown"),
-                        "run_id": state.get("run_id"),
-                        "config_version": state.get("llm_config_version"),
-                        "facts_contract_id": state.get("facts_contract_id"),
-                        "catalog_hash": state.get("catalog_hash"),
-                    },
-                )
+                try:
+                    llm_response, llm_event = _call_llm(
+                        prompt,
+                        unit,
+                        settings,
+                        source_context={
+                            "source_kind": "review_run",
+                            "source_id": str(state.get("run_id") or "unknown"),
+                            "run_id": state.get("run_id"),
+                            "config_version": state.get("llm_config_version"),
+                            "facts_contract_id": state.get("facts_contract_id"),
+                            "catalog_hash": state.get("catalog_hash"),
+                        },
+                    )
+                except Exception as exc:
+                    _emit_reasoning_progress(
+                        state,
+                        status="error",
+                        label=unit_label,
+                        detail=str(exc)[:200],
+                        elapsed_s=time.monotonic() - unit_t0,
+                        node="run_reasoning_units.unit",
+                        unit_idx=unit_idx,
+                        total_units=len(units),
+                    )
+                    raise
                 unit_llm_events_local.append(llm_event)
                 doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
                 if doc_output:
                     doc_output = _validate_document_completion(doc_output, unit, state)
+                _emit_reasoning_progress(
+                    state,
+                    status="done",
+                    label=unit_label,
+                    detail="文档型质控产物已生成" if doc_output else "未生成文档型质控产物",
+                    elapsed_s=time.monotonic() - unit_t0,
+                    node="run_reasoning_units.unit",
+                    unit_idx=unit_idx,
+                    total_units=len(units),
+                )
                 return [], doc_output, [], unit_llm_events_local
 
         # Execute all units in parallel (max 4 concurrent)
@@ -1117,6 +1265,15 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     except Exception as exc:
                         logger.error("Unit %d execution failed: %s", idx, exc)
                         _failed_unit = units[idx] if idx < len(units) else {}
+                        _emit_reasoning_progress(
+                            state,
+                            status="error",
+                            label=_unit_progress_label(idx, len(units), str(_failed_unit.get("unit_name", idx))),
+                            detail=str(exc)[:200],
+                            node="run_reasoning_units.unit",
+                            unit_idx=idx,
+                            total_units=len(units),
+                        )
                         error_code = str(getattr(exc, "code", "") or "reasoning_unit_execution_failed")
                         _record_unit_failure_diagnostic(
                             _failed_unit,
@@ -1151,6 +1308,15 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         report_sections.append(doc_output)
                 except Exception as exc:
                     logger.error("Unit %d execution failed: %s", idx, exc)
+                    _emit_reasoning_progress(
+                        state,
+                        status="error",
+                        label=_unit_progress_label(idx, len(units), str(unit.get("unit_name", idx))),
+                        detail=str(exc)[:200],
+                        node="run_reasoning_units.unit",
+                        unit_idx=idx,
+                        total_units=len(units),
+                    )
                     error_code = str(getattr(exc, "code", "") or "reasoning_unit_execution_failed")
                     _record_unit_failure_diagnostic(
                         unit,
