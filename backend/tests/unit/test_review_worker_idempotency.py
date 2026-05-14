@@ -818,6 +818,53 @@ class TestReviewWorkerFailureRecoveryDb(unittest.TestCase):
             _cleanup_review_fixture(run_id, case_id, file_id)
 
     @patch("app.worker.run_engine_workflow")
+    def test_execute_review_workflow_sync_marks_cancelled_after_cancel_signal(self, mock_run_engine_workflow) -> None:
+        from app.graph.cancellation import ReviewRunCancelled
+        from app.worker import _execute_review_workflow_sync
+
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        file_id = str(uuid.uuid4())
+
+        with get_conn() as conn:
+            _insert_review_case(conn, case_id)
+            _insert_case_file(conn, case_id, file_id)
+            _insert_review_run(conn, run_id, case_id)
+            conn.commit()
+
+        mock_run_engine_workflow.side_effect = ReviewRunCancelled(run_id)
+
+        try:
+            result = _execute_review_workflow_sync(run_id)
+
+            with get_conn() as conn:
+                row = fetch_one(
+                    conn,
+                    "SELECT status, started_at, ended_at FROM review_runs WHERE run_id = %s",
+                    (run_id,),
+                )
+                event = fetch_one(
+                    conn,
+                    """
+                    SELECT event_type, status
+                    FROM review_run_events
+                    WHERE run_id = %s AND event_type = 'cancelled'
+                    ORDER BY seq DESC
+                    LIMIT 1
+                    """,
+                    (run_id,),
+                )
+
+            self.assertEqual(result["status"], "cancelled")
+            self.assertEqual(row["status"], "cancelled")
+            self.assertIsNotNone(row["started_at"])
+            self.assertIsNotNone(row["ended_at"])
+            self.assertIsNotNone(event)
+            self.assertEqual(event["status"], "cancelled")
+        finally:
+            _cleanup_review_fixture(run_id, case_id, file_id)
+
+    @patch("app.worker.run_engine_workflow")
     def test_execute_review_workflow_sync_creates_case_skill_run_statuses(self, mock_run_engine_workflow) -> None:
         from app.worker import _execute_review_workflow_sync
 

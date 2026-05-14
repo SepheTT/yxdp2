@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.skills_runtime.pipeline_plan import compile_pipeline_plan
 from app.skills_runtime.pipeline_runner import (
     InvalidPipelinePlan,
@@ -79,6 +80,39 @@ class TestPipelineRunner(unittest.TestCase):
         )
         self.assertEqual(events[0].label, "解析 PDF 文档")
         self.assertEqual(events[0].total_steps, 2)
+
+    def test_cancel_check_stops_before_next_step(self) -> None:
+        registry = PipelineStepRegistry()
+        visited = []
+
+        def _record(state, step, _context):
+            visited.append(step.step)
+            return state
+
+        registry.register("parse_pdf", _record)
+        registry.register("llm_reason", _record)
+        plan = compile_pipeline_plan(["parse_pdf", "llm_reason"], capability_type="pharma_analysis")
+        checks = {"count": 0}
+
+        def _cancel_after_first_check() -> None:
+            checks["count"] += 1
+            if checks["count"] >= 2:
+                raise ReviewRunCancelled("rr-1")
+
+        with self.assertRaises(ReviewRunCancelled):
+            run_compiled_pipeline(
+                plan,
+                {},
+                context=PipelineExecutionContext(
+                    review_run_id="rr-1",
+                    case_skill_run_id="csr-1",
+                    capability_type="pharma_analysis",
+                    cancel_check=_cancel_after_first_check,
+                ),
+                registry=registry,
+            )
+
+        self.assertEqual(visited, ["parse_pdf"])
 
     def test_can_run_only_shared_scope(self) -> None:
         registry = PipelineStepRegistry()

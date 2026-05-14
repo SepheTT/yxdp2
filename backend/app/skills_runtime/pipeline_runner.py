@@ -20,6 +20,7 @@ class PipelineExecutionContext:
     skill_id: str = ""
     capability_type: str = ""
     progress_callback: Callable[[ProgressEvent], None] | None = None
+    cancel_check: Callable[[], None] | None = None
 
 
 StepHandler = Callable[[dict[str, Any], PipelineStepPlan, PipelineExecutionContext], Optional[dict[str, Any]]]
@@ -132,6 +133,12 @@ def _emit_pipeline_progress(
         logger.exception("V2 pipeline progress callback failed for step=%s status=%s", step.step, status)
 
 
+def _raise_if_cancel_requested(context: PipelineExecutionContext) -> None:
+    if context.cancel_check is None:
+        return
+    context.cancel_check()
+
+
 class PipelineStepRegistry:
     def __init__(self) -> None:
         self._handlers: dict[str, StepHandler] = {}
@@ -192,6 +199,7 @@ def run_compiled_pipeline(
     for step_index, step in enumerate(executable_steps):
         if step.scope not in allowed_scopes:
             continue
+        _raise_if_cancel_requested(context)
         if skip_step is not None and skip_step(step, current_state):
             skipped.append(step.step)
             _emit_pipeline_progress(
@@ -243,6 +251,7 @@ def run_compiled_pipeline(
                 elapsed_s=time.monotonic() - t0,
             )
             raise
+        _raise_if_cancel_requested(context)
         if halt_after_step is not None and halt_after_step(current_state):
             current_state["pipeline_halted_at"] = step.step
             break
@@ -301,10 +310,14 @@ def build_legacy_graph_step_registry(
 
     def _state_only(fn: Callable[[dict[str, Any]], dict[str, Any]]) -> StepHandler:
         def _handler(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
-            if _context.progress_callback is None:
+            if _context.progress_callback is None and _context.cancel_check is None:
                 return fn(state)
             previous = state.get("_progress_callback", _MISSING)
-            state["_progress_callback"] = _context.progress_callback
+            previous_cancel = state.get("_cancel_check", _MISSING)
+            if _context.progress_callback is not None:
+                state["_progress_callback"] = _context.progress_callback
+            if _context.cancel_check is not None:
+                state["_cancel_check"] = _context.cancel_check
             try:
                 result = fn(state)
             finally:
@@ -312,6 +325,10 @@ def build_legacy_graph_step_registry(
                     state.pop("_progress_callback", None)
                 else:
                     state["_progress_callback"] = previous
+                if previous_cancel is _MISSING:
+                    state.pop("_cancel_check", None)
+                else:
+                    state["_cancel_check"] = previous_cancel
             if result is None:
                 return state
             if result is not state:
@@ -319,6 +336,10 @@ def build_legacy_graph_step_registry(
                     result.pop("_progress_callback", None)
                 else:
                     result["_progress_callback"] = previous
+                if previous_cancel is _MISSING:
+                    result.pop("_cancel_check", None)
+                else:
+                    result["_cancel_check"] = previous_cancel
             return result
         return _handler
 

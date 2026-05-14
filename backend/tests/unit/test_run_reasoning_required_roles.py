@@ -12,6 +12,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.run_reasoning_units import (
     _resolve_standalone_deterministic_policy,
     _select_sections,
@@ -243,6 +244,40 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         )
         self.assertIn("批次 1/1", events[1].label)
         self.assertIn("CL-01", events[1].detail)
+
+    def test_cancel_check_stops_before_llm_batch(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        checks = {"count": 0}
+
+        def _cancel_on_batch_boundary() -> None:
+            checks["count"] += 1
+            if checks["count"] >= 2:
+                raise ReviewRunCancelled("rr-1")
+
+        state = {"_cancel_check": _cancel_on_batch_boundary}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            with self.assertRaises(ReviewRunCancelled):
+                execute_review_unit_standalone(
+                    unit_idx=0,
+                    unit=unit,
+                    section_files=sections,
+                    role_map=_role_map(),
+                    patient_facts={},
+                    clinical_facts={},
+                    clinical_intent="",
+                    logic_notes="",
+                    review_type="clinical_review",
+                    state=state,
+                    settings=object(),
+                    total_units=1,
+                )
+
+        mock_llm.assert_not_called()
 
     def test_hybrid_mode_resolves_high_confidence_fail_without_llm(self):
         unit = {

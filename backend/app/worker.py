@@ -629,38 +629,41 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
             return result
         except ReviewRunCancelled:
             cancelled_at = utc_now_iso()
-            if selected_skills:
-                mark_active_case_skill_runs_terminal(
-                    conn,
-                    rid,
-                    status="cancelled",
-                    error_text="review_cancelled",
+            with suppress(Exception):
+                conn.rollback()
+            with get_conn() as cancel_conn:
+                if selected_skills:
+                    mark_active_case_skill_runs_terminal(
+                        cancel_conn,
+                        rid,
+                        status="cancelled",
+                        error_text="review_cancelled",
+                    )
+                execute(
+                    cancel_conn,
+                    """
+                    UPDATE review_runs
+                    SET status = %s,
+                        ended_at = %s
+                    WHERE run_id = %s
+                      AND status NOT IN (%s, %s, %s, %s, %s)
+                    """,
+                    ("cancelled", cancelled_at, rid, "success", "partial_failed", "failed", "blocked", "cancelled"),
                 )
-            execute(
-                conn,
-                """
-                UPDATE review_runs
-                SET status = %s,
-                    ended_at = %s
-                WHERE run_id = %s
-                  AND status NOT IN (%s, %s, %s, %s, %s)
-                """,
-                ("cancelled", cancelled_at, rid, "success", "partial_failed", "failed", "blocked", "cancelled"),
-            )
-            append_review_run_event(
-                conn,
-                rid,
-                event_type="cancelled",
-                status="cancelled",
-                label="已取消",
-                payload={
-                    "type": "complete",
-                    "status": "cancelled",
-                    "node": "__complete__",
-                },
-            )
-            record_review_cancelled_broadcast(conn, rid, created_at=cancelled_at)
-            conn.commit()
+                append_review_run_event(
+                    cancel_conn,
+                    rid,
+                    event_type="cancelled",
+                    status="cancelled",
+                    label="已取消",
+                    payload={
+                        "type": "complete",
+                        "status": "cancelled",
+                        "node": "__complete__",
+                    },
+                )
+                record_review_cancelled_broadcast(cancel_conn, rid, created_at=cancelled_at)
+                cancel_conn.commit()
             push_complete(rid, "cancelled")
             return {"run_id": rid, "status": "cancelled", "reason": "cancel_requested"}
         except Exception as exc:
