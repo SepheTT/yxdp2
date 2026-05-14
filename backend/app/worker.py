@@ -460,8 +460,19 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                         conn.commit()
                         if decision.use_v2:
                             try:
+                                v2_capability_type = str(
+                                    row.get("capability_type")
+                                    or getattr(decision.plan, "capability_type", "")
+                                    or ""
+                                ).strip()
+                                v2_progress_callback = (
+                                    _callback if v2_capability_type == "chart_qc" else None
+                                )
                                 final_state = execute_v2_declarative(
-                                    conn, skill_state, decision=decision
+                                    conn,
+                                    skill_state,
+                                    decision=decision,
+                                    progress_callback=v2_progress_callback,
                                 )
                                 workflow_status = str(final_state.get("status") or "failed")
                             except V2RunnerError as exc:

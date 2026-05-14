@@ -143,6 +143,36 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             f"missing_required_inputs should flag the unmet role, got {o.get('missing_required_inputs')}",
         )
 
+    def test_missing_required_role_emits_unit_progress_without_calling_llm(self):
+        unit = self._unit()
+        events = []
+        state = {"_progress_callback": events.append}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            _findings, outcomes, _llm_events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=_orders_only_sections(),
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="卒中住院药学点评",
+                logic_notes="",
+                review_type="clinical_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(outcomes[0]["status"], "insufficient")
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [("run_reasoning_units.unit", "start"), ("run_reasoning_units.unit", "skip")],
+        )
+        self.assertIn("质控单元 1/1", events[0].label)
+        self.assertIn("缺少必看病历类别", events[1].detail)
+
     def test_all_required_roles_present_still_runs_llm(self):
         """所有必看 role 都命中时，不应被这个短路挡住。"""
         unit = self._unit()
@@ -171,6 +201,48 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
                 total_units=1,
             )
             mock_llm.assert_called()
+
+    def test_llm_batch_emits_progress_events(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        events = []
+        state = {"_progress_callback": events.append}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"CL-01","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1"},
+            )
+            _findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="",
+                logic_notes="",
+                review_type="clinical_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [
+                ("run_reasoning_units.unit", "start"),
+                ("run_reasoning_units.batch", "start"),
+                ("run_reasoning_units.batch", "done"),
+                ("run_reasoning_units.unit", "done"),
+            ],
+        )
+        self.assertIn("批次 1/1", events[1].label)
+        self.assertIn("CL-01", events[1].detail)
 
     def test_hybrid_mode_resolves_high_confidence_fail_without_llm(self):
         unit = {
