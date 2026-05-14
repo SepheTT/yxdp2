@@ -710,8 +710,6 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         def _extract_one_segment(i: int, segment: str) -> tuple[int, Optional[dict], Optional[dict]]:
             from app.core.config import get_settings
             from app.llm.prompt_loader import load_prompt
-            import httpx
-
             settings = get_settings()
             segment_model = resolve_task_model("extract_segment_facts", settings=settings)
             seg_context = {
@@ -739,20 +737,27 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                 f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{segment}"
             )
             try:
-                resp = httpx.post(
-                    f"{settings.llm_api_base}/chat/completions",
-                    headers={"Authorization": f"Bearer {settings.llm_api_key}"},
-                    json={
-                        "model": segment_model,
-                        "messages": [{"role": "user", "content": user_message}],
-                        "temperature": 0.0,
-                        "max_tokens": 4000,
-                        "response_format": {"type": "json_object"},
+                from app.llm.registry_runtime import post_chat_completion
+
+                response_json = post_chat_completion(
+                    task_name="extract_segment_facts",
+                    model_override=segment_model,
+                    source_context={
+                        "source_kind": "review_run",
+                        "source_id": str(state.get("run_id") or "unknown"),
+                        "run_id": state.get("run_id"),
+                        "config_version": state.get("llm_config_version"),
+                        "review_type": (state.get("review_types") or [""])[0],
+                        "capability_type": state.get("current_capability_type"),
+                        "segment_index": i + 1,
                     },
+                    messages=[{"role": "user", "content": user_message}],
+                    temperature=0.0,
+                    max_tokens=4000,
+                    response_format={"type": "json_object"},
                     timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
                 )
-                resp.raise_for_status()
-                content = resp.json()["choices"][0]["message"]["content"].strip()
+                content = response_json["choices"][0]["message"]["content"].strip()
                 import re
                 if "```" in content:
                     content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()

@@ -244,11 +244,16 @@ def record_chat_completion_attempt(
     generation_params: dict[str, Any] | None = None,
     llm_seed_support: str | None = None,
 ) -> None:
-    if target.registry_mode != "true" or target.resolved is None:
+    should_record_legacy_chart_qc = _should_record_legacy_chart_qc_audit(target)
+    if (target.registry_mode != "true" or target.resolved is None) and not should_record_legacy_chart_qc:
         return
     source = target.source_context
     resolved = target.resolved
     source_kind = str(source.get("source_kind") or "unknown")
+    audit_generation_params = dict(generation_params or {})
+    audit_metadata = _audit_metadata_from_source_context(source)
+    if audit_metadata:
+        audit_generation_params["audit_metadata"] = audit_metadata
     try:
         with get_conn() as conn:
             record_llm_call_with_policy(
@@ -257,22 +262,22 @@ def record_chat_completion_attempt(
                 original_error=error,
                 logical_call_id=logical_call_id,
                 retry_index=retry_index,
-                source_id=source.get("source_id"),
+                source_id=source.get("source_id") or source.get("run_id") or source.get("qc_run_id"),
                 user_id=source.get("user_id"),
                 run_id=source.get("run_id"),
                 qc_run_id=source.get("qc_run_id"),
                 task_name=target.task_name,
-                capability=resolved.capability,
-                provider_id=resolved.provider_id,
-                provider_name=resolved.provider_name,
-                api_base_fingerprint=resolved.api_base_fingerprint,
+                capability=resolved.capability if resolved is not None else "chat",
+                provider_id=resolved.provider_id if resolved is not None else "legacy",
+                provider_name=resolved.provider_name if resolved is not None else "legacy",
+                api_base_fingerprint=resolved.api_base_fingerprint if resolved is not None else None,
                 api_base_raw=target.api_base,
-                model_id=resolved.model_id,
-                model_alias=resolved.model_alias,
+                model_id=resolved.model_id if resolved is not None else target.model_name,
+                model_alias=resolved.model_alias if resolved is not None else target.model_name,
                 model_name=target.model_name,
-                config_version=resolved.config_version,
+                config_version=resolved.config_version if resolved is not None else source.get("config_version"),
                 request_hash=request_hash_value,
-                generation_params=generation_params,
+                generation_params=audit_generation_params,
                 llm_seed_support=llm_seed_support,
                 status_code=status_code,
                 elapsed_ms=elapsed_ms,
@@ -287,6 +292,40 @@ def record_chat_completion_attempt(
     except Exception as exc:  # noqa: BLE001
         if source_kind in {"review_run", "qc_run"}:
             raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
+
+
+def _should_record_legacy_chart_qc_audit(target: ChatCompletionTarget) -> bool:
+    if target.registry_mode == "true" and target.resolved is not None:
+        return False
+    if target.task_name not in {"run_reasoning_units", "extract_segment_facts"}:
+        return False
+    source = target.source_context or {}
+    markers = (
+        source.get("capability_type"),
+        source.get("current_capability_type"),
+        source.get("review_type"),
+        source.get("facts_contract_id"),
+    )
+    return any("chart_qc" in str(value or "").lower() for value in markers)
+
+
+def _audit_metadata_from_source_context(source: dict[str, Any]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {}
+    for key in (
+        "capability_type",
+        "current_capability_type",
+        "review_type",
+        "unit_id",
+        "unit_name",
+        "batch_id",
+        "checkpoint_ids",
+        "segment_index",
+        "facts_contract_id",
+    ):
+        value = source.get(key)
+        if value not in (None, "", []):
+            metadata[key] = value
+    return metadata
 
 
 def post_chat_completion(
