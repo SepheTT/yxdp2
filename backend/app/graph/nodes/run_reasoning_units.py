@@ -38,6 +38,52 @@ _MAX_FACTS_CHARS = 2000
 _HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
 _HYBRID_FAIL_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["fail_confidence_min"])
 _HYBRID_PASS_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["pass_confidence_min"])
+_LLM_FAILURE_ERROR_CODES = frozenset({
+    "llm_call_failed",
+    "llm_provider_insufficient_balance",
+    "llm_provider_invalid_response",
+    "llm_provider_missing_choices",
+    "llm_output_parse_failed",
+})
+
+
+def _record_runtime_diagnostic(
+    state: dict[str, Any] | None,
+    *,
+    code: str,
+    message: str,
+    unit_name: str = "",
+    unit_idx: int | None = None,
+    review_type: str = "",
+    severity: str = "warning",
+    detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    diagnostic = {
+        "node": "run_reasoning_units",
+        "code": code,
+        "severity": severity,
+        "message": message,
+        "unit_name": unit_name,
+    }
+    if unit_idx is not None:
+        diagnostic["unit_idx"] = unit_idx
+    if review_type:
+        diagnostic["review_type"] = review_type
+    if detail:
+        diagnostic["detail"] = detail
+
+    if state is not None:
+        state.setdefault("runtime_diagnostics", []).append(diagnostic)
+        state.setdefault("warnings", []).append({
+            "node": "run_reasoning_units",
+            "code": code,
+            "message": message,
+            "severity": severity,
+            "unit_name": unit_name,
+        })
+        if code in _LLM_FAILURE_ERROR_CODES:
+            state.setdefault("flags", {})["llm_runtime_degraded"] = True
+    return diagnostic
 
 # ---------------------------------------------------------------------------
 # Phase A0: Unified checkpoint outcome schema + builder
@@ -843,6 +889,8 @@ def execute_review_unit_standalone(
         )
         if not parsed.get("parsed_ok", True):
             llm_event["parse_ok"] = False
+            if parsed.get("error_code"):
+                llm_event["error_code"] = parsed.get("error_code")
         merged_results.extend(parsed.get("results") or [])
         merged_findings.extend(parsed.get("findings") or [])
 
@@ -879,10 +927,16 @@ def execute_review_unit_standalone(
             for cpid in batch_cp_ids:
                 if cpid and cpid not in result_cp_ids:
                     cp_info = checkpoint_lookup_local.get(cpid, {"id": cpid})
-                    error_source = "timeout" if "timeout" in str(ev.get("validation_error", "")).lower() else "parser"
+                    error_code = str(ev.get("error_code") or "").strip()
+                    if error_code:
+                        error_source = "llm_provider" if error_code.startswith("llm_provider_") or error_code == "llm_call_failed" else "parser"
+                        raw_result = error_code
+                    else:
+                        error_source = "timeout" if "timeout" in str(ev.get("validation_error", "")).lower() else "parser"
+                        raw_result = "timeout" if error_source == "timeout" else "parse_error"
                     checkpoint_outcomes.append(emit_outcome(
                         unit=unit, checkpoint=cp_info,
-                        raw_result="parse_error" if error_source == "parser" else "timeout",
+                        raw_result=raw_result,
                         status="error",
                         source=error_source,
                         rationale=str(ev.get("validation_error", "LLM response could not be parsed"))[:200],
@@ -892,7 +946,19 @@ def execute_review_unit_standalone(
                         batch_id=ev.get("batch_id"),
                     ))
 
-    merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
+    failed_checkpoint_ids = {
+        str(cpid)
+        for ev in unit_llm_events
+        if not ev.get("parse_ok", True)
+        for cpid in (ev.get("checkpoint_ids") or [])
+        if str(cpid).strip()
+    }
+    merged_parsed = {
+        "parsed_ok": True,
+        "results": merged_results,
+        "findings": merged_findings,
+        "failed_checkpoint_ids": sorted(failed_checkpoint_ids),
+    }
     unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
 
     # Completion policy outcomes for checkpoints missing from LLM response (and not already error)
@@ -1051,12 +1117,23 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     except Exception as exc:
                         logger.error("Unit %d execution failed: %s", idx, exc)
                         _failed_unit = units[idx] if idx < len(units) else {}
-                        all_findings.extend(_make_unit_failure_findings(_failed_unit, review_type, idx, str(exc), state))
+                        error_code = str(getattr(exc, "code", "") or "reasoning_unit_execution_failed")
+                        _record_unit_failure_diagnostic(
+                            _failed_unit,
+                            review_type,
+                            idx,
+                            str(exc),
+                            state,
+                            code=error_code,
+                        )
                         # Emit error outcomes for all checkpoints in failed unit
                         for cp in (_failed_unit.get("checkpoints") or []):
+                            source = "llm_provider" if error_code.startswith("llm_provider_") or error_code == "llm_call_failed" else "exception"
                             all_checkpoint_outcomes.append(emit_outcome(
                                 unit=_failed_unit, checkpoint=cp,
-                                raw_result="exception", status="error", source="exception",
+                                raw_result=error_code if source == "llm_provider" else "exception",
+                                status="error",
+                                source=source,
                                 rationale=str(exc)[:200],
                             ))
                         state.setdefault("warnings", []).append({
@@ -1074,11 +1151,22 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         report_sections.append(doc_output)
                 except Exception as exc:
                     logger.error("Unit %d execution failed: %s", idx, exc)
-                    all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc), state))
+                    error_code = str(getattr(exc, "code", "") or "reasoning_unit_execution_failed")
+                    _record_unit_failure_diagnostic(
+                        unit,
+                        review_type,
+                        idx,
+                        str(exc),
+                        state,
+                        code=error_code,
+                    )
                     for cp in (unit.get("checkpoints") or []):
+                        source = "llm_provider" if error_code.startswith("llm_provider_") or error_code == "llm_call_failed" else "exception"
                         all_checkpoint_outcomes.append(emit_outcome(
                             unit=unit, checkpoint=cp,
-                            raw_result="exception", status="error", source="exception",
+                            raw_result=error_code if source == "llm_provider" else "exception",
+                            status="error",
+                            source=source,
                             rationale=str(exc)[:200],
                         ))
                     state.setdefault("warnings", []).append({
@@ -1630,6 +1718,7 @@ def _call_llm(
     t0 = time.monotonic()
     parse_ok = True
     validation_error = None
+    error_code = None
     content = ""
     try:
         response_json = post_chat_completion(
@@ -1652,9 +1741,10 @@ def _call_llm(
     except Exception as exc:
         if getattr(settings, "model_registry_enabled", "false") == "true" and (source_context or {}).get("source_kind") in {"review_run", "qc_run"}:
             raise
+        error_code = getattr(exc, "code", None) or "llm_call_failed"
         logger.error("Platform reasoning LLM call failed for unit '%s': %s",
                      unit.get("unit_name", ""), exc)
-        content = json.dumps({"_error": str(exc)[:200]}, ensure_ascii=False)
+        content = json.dumps({"_error": str(exc)[:200], "_error_code": error_code}, ensure_ascii=False)
         parse_ok = False
         validation_error = str(exc)[:200]
 
@@ -1668,6 +1758,8 @@ def _call_llm(
         "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
         "parse_ok": parse_ok, "validation_error": validation_error,
     }
+    if error_code:
+        event["error_code"] = error_code
     return content, event
 
 
@@ -1717,43 +1809,38 @@ def _parse_review_response(
         data = json.loads(raw)
     except json.JSONDecodeError:
         logger.warning("Failed to parse LLM response for unit '%s'", unit_name)
+        _record_runtime_diagnostic(
+            state,
+            code="llm_output_parse_failed",
+            message=f"模型输出无法解析，未完成检查单元：{unit_name}",
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            detail={"raw_preview": raw[:200]},
+        )
         return {
             "parsed_ok": False,
             "results": [],
-            "findings": [
-                record_unit_lineage(
-                    state,
-                    {
-                        "finding_type": "issue",
-                        "risk_level": "high",
-                        "title": f"[{unit_name}] LLM 输出解析失败",
-                        "reasoning_path": f"LLM 返回内容无法解析: {raw[:200]}",
-                        "review_type": review_type,
-                    },
-                    str(unit_name),
-                    unit_idx,
-                )
-            ],
+            "findings": [],
+            "error_code": "llm_output_parse_failed",
         }
 
     if isinstance(data, dict) and "_error" in data:
+        error_code = str(data.get("_error_code") or "llm_call_failed")
+        _record_runtime_diagnostic(
+            state,
+            code=error_code,
+            message=f"模型调用失败，未完成内涵质控单元：{unit_name}",
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            detail={"error": str(data.get("_error") or "")[:300]},
+        )
         return {
             "parsed_ok": False,
             "results": [],
-            "findings": [
-                record_unit_lineage(
-                    state,
-                    {
-                        "finding_type": "issue",
-                        "risk_level": "high",
-                        "title": f"[{unit_name}] LLM 调用失败",
-                        "reasoning_path": str(data["_error"]),
-                        "review_type": review_type,
-                    },
-                    str(unit_name),
-                    unit_idx,
-                )
-            ],
+            "findings": [],
+            "error_code": error_code,
         }
 
     # Extract results array from JSON object
@@ -2007,6 +2094,11 @@ def _validate_completion(
     unit_name = unit.get("unit_name", "")
     findings = list(parsed_review.get("findings") or [])
     raw_results = list(parsed_review.get("results") or [])
+    failed_checkpoint_ids = {
+        str(item or "").strip()
+        for item in (parsed_review.get("failed_checkpoint_ids") or [])
+        if str(item or "").strip()
+    }
 
     if not parsed_review.get("parsed_ok", False):
         return findings
@@ -2042,6 +2134,8 @@ def _validate_completion(
         for cp in checkpoints:
             cp_id = str(cp.get("id") or "").strip()
             if not cp_id or cp_id in results_by_id:
+                continue
+            if cp_id in failed_checkpoint_ids:
                 continue
             missing_finding = _make_completion_finding(
                 unit_name=unit_name,
@@ -2204,56 +2298,30 @@ def _make_completion_finding(
     return record_unit_lineage(state, finding, str(unit_name), unit_idx)
 
 
-def _make_unit_failure_findings(
+def _record_unit_failure_diagnostic(
     unit: dict[str, Any],
     review_type: str,
     unit_idx: int,
     error_text: str,
     state: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """Convert a unit execution failure into explicit insufficient findings.
-
-    Without this, provider/runtime exceptions can be silently misread as
-    "the skill produced no findings", which is far more misleading for
-    clinician-facing authoring and debugging.
-    """
+    *,
+    code: str = "reasoning_unit_execution_failed",
+) -> None:
+    """Record unit execution failures as runtime diagnostics, not clinical findings."""
     unit_name = str(unit.get("unit_name") or f"unit_{unit_idx}")
-    checkpoints = list(unit.get("checkpoints") or [])
-    if checkpoints:
-        findings: list[dict[str, Any]] = []
-        for cp in checkpoints:
-            findings.append(
-                _make_completion_finding(
-                    unit_name=unit_name,
-                    review_type=review_type,
-                    unit_idx=unit_idx,
-                    checkpoint_id=str(cp.get("id") or "unit_error"),
-                    checkpoint_text=str(cp.get("check") or ""),
-                    severity=str(cp.get("severity") or ""),
-                    finding_type="insufficient_info",
-                    reasoning_path=f"推理单元执行失败：{error_text[:200]}",
-                    rule_ref=str(cp.get("rule_ref") or ""),
-                    reference=str(cp.get("reference") or ""),
-                    source=str(cp.get("source") or "inline"),
-                    state=state,
-                )
-            )
-        return findings
-
-    return [
-        record_unit_lineage(
-            state,
-            {
-                "finding_type": "insufficient_info",
-                "risk_level": "low",
-                "title": f"[{unit_name}] 推理单元执行失败",
-                "reasoning_path": f"推理单元执行失败：{error_text[:200]}",
-                "review_type": review_type,
-            },
-            unit_name,
-            unit_idx,
-        )
-    ]
+    if code in _LLM_FAILURE_ERROR_CODES:
+        message = f"模型调用失败，未完成内涵质控单元：{unit_name}"
+    else:
+        message = f"推理单元执行失败，未生成临床 finding：{unit_name}"
+    _record_runtime_diagnostic(
+        state,
+        code=code,
+        message=message,
+        unit_name=unit_name,
+        unit_idx=unit_idx,
+        review_type=review_type,
+        detail={"error": error_text[:300]},
+    )
 
 
 def _severity_to_risk(severity: str) -> str:

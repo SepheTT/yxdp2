@@ -35,6 +35,76 @@ from app.services.llm_registry_service import (
 logger = logging.getLogger(__name__)
 _CHART_QC_INPATIENT_V2 = "chart_qc_inpatient_v2"
 
+
+class LLMProviderResponseError(RuntimeError):
+    """Provider returned HTTP 200-ish data that is not a usable chat completion."""
+
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        provider_status_code: int | None = None,
+        response_preview: str | None = None,
+        retryable: bool = False,
+    ) -> None:
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.provider_status_code = provider_status_code
+        self.response_preview = response_preview
+        self.retryable = retryable
+
+
+def _provider_status_code(data: Any) -> int | None:
+    if not isinstance(data, dict):
+        return None
+    candidates = [data.get("status_code")]
+    base_resp = data.get("base_resp")
+    if isinstance(base_resp, dict):
+        candidates.append(base_resp.get("status_code"))
+    for candidate in candidates:
+        try:
+            return int(candidate)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _response_preview(data: Any) -> str:
+    try:
+        return json.dumps(data, ensure_ascii=False, sort_keys=True)[:500]
+    except Exception:
+        return str(data)[:500]
+
+
+def _validate_chat_completion_response(data: Any) -> None:
+    provider_code = _provider_status_code(data)
+    if provider_code == 1008:
+        raise LLMProviderResponseError(
+            "llm_provider_insufficient_balance",
+            "LLM provider returned insufficient balance (base_resp.status_code=1008).",
+            provider_status_code=provider_code,
+            response_preview=_response_preview(data),
+            retryable=False,
+        )
+    if not isinstance(data, dict):
+        raise LLMProviderResponseError(
+            "llm_provider_invalid_response",
+            "LLM provider response is not a JSON object.",
+            response_preview=_response_preview(data),
+            retryable=False,
+        )
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise LLMProviderResponseError(
+            "llm_provider_missing_choices",
+            "LLM provider response is missing a non-empty choices array.",
+            provider_status_code=provider_code,
+            response_preview=_response_preview(data),
+            retryable=False,
+        )
+
+
 @dataclass(frozen=True)
 class ChatCompletionTarget:
     settings: Settings
@@ -303,6 +373,7 @@ def post_chat_completion_to_target(
                 status_code = getattr(resp, "status_code", None)
                 resp.raise_for_status()
                 data = resp.json()
+                _validate_chat_completion_response(data)
                 usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
                 record_chat_completion_attempt(
                     target,
@@ -333,6 +404,23 @@ def post_chat_completion_to_target(
                     llm_seed_support=llm_seed_support,
                 )
                 if status_code < 500 or attempt >= attempts - 1:
+                    raise
+                time.sleep(min(max(0.2, target.settings.llm_retry_backoff_seconds) * float(attempt + 1), 4.0))
+            except LLMProviderResponseError as exc:
+                last_error = exc
+                record_chat_completion_attempt(
+                    target,
+                    logical_call_id=logical_call_id,
+                    retry_index=attempt,
+                    request_hash_value=req_hash,
+                    status_code=status_code,
+                    elapsed_ms=int((time.monotonic() - started) * 1000),
+                    usage=usage,
+                    error=exc,
+                    generation_params=generation_params,
+                    llm_seed_support=llm_seed_support,
+                )
+                if not exc.retryable or attempt >= attempts - 1:
                     raise
                 time.sleep(min(max(0.2, target.settings.llm_retry_backoff_seconds) * float(attempt + 1), 4.0))
             except AuditWriteFailed:

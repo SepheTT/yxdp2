@@ -7,6 +7,13 @@ from app.graph.state import GraphState
 from app.llm.integration import llm_generate_report
 
 RISK_ORDER = {"low": 1, "medium": 2, "high": 3}
+_LLM_FAILURE_CODES = {
+    "llm_call_failed",
+    "llm_provider_insufficient_balance",
+    "llm_provider_invalid_response",
+    "llm_provider_missing_choices",
+    "llm_output_parse_failed",
+}
 
 
 def _sanitize_summary(value: str | None) -> str:
@@ -131,12 +138,24 @@ def _fallback_overall_risk(findings: list[dict], blocked: bool) -> str:
     return level
 
 
+def _llm_failure_diagnostics(state: GraphState) -> list[dict]:
+    diagnostics = state.get("runtime_diagnostics") or []
+    result: list[dict] = []
+    for item in diagnostics:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("code") or "") in _LLM_FAILURE_CODES:
+            result.append(item)
+    return result
+
+
 def generate_report(state: GraphState) -> GraphState:
     findings = state.get("findings", [])
     report_sections = state.get("report_sections")
     platform_document_outputs = state.get("platform_document_outputs") or []
     blocked = bool(state.get("flags", {}).get("blocked", False))
     final_outcome = compute_final_outcome(state)
+    llm_failure_diagnostics = _llm_failure_diagnostics(state)
 
     # If aggregate_findings produced report_sections, filter findings for LLM
     if report_sections:
@@ -151,7 +170,9 @@ def generate_report(state: GraphState) -> GraphState:
 
     # Don't fallback if platform document outputs exist (summary/education skills)
     has_platform_docs = bool(platform_document_outputs)
-    if not findings and not blocked and not has_platform_docs:
+    if llm_failure_diagnostics and not blocked:
+        final_outcome = "insufficient_info"
+    elif not findings and not blocked and not has_platform_docs:
         review_types = state.get("review_types") or []
         if not review_types:
             state.setdefault("warnings", []).append({
@@ -198,8 +219,19 @@ def generate_report(state: GraphState) -> GraphState:
             for item in findings
         ],
     }
-    llm_result, llm_meta = llm_generate_report(llm_input)
-    state.setdefault("llm_events", []).append(llm_meta)
+    if llm_failure_diagnostics and not blocked:
+        llm_result = {
+            "overall_summary": "模型调用失败，未完成内涵质控；本次未生成可发布的病历质控问题。",
+            "overall_risk_level": "low",
+        }
+        state.setdefault("llm_events", []).append({
+            "task": "generate_report",
+            "skipped": True,
+            "reason": "upstream_llm_failure",
+        })
+    else:
+        llm_result, llm_meta = llm_generate_report(llm_input)
+        state.setdefault("llm_events", []).append(llm_meta)
 
     summary = _sanitize_summary(llm_result.get("overall_summary"))
     if not summary:
@@ -232,7 +264,11 @@ def generate_report(state: GraphState) -> GraphState:
         report["checked_facts"] = state["checked_facts"]
 
     if final_outcome == "insufficient_info" and not blocked:
-        report["overall_summary"] = "当前输入信息不足，仅输出「信息不足」结论；未产生可发布的用药判断。"
+        if llm_failure_diagnostics:
+            report["overall_summary"] = "模型调用失败，未完成内涵质控；本次未生成可发布的病历质控问题。"
+            report["llm_runtime_failure"] = True
+        else:
+            report["overall_summary"] = "当前输入信息不足，仅输出「信息不足」结论；未产生可发布的用药判断。"
         report["overall_risk_level"] = "low"
 
     if blocked:

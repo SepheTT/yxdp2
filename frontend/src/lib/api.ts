@@ -289,6 +289,7 @@ export type ReviewDetail = {
   findings: FindingItem[];
   table_batch_report?: Record<string, unknown> | null;
   doctor_report?: DoctorReport | null;
+  llm_runtime_failure?: boolean;
   // Phase 1: approval fields
   approval_status?: string | null;
   approved_by?: string | null;

@@ -3014,10 +3014,12 @@ def get_review_detail(
 
     # Enrich findings with stability fields from analysis_result_json
     ar_json = run.get("analysis_result_json")
+    analysis_result_payload = loads_json(ar_json, {}) if ar_json else {}
+    if not isinstance(analysis_result_payload, dict):
+        analysis_result_payload = {}
     table_batch_report = None
     if ar_json and findings:
-        ar = loads_json(ar_json, {})
-        ar_findings = ar.get("findings") or []
+        ar_findings = analysis_result_payload.get("findings") or []
         # Build lookup by finding_id (analysis_result uses short IDs, DB uses run_id::short_id)
         ar_by_short_id: dict[str, dict] = {}
         for af in ar_findings:
@@ -3031,12 +3033,16 @@ def get_review_detail(
             finding["degraded_from"] = ar_finding.get("degraded_from")
             finding["raw_reasoning_path"] = ar_finding.get("raw_reasoning_path")
     if ar_json and str(run.get("result_schema_version") or "") == "table_batch_report_v2":
-        ar = loads_json(ar_json, {})
-        candidate = ar.get("table_batch_report") if isinstance(ar, dict) else None
+        candidate = analysis_result_payload.get("table_batch_report") if isinstance(analysis_result_payload, dict) else None
         if isinstance(candidate, dict):
             from app.graph.nodes.generate_table_batch_report import refresh_table_batch_human_facing_views
 
             table_batch_report = refresh_table_batch_human_facing_views(candidate)
+    report_payload = analysis_result_payload.get("report") if isinstance(analysis_result_payload, dict) else None
+    llm_runtime_failure = bool(
+        isinstance(report_payload, dict)
+        and report_payload.get("llm_runtime_failure") is True
+    )
 
     citation_mix = _compute_citation_mix(findings)
 
@@ -3085,6 +3091,7 @@ def get_review_detail(
         "artifacts": review_artifacts,
         "findings": findings,
         "table_batch_report": table_batch_report,
+        "llm_runtime_failure": llm_runtime_failure,
         # Phase 1: approval fields
         "approval_status": run.get("approval_status") or "none",
         "approved_by": run.get("approved_by"),

@@ -136,6 +136,13 @@ const FINDING_RESULT_COLOR: Record<string, string> = {
 const RETRYABLE_CASE_SKILL_RUN_STATUSES = new Set(["failed", "cancelled"]);
 const AUTO_REFRESH_REVIEW_STATUSES = new Set(["queued", "enqueueing", "running", "cancel_requested"]);
 const AUTO_REFRESH_CASE_SKILL_RUN_STATUSES = new Set(["pending", "running"]);
+const LLM_RUNTIME_FAILURE_CODES = new Set([
+  "llm_call_failed",
+  "llm_provider_insufficient_balance",
+  "llm_provider_invalid_response",
+  "llm_provider_missing_choices",
+  "llm_output_parse_failed",
+]);
 
 function formatFindingTypeLabel(value: string): string {
   return FINDING_TYPE_LABEL[value] ?? value ?? "-";
@@ -566,6 +573,45 @@ function recordArray(value: unknown): Array<Record<string, unknown>> {
         typeof item === "object" && item !== null && !Array.isArray(item)
       ))
     : [];
+}
+
+function getLlmRuntimeFailure(detail?: ReviewDetail | null): { code: string; message: string } | null {
+  if (!detail) return null;
+  if (detail.llm_runtime_failure === true) {
+    return {
+      code: "llm_call_failed",
+      message: "模型调用失败，未完成内涵质控。",
+    };
+  }
+  const candidates = [
+    ...recordArray(detail.warnings),
+    ...recordArray(objectRecord(detail.trace).runtime_diagnostics),
+  ];
+  for (const item of candidates) {
+    const code = String(item.code || "");
+    if (LLM_RUNTIME_FAILURE_CODES.has(code)) {
+      return {
+        code,
+        message: String(item.message || "模型调用失败，未完成内涵质控。"),
+      };
+    }
+  }
+
+  const llmEvents = recordArray(objectRecord(detail.trace).llm_events);
+  for (const event of llmEvents) {
+    const code = String(event.error_code || "");
+    const validationError = String(event.validation_error || "");
+    if (
+      LLM_RUNTIME_FAILURE_CODES.has(code)
+      || (!code && /NoneType|insufficient balance|llm_provider/i.test(validationError))
+    ) {
+      return {
+        code: code || "llm_call_failed",
+        message: "模型调用失败，未完成内涵质控。",
+      };
+    }
+  }
+  return null;
 }
 
 function tableText(row: Record<string, unknown>, key: string): string {
@@ -1839,17 +1885,25 @@ export function ReviewDetailPageView({
         { label: "耗时", value: formatDuration(detail.duration_ms) }
       ]
     : [];
-  const findings = useMemo(
+  const llmRuntimeFailure = useMemo(
+    () => getLlmRuntimeFailure(detail),
+    [detail],
+  );
+  const rawFindings = useMemo(
     () => (Array.isArray(detail?.findings) ? detail.findings : []),
     [detail?.findings],
+  );
+  const findings = useMemo(
+    () => (llmRuntimeFailure ? [] : rawFindings),
+    [llmRuntimeFailure, rawFindings],
   );
   const reviewArtifacts = useMemo(
     () => (Array.isArray(detail?.artifacts) ? detail.artifacts : []),
     [detail?.artifacts],
   );
   const doctorItems = useMemo(
-    () => detail?.doctor_report?.items || [],
-    [detail?.doctor_report?.items],
+    () => (llmRuntimeFailure ? [] : detail?.doctor_report?.items || []),
+    [llmRuntimeFailure, detail?.doctor_report?.items],
   );
   const issueItems = useMemo(
     () => doctorItems.filter(isIssueFinding),
@@ -2024,7 +2078,16 @@ export function ReviewDetailPageView({
                 </TabsList>
 
                 <TabsContent value="results" className="space-y-6">
-                  {detail.status === "failed" ? (
+                  {llmRuntimeFailure ? (
+                    <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>模型调用失败，未完成内涵质控</AlertTitle>
+                      <AlertDescription>
+                        本次没有把模型调用失败或漏答检查点展示为质控问题。请处理模型服务后重跑。
+                        {llmRuntimeFailure.code ? ` 错误码：${llmRuntimeFailure.code}` : ""}
+                      </AlertDescription>
+                    </Alert>
+                  ) : detail.status === "failed" ? (
                     <Alert variant="destructive">
                       <AlertCircle className="h-4 w-4" />
                       <AlertTitle>本次分析执行异常</AlertTitle>
@@ -2189,7 +2252,7 @@ export function ReviewDetailPageView({
                     <TableBatchBusinessReport report={tableBatchReport} />
                   ) : null}
 
-                  {detail.doctor_report ? (
+                  {detail.doctor_report && !llmRuntimeFailure ? (
                     <Card className="gap-0">
                       <CardHeader className="border-b border-border-faint">
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
