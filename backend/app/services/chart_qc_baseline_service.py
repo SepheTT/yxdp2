@@ -339,7 +339,8 @@ def _fetch_llm_audit_rows(
         f"""
         SELECT audit_call_id, logical_call_id, retry_index, source_kind, source_id,
                run_id, qc_run_id, task_name, status_code, elapsed_ms,
-               prompt_tokens, completion_tokens, error_kind, error_text, created_at
+               prompt_tokens, completion_tokens, error_kind, error_text,
+               generation_params_json, created_at
           FROM llm_call_audit
          WHERE {where_sql}
          ORDER BY created_at, audit_call_id
@@ -610,6 +611,7 @@ def _summarize_llm_audit(
                 "prompt_tokens": 0,
                 "completion_tokens": 0,
                 "run_ids": set(),
+                "unit_ids": set(),
             },
         )
         item["attempt_count"] += 1
@@ -621,6 +623,12 @@ def _summarize_llm_audit(
             run_id = qc_run_to_run.get(str(row.get("qc_run_id") or ""), "")
         if run_id:
             item["run_ids"].add(run_id)
+        audit_metadata = _audit_metadata_from_generation_params(row.get("generation_params_json"))
+        unit_id = str(audit_metadata.get("unit_id") or "").strip()
+        if not unit_id and audit_metadata.get("segment_index") not in (None, ""):
+            unit_id = f"segment:{audit_metadata.get('segment_index')}"
+        if unit_id:
+            item["unit_ids"].add(unit_id)
         prompt_tokens = int(row.get("prompt_tokens") or 0)
         completion_tokens = int(row.get("completion_tokens") or 0)
         item["prompt_tokens"] += prompt_tokens
@@ -654,12 +662,17 @@ def _summarize_llm_audit(
         elapsed_values = item.pop("elapsed_ms_values")
         logical_call_ids = item.pop("logical_call_ids")
         run_ids = item.pop("run_ids")
+        unit_ids = item.pop("unit_ids")
         item["logical_call_count"] = len(logical_call_ids)
         item["run_count"] = len(run_ids)
+        item["unit_count"] = len(unit_ids)
+        item["unit_ids"] = sorted(unit_ids)[:8]
         item["total_tokens"] = int(item["prompt_tokens"]) + int(item["completion_tokens"])
         item["elapsed_ms"] = _summary(elapsed_values)
         tasks.append(item)
     return {
+        "attempt_sink": "llm_call_audit",
+        "parse_result_sink": "review_runs.trace_json.llm_events",
         "audit_attempt_count": len(rows),
         "task_breakdown": tasks,
         "total_prompt_tokens": total_prompt_tokens,
@@ -674,6 +687,14 @@ def _summarize_llm_audit(
         "has_prompt_text": bool(text_availability.get("has_prompt_text")),
         "has_response_text": bool(text_availability.get("has_response_text")),
     }
+
+
+def _audit_metadata_from_generation_params(value: Any) -> dict[str, Any]:
+    payload = _safe_json(value, {}) if isinstance(value, str) else value
+    if not isinstance(payload, dict):
+        return {}
+    metadata = payload.get("audit_metadata")
+    return metadata if isinstance(metadata, dict) else {}
 
 
 def _trace_llm_events(row: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1068,6 +1089,7 @@ def render_chart_qc_stabilization_baseline_markdown(snapshot: dict[str, Any]) ->
             item["logical_call_count"],
             item["attempt_count"],
             item["error_attempt_count"],
+            item.get("unit_count", 0),
             _fmt_ms(item["elapsed_ms"]["p50"]),
             _fmt_ms(item["elapsed_ms"]["p95"]),
             item["total_tokens"],
@@ -1082,6 +1104,8 @@ def render_chart_qc_stabilization_baseline_markdown(snapshot: dict[str, Any]) ->
             _table(
                 ["Metric", "Value"],
                 [
+                    ["attempt_sink", llm_audit.get("attempt_sink")],
+                    ["parse_result_sink", llm_audit.get("parse_result_sink")],
                     ["audit_attempt_count", llm_audit.get("audit_attempt_count")],
                     ["error_attempt_count", llm_audit.get("error_attempt_count")],
                     ["http_or_timeout_error_count", llm_audit.get("http_or_timeout_error_count")],
@@ -1100,7 +1124,7 @@ def render_chart_qc_stabilization_baseline_markdown(snapshot: dict[str, Any]) ->
                 ],
             ),
             "",
-            _table(["Task", "Logical Calls", "Attempts", "Errors", "P50 Latency", "P95 Latency", "Tokens"], task_rows) if task_rows else "No llm_call_audit rows found for selected runs.",
+            _table(["Task", "Logical Calls", "Attempts", "Errors", "Unit Count", "P50 Latency", "P95 Latency", "Tokens"], task_rows) if task_rows else "No llm_call_audit rows found for selected runs.",
         ]
     )
 

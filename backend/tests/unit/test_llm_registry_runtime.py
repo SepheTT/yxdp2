@@ -295,6 +295,97 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
 
         self.assertEqual(raised.exception.code, "llm_provider_missing_choices")
 
+    def test_legacy_chart_qc_attempt_records_audit_without_registry(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+
+        captured: list[dict] = []
+
+        @contextmanager
+        def fake_conn():
+            yield SimpleNamespace(commit=lambda: None)
+
+        def capture_record(_conn, **kwargs):
+            captured.append(kwargs)
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={
+                "source_kind": "review_run",
+                "run_id": "run-1",
+                "review_type": "chart_qc_case_review",
+                "unit_id": "unit-a",
+                "batch_id": "1/1",
+                "checkpoint_ids": ["A"],
+            },
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.record_llm_call_with_policy",
+            side_effect=capture_record,
+        ):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=200,
+                elapsed_ms=123,
+                usage={"prompt_tokens": 10, "completion_tokens": 3},
+                error=None,
+                generation_params={"temperature": 0.0},
+                llm_seed_support="not_requested",
+            )
+
+        self.assertEqual(len(captured), 1)
+        audit = captured[0]
+        self.assertEqual(audit["source_kind"], "review_run")
+        self.assertEqual(audit["source_id"], "run-1")
+        self.assertEqual(audit["task_name"], "run_reasoning_units")
+        self.assertEqual(audit["model_name"], "MiniMax-M2.7")
+        self.assertEqual(audit["elapsed_ms"], 123)
+        self.assertEqual(audit["prompt_tokens"], 10)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["unit_id"], "unit-a")
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["batch_id"], "1/1")
+
+    def test_legacy_non_chart_qc_attempt_does_not_record_audit(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+
+        @contextmanager
+        def fake_conn():
+            raise AssertionError("get_conn should not be called")
+            yield object()
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={"source_kind": "review_run", "run_id": "run-1", "review_type": "medication_review"},
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=200,
+                elapsed_ms=123,
+                usage={},
+                error=None,
+            )
+
     def test_deterministic_chat_completion_sets_seed_top_p_and_audits_controls(self):
         from app.core.config import get_settings
         from app.llm.registry_runtime import ChatCompletionTarget, post_chat_completion_to_target

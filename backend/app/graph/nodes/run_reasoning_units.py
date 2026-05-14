@@ -113,6 +113,17 @@ def _is_timeout_exception(exc: Exception) -> bool:
     return isinstance(exc, TimeoutError) or "timeout" in str(exc).lower()
 
 
+def _is_chart_qc_audit_context(source_context: dict[str, Any] | None) -> bool:
+    source_context = source_context or {}
+    markers = (
+        source_context.get("capability_type"),
+        source_context.get("current_capability_type"),
+        source_context.get("review_type"),
+        source_context.get("facts_contract_id"),
+    )
+    return any("chart_qc" in str(value or "").lower() for value in markers)
+
+
 def _record_runtime_diagnostic(
     state: dict[str, Any] | None,
     *,
@@ -985,6 +996,8 @@ def execute_review_unit_standalone(
                     "config_version": state.get("llm_config_version"),
                     "facts_contract_id": state.get("facts_contract_id"),
                     "catalog_hash": state.get("catalog_hash"),
+                    "review_type": review_type,
+                    "capability_type": state.get("current_capability_type"),
                 },
             )
             unit_llm_events.append(llm_event)
@@ -1245,6 +1258,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                             "config_version": state.get("llm_config_version"),
                             "facts_contract_id": state.get("facts_contract_id"),
                             "catalog_hash": state.get("catalog_hash"),
+                            "review_type": review_type,
+                            "capability_type": state.get("current_capability_type"),
                         },
                     )
                 except Exception as exc:
@@ -1846,6 +1861,14 @@ def _call_llm(
     checkpoint_ids = [str(cp.get("id", "")) for cp in (unit.get("checkpoints") or [])]
     batch_id = str(unit.get("_batch_id", ""))
     unit_id = str(unit.get("unit_id", ""))
+    source_context = dict(source_context or {})
+    source_context.setdefault("unit_id", unit_id)
+    source_context.setdefault("unit_name", str(unit.get("unit_name") or ""))
+    if batch_id:
+        source_context.setdefault("batch_id", batch_id)
+    if checkpoint_ids:
+        source_context.setdefault("checkpoint_ids", checkpoint_ids)
+    audit_sink = "llm_call_audit+trace.llm_events" if _is_chart_qc_audit_context(source_context) else "trace.llm_events"
 
     # Template hash (unit config only, stable across cases)
     template_payload = json.dumps({
@@ -1889,6 +1912,7 @@ def _call_llm(
             "template_hash": template_hash,
             "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
             "parse_ok": True, "validation_error": None,
+            "audit_sink": "trace.llm_events",
         }
         return content, event
 
@@ -1926,6 +1950,7 @@ def _call_llm(
             "template_hash": template_hash,
             "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
             "parse_ok": True, "validation_error": None,
+            "audit_sink": "trace.llm_events",
         }
         return content, event
 
@@ -1977,6 +2002,7 @@ def _call_llm(
         "template_hash": template_hash,
         "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
         "parse_ok": parse_ok, "validation_error": validation_error,
+        "audit_sink": audit_sink,
     }
     if error_code:
         event["error_code"] = error_code

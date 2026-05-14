@@ -264,6 +264,8 @@ class TestChartQcBaselineService(unittest.TestCase):
         self.assertEqual(snapshot["source_pdf_cache"]["runs_with_current_page_cache"], 1)
         rendered = render_chart_qc_stabilization_baseline_markdown(snapshot)
         self.assertIn("Chart QC V2 Stabilization Baseline", rendered)
+        self.assertIn("attempt_sink", rendered)
+        self.assertIn("parse_result_sink", rendered)
         self.assertIn("unit-a", rendered)
 
     def test_event_gap_uses_run_window_not_queue_wait(self) -> None:
