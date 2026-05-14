@@ -18,6 +18,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.progress import ProgressCallback
 from app.skills_runtime.dispatch import (
     EXECUTION_PATH_V2_DECLARATIVE,
@@ -227,6 +228,26 @@ def _make_blocked_gate_callbacks() -> tuple[
     return _halt, _skip
 
 
+def _make_cancel_check(conn: Any, review_run_id: str) -> Callable[[], None]:
+    def _check() -> None:
+        if not review_run_id:
+            return
+        try:
+            cursor = conn.execute(
+                "SELECT cancel_requested_at FROM review_runs WHERE run_id = %s",
+                (review_run_id,),
+            )
+            if not hasattr(cursor, "fetchone"):
+                return
+            row = cursor.fetchone()
+        except AttributeError:
+            return
+        if row and str(row.get("cancel_requested_at") or "").strip():
+            raise ReviewRunCancelled(review_run_id)
+
+    return _check
+
+
 def execute_v2_declarative(
     conn: Any,
     state: dict[str, Any],
@@ -271,6 +292,7 @@ def execute_v2_declarative(
         skill_id=skill_id,
         capability_type=capability_type,
         progress_callback=progress_callback,
+        cancel_check=_make_cancel_check(conn, review_run_id),
     )
 
     def _persist(state_payload: dict[str, Any]) -> None:

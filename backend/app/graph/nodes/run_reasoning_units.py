@@ -22,6 +22,7 @@ import logging
 import time
 from typing import Any
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes._unit_lineage import record_unit_lineage
 from app.graph.progress import ProgressEvent
 from app.graph.state import GraphState
@@ -45,6 +46,7 @@ _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_provider_invalid_response",
     "llm_provider_missing_choices",
     "llm_output_parse_failed",
+    "llm_call_timeout",
 })
 
 
@@ -83,6 +85,28 @@ def _emit_reasoning_progress(
 
 def _unit_progress_label(unit_idx: int, total_units: int, unit_name: str) -> str:
     return f"质控单元 {unit_idx + 1}/{max(1, total_units)}：{unit_name}"
+
+
+def _raise_if_cancel_requested(state: dict[str, Any] | None) -> None:
+    if not isinstance(state, dict):
+        return
+    cancel_check = state.get("_cancel_check")
+    if callable(cancel_check):
+        cancel_check()
+
+
+class ReasoningUnitLLMTimeout(RuntimeError):
+    code = "llm_call_timeout"
+
+
+def _is_timeout_exception(exc: Exception) -> bool:
+    try:
+        import httpx
+        if isinstance(exc, httpx.TimeoutException):
+            return True
+    except Exception:
+        pass
+    return isinstance(exc, TimeoutError) or "timeout" in str(exc).lower()
 
 
 def _record_runtime_diagnostic(
@@ -797,6 +821,7 @@ def execute_review_unit_standalone(
     unit_name = unit.get("unit_name", f"unit_{unit_idx}")
     checkpoints = unit.get("checkpoints") or []
     unit_llm_events: list[dict] = []
+    _raise_if_cancel_requested(state)
     deterministic_policy = _resolve_standalone_deterministic_policy(
         deterministic_hint_policy=deterministic_hint_policy,
         hybrid_deterministic_first=hybrid_deterministic_first,
@@ -922,6 +947,7 @@ def execute_review_unit_standalone(
     ] if llm_checkpoints else []
 
     for batch_idx, batch_cps in enumerate(batch_list):
+        _raise_if_cancel_requested(state)
         cp_ids = [cp.get("id", "") for cp in batch_cps]
         bid = f"{batch_idx + 1}/{len(batch_list)}"
         for cid in cp_ids:
@@ -1197,6 +1223,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
                     section_texts=_sec_texts, fact_data=_fact_data, unit_fact_pack=_fact_pack,
                 )
+                _raise_if_cancel_requested(state)
                 try:
                     llm_response, llm_event = _call_llm(
                         prompt,
@@ -1262,6 +1289,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         all_unit_llm_events.extend(events)
                         if doc_output:
                             report_sections.append(doc_output)
+                    except ReviewRunCancelled:
+                        raise
                     except Exception as exc:
                         logger.error("Unit %d execution failed: %s", idx, exc)
                         _failed_unit = units[idx] if idx < len(units) else {}
@@ -1306,6 +1335,8 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     all_unit_llm_events.extend(events)
                     if doc_output:
                         report_sections.append(doc_output)
+                except ReviewRunCancelled:
+                    raise
                 except Exception as exc:
                     logger.error("Unit %d execution failed: %s", idx, exc)
                     _emit_reasoning_progress(
@@ -1897,7 +1928,7 @@ def _call_llm(
             temperature=0.0,
             max_tokens=4000,
             response_format={"type": "json_object"},
-            timeout=120.0,
+            timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
         )
         content = response_json["choices"][0]["message"]["content"]
         import re
@@ -1905,9 +1936,15 @@ def _call_llm(
         if "```" in content:
             content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
     except Exception as exc:
+        is_timeout = _is_timeout_exception(exc)
+        if is_timeout:
+            error_code = "llm_call_timeout"
+        else:
+            error_code = getattr(exc, "code", None) or "llm_call_failed"
         if getattr(settings, "model_registry_enabled", "false") == "true" and (source_context or {}).get("source_kind") in {"review_run", "qc_run"}:
+            if is_timeout:
+                raise ReasoningUnitLLMTimeout(str(exc)[:200]) from exc
             raise
-        error_code = getattr(exc, "code", None) or "llm_call_failed"
         logger.error("Platform reasoning LLM call failed for unit '%s': %s",
                      unit.get("unit_name", ""), exc)
         content = json.dumps({"_error": str(exc)[:200], "_error_code": error_code}, ensure_ascii=False)

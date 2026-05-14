@@ -749,7 +749,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                         "max_tokens": 4000,
                         "response_format": {"type": "json_object"},
                     },
-                    timeout=120.0,
+                    timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
                 )
                 resp.raise_for_status()
                 content = resp.json()["choices"][0]["message"]["content"].strip()
