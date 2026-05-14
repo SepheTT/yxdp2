@@ -279,6 +279,46 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
 
         mock_llm.assert_not_called()
 
+    def test_invalid_json_degrades_unit_and_records_diagnostics(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        state = {}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"CL-01","reasoning":"unterminated}]}',
+                {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1", "model_name": "test-model"},
+            )
+            findings, outcomes, events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="",
+                logic_notes="",
+                review_type="clinical_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["source"], "parser")
+        self.assertEqual(outcomes[0]["status"], "error")
+        self.assertEqual(outcomes[0]["raw_result"], "json_parse_truncated")
+        self.assertEqual(events[0]["parse_ok"], False)
+        self.assertEqual(events[0]["error_code"], "json_parse_truncated")
+        self.assertEqual(events[0]["parse_detail"]["unit_id"], unit["unit_id"])
+        self.assertEqual(events[0]["parse_detail"]["model_name"], "test-model")
+        diagnostics = state.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
+        self.assertEqual(diagnostics[0]["detail"]["raw_digest"], events[0]["parse_detail"]["raw_digest"])
+
     def test_hybrid_mode_resolves_high_confidence_fail_without_llm(self):
         unit = {
             "unit_id": "sd_homepage",

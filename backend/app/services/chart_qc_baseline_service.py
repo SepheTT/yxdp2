@@ -21,6 +21,8 @@ _JSON_PARSE_PATTERNS = (
     "extra data",
     "unterminated string",
     "llm_output_parse_failed",
+    "json_parse_failed",
+    "json_parse_truncated",
     "unsupported_batched_response",
 )
 _HTTP_ERROR_PATTERNS = (
