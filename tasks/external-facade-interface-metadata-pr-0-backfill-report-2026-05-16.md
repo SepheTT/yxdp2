@@ -91,3 +91,31 @@ The first real run inserted the `医保申诉` row. The second real run inserted
 - No `launch_contract_json` field was changed.
 - No runtime adapter reads this metadata in PR 0.
 - `follow_up` and `medication_analysis_general` are not backfilled without current DB evidence.
+
+## Readiness Resolver Sample
+
+After the metadata row exists, the PR A readiness resolver classifies the same exact `医保申诉` version as a file-driven general task, but keeps it blocked until PR B implements `general_file_skill`:
+
+```json
+{
+  "status": "blocked",
+  "interface": {
+    "label": "File Task API",
+    "adapter_kind": "general_file_skill",
+    "implemented": false
+  },
+  "blockers": [
+    {
+      "code": "ADAPTER_NOT_IMPLEMENTED",
+      "message": "File Task API is not available in this deployment."
+    }
+  ],
+  "suggested_file_policy": {
+    "max_files": 5,
+    "allowed_content_types": [
+      "application/pdf"
+    ],
+    "max_file_size_bytes": 52428800
+  }
+}
+```

@@ -42,6 +42,19 @@ def _text_general_contract():
     }
 
 
+def _case_review_contract():
+    return {
+        "schema_version": "external-interface/v1",
+        "accepts_text": True,
+        "accepts_files": True,
+        "files_required": True,
+        "file_count": {"min": 1, "max": 1},
+        "file_policy": {"allowed_content_types": ["application/pdf"], "max_file_size_bytes": 100},
+        "domain_shape": "case_review",
+        "result_shape": "case_review_report",
+    }
+
+
 def _admin_user():
     from app.schemas.auth import CurrentUser
 
@@ -58,7 +71,7 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
     def test_text_only_general_contract_maps_to_ready_text_json_api(self, mock_fetch_one):
         from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 
-        mock_fetch_one.return_value = _skill_row(_text_general_contract(), capability_type="general_helper")
+        mock_fetch_one.side_effect = [_skill_row(_text_general_contract(), capability_type="general_helper"), None]
 
         result = resolve_external_exposure_readiness(
             MagicMock(),
@@ -143,6 +156,71 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["contract_source"], "not_checked")
         self.assertEqual(result["blockers"][0]["code"], "RUNTIME_NOT_READY")
 
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_case_review_contract_requires_medical_strict_profile(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(
+            _case_review_contract(),
+            execution_profile="general_flexible",
+            capability_type="case_review",
+        )
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+        )
+
+        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["interface"]["adapter_kind"], "case_review_pdf")
+        self.assertEqual(result["blockers"][0]["code"], "EXECUTION_PROFILE_MISMATCH")
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
+    def test_case_review_tenant_readiness_requires_kb_allowlist(self, mock_facade_user, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.side_effect = [
+            _skill_row(_case_review_contract(), execution_profile="medical_strict"),
+            None,
+        ]
+        mock_facade_user.return_value = {"user_id": "external_facade:hospital-a", "is_active": True}
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+            tenant_id="hospital-a",
+        )
+
+        self.assertEqual(result["status"], "setup_required")
+        self.assertEqual(result["blockers"][0]["code"], "CASE_REVIEW_KB_ALLOWLIST_REQUIRED")
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    @patch("app.services.external_skill_exposure_readiness_service.validate_general_skill_install_gate")
+    @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
+    def test_tenant_setup_blockers_use_stable_fallback_for_unknown_value_error(
+        self,
+        mock_facade_user,
+        _mock_install_gate,
+        mock_fetch_one,
+    ):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.side_effect = [_skill_row(_text_general_contract(), capability_type="general_helper"), None]
+        mock_facade_user.side_effect = ValueError("facade user hospital-a not found")
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+            tenant_id="hospital-a",
+        )
+
+        self.assertEqual(result["status"], "setup_required")
+        self.assertEqual(result["blockers"][0]["code"], "FACADE_USER_VALIDATION_FAILED")
+
 
 class ExternalExposureReadinessApiTests(unittest.TestCase):
     @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
@@ -154,6 +232,7 @@ class ExternalExposureReadinessApiTests(unittest.TestCase):
         result = external_skill_exposure_readiness_endpoint(
             "a7f7744b-5129-43ff-9d76-d363a891b529",
             skill_version_id="6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+            tenant_id="hospital-a",
             conn=MagicMock(),
             _current_user=_admin_user(),
         )
@@ -164,6 +243,7 @@ class ExternalExposureReadinessApiTests(unittest.TestCase):
             mock_resolve.call_args.kwargs["skill_id"],
             "a7f7744b-5129-43ff-9d76-d363a891b529",
         )
+        self.assertEqual(mock_resolve.call_args.kwargs["tenant_id"], "hospital-a")
 
     @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
     def test_endpoint_rejects_non_uuid_before_lookup(self, mock_resolve):
@@ -191,11 +271,18 @@ class ExternalInterfaceBoundaryGuardTests(unittest.TestCase):
             "services/general_agent_runtime_service.py",
             "services/deep_agent_tool_runtime_service.py",
             "services/review_service.py",
+            "services/skill_run_service.py",
             "api/v1/chat.py",
         ]
         forbidden = ("skill_version_external_interfaces", "external_interface")
         for rel in runtime_paths:
             source = (app_root / rel).read_text(encoding="utf-8")
+            for needle in forbidden:
+                with self.subTest(path=rel, needle=needle):
+                    self.assertNotIn(needle, source)
+        for path in (app_root / "graph").rglob("*.py"):
+            source = path.read_text(encoding="utf-8")
+            rel = path.relative_to(app_root).as_posix()
             for needle in forbidden:
                 with self.subTest(path=rel, needle=needle):
                     self.assertNotIn(needle, source)

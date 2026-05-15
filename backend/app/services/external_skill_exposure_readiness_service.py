@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any
@@ -134,8 +135,12 @@ def resolve_external_exposure_readiness(
                 f"{interface['label']} is not available in this deployment.",
             )
         )
+    profile_blocker = _interface_profile_blocker(row, adapter_kind)
+    if profile_blocker:
+        status = UNSUPPORTED_STATUS
+        blockers.append(profile_blocker)
 
-    if tenant_id and implemented:
+    if tenant_id and implemented and not profile_blocker:
         tenant_blockers = _tenant_setup_blockers(
             conn,
             tenant_id=tenant_id,
@@ -246,6 +251,18 @@ def _derive_interface(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
     return None
 
 
+def _interface_profile_blocker(row: dict[str, Any], adapter_kind: str) -> dict[str, str] | None:
+    if adapter_kind != "case_review_pdf":
+        return None
+    execution_profile = str(row.get("execution_profile") or "").strip().lower()
+    if execution_profile != "medical_strict":
+        return _blocker(
+            "EXECUTION_PROFILE_MISMATCH",
+            "Single PDF Case Review API requires a medical_strict skill.",
+        )
+    return None
+
+
 def _suggested_file_policy(contract: ExternalInterfaceV1) -> dict[str, Any] | None:
     if not contract.accepts_files:
         return None
@@ -271,13 +288,31 @@ def _tenant_setup_blockers(
         if not user.get("is_active"):
             blockers.append(_blocker("FACADE_USER_INACTIVE", "The tenant facade user is inactive."))
     except ValueError as exc:
-        blockers.append(_blocker(str(exc), "The tenant facade user is not ready."))
+        blockers.append(
+            _blocker(
+                _validation_error_code(exc, "FACADE_USER_VALIDATION_FAILED"),
+                "The tenant facade user is not ready.",
+            )
+        )
 
     if adapter_kind in {"general_json_skill", "general_file_skill"} and not blockers:
         try:
             validate_general_skill_install_gate(conn, skill_id=skill_id, facade_user_id=facade_user_id)
         except ValueError as exc:
-            blockers.append(_blocker(str(exc), "The tenant facade user cannot run this general skill yet."))
+            blockers.append(
+                _blocker(
+                    _validation_error_code(exc, "GENERAL_SKILL_INSTALL_VALIDATION_FAILED"),
+                    "The tenant facade user cannot run this general skill yet.",
+                )
+            )
+
+    if adapter_kind == "case_review_pdf":
+        blockers.append(
+            _blocker(
+                "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
+                "Configure a tenant KB allowlist before creating this case review exposure.",
+            )
+        )
 
     if suggested_external_skill_id:
         collision = fetch_one(
@@ -308,7 +343,10 @@ def _suggested_external_skill_id(row: dict[str, Any]) -> str:
         slug = capability
     else:
         slug = str(row.get("skill_code") or "skill").strip().lower()
-        slug = re.sub(r"[^a-z0-9_]+", "_", slug).strip("_") or "skill"
+        slug = re.sub(r"[^a-z0-9_]+", "_", slug).strip("_")
+        if not slug:
+            digest = hashlib.sha256(str(row.get("skill_id") or "skill").encode("utf-8")).hexdigest()[:8]
+            slug = f"skill_{digest}"
     return f"{slug}.v1"
 
 
@@ -341,6 +379,13 @@ def _loads_json(value: Any, default: Any) -> Any:
         return json.loads(str(value))
     except (json.JSONDecodeError, TypeError):
         return default
+
+
+def _validation_error_code(exc: ValueError, fallback: str) -> str:
+    code = str(exc or "").strip()
+    if re.fullmatch(r"[A-Z][A-Z0-9_]*", code):
+        return code
+    return fallback
 
 
 def _blocker(code: str, message: str) -> dict[str, str]:

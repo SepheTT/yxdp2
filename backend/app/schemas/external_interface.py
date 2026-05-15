@@ -68,7 +68,15 @@ class ExternalInterfaceV1(BaseModel):
     caller_supplied_fields: list[str] = Field(default_factory=list)
     admin_fixed_fields: list[str] = Field(default_factory=list)
 
-    @field_validator("result_shape", "runtime_file_purpose", mode="before")
+    @field_validator("result_shape", mode="before")
+    @classmethod
+    def _normalize_result_shape(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        normalized = str(value or "").strip().lower()
+        return normalized or None
+
+    @field_validator("runtime_file_purpose", mode="before")
     @classmethod
     def _normalize_optional_string(cls, value: Any) -> Optional[str]:
         if value is None:

@@ -80,6 +80,24 @@ class ExternalInterfaceSchemaTests(unittest.TestCase):
 
         self.assertEqual(contract.result_shape, "table_batch_report")
 
+    def test_result_shape_is_case_normalized(self):
+        from app.services.external_skill_interface_metadata_service import validate_external_interface_payload
+
+        contract = validate_external_interface_payload(
+            {
+                "schema_version": "external-interface/v1",
+                "accepts_text": True,
+                "accepts_files": False,
+                "files_required": False,
+                "file_count": {"min": 0, "max": 0},
+                "file_policy": {"allowed_content_types": [], "max_file_size_bytes": 100},
+                "domain_shape": "general_task",
+                "result_shape": "General_Result",
+            }
+        )
+
+        self.assertEqual(contract.result_shape, "general_result")
+
 
 class ExternalInterfaceBackfillTests(unittest.TestCase):
     @patch("app.services.external_skill_interface_metadata_service.fetch_one")
