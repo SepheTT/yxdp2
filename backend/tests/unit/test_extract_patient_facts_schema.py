@@ -353,10 +353,77 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertFalse(result.get("flags", {}).get("llm_runtime_degraded"))
         self.assertEqual(mock_post.call_count, 2)
         self.assertIn("JSON 修复重试要求", mock_post.call_args_list[1].kwargs["messages"][0]["content"])
+        self.assertNotIn("retry_attempt", mock_post.call_args_list[0].kwargs["source_context"])
+        retry_context = mock_post.call_args_list[1].kwargs["source_context"]
+        self.assertEqual(retry_context["retry_attempt"], 1)
+        self.assertEqual(retry_context["retry_reason"], "json_parse_failure")
+        self.assertEqual(retry_context["retry_of_segment_index"], 1)
         mock_fallback.assert_not_called()
         self.assertTrue(result["llm_events"][0]["parse_retry_attempted"])
         self.assertTrue(result["llm_events"][0]["parse_retry_recovered"])
         self.assertEqual(result["llm_events"][0]["initial_error_code"], "json_parse_truncated")
+
+    def test_direct_segment_json_retry_exception_records_single_diagnostic(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                side_effect=[
+                    {"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+                    RuntimeError("retry transport failed"),
+                ],
+            ) as mock_post,
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
+                return_value=({"diagnoses": ["高血压"], "medications": []}, {"task": "extract_patient_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        diagnostics = result.get("runtime_diagnostics") or []
+        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
+        detail = diagnostics[0]["detail"]
+        self.assertTrue(detail["parse_retry_attempted"])
+        self.assertFalse(detail["parse_retry_recovered"])
+        self.assertEqual(detail["initial_error_code"], "json_parse_truncated")
+        self.assertIn("retry transport failed", detail["retry_exception"])
+        self.assertEqual(mock_post.call_count, 2)
+
+    def test_direct_segment_json_retry_cancel_propagates(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                side_effect=[
+                    {"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+                    ReviewRunCancelled("run-1"),
+                ],
+            ) as mock_post,
+        ):
+            with self.assertRaises(ReviewRunCancelled):
+                extract_patient_facts(state)
+
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(state.get("runtime_diagnostics"), None)
 
 
 class TestRuleEngineTopLevelViews(unittest.TestCase):

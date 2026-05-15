@@ -31,7 +31,7 @@ DIAGNOSIS_TOKEN_PATTERN = re.compile(
 _SEGMENT_JSON_OUTPUT_CONTRACT = """## JSON 输出硬约束
 - 只返回一个顶层 JSON object，不要返回数组、多个 JSON 对象、Markdown 代码块或解释文字。
 - 不确定的信息用空数组、空字符串或 null，不要输出半截字段。
-- 字段值保持简短，避免复制整段病历原文。
+- 字段值用最短的完整事实表述；不要扩写解释，但必须保留完整诊断名、药物名和关键时间。
 - 输出前确认内容可以被 json.loads 直接解析。"""
 _SEGMENT_JSON_RETRY_CONTRACT = """## JSON 修复重试要求
 上一次输出无法解析为有效 JSON。请重新提取同一段内容，并严格遵守：
