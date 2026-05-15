@@ -20,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.graph.cancellation import ReviewRunCancelled
@@ -38,6 +39,8 @@ audit_logger = logging.getLogger("audit.deterministic_hint_policy")
 
 _MAX_SECTION_CHARS_PER_UNIT = 6000
 _MAX_FACTS_CHARS = 2000
+_REASONING_MAX_PARALLEL_DEFAULT = 1
+_REASONING_MAX_PARALLEL_CAP = 4
 _HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
 _HYBRID_FAIL_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["fail_confidence_min"])
 _HYBRID_PASS_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["pass_confidence_min"])
@@ -52,6 +55,41 @@ _LLM_FAILURE_ERROR_CODES = frozenset({
     "json_parse_truncated",
     "unsupported_batched_response",
 })
+
+
+def _is_chart_qc_reasoning_context(state: dict[str, Any] | None, review_type: str) -> bool:
+    if review_type == "chart_qc_case_review":
+        return True
+    if isinstance(state, dict) and str(state.get("current_capability_type") or "").strip() == "chart_qc":
+        return True
+    return False
+
+
+def _resolve_reasoning_max_parallel(
+    reasoning_schema: dict[str, Any] | None,
+    state: dict[str, Any] | None,
+    review_type: str,
+) -> int:
+    """Resolve chart-QC-only reasoning unit concurrency.
+
+    Accel-1 must stay opt-in and isolated. Existing skills, and chart-QC
+    schemas without an explicit max_parallel, remain serial.
+    """
+    if not _is_chart_qc_reasoning_context(state, review_type):
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    if not isinstance(reasoning_schema, dict):
+        return _REASONING_MAX_PARALLEL_DEFAULT
+
+    raw = reasoning_schema.get("max_parallel")
+    if raw is None:
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    if value < 1:
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    return min(value, _REASONING_MAX_PARALLEL_CAP)
 
 
 def _emit_reasoning_progress(
@@ -1325,13 +1363,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 )
                 return [], doc_output, [], unit_llm_events_local
 
-        # Execute all units in parallel (max 4 concurrent)
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        # Clinical workbench units are doctor-facing and currently rely on
-        # remote structured LLM calls. Favor determinism over latency here:
-        # concurrent unit execution has proven much more likely to produce
-        # backend/provider instability than meaningful wall-clock savings.
-        max_parallel = 1
+        max_parallel = _resolve_reasoning_max_parallel(reasoning_schema, state, review_type)
         if max_parallel > 1:
             logger.info("Executing %d units in parallel (max %d)", len(units), max_parallel)
             with ThreadPoolExecutor(max_workers=max_parallel) as executor:

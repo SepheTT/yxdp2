@@ -14,10 +14,12 @@ from unittest.mock import patch
 
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.run_reasoning_units import (
+    _resolve_reasoning_max_parallel,
     _resolve_standalone_deterministic_policy,
     _select_sections,
     execute_review_unit_standalone,
     log_deterministic_hint_policy_diagnostics,
+    run_reasoning_units,
 )
 
 
@@ -36,6 +38,127 @@ def _role_map() -> dict[str, list[str]]:
         "护理记录": ["nursing_note"],
         "检查检验报告": ["diagnostic_report"],
     }
+
+
+class ReasoningMaxParallelResolutionTests(unittest.TestCase):
+    def test_defaults_to_serial_without_explicit_chart_qc_opt_in(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"reasoning_units": []},
+                {"current_capability_type": "chart_qc"},
+                "chart_qc_case_review",
+            ),
+            1,
+        )
+
+    def test_allows_chart_qc_schema_opt_in(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"max_parallel": 2, "reasoning_units": []},
+                {"current_capability_type": "chart_qc"},
+                "chart_qc_case_review",
+            ),
+            2,
+        )
+
+    def test_ignores_non_chart_qc_schema_opt_in(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"max_parallel": 4, "reasoning_units": []},
+                {"current_capability_type": "medication_review"},
+                "ppi_medication_review",
+            ),
+            1,
+        )
+
+    def test_clamps_chart_qc_opt_in_to_safe_cap(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"max_parallel": 99, "reasoning_units": []},
+                {"current_capability_type": "chart_qc"},
+                "chart_qc_case_review",
+            ),
+            4,
+        )
+
+    def test_invalid_chart_qc_opt_in_stays_serial(self):
+        for raw in ("", "fast", 0, -2, None):
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    _resolve_reasoning_max_parallel(
+                        {"max_parallel": raw, "reasoning_units": []},
+                        {"current_capability_type": "chart_qc"},
+                        "chart_qc_case_review",
+                    ),
+                    1,
+                )
+
+
+class RunReasoningUnitsMaxParallelIntegrationTests(unittest.TestCase):
+    def _unit(self, unit_id: str) -> dict:
+        return {
+            "unit_id": unit_id,
+            "unit_name": unit_id,
+            "unit_type": "review",
+            "task_template": "判断一个检查点",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {"id": f"{unit_id}-CP", "check": "是否合理", "severity": "需关注"},
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+
+    def test_chart_qc_schema_opt_in_reaches_parallel_branch(self):
+        review_type = "chart_qc_case_review"
+        state = {
+            "current_capability_type": "chart_qc",
+            "review_types": [review_type],
+            "skill_meta_bundle": {
+                review_type: {
+                    "reasoning_mode": "platform_prompt",
+                    "reasoning_schema": {
+                        "max_parallel": 2,
+                        "reasoning_units": [self._unit("u1"), self._unit("u2")],
+                    },
+                    "clinical_intent": "山东病历质控",
+                    "logic_notes": "",
+                }
+            },
+            "skill_authoring_bundle": {
+                review_type: {"section_schema": {"sections": [{"section_type": "医嘱单", "semantic_roles": ["orders"]}]}}
+            },
+            "document_sections_bundle": {
+                review_type: {"section_files": [{"section_type": "医嘱单", "text": "长期医嘱"}]}
+            },
+            "patient_facts": {},
+            "clinical_decision_facts": {},
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm, patch(
+            "app.graph.nodes.run_reasoning_units.logger.info"
+        ) as mock_info:
+            mock_llm.return_value = (
+                '{"results":[{"id":"u1-CP","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["u1-CP"], "batch_id": "1/1"},
+            )
+            result = run_reasoning_units(state)
+
+        self.assertTrue(result.get("platform_reasoning_executed"))
+        self.assertEqual(mock_llm.call_count, 2)
+        self.assertTrue(
+            any(
+                call.args and call.args[0] == "Executing %d units in parallel (max %d)" and call.args[2] == 2
+                for call in mock_info.call_args_list
+            ),
+            f"expected parallel branch log, got {mock_info.call_args_list}",
+        )
 
 
 class SelectSectionsMissingRolesTests(unittest.TestCase):
