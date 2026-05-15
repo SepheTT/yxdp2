@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import json
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Optional
+from typing import Any, Optional
 
+from app.graph.nodes.chart_qc_json_parser import parse_chart_qc_json_output
 from app.graph.state import GraphState
 from app.llm.integration import llm_extract_patient_facts, llm_extract_segment_facts
 from app.llm.model_router import resolve_task_model
@@ -48,6 +48,43 @@ def _raise_if_cancel_requested(state: dict | None) -> None:
     cancel_check = state.get("_cancel_check")
     if callable(cancel_check):
         cancel_check()
+
+
+def _record_segment_runtime_diagnostic(
+    state: dict | None,
+    *,
+    code: str,
+    message: str,
+    segment_index: int,
+    model_name: str = "",
+    detail: dict[str, Any] | None = None,
+) -> None:
+    if not isinstance(state, dict):
+        return
+    diagnostic = {
+        "node": "extract_patient_facts",
+        "task": "extract_segment_facts",
+        "code": code,
+        "severity": "warning",
+        "message": message,
+        "segment_index": segment_index,
+    }
+    if model_name:
+        diagnostic["model_name"] = model_name
+    if detail:
+        diagnostic["detail"] = detail
+    state.setdefault("runtime_diagnostics", []).append(diagnostic)
+    state.setdefault("warnings", []).append(
+        {
+            "node": "extract_patient_facts",
+            "task": "extract_segment_facts",
+            "code": code,
+            "message": message,
+            "severity": "warning",
+            "segment_index": segment_index,
+        }
+    )
+    state.setdefault("flags", {})["llm_runtime_degraded"] = True
 
 
 def _dedupe_items(values: list[str]) -> list[str]:
@@ -768,13 +805,55 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                     timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
                 )
                 content = response_json["choices"][0]["message"]["content"].strip()
-                import re
-                if "```" in content:
-                    content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
-                first_brace = content.find("{")
-                if first_brace > 0:
-                    content = content[first_brace:]
-                seg_facts = json.loads(content)
+                parsed_json = parse_chart_qc_json_output(content)
+                if not parsed_json.ok:
+                    detail = {
+                        "task": "extract_segment_facts",
+                        "model_name": segment_model,
+                        "segment_index": i,
+                        **parsed_json.diagnostic_detail(),
+                    }
+                    _record_segment_runtime_diagnostic(
+                        state,
+                        code=parsed_json.error_code or "llm_output_parse_failed",
+                        message=f"模型输出无法解析，未完成病例片段提取：第 {i + 1} 段",
+                        segment_index=i,
+                        model_name=segment_model,
+                        detail=detail,
+                    )
+                    seg_meta = {
+                        "task": "extract_segment_facts",
+                        "model_name": segment_model,
+                        "segment_index": i,
+                        "error_code": parsed_json.error_code or "llm_output_parse_failed",
+                        "parse_detail": detail,
+                    }
+                    return i, None, seg_meta
+                seg_facts = parsed_json.objects[0] if parsed_json.objects else {}
+                if not isinstance(seg_facts, dict):
+                    detail = {
+                        "task": "extract_segment_facts",
+                        "model_name": segment_model,
+                        "segment_index": i,
+                        **parsed_json.diagnostic_detail(),
+                        "parsed_type": type(seg_facts).__name__,
+                    }
+                    _record_segment_runtime_diagnostic(
+                        state,
+                        code="json_parse_failed",
+                        message=f"模型输出不是病例片段对象，未完成病例片段提取：第 {i + 1} 段",
+                        segment_index=i,
+                        model_name=segment_model,
+                        detail=detail,
+                    )
+                    seg_meta = {
+                        "task": "extract_segment_facts",
+                        "model_name": segment_model,
+                        "segment_index": i,
+                        "error_code": "json_parse_failed",
+                        "parse_detail": detail,
+                    }
+                    return i, None, seg_meta
                 seg_meta = {"task": "extract_segment_facts", "model_name": segment_model, "segment_index": i}
                 return i, seg_facts, seg_meta
             except Exception as exc:
