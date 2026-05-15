@@ -318,6 +318,10 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
                 "unit_id": "unit-a",
                 "batch_id": "1/1",
                 "checkpoint_ids": ["A"],
+                "segment_index": 7,
+                "retry_attempt": 1,
+                "retry_reason": "json_parse_failure",
+                "retry_of_segment_index": 7,
             },
             model_name="MiniMax-M2.7",
             api_base="https://example.test/v1",
@@ -353,6 +357,10 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertEqual(audit["prompt_tokens"], 10)
         self.assertEqual(audit["generation_params"]["audit_metadata"]["unit_id"], "unit-a")
         self.assertEqual(audit["generation_params"]["audit_metadata"]["batch_id"], "1/1")
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["segment_index"], 7)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_attempt"], 1)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_reason"], "json_parse_failure")
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_of_segment_index"], 7)
 
     def test_legacy_non_chart_qc_attempt_does_not_record_audit(self):
         from app.core.config import get_settings

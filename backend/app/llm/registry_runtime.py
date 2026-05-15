@@ -320,6 +320,9 @@ def _audit_metadata_from_source_context(source: dict[str, Any]) -> dict[str, Any
         "batch_id",
         "checkpoint_ids",
         "segment_index",
+        "retry_attempt",
+        "retry_reason",
+        "retry_of_segment_index",
         "facts_contract_id",
     ):
         value = source.get(key)
