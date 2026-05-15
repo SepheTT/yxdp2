@@ -1866,6 +1866,46 @@ def _build_unit_fact_pack(unit: dict, patient_facts: dict, clinical_facts: dict,
     return "\n\n".join(parts) if parts else ""
 
 
+def _format_json_stability_contract(raw: Any) -> str:
+    """Render optional per-unit JSON stability instructions."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw.strip()
+    if not isinstance(raw, dict):
+        return ""
+
+    lines: list[str] = []
+    reason = str(raw.get("observed_failure_mode") or "").strip()
+    if reason:
+        lines.append(f"触发原因：{reason}")
+
+    instructions = raw.get("instructions")
+    if isinstance(instructions, list):
+        for item in instructions:
+            text = str(item or "").strip()
+            if text:
+                lines.append(f"- {text}")
+    else:
+        text = str(instructions or "").strip()
+        if text:
+            lines.append(text)
+
+    limits: list[str] = []
+    for key, label in (
+        ("max_reasoning_chars", "reasoning 最大字数"),
+        ("max_recommendation_chars", "recommendation 最大字数"),
+        ("max_quote_chars", "单条病历摘录最大字数"),
+        ("max_kb_query_hints", "kb_query_hints 最大数量"),
+    ):
+        value = raw.get(key)
+        if value is not None and str(value).strip():
+            limits.append(f"{label}: {value}")
+    if limits:
+        lines.append("- " + "；".join(limits))
+    return "\n".join(lines).strip()
+
+
 def _assemble_prompt(
     *,
     unit: dict,
@@ -1986,6 +2026,14 @@ def _assemble_prompt(
             "## 输出要求\n"
             f"{education_requirement}\n"
             "语言通俗易懂。只返回 JSON。"
+        )
+
+    json_stability_contract = _format_json_stability_contract(unit.get("json_stability_contract"))
+    if json_stability_contract:
+        parts.append(
+            "## 本单元 JSON 稳定性约束（优先于上方默认输出要求）\n"
+            f"{json_stability_contract}\n"
+            "- 如果本节约束与上方默认输出要求冲突，以本节更短、更保守的要求为准。"
         )
 
     return "\n\n".join(parts)

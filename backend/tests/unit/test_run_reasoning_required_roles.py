@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.run_reasoning_units import (
+    _assemble_prompt,
     _resolve_reasoning_max_parallel,
     _resolve_standalone_deterministic_policy,
     _select_sections,
@@ -159,6 +160,89 @@ class RunReasoningUnitsMaxParallelIntegrationTests(unittest.TestCase):
             ),
             f"expected parallel branch log, got {mock_info.call_args_list}",
         )
+
+
+class AssemblePromptJsonStabilityContractTests(unittest.TestCase):
+    def test_ignores_missing_json_stability_contract(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "plain-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="病历内容",
+            fact_data="",
+        )
+
+        self.assertNotIn("## 本单元 JSON 稳定性约束", prompt)
+
+    def test_appends_string_json_stability_contract(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "fragile-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+                "json_stability_contract": "只输出短 JSON。",
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="病历内容",
+            fact_data="",
+        )
+
+        self.assertIn("## 本单元 JSON 稳定性约束", prompt)
+        self.assertIn("只输出短 JSON。", prompt)
+
+    def test_ignores_unsupported_json_stability_contract_type(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "fragile-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+                "json_stability_contract": ["bad"],
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="病历内容",
+            fact_data="",
+        )
+
+        self.assertNotIn("## 本单元 JSON 稳定性约束", prompt)
+
+    def test_appends_per_unit_json_stability_contract_after_default_output_rules(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "fragile-unit",
+                "unit_name": "Fragile Unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+                "json_stability_contract": {
+                    "observed_failure_mode": "偶发 truncated JSON",
+                    "instructions": ["只输出一个短 JSON 对象", "每个 reasoning 不超过 180 字"],
+                    "max_reasoning_chars": 180,
+                    "max_recommendation_chars": 60,
+                    "max_quote_chars": 60,
+                    "max_kb_query_hints": 1,
+                },
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="入院记录：患者情况稳定。",
+            fact_data="",
+        )
+
+        self.assertIn("## 输出要求", prompt)
+        self.assertIn("## 本单元 JSON 稳定性约束", prompt)
+        self.assertIn("触发原因：偶发 truncated JSON", prompt)
+        self.assertIn("reasoning 最大字数: 180", prompt)
+        self.assertIn("以本节更短、更保守的要求为准", prompt)
+        self.assertLess(prompt.index("## 输出要求"), prompt.index("## 本单元 JSON 稳定性约束"))
 
 
 class SelectSectionsMissingRolesTests(unittest.TestCase):
