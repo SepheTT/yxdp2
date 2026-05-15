@@ -38,6 +38,20 @@ def _state():
     }
 
 
+def _chart_qc_state():
+    return {
+        "run_id": "rr-chart-qc",
+        "current_case_skill_run": {
+            "case_skill_run_id": "csr-chart-qc",
+            "skill_id": "sk-chart-qc",
+            "capability_type": "chart_qc",
+        },
+        "current_case_skill_run_id": "csr-chart-qc",
+        "current_skill_id": "sk-chart-qc",
+        "current_capability_type": "chart_qc",
+    }
+
+
 class V2RunnerErrorIsolationTests(unittest.TestCase):
     """V2 runner failures must be isolated to the current case_skill_run."""
 
@@ -103,6 +117,9 @@ class V2SavepointTests(unittest.TestCase):
         def execute(self, sql, *args, **kwargs):
             self.calls.append(sql)
             return self
+
+        def commit(self):
+            self.calls.append("COMMIT")
 
     def test_success_path_releases_savepoint(self) -> None:
         from app.skills_runtime import v2_driver
@@ -219,6 +236,59 @@ class V2SavepointTests(unittest.TestCase):
 
         self.assertEqual(len(fresh_conn.calls), 1)
         self.assertEqual(fresh_conn.calls[0][1], ("rr-1",))
+
+    def test_chart_qc_path_does_not_open_whole_pipeline_savepoint(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import execute_v2_declarative
+
+        plan = compile_pipeline_plan(
+            ["parse_pdf", "run_reasoning_units"],
+            capability_type="chart_qc",
+        )
+        registry = PipelineStepRegistry()
+        registry.register("parse_pdf", lambda s, *a, **k: s)
+        registry.register("run_reasoning_units", lambda s, *a, **k: s)
+
+        conn = self._RecordingConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            execute_v2_declarative(conn, _chart_qc_state(), decision=_decision(plan=plan))
+
+        self.assertNotIn("SAVEPOINT v2_run_savepoint", conn.calls)
+        self.assertNotIn("RELEASE SAVEPOINT v2_run_savepoint", conn.calls)
+        self.assertGreaterEqual(conn.calls.count("COMMIT"), 2)
+
+    def test_chart_qc_closes_transaction_before_reasoning_units(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import execute_v2_declarative
+
+        plan = compile_pipeline_plan(
+            ["load_skill_version", "run_reasoning_units"],
+            capability_type="chart_qc",
+        )
+        registry = PipelineStepRegistry()
+
+        def _db_step(state, *_a, **_kw):
+            conn.execute("SELECT marker_before_reasoning")
+            return state
+
+        registry.register("load_skill_version", _db_step)
+        registry.register("run_reasoning_units", lambda s, *a, **k: s)
+
+        conn = self._RecordingConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            execute_v2_declarative(conn, _chart_qc_state(), decision=_decision(plan=plan))
+
+        self.assertEqual(
+            conn.calls,
+            [
+                "SELECT marker_before_reasoning",
+                "COMMIT",
+            ],
+        )
 
 
 class V2HaltSemanticsTests(unittest.TestCase):
