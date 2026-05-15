@@ -1012,6 +1012,18 @@ def execute_review_unit_standalone(
                 state=state,
                 model_name=str(llm_event.get("model_name") or ""),
             )
+        except ReviewRunCancelled as exc:
+            _emit_reasoning_progress(
+                state,
+                status="cancelled",
+                label=batch_label,
+                detail=str(exc)[:200],
+                elapsed_s=time.monotonic() - batch_t0,
+                node="run_reasoning_units.batch",
+                unit_idx=unit_idx,
+                total_units=total_units,
+            )
+            raise
         except Exception as exc:
             _emit_reasoning_progress(
                 state,
@@ -1262,6 +1274,18 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                             "capability_type": state.get("current_capability_type"),
                         },
                     )
+                except ReviewRunCancelled as exc:
+                    _emit_reasoning_progress(
+                        state,
+                        status="cancelled",
+                        label=unit_label,
+                        detail=str(exc)[:200],
+                        elapsed_s=time.monotonic() - unit_t0,
+                        node="run_reasoning_units.unit",
+                        unit_idx=unit_idx,
+                        total_units=len(units),
+                    )
+                    raise
                 except Exception as exc:
                     _emit_reasoning_progress(
                         state,

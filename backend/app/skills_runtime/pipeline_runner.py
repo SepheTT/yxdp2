@@ -5,6 +5,7 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.progress import ProgressEvent
 from app.skills_runtime.pipeline_plan import CompiledPipelinePlan, PipelineStepPlan
 
@@ -241,10 +242,11 @@ def run_compiled_pipeline(
                 elapsed_s=time.monotonic() - t0,
             )
         except Exception as exc:
+            status = "cancelled" if isinstance(exc, ReviewRunCancelled) else "error"
             _emit_pipeline_progress(
                 context,
                 step,
-                status="error",
+                status=status,
                 step_index=step_index,
                 total_steps=len(executable_steps),
                 detail=str(exc)[:200],

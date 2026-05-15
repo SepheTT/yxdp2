@@ -2,7 +2,7 @@
 
 Date: 2026-05-14
 Repo: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
-Status: follow-up placeholder; do not implement until chart-QC S3 lands
+Status: active follow-up after chart-QC S3; segment fact extraction parser alignment has landed
 Owner: `@TBD-engineering`
 Initial owner assignment due: 7 days after chart-QC S3 merge
 Decision deadline: 30 days after chart-QC S3 merge
@@ -38,6 +38,10 @@ Evaluate at least these paths:
 - Segment fact extraction:
   - `backend/app/graph/nodes/extract_patient_facts.py`
   - `backend/app/llm/integration.py`
+  - Status: `share_parser` landed in PR #279 for direct `extract_segment_facts`
+    responses. Remaining review is limited to whether `llm_extract_segment_facts`
+    / `call_structured` needs additional diagnostics beyond its existing
+    structured-output path.
 
 ## Decision Questions
 
@@ -61,4 +65,6 @@ Evaluate at least these paths:
 - Owner replaces `@TBD-engineering` with a named accountable person.
 - Each candidate path is classified as `share_parser`, `local_parser`, or
   `leave_as_is`.
+- `extract_segment_facts` direct raw-response parsing is already classified as
+  `share_parser` and implemented; do not reopen it unless a regression appears.
 - Any implementation plan names tests and cross-skill smoke before code starts.
