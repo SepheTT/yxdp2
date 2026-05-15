@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
+from app.services.external_skill_exposure_readiness_service import (
+    ExternalExposureReadinessError,
+    resolve_external_exposure_readiness,
+)
 from app.services.external_skill_facade_admin_runtime_service import (
     ExternalFacadeAdminError,
     admin_mark_external_run_failed,
@@ -48,6 +52,49 @@ def _normalize_external_run_id(raw: str) -> str:
             status_code=404,
             detail={"error": "EXTERNAL_RUN_NOT_FOUND", "message": "external run not found"},
         ) from exc
+
+
+def _normalize_uuid_path(raw: str, *, code: str, message: str) -> str:
+    try:
+        return str(uuid.UUID(str(raw)))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail={"error": code, "message": message}) from exc
+
+
+def _readiness_error(exc: ExternalExposureReadinessError) -> HTTPException:
+    return HTTPException(
+        status_code=exc.status_code,
+        detail={"error": exc.code, "message": exc.message},
+    )
+
+
+@router.get("/skills/{skill_id}/exposure-readiness")
+def external_skill_exposure_readiness_endpoint(
+    skill_id: str,
+    skill_version_id: str = Query(...),
+    tenant_id: Optional[str] = Query(default=None),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    normalized_skill_id = _normalize_uuid_path(
+        skill_id,
+        code="SKILL_NOT_FOUND",
+        message="skill not found",
+    )
+    normalized_version_id = _normalize_uuid_path(
+        skill_version_id,
+        code="SKILL_VERSION_NOT_FOUND",
+        message="skill version not found",
+    )
+    try:
+        return resolve_external_exposure_readiness(
+            conn,
+            skill_id=normalized_skill_id,
+            skill_version_id=normalized_version_id,
+            tenant_id=tenant_id,
+        )
+    except ExternalExposureReadinessError as exc:
+        raise _readiness_error(exc) from exc
 
 
 @router.get("/skill-runs/{external_run_id}")

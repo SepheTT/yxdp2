@@ -1,0 +1,205 @@
+from __future__ import annotations
+
+import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+
+def _skill_row(interface_json, **overrides):
+    row = {
+        "skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529",
+        "skill_name": "医保申诉",
+        "skill_code": "yibao-appeal",
+        "capability_type": "insurance_appeal",
+        "execution_profile": "general_flexible",
+        "skill_status": "published",
+        "skill_version_id": "6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+        "version_label": "v0.1.2-restored-bundle-20260513150849",
+        "is_published": 1,
+        "runtime_mode": "deep_agent",
+        "runtime_adapter": "deep_agent",
+        "runtime_status": "ready",
+        "bundle_status": "ready",
+        "external_interface_schema_version": "external-interface/v1" if interface_json is not None else None,
+        "interface_json": interface_json,
+        "external_interface_source": "batch1_backfill" if interface_json is not None else None,
+        "external_interface_updated_at": "2026-05-16T00:00:00+00:00" if interface_json is not None else None,
+    }
+    row.update(overrides)
+    return row
+
+
+def _text_general_contract():
+    return {
+        "schema_version": "external-interface/v1",
+        "accepts_text": True,
+        "accepts_files": False,
+        "files_required": False,
+        "file_count": {"min": 0, "max": 0},
+        "file_policy": {"allowed_content_types": [], "max_file_size_bytes": 100},
+        "domain_shape": "general_task",
+        "result_shape": "general_result",
+    }
+
+
+def _admin_user():
+    from app.schemas.auth import CurrentUser
+
+    return CurrentUser(
+        user_id="admin-1",
+        role="admin",
+        display_name="Admin",
+        auth_method="test",
+    )
+
+
+class ExternalExposureReadinessResolverTests(unittest.TestCase):
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_text_only_general_contract_maps_to_ready_text_json_api(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(_text_general_contract(), capability_type="general_helper")
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+        )
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(result["interface"]["label"], "Text JSON API")
+        self.assertEqual(result["interface"]["adapter_kind"], "general_json_skill")
+        self.assertTrue(result["interface"]["implemented"])
+        self.assertEqual(result["blockers"], [])
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_insurance_appeal_file_contract_maps_to_blocked_file_task_api_until_adapter_exists(self, mock_fetch_one):
+        from app.services.external_skill_interface_metadata_service import insurance_appeal_external_interface_payload
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(insurance_appeal_external_interface_payload())
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="a7f7744b-5129-43ff-9d76-d363a891b529",
+            skill_version_id="6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+        )
+
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["interface"]["label"], "File Task API")
+        self.assertEqual(result["interface"]["adapter_kind"], "general_file_skill")
+        self.assertFalse(result["interface"]["implemented"])
+        self.assertEqual(result["blockers"][0]["code"], "ADAPTER_NOT_IMPLEMENTED")
+        self.assertEqual(result["suggested_file_policy"]["max_files"], 5)
+        self.assertEqual(result["suggested_file_policy"]["allowed_content_types"], ["application/pdf"])
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_missing_external_interface_is_unsupported_without_capability_inference(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(None)
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+        )
+
+        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["contract_source"], "missing")
+        self.assertIsNone(result["interface"])
+        self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_INPUT_CONTRACT_MISSING")
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_future_result_shape_is_explicitly_unsupported(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        payload = _text_general_contract()
+        payload["result_shape"] = "table_batch_report"
+        mock_fetch_one.return_value = _skill_row(payload)
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+        )
+
+        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_INTERFACE_UNSUPPORTED")
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_unpublished_or_not_ready_version_is_unsupported_before_contract_resolution(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(_text_general_contract(), runtime_status="compiling")
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+        )
+
+        self.assertEqual(result["status"], "unsupported")
+        self.assertEqual(result["contract_source"], "not_checked")
+        self.assertEqual(result["blockers"][0]["code"], "RUNTIME_NOT_READY")
+
+
+class ExternalExposureReadinessApiTests(unittest.TestCase):
+    @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
+    def test_endpoint_normalizes_uuid_ids_before_resolver(self, mock_resolve):
+        from app.api.v1.external_admin import external_skill_exposure_readiness_endpoint
+
+        mock_resolve.return_value = {"status": "blocked"}
+
+        result = external_skill_exposure_readiness_endpoint(
+            "a7f7744b-5129-43ff-9d76-d363a891b529",
+            skill_version_id="6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+            conn=MagicMock(),
+            _current_user=_admin_user(),
+        )
+
+        self.assertEqual(result["status"], "blocked")
+        mock_resolve.assert_called_once()
+        self.assertEqual(
+            mock_resolve.call_args.kwargs["skill_id"],
+            "a7f7744b-5129-43ff-9d76-d363a891b529",
+        )
+
+    @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
+    def test_endpoint_rejects_non_uuid_before_lookup(self, mock_resolve):
+        from fastapi import HTTPException
+
+        from app.api.v1.external_admin import external_skill_exposure_readiness_endpoint
+
+        with self.assertRaises(HTTPException) as ctx:
+            external_skill_exposure_readiness_endpoint(
+                "not-a-uuid",
+                skill_version_id="6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+                conn=MagicMock(),
+                _current_user=_admin_user(),
+            )
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        mock_resolve.assert_not_called()
+
+
+class ExternalInterfaceBoundaryGuardTests(unittest.TestCase):
+    def test_runtime_paths_do_not_read_external_interface_metadata(self):
+        app_root = Path(__file__).resolve().parents[2] / "app"
+        runtime_paths = [
+            "services/general_task_service.py",
+            "services/general_agent_runtime_service.py",
+            "services/deep_agent_tool_runtime_service.py",
+            "services/review_service.py",
+            "api/v1/chat.py",
+        ]
+        forbidden = ("skill_version_external_interfaces", "external_interface")
+        for rel in runtime_paths:
+            source = (app_root / rel).read_text(encoding="utf-8")
+            for needle in forbidden:
+                with self.subTest(path=rel, needle=needle):
+                    self.assertNotIn(needle, source)
+
+
+if __name__ == "__main__":
+    unittest.main()
