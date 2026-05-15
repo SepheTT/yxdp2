@@ -600,6 +600,10 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(outcomes[0]["status"], "pass")
         self.assertEqual(mock_llm.call_count, 2)
         self.assertIn("JSON 输出重试硬约束", mock_llm.call_args_list[1].args[0])
+        initial_source_context = mock_llm.call_args_list[0].kwargs["source_context"]
+        self.assertNotIn("retry_attempt", initial_source_context)
+        self.assertNotIn("retry_reason", initial_source_context)
+        self.assertNotIn("retry_of_batch_id", initial_source_context)
         retry_source_context = mock_llm.call_args_list[1].kwargs["source_context"]
         self.assertEqual(retry_source_context["retry_attempt"], 1)
         self.assertEqual(retry_source_context["retry_reason"], "json_parse_failure")

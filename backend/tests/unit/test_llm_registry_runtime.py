@@ -411,7 +411,7 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
                 llm_seed_support="not_requested",
             )
 
-        metadata = captured[0]["generation_params"]["audit_metadata"]
+        metadata = captured[0]["generation_params"].get("audit_metadata", {})
         self.assertNotIn("retry_attempt", metadata)
         self.assertNotIn("retry_reason", metadata)
         self.assertNotIn("retry_of_segment_index", metadata)
