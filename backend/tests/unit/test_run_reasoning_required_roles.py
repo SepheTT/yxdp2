@@ -279,6 +279,42 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
 
         mock_llm.assert_not_called()
 
+    def test_llm_cancel_emits_cancelled_unit_progress_not_error(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        events = []
+        state = {"_progress_callback": events.append}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.side_effect = ReviewRunCancelled("rr-1")
+            with self.assertRaises(ReviewRunCancelled):
+                execute_review_unit_standalone(
+                    unit_idx=0,
+                    unit=unit,
+                    section_files=sections,
+                    role_map=_role_map(),
+                    patient_facts={},
+                    clinical_facts={},
+                    clinical_intent="",
+                    logic_notes="",
+                    review_type="clinical_review",
+                    state=state,
+                    settings=object(),
+                    total_units=1,
+                )
+
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [
+                ("run_reasoning_units.unit", "start"),
+                ("run_reasoning_units.batch", "start"),
+                ("run_reasoning_units.batch", "cancelled"),
+            ],
+        )
+
     def test_invalid_json_degrades_unit_and_records_diagnostics(self):
         unit = self._unit()
         sections = [

@@ -114,6 +114,34 @@ class TestPipelineRunner(unittest.TestCase):
 
         self.assertEqual(visited, ["parse_pdf"])
 
+    def test_handler_cancel_emits_cancelled_progress_not_error(self) -> None:
+        registry = PipelineStepRegistry()
+        events = []
+
+        def _cancel(_state, _step, _context):
+            raise ReviewRunCancelled("rr-1")
+
+        registry.register("parse_pdf", _cancel)
+        plan = compile_pipeline_plan(["parse_pdf"], capability_type="pharma_analysis")
+
+        with self.assertRaises(ReviewRunCancelled):
+            run_compiled_pipeline(
+                plan,
+                {},
+                context=PipelineExecutionContext(
+                    review_run_id="rr-1",
+                    case_skill_run_id="csr-1",
+                    capability_type="pharma_analysis",
+                    progress_callback=events.append,
+                ),
+                registry=registry,
+            )
+
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [("parse_pdf", "start"), ("parse_pdf", "cancelled")],
+        )
+
     def test_can_run_only_shared_scope(self) -> None:
         registry = PipelineStepRegistry()
         registry.register("parse_pdf", lambda state, step, context: {**state, "ran": [step.step]})
