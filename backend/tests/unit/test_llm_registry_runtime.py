@@ -322,6 +322,7 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
                 "retry_attempt": 1,
                 "retry_reason": "json_parse_failure",
                 "retry_of_segment_index": 7,
+                "retry_of_batch_id": "2/5",
             },
             model_name="MiniMax-M2.7",
             api_base="https://example.test/v1",
@@ -361,6 +362,60 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
         self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_attempt"], 1)
         self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_reason"], "json_parse_failure")
         self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_of_segment_index"], 7)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_of_batch_id"], "2/5")
+
+    def test_legacy_chart_qc_audit_omits_absent_retry_metadata(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+
+        captured: list[dict] = []
+
+        @contextmanager
+        def fake_conn():
+            yield SimpleNamespace(commit=lambda: None)
+
+        def capture_record(_conn, **kwargs):
+            captured.append(kwargs)
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={
+                "source_kind": "review_run",
+                "run_id": "run-1",
+                "review_type": "chart_qc_case_review",
+                "unit_id": "unit-a",
+                "batch_id": "1/1",
+            },
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.record_llm_call_with_policy",
+            side_effect=capture_record,
+        ):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=200,
+                elapsed_ms=123,
+                usage={},
+                error=None,
+                generation_params={},
+                llm_seed_support="not_requested",
+            )
+
+        metadata = captured[0]["generation_params"].get("audit_metadata", {})
+        self.assertNotIn("retry_attempt", metadata)
+        self.assertNotIn("retry_reason", metadata)
+        self.assertNotIn("retry_of_segment_index", metadata)
+        self.assertNotIn("retry_of_batch_id", metadata)
 
     def test_legacy_non_chart_qc_attempt_does_not_record_audit(self):
         from app.core.config import get_settings

@@ -1104,7 +1104,12 @@ def execute_review_unit_standalone(
                     retry_prompt,
                     retry_unit,
                     settings,
-                    source_context={**source_context, "retry_reason": "json_parse_failure", "retry_of_batch_id": bid},
+                    source_context={
+                        **source_context,
+                        "retry_attempt": 1,
+                        "retry_reason": "json_parse_failure",
+                        "retry_of_batch_id": bid,
+                    },
                 )
                 retry_event["retry_attempt"] = 1
                 retry_event["retry_of_error_code"] = parsed.get("error_code")
