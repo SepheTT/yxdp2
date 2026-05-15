@@ -302,7 +302,7 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
             patch(
                 "app.llm.registry_runtime.post_chat_completion",
                 return_value={"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
-            ),
+            ) as mock_post,
             patch(
                 "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
                 return_value=({"diagnoses": ["高血压"], "medications": []}, {"task": "extract_patient_facts"}),
@@ -316,6 +316,47 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
         self.assertTrue(result.get("flags", {}).get("llm_runtime_degraded"))
         self.assertEqual(result["llm_events"][0]["error_code"], "json_parse_truncated")
+        self.assertTrue(result["llm_events"][0]["parse_retry_attempted"])
+        self.assertFalse(result["llm_events"][0]["parse_retry_recovered"])
+        self.assertEqual(mock_post.call_count, 2)
+
+    def test_direct_segment_json_parse_failure_retries_and_recovers(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+        recovered_content = '{"diagnoses":["高血压"],"medications":[{"name":"氨氯地平"}]}'
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                side_effect=[
+                    {"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+                    {"choices": [{"message": {"content": recovered_content}}]},
+                ],
+            ) as mock_post,
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
+            ) as mock_fallback,
+        ):
+            result = extract_patient_facts(state)
+
+        self.assertIn("高血压", result["patient_facts"]["diagnoses"])
+        medication_names = [item["name"] for item in result["patient_facts"]["medications"]]
+        self.assertIn("氨氯地平", medication_names)
+        self.assertEqual(result.get("runtime_diagnostics"), None)
+        self.assertFalse(result.get("flags", {}).get("llm_runtime_degraded"))
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertIn("JSON 修复重试要求", mock_post.call_args_list[1].kwargs["messages"][0]["content"])
+        mock_fallback.assert_not_called()
+        self.assertTrue(result["llm_events"][0]["parse_retry_attempted"])
+        self.assertTrue(result["llm_events"][0]["parse_retry_recovered"])
+        self.assertEqual(result["llm_events"][0]["initial_error_code"], "json_parse_truncated")
 
 
 class TestRuleEngineTopLevelViews(unittest.TestCase):

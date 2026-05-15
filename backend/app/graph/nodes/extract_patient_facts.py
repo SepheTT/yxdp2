@@ -4,6 +4,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Optional
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.chart_qc_json_parser import parse_chart_qc_json_output
 from app.graph.state import GraphState
 from app.llm.integration import llm_extract_patient_facts, llm_extract_segment_facts
@@ -27,6 +28,16 @@ DIAGNOSIS_TOKEN_PATTERN = re.compile(
     r"(?:脑梗|梗死|卒中|高血压|糖尿病|房颤|冠心病|狭窄|感染|肺炎|出血|肾病|缺血|栓塞|硬化|闭塞|损伤|异常|综合征|功能不全|衰竭|肿瘤|癌|炎|病)$",
     re.IGNORECASE,
 )
+_SEGMENT_JSON_OUTPUT_CONTRACT = """## JSON 输出硬约束
+- 只返回一个顶层 JSON object，不要返回数组、多个 JSON 对象、Markdown 代码块或解释文字。
+- 不确定的信息用空数组、空字符串或 null，不要输出半截字段。
+- 字段值保持简短，避免复制整段病历原文。
+- 输出前确认内容可以被 json.loads 直接解析。"""
+_SEGMENT_JSON_RETRY_CONTRACT = """## JSON 修复重试要求
+上一次输出无法解析为有效 JSON。请重新提取同一段内容，并严格遵守：
+- 只返回一个完整 JSON object。
+- 不要输出 Markdown、说明文字、前后缀或多个对象。
+- 如果没有可提取信息，返回空字段对象，不要返回空白内容。"""
 
 
 def _compact_text(value: Optional[str]) -> str:
@@ -771,6 +782,8 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                 try:
                     seg_facts, seg_meta = llm_extract_segment_facts(seg_context)
                     return i, seg_facts, seg_meta
+                except ReviewRunCancelled:
+                    raise
                 except Exception:
                     return i, None, None
 
@@ -781,15 +794,14 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             user_message = (
                 f"{task_prompt}\n\n"
                 f"## 患者背景\n主诉：{ctx.get('chief_complaint', '未知')}\n\n"
-                f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{segment}"
+                f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{segment}\n\n"
+                f"{_SEGMENT_JSON_OUTPUT_CONTRACT}"
             )
             try:
                 from app.llm.registry_runtime import post_chat_completion
 
-                response_json = post_chat_completion(
-                    task_name="extract_segment_facts",
-                    model_override=segment_model,
-                    source_context={
+                def _segment_source_context(*, retry_attempt: int = 0, retry_reason: str = "") -> dict[str, Any]:
+                    source_context = {
                         "source_kind": "review_run",
                         "source_id": str(state.get("run_id") or "unknown"),
                         "run_id": state.get("run_id"),
@@ -797,26 +809,118 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                         "review_type": (state.get("review_types") or [""])[0],
                         "capability_type": state.get("current_capability_type"),
                         "segment_index": i + 1,
-                    },
-                    messages=[{"role": "user", "content": user_message}],
-                    temperature=0.0,
-                    max_tokens=4000,
-                    response_format={"type": "json_object"},
-                    timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
-                )
-                content = response_json["choices"][0]["message"]["content"].strip()
-                parsed_json = parse_chart_qc_json_output(content)
-                if not parsed_json.ok:
+                    }
+                    if retry_attempt:
+                        source_context["retry_attempt"] = retry_attempt
+                        source_context["retry_reason"] = retry_reason
+                        source_context["retry_of_segment_index"] = i + 1
+                    return source_context
+
+                def _call_segment_llm(message: str, *, retry_attempt: int = 0, retry_reason: str = "") -> str:
+                    _raise_if_cancel_requested(state)
+                    response_json = post_chat_completion(
+                        task_name="extract_segment_facts",
+                        model_override=segment_model,
+                        source_context=_segment_source_context(retry_attempt=retry_attempt, retry_reason=retry_reason),
+                        messages=[{"role": "user", "content": message}],
+                        temperature=0.0,
+                        max_tokens=4000,
+                        response_format={"type": "json_object"},
+                        timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
+                    )
+                    return response_json["choices"][0]["message"]["content"].strip()
+
+                def _parse_segment_content(content: str) -> tuple[Optional[dict], Optional[str], Optional[dict], str]:
+                    parsed_json = parse_chart_qc_json_output(content)
+                    if not parsed_json.ok:
+                        detail = {
+                            "task": "extract_segment_facts",
+                            "model_name": segment_model,
+                            "segment_index": i,
+                            **parsed_json.diagnostic_detail(),
+                        }
+                        return (
+                            None,
+                            parsed_json.error_code or "llm_output_parse_failed",
+                            detail,
+                            f"模型输出无法解析，未完成病例片段提取：第 {i + 1} 段",
+                        )
+                    seg_facts = parsed_json.objects[0] if parsed_json.objects else {}
+                    if not isinstance(seg_facts, dict):
+                        detail = {
+                            "task": "extract_segment_facts",
+                            "model_name": segment_model,
+                            "segment_index": i,
+                            **parsed_json.diagnostic_detail(),
+                            "parsed_type": type(seg_facts).__name__,
+                        }
+                        return (
+                            None,
+                            "json_parse_failed",
+                            detail,
+                            f"模型输出不是病例片段对象，未完成病例片段提取：第 {i + 1} 段",
+                        )
+                    return seg_facts, None, None, ""
+
+                content = _call_segment_llm(user_message)
+                seg_facts, error_code, parse_detail, error_message = _parse_segment_content(content)
+                if error_code:
+                    retry_message = (
+                        f"{user_message}\n\n"
+                        f"{_SEGMENT_JSON_RETRY_CONTRACT}\n"
+                        f"- 上一次错误码：{error_code}"
+                    )
+                    try:
+                        retry_content = _call_segment_llm(
+                            retry_message,
+                            retry_attempt=1,
+                            retry_reason="json_parse_failure",
+                        )
+                        retry_facts, retry_error_code, retry_detail, retry_error_message = _parse_segment_content(retry_content)
+                    except ReviewRunCancelled:
+                        raise
+                    except Exception as retry_exc:
+                        retry_facts = None
+                        retry_error_code = error_code
+                        retry_detail = dict(parse_detail or {})
+                        retry_detail.update(
+                            {
+                                "parse_retry_attempted": True,
+                                "parse_retry_recovered": False,
+                                "retry_exception": str(retry_exc)[:200],
+                            }
+                        )
+                        retry_error_message = error_message
+
+                    if retry_error_code is None and retry_facts is not None:
+                        seg_meta = {
+                            "task": "extract_segment_facts",
+                            "model_name": segment_model,
+                            "segment_index": i,
+                            "parse_retry_attempted": True,
+                            "parse_retry_recovered": True,
+                            "initial_error_code": error_code,
+                            "initial_parse_detail": parse_detail,
+                        }
+                        return i, retry_facts, seg_meta
+
+                    final_detail = dict(retry_detail or parse_detail or {})
+                    final_detail.update(
+                        {
+                            "parse_retry_attempted": True,
+                            "parse_retry_recovered": False,
+                            "initial_error_code": error_code,
+                            "initial_parse_detail": parse_detail,
+                            "retry_error_code": retry_error_code or error_code,
+                        }
+                    )
                     detail = {
-                        "task": "extract_segment_facts",
-                        "model_name": segment_model,
-                        "segment_index": i,
-                        **parsed_json.diagnostic_detail(),
+                        **final_detail,
                     }
                     _record_segment_runtime_diagnostic(
                         state,
-                        code=parsed_json.error_code or "llm_output_parse_failed",
-                        message=f"模型输出无法解析，未完成病例片段提取：第 {i + 1} 段",
+                        code=retry_error_code or error_code or "llm_output_parse_failed",
+                        message=retry_error_message or error_message,
                         segment_index=i,
                         model_name=segment_model,
                         detail=detail,
@@ -825,37 +929,16 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                         "task": "extract_segment_facts",
                         "model_name": segment_model,
                         "segment_index": i,
-                        "error_code": parsed_json.error_code or "llm_output_parse_failed",
+                        "error_code": retry_error_code or error_code or "llm_output_parse_failed",
                         "parse_detail": detail,
-                    }
-                    return i, None, seg_meta
-                seg_facts = parsed_json.objects[0] if parsed_json.objects else {}
-                if not isinstance(seg_facts, dict):
-                    detail = {
-                        "task": "extract_segment_facts",
-                        "model_name": segment_model,
-                        "segment_index": i,
-                        **parsed_json.diagnostic_detail(),
-                        "parsed_type": type(seg_facts).__name__,
-                    }
-                    _record_segment_runtime_diagnostic(
-                        state,
-                        code="json_parse_failed",
-                        message=f"模型输出不是病例片段对象，未完成病例片段提取：第 {i + 1} 段",
-                        segment_index=i,
-                        model_name=segment_model,
-                        detail=detail,
-                    )
-                    seg_meta = {
-                        "task": "extract_segment_facts",
-                        "model_name": segment_model,
-                        "segment_index": i,
-                        "error_code": "json_parse_failed",
-                        "parse_detail": detail,
+                        "parse_retry_attempted": True,
+                        "parse_retry_recovered": False,
                     }
                     return i, None, seg_meta
                 seg_meta = {"task": "extract_segment_facts", "model_name": segment_model, "segment_index": i}
                 return i, seg_facts, seg_meta
+            except ReviewRunCancelled:
+                raise
             except Exception as exc:
                 import logging
                 logging.getLogger(__name__).warning("Segment %d extraction failed: %s", i, exc)
