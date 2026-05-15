@@ -182,6 +182,44 @@ class V2SavepointTests(unittest.TestCase):
         self.assertEqual(len(sp_rollback), 1)
         self.assertEqual(len(sp_release), 1)
 
+    def test_cancel_check_uses_fresh_connection_not_primary_conn(self) -> None:
+        from contextlib import contextmanager
+
+        from app.graph.cancellation import ReviewRunCancelled
+        from app.skills_runtime import v2_driver
+
+        class _PrimaryConn:
+            pgconn = object()
+
+            def execute(self, *_a, **_kw):
+                raise AssertionError("primary V2 connection must not be used for cancel polling")
+
+        class _Cursor:
+            def fetchone(self):
+                return {"cancel_requested_at": "2026-05-15T00:00:00Z"}
+
+        class _FreshConn:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, tuple]] = []
+
+            def execute(self, sql, params=()):
+                self.calls.append((sql, params))
+                return _Cursor()
+
+        fresh_conn = _FreshConn()
+
+        @contextmanager
+        def _fresh_conn_factory():
+            yield fresh_conn
+
+        with patch.object(v2_driver, "get_conn", _fresh_conn_factory):
+            check = v2_driver._make_cancel_check(_PrimaryConn(), "rr-1")
+            with self.assertRaises(ReviewRunCancelled):
+                check()
+
+        self.assertEqual(len(fresh_conn.calls), 1)
+        self.assertEqual(fresh_conn.calls[0][1], ("rr-1",))
+
 
 class V2HaltSemanticsTests(unittest.TestCase):
     """V1 has conditional edges that short-circuit on flags.blocked / state.errors.

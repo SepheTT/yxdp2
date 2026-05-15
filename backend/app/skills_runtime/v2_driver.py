@@ -18,6 +18,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from app.core.database import fetch_one, get_conn
 from app.graph.cancellation import ReviewRunCancelled
 from app.graph.progress import ProgressCallback
 from app.skills_runtime.dispatch import (
@@ -66,6 +67,11 @@ class V2RunnerError(RuntimeError):
 def _supports_savepoint(conn: Any) -> bool:
     """Distinguish a real DB connection from test stubs (``object()``)."""
     return conn is not None and hasattr(conn, "execute")
+
+
+def _supports_cancel_query(conn: Any) -> bool:
+    """Return true for real psycopg connections, not light test fakes."""
+    return _supports_savepoint(conn) and hasattr(conn, "pgconn")
 
 
 def _open_savepoint(conn: Any) -> bool:
@@ -229,18 +235,20 @@ def _make_blocked_gate_callbacks() -> tuple[
 
 
 def _make_cancel_check(conn: Any, review_run_id: str) -> Callable[[], None]:
+    can_query = _supports_cancel_query(conn)
+
     def _check() -> None:
-        if not review_run_id:
+        if not review_run_id or not can_query:
             return
         try:
-            cursor = conn.execute(
-                "SELECT cancel_requested_at FROM review_runs WHERE run_id = %s",
-                (review_run_id,),
-            )
-            if not hasattr(cursor, "fetchone"):
-                return
-            row = cursor.fetchone()
-        except AttributeError:
+            with get_conn() as check_conn:
+                row = fetch_one(
+                    check_conn,
+                    "SELECT cancel_requested_at FROM review_runs WHERE run_id = %s",
+                    (review_run_id,),
+                )
+        except Exception:
+            logger.exception("V2 cancel check failed for review_run_id=%s", review_run_id)
             return
         if row and str(row.get("cancel_requested_at") or "").strip():
             raise ReviewRunCancelled(review_run_id)

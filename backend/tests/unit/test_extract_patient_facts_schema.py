@@ -4,6 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.skills_runtime.rule_engine import run_rules
 
@@ -214,6 +215,36 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
             result = extract_patient_facts(state)
 
         self.assertEqual(result["patient_facts"]["diagnoses"], ["急性脑梗死"])
+
+    def test_cancel_check_stops_before_segment_llm_call(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者入院后完善检查，继续观察。\n")
+        checks = {"count": 0}
+
+        def _cancel_on_segment_boundary() -> None:
+            checks["count"] += 1
+            if checks["count"] >= 2:
+                raise ReviewRunCancelled("rr-1")
+
+        state["_cancel_check"] = _cancel_on_segment_boundary
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+            ) as mock_segment_llm,
+        ):
+            with self.assertRaises(ReviewRunCancelled):
+                extract_patient_facts(state)
+
+        self.assertGreaterEqual(checks["count"], 2)
+        mock_segment_llm.assert_not_called()
 
 
 class TestRuleEngineTopLevelViews(unittest.TestCase):
