@@ -42,6 +42,14 @@ def _compact_text(value: Optional[str]) -> str:
     return re.sub(r"\s+", " ", raw).strip()
 
 
+def _raise_if_cancel_requested(state: dict | None) -> None:
+    if not isinstance(state, dict):
+        return
+    cancel_check = state.get("_cancel_check")
+    if callable(cancel_check):
+        cancel_check()
+
+
 def _dedupe_items(values: list[str]) -> list[str]:
     seen: set[str] = set()
     merged: list[str] = []
@@ -694,6 +702,7 @@ def _build_source_refs(tool_hits: list[dict], chunks: list[dict]) -> list[dict]:
 
 
 def extract_patient_facts(state: GraphState) -> GraphState:
+    _raise_if_cancel_requested(state)
     ctx = state.get("patient_context", {})
     parsed_text = state.get("parsed_text", "")
     chunks = state.get("chunks", [])
@@ -708,6 +717,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     if segments:
 
         def _extract_one_segment(i: int, segment: str) -> tuple[int, Optional[dict], Optional[dict]]:
+            _raise_if_cancel_requested(state)
             from app.core.config import get_settings
             from app.llm.prompt_loader import load_prompt
             settings = get_settings()
@@ -781,6 +791,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             for future in as_completed(futures):
                 idx, seg_facts, seg_meta = future.result()
                 results_by_index[idx] = (seg_facts, seg_meta)
+                _raise_if_cancel_requested(state)
 
         # Collect results in original segment order
         for i in range(len(segments)):
@@ -795,6 +806,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         llm_merged = _merge_segment_facts(all_segment_facts)
     else:
         # Fallback: use old single-call approach for backward compat
+        _raise_if_cancel_requested(state)
         llm_input = {
             "run_id": state.get("run_id"),
             "llm_config_version": state.get("llm_config_version"),
