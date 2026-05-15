@@ -1,0 +1,76 @@
+{
+  "clone": {
+    "changed_paths": [
+      "reasoning_schema_json.sd_unit_ruyuanjilu.json_stability_contract",
+      "reasoning_schema_json.sd_unit_weizhonghulijilu.json_stability_contract",
+      "reasoning_schema_json.sd_global_unit_4.json_stability_contract",
+      "reasoning_schema_json.bz0508_system_data_boundary.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.sd_unit_ruyuanjilu.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.sd_unit_weizhonghulijilu.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.sd_global_unit_4.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.bz0508_system_data_boundary.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.sd_unit_ruyuanjilu.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.sd_unit_weizhonghulijilu.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.sd_global_unit_4.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.bz0508_system_data_boundary.json_stability_contract"
+    ],
+    "contract_version": "2026-05-15-v1",
+    "created_at": "2026-05-15T12:06:03.941119+00:00",
+    "dryrun_approval_note": "Preserved from source version because this operator patch changes only prompt-level JSON stability instructions, not checkpoint ids, schemas, or clinical rule text.",
+    "dryrun_approval_preserved": true,
+    "method_compile_hash_preserved": true,
+    "missing_by_payload": {},
+    "nested_contract_coverage": {
+      "authoring_bundle_json": {
+        "covered_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "existing_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "payload_has_object": true
+      },
+      "runtime_bundle_json": {
+        "covered_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "existing_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "payload_has_object": true
+      }
+    },
+    "new_skill_version_id": "dfea43b9-68ae-4c70-81dc-fa7c523ac37a",
+    "new_version_label": "0514-complete-json-stability-20260515120603",
+    "source_skill_version_id": "224d2782-0341-460a-a3d7-b3f3b62477d8",
+    "source_version_label": "0514-complete-accel1-parallel2-20260515",
+    "target_unit_ids": [
+      "bz0508_system_data_boundary",
+      "sd_global_unit_4",
+      "sd_unit_ruyuanjilu",
+      "sd_unit_weizhonghulijilu"
+    ]
+  },
+  "contract_version": "2026-05-15-v1",
+  "mode": "execute",
+  "publish_warnings": [],
+  "published": {
+    "hardened_unit_ids": [
+      "bz0508_system_data_boundary",
+      "sd_global_unit_4",
+      "sd_unit_ruyuanjilu",
+      "sd_unit_weizhonghulijilu"
+    ],
+    "is_published": true,
+    "skill_version_id": "dfea43b9-68ae-4c70-81dc-fa7c523ac37a",
+    "version_label": "0514-complete-json-stability-20260515120603"
+  },
+  "schema_version": "chart-qc-fragile-units-json-stability/v1",
+  "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+  "target_unit_ids": [
+    "bz0508_system_data_boundary",
+    "sd_global_unit_4",
+    "sd_unit_ruyuanjilu",
+    "sd_unit_weizhonghulijilu"
+  ]
+}

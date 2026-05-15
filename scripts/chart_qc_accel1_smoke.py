@@ -329,13 +329,16 @@ def main() -> int:
     parser.add_argument("--source-run-id", default=DEFAULT_SOURCE_RUN_ID)
     parser.add_argument("--baseline-json", default=DEFAULT_BASELINE_JSON)
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
+    parser.add_argument("--unit-id", action="append", help="Explicit reasoning unit_id to run; may be repeated")
     parser.add_argument("--unit-limit", type=int, default=10)
     parser.add_argument("--serial-repeats", type=int, default=2)
     parser.add_argument("--parallel-repeats", type=int, default=1)
     parser.add_argument("--parallel", type=int, default=2)
     args = parser.parse_args()
 
-    selected_unit_ids = _top_unit_ids(args.baseline_json, args.unit_limit)
+    selected_unit_ids = [str(unit_id).strip() for unit_id in args.unit_id or [] if str(unit_id).strip()]
+    if not selected_unit_ids:
+        selected_unit_ids = _top_unit_ids(args.baseline_json, args.unit_limit)
     if not selected_unit_ids:
         raise RuntimeError("no selected unit ids from baseline")
 
