@@ -47,6 +47,7 @@ _CHART_QC_EXTERNAL_STEPS_REQUIRING_CLOSED_TX = frozenset({
     "extract_clinical_facts_v1",
     "run_reasoning_units",
     "llm_reason",
+    "retrieve_evidence",
     "assess_findings_with_llm",
     "generate_report",
 })
