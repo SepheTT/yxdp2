@@ -290,6 +290,37 @@ class V2SavepointTests(unittest.TestCase):
             ],
         )
 
+    def test_chart_qc_closes_transaction_before_retrieve_evidence(self) -> None:
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_plan import compile_pipeline_plan
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import execute_v2_declarative
+
+        plan = compile_pipeline_plan(
+            ["pre_retrieve_kb", "retrieve_evidence"],
+            capability_type="chart_qc",
+        )
+        registry = PipelineStepRegistry()
+
+        def _db_step(state, *_a, **_kw):
+            conn.execute("SELECT marker_before_retrieve")
+            return state
+
+        registry.register("pre_retrieve_kb", _db_step)
+        registry.register("retrieve_evidence", lambda s, *a, **k: s)
+
+        conn = self._RecordingConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            execute_v2_declarative(conn, _chart_qc_state(), decision=_decision(plan=plan))
+
+        self.assertEqual(
+            conn.calls,
+            [
+                "SELECT marker_before_retrieve",
+                "COMMIT",
+            ],
+        )
+
 
 class V2HaltSemanticsTests(unittest.TestCase):
     """V1 has conditional edges that short-circuit on flags.blocked / state.errors.
