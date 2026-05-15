@@ -67,4 +67,8 @@ PYTHONPATH=backend PYTHONPYCACHEPREFIX=/tmp/pycache backend/.venv/bin/python scr
 
 The focused `sd_unit_binganshouye` smoke did not reproduce the full-flow truncation after the per-unit contract was published.
 
+The contract is mainly a JSON stability guard, but it also normalizes recommendation emission for this unit: `pass` and `na` should leave `recommendation` empty, while `issue` should use one minimal remediation action. That is intentional to reduce non-actionable narrative text, but it should be treated as a small output-style change when reviewing future homepage findings.
+
+The limits are intentionally tighter than the earlier fragile-unit contracts (`reasoning <= 150`, `recommendation <= 50`, quote <= 50) because homepage output is table-heavy and the observed truncation happened on `batch 1/2`. The goal is to prevent the model from expanding each homepage field into separate explanatory paragraphs.
+
 This is a focused sanity signal, not a broad proof that all homepage parse failures are eliminated. A broader max_parallel=2 flow smoke should still be run before revisiting max_parallel=3/4.

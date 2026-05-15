@@ -17,7 +17,10 @@ class ChartQcFragileUnitsJsonScriptTests(unittest.TestCase):
         contract = script.DEFAULT_CONTRACTS["sd_unit_binganshouye"]
 
         self.assertEqual(contract["version"], script.CONTRACT_VERSION)
-        self.assertIn("首页", " ".join(contract["instructions"]))
+        instructions = " ".join(contract["instructions"])
+        self.assertIn("首页", instructions)
+        self.assertIn("当前批次 id", instructions)
+        self.assertIn("results", instructions)
         self.assertLessEqual(contract["max_reasoning_chars"], 150)
         self.assertLessEqual(contract["max_recommendation_chars"], 50)
 
