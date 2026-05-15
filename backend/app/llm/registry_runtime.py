@@ -323,6 +323,7 @@ def _audit_metadata_from_source_context(source: dict[str, Any]) -> dict[str, Any
         "retry_attempt",
         "retry_reason",
         "retry_of_segment_index",
+        "retry_of_batch_id",
         "facts_contract_id",
     ):
         value = source.get(key)
