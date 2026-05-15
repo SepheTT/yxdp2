@@ -218,6 +218,17 @@ def _summarize_attempt(state: dict[str, Any], elapsed_s: float, *, mode: str, ma
         for event in events
         if isinstance(event, dict) and event.get("parse_ok") is False
     ]
+    unrecovered_parse_failures = [
+        event
+        for event in parse_failures
+        if not event.get("parse_retry_recovered")
+        and not event.get("parse_retry_superseded")
+    ]
+    parse_retry_recovered = [
+        event
+        for event in parse_failures
+        if event.get("parse_retry_recovered")
+    ]
     findings = state.get("findings") or []
     outcomes = state.get("unit_outcomes") or []
     return {
@@ -230,6 +241,8 @@ def _summarize_attempt(state: dict[str, Any], elapsed_s: float, *, mode: str, ma
         "llm_error_event_count": len(llm_error_events),
         "transport_error_count": len(transport_error_events),
         "parse_failure_count": len(parse_failures),
+        "unrecovered_parse_failure_count": len(unrecovered_parse_failures),
+        "parse_retry_recovered_count": len(parse_retry_recovered),
         "finding_count": len(findings),
         "unit_outcome_count": len(outcomes),
         "latency_ms": {
@@ -291,6 +304,12 @@ def _aggregate(attempts: list[dict[str, Any]]) -> dict[str, Any]:
             "llm_error_event_count_total": sum(int(row.get("llm_error_event_count") or 0) for row in rows),
             "transport_error_count_total": sum(int(row.get("transport_error_count") or 0) for row in rows),
             "parse_failure_count_total": sum(int(row.get("parse_failure_count") or 0) for row in rows),
+            "unrecovered_parse_failure_count_total": sum(
+                int(row.get("unrecovered_parse_failure_count") or 0) for row in rows
+            ),
+            "parse_retry_recovered_count_total": sum(
+                int(row.get("parse_retry_recovered_count") or 0) for row in rows
+            ),
             "fatal_error_count": sum(1 for row in rows if row.get("fatal_error")),
         }
     if "serial" in out and "parallel2" in out:
