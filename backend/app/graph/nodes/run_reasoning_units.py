@@ -41,6 +41,11 @@ _MAX_SECTION_CHARS_PER_UNIT = 6000
 _MAX_FACTS_CHARS = 2000
 _REASONING_MAX_PARALLEL_DEFAULT = 1
 _REASONING_MAX_PARALLEL_CAP = 4
+_CHART_QC_PARSE_RETRY_ERROR_CODES = frozenset({
+    "json_parse_failed",
+    "json_parse_truncated",
+    "unsupported_batched_response",
+})
 _HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
 _HYBRID_FAIL_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["fail_confidence_min"])
 _HYBRID_PASS_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["pass_confidence_min"])
@@ -90,6 +95,35 @@ def _resolve_reasoning_max_parallel(
     if value < 1:
         return _REASONING_MAX_PARALLEL_DEFAULT
     return min(value, _REASONING_MAX_PARALLEL_CAP)
+
+
+def _should_retry_chart_qc_parse_failure(
+    parsed: dict[str, Any],
+    *,
+    review_type: str,
+    state: dict[str, Any] | None,
+) -> bool:
+    if not _is_chart_qc_reasoning_context(state, review_type):
+        return False
+    if parsed.get("parsed_ok", True):
+        return False
+    return str(parsed.get("error_code") or "").strip() in _CHART_QC_PARSE_RETRY_ERROR_CODES
+
+
+def _append_chart_qc_json_retry_contract(prompt: str, *, error_code: str = "") -> str:
+    reason = f"上一次输出错误码：{error_code}。" if error_code else "上一次输出不是合法 JSON。"
+    return (
+        f"{prompt}\n\n"
+        "## JSON 输出重试硬约束\n"
+        f"{reason}\n"
+        "本次必须只输出一个可被 json.loads 解析的 JSON 对象，不得输出 Markdown、代码块、解释文字或第二个 JSON 对象。\n"
+        '顶层格式必须是 {"results":[...]}。\n'
+        "results 必须覆盖本批次检查点列表中的每一个 id，且不得新增其他 id。\n"
+        '每个 result 只能使用这些键："id", "result", "reasoning", "recommendation", "severity", "kb_query_hints"。\n'
+        'result 只能是 "issue", "pass", "insufficient", "na" 之一。\n'
+        "所有字符串必须使用 JSON 双引号；字符串内部如需引用病历原文，只保留最短必要短句，并正确转义引号和换行。\n"
+        "如果证据不足，返回 insufficient，不要用长篇说明替代合法 JSON。"
+    )
 
 
 def _emit_reasoning_progress(
@@ -1022,23 +1056,26 @@ def execute_review_unit_standalone(
             unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
             section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
         )
+        source_context = {
+            "source_kind": "review_run",
+            "source_id": str(state.get("run_id") or "unknown"),
+            "run_id": state.get("run_id"),
+            "config_version": state.get("llm_config_version"),
+            "facts_contract_id": state.get("facts_contract_id"),
+            "catalog_hash": state.get("catalog_hash"),
+            "review_type": review_type,
+            "capability_type": state.get("current_capability_type"),
+        }
+        defer_parse_diagnostic = _is_chart_qc_reasoning_context(state, review_type)
         try:
             llm_response, llm_event = _call_llm(
                 prompt,
                 batch_unit,
                 settings,
-                source_context={
-                    "source_kind": "review_run",
-                    "source_id": str(state.get("run_id") or "unknown"),
-                    "run_id": state.get("run_id"),
-                    "config_version": state.get("llm_config_version"),
-                    "facts_contract_id": state.get("facts_contract_id"),
-                    "catalog_hash": state.get("catalog_hash"),
-                    "review_type": review_type,
-                    "capability_type": state.get("current_capability_type"),
-                },
+                source_context=source_context,
             )
             unit_llm_events.append(llm_event)
+            parsed_event = llm_event
             parsed = _parse_review_response(
                 llm_response,
                 batch_unit,
@@ -1049,7 +1086,50 @@ def execute_review_unit_standalone(
                 qc_verifier_context=qc_verifier_context,
                 state=state,
                 model_name=str(llm_event.get("model_name") or ""),
+                record_diagnostic=not defer_parse_diagnostic,
             )
+            if _should_retry_chart_qc_parse_failure(parsed, review_type=review_type, state=state):
+                llm_event["parse_ok"] = False
+                llm_event["error_code"] = parsed.get("error_code")
+                llm_event["validation_error"] = parsed.get("validation_error")
+                llm_event["parse_detail"] = parsed.get("parse_detail")
+                llm_event["parse_retry_attempted"] = True
+                llm_event["parse_retry_superseded"] = True
+                retry_unit = dict(batch_unit, _retry_reason="json_parse_failure")
+                retry_prompt = _append_chart_qc_json_retry_contract(
+                    prompt,
+                    error_code=str(parsed.get("error_code") or ""),
+                )
+                retry_response, retry_event = _call_llm(
+                    retry_prompt,
+                    retry_unit,
+                    settings,
+                    source_context={**source_context, "retry_reason": "json_parse_failure", "retry_of_batch_id": bid},
+                )
+                retry_event["retry_attempt"] = 1
+                retry_event["retry_of_error_code"] = parsed.get("error_code")
+                unit_llm_events.append(retry_event)
+                parsed_event = retry_event
+                retry_parsed = _parse_review_response(
+                    retry_response,
+                    retry_unit,
+                    review_type,
+                    unit_idx,
+                    checkpoints=batch_cps,
+                    selected_section_ids=section_ids,
+                    qc_verifier_context=qc_verifier_context,
+                    state=state,
+                    model_name=str(retry_event.get("model_name") or ""),
+                    record_diagnostic=True,
+                )
+                if retry_parsed.get("parsed_ok", True):
+                    llm_event["parse_retry_recovered"] = True
+                    retry_event["parse_retry_success"] = True
+                    parsed = retry_parsed
+                else:
+                    llm_event["parse_retry_recovered"] = False
+                    retry_event["parse_retry_success"] = False
+                    parsed = retry_parsed
         except ReviewRunCancelled as exc:
             _emit_reasoning_progress(
                 state,
@@ -1075,13 +1155,13 @@ def execute_review_unit_standalone(
             )
             raise
         if not parsed.get("parsed_ok", True):
-            llm_event["parse_ok"] = False
+            parsed_event["parse_ok"] = False
             if parsed.get("error_code"):
-                llm_event["error_code"] = parsed.get("error_code")
+                parsed_event["error_code"] = parsed.get("error_code")
             if parsed.get("validation_error"):
-                llm_event["validation_error"] = parsed.get("validation_error")
+                parsed_event["validation_error"] = parsed.get("validation_error")
             if parsed.get("parse_detail"):
-                llm_event["parse_detail"] = parsed.get("parse_detail")
+                parsed_event["parse_detail"] = parsed.get("parse_detail")
         merged_results.extend(parsed.get("results") or [])
         merged_findings.extend(parsed.get("findings") or [])
         _emit_reasoning_progress(
@@ -1870,6 +1950,13 @@ def _assemble_prompt(
             "  结论：[insufficient] 病历中未找到抑郁筛查相关记录，无法判定是否进行了评估\n"
             "  结论：[pass] 双联抗血小板方案（阿司匹林+氯吡格雷）使用21天后序贯单抗，符合指南\n"
             "  结论：[na] 患者非房颤，抗凝检查点不适用\n\n"
+            "## JSON 硬约束\n"
+            "- 顶层必须且只能是一个 JSON 对象，不得输出数组、Markdown、代码块、解释文字或第二个 JSON 对象\n"
+            '- 顶层对象必须形如 {"results":[...]}，results 必须覆盖本批次每一个检查点 id，且不得新增其他 id\n'
+            '- 每个 result 只能使用这些键："id", "result", "reasoning", "recommendation", "severity", "kb_query_hints"\n'
+            '- "result" 只能是 "issue", "pass", "insufficient", "na" 之一\n'
+            "- 字符串内部如需引用病历原文，只保留最短必要短句，并正确转义引号和换行\n"
+            "- 输出前自检：必须能被 json.loads 直接解析\n\n"
             "- 不得编造病历中不存在的信息\n"
             "- 不得将「未提及」等同于「确认缺失」\n"
             "- 只返回 JSON"
@@ -2099,6 +2186,7 @@ def _parse_review_response(
     qc_verifier_context: dict[str, Any] | None = None,
     state: dict[str, Any] | None = None,
     model_name: str = "",
+    record_diagnostic: bool = True,
 ) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
     unit_name = unit.get("unit_name", "")
@@ -2118,15 +2206,16 @@ def _parse_review_response(
             "model_name": model_name,
             **parsed_json.diagnostic_detail(),
         }
-        _record_runtime_diagnostic(
-            state,
-            code=parsed_json.error_code or "llm_output_parse_failed",
-            message=f"模型输出无法解析，未完成检查单元：{unit_name}",
-            unit_name=str(unit_name),
-            unit_idx=unit_idx,
-            review_type=review_type,
-            detail=detail,
-        )
+        if record_diagnostic:
+            _record_runtime_diagnostic(
+                state,
+                code=parsed_json.error_code or "llm_output_parse_failed",
+                message=f"模型输出无法解析，未完成检查单元：{unit_name}",
+                unit_name=str(unit_name),
+                unit_idx=unit_idx,
+                review_type=review_type,
+                detail=detail,
+            )
         return {
             "parsed_ok": False,
             "results": [],
@@ -2136,13 +2225,29 @@ def _parse_review_response(
             "parse_detail": detail,
         }
     if parsed_json.object_count != 1:
+        detail = {
+            "task": "run_reasoning_units",
+            "unit_id": unit_id,
+            "model_name": model_name,
+            **parsed_json.diagnostic_detail(),
+        }
+        if record_diagnostic:
+            _record_runtime_diagnostic(
+                state,
+                code="unsupported_batched_response",
+                message=f"模型输出包含多个 JSON 对象，未完成检查单元：{unit_name}",
+                unit_name=str(unit_name),
+                unit_idx=unit_idx,
+                review_type=review_type,
+                detail=detail,
+            )
         return {
             "parsed_ok": False,
             "results": [],
             "findings": [],
             "error_code": "unsupported_batched_response",
             "validation_error": "Expected exactly one JSON object",
-            "parse_detail": parsed_json.diagnostic_detail(),
+            "parse_detail": detail,
         }
     data = parsed_json.objects[0]
 

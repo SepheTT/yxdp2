@@ -478,6 +478,52 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
         self.assertEqual(diagnostics[0]["detail"]["raw_digest"], events[0]["parse_detail"]["raw_digest"])
 
+    def test_chart_qc_parse_failure_retries_current_batch_once(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        state = {"current_capability_type": "chart_qc"}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.side_effect = [
+                (
+                    '{"results":[{"id":"CL-01","reasoning":"unterminated}]}',
+                    {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1", "model_name": "test-model"},
+                ),
+                (
+                    '{"results":[{"id":"CL-01","result":"pass","reasoning":"ok","recommendation":""}]}',
+                    {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1", "model_name": "test-model"},
+                ),
+            ]
+            findings, outcomes, events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(mock_llm.call_count, 2)
+        self.assertIn("JSON 输出重试硬约束", mock_llm.call_args_list[1].args[0])
+        self.assertEqual(events[0]["parse_ok"], False)
+        self.assertEqual(events[0]["error_code"], "json_parse_truncated")
+        self.assertTrue(events[0]["parse_retry_attempted"])
+        self.assertTrue(events[0]["parse_retry_superseded"])
+        self.assertTrue(events[0]["parse_retry_recovered"])
+        self.assertTrue(events[1]["parse_retry_success"])
+        self.assertEqual(state.get("runtime_diagnostics") or [], [])
+
     def test_hybrid_mode_resolves_high_confidence_fail_without_llm(self):
         unit = {
             "unit_id": "sd_homepage",
