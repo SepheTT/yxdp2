@@ -86,7 +86,7 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["blockers"], [])
 
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
-    def test_insurance_appeal_file_contract_maps_to_blocked_file_task_api_until_adapter_exists(self, mock_fetch_one):
+    def test_insurance_appeal_file_contract_maps_to_ready_file_task_api_after_adapter_enablement(self, mock_fetch_one):
         from app.services.external_skill_interface_metadata_service import insurance_appeal_external_interface_payload
         from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 
@@ -98,11 +98,11 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
             skill_version_id="6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
         )
 
-        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["status"], "ready")
         self.assertEqual(result["interface"]["label"], "File Task API")
         self.assertEqual(result["interface"]["adapter_kind"], "general_file_skill")
-        self.assertFalse(result["interface"]["implemented"])
-        self.assertEqual(result["blockers"][0]["code"], "ADAPTER_NOT_IMPLEMENTED")
+        self.assertTrue(result["interface"]["implemented"])
+        self.assertEqual(result["blockers"], [])
         self.assertEqual(result["suggested_file_policy"]["max_files"], 5)
         self.assertEqual(result["suggested_file_policy"]["allowed_content_types"], ["application/pdf"])
 

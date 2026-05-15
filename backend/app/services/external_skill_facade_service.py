@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 TERMINAL_STATUSES = {"succeeded", "failed", "cancelled"}
 DEFAULT_ALLOWED_MODES = ["production", "sandbox"]
 DEFAULT_MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
+DEFAULT_GENERAL_FILE_SKILL_MAX_FILES = 5
+DEFAULT_GENERAL_FILE_SKILL_ALLOWED_CONTENT_TYPES = {"application/pdf"}
 
 
 class ExternalFacadeError(Exception):
@@ -143,7 +145,7 @@ def authenticate_external_api_key(conn: Any, raw_key: str | None) -> ExternalAut
 
 
 def _cancel_guarantee(adapter_kind: str) -> dict[str, str]:
-    if adapter_kind == "general_json_skill":
+    if adapter_kind in {"general_json_skill", "general_file_skill"}:
         return {
             "accepted": "guaranteed",
             "running_db_state": "best_effort",
@@ -269,30 +271,65 @@ def _validate_file_policy(
     policy = _loads_json(exposure.get("file_policy_json"), {})
     if not isinstance(policy, dict):
         policy = {}
-    max_files = _safe_int(policy.get("max_files"), 0)
-    if max_files and len(files) > max_files:
-        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "too many files")
+    adapter_kind = str(exposure.get("adapter_kind") or "")
+    max_files = _safe_int(
+        policy.get("max_files"),
+        DEFAULT_GENERAL_FILE_SKILL_MAX_FILES if adapter_kind == "general_file_skill" else 0,
+    )
     allowed_types = {
         str(item or "").strip().lower()
         for item in (policy.get("allowed_content_types") or [])
         if str(item or "").strip()
     }
+    if adapter_kind == "general_file_skill" and not allowed_types:
+        allowed_types = set(DEFAULT_GENERAL_FILE_SKILL_ALLOWED_CONTENT_TYPES)
     max_file_size = _safe_int(policy.get("max_file_size_bytes"), DEFAULT_MAX_FILE_SIZE_BYTES)
-    adapter_kind = str(exposure.get("adapter_kind") or "")
     if adapter_kind == "case_review_pdf" and not files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires a PDF file")
     if adapter_kind == "case_review_pdf" and len(files) != 1:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "case_review_pdf requires exactly one PDF file")
     if adapter_kind == "general_json_skill" and files:
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_json_skill does not accept files in V0")
+    if adapter_kind == "general_file_skill" and not files:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill requires 1-5 PDF files")
+    if adapter_kind == "general_file_skill" and len(files) > DEFAULT_GENERAL_FILE_SKILL_MAX_FILES:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "general_file_skill accepts at most 5 PDF files")
+    if max_files and len(files) > max_files:
+        raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "too many files")
     for file_payload in files:
         content_type = file_payload.content_type.lower()
         if allowed_types and content_type not in allowed_types:
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "file content type is not allowed")
         if max_file_size and len(file_payload.data) > max_file_size:
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "file is too large")
-        if adapter_kind == "case_review_pdf" and not file_payload.data.startswith(b"%PDF"):
+        if adapter_kind in {"case_review_pdf", "general_file_skill"} and not file_payload.data.startswith(b"%PDF"):
             raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "PDF magic bytes are invalid")
+
+
+def _enforce_global_active_run_cap(conn: Any) -> None:
+    settings = get_settings()
+    limit = int(getattr(settings, "external_facade_global_active_run_limit", 0) or 0)
+    if limit <= 0:
+        return
+    freshness_minutes = int(getattr(settings, "external_facade_active_freshness_minutes", 30) or 30)
+    row = fetch_one(
+        conn,
+        """
+        SELECT COUNT(*) AS active_count
+        FROM external_skill_runs
+        WHERE status IN ('accepted', 'running')
+          AND COALESCE(worker_heartbeat_at, started_at, created_at)::timestamptz
+              > now() - (%s * interval '1 minute')
+        """,
+        (freshness_minutes,),
+    )
+    active_count = int((row or {}).get("active_count") or 0)
+    if active_count >= limit:
+        raise ExternalFacadeError(
+            429,
+            "EXTERNAL_CAPACITY_EXCEEDED",
+            "External run capacity is temporarily full. Retry later.",
+        )
 
 
 def _external_artifact_root() -> Path:
@@ -443,6 +480,7 @@ def create_external_run(
     mode = _validate_mode(ctx, options)
     file_payloads = list(files or [])
     _validate_file_policy(exposure, file_payloads)
+    _enforce_global_active_run_cap(conn)
 
     external_run_id = str(uuid.uuid4())
     now = _utcnow()

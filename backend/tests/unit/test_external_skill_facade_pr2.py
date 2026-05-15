@@ -104,7 +104,7 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
     def test_create_json_run_writes_accepted_run_and_idempotency(self, mock_fetch_one, mock_execute):
         from app.services.external_skill_facade_service import create_external_run
 
-        mock_fetch_one.side_effect = [None, self._general_exposure()]
+        mock_fetch_one.side_effect = [None, self._general_exposure(), {"active_count": 0}]
 
         response = create_external_run(
             MagicMock(),
@@ -190,7 +190,7 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
                 "file_policy_json": '{"max_files":1,"allowed_content_types":["application/pdf"]}',
             }
         )
-        mock_fetch_one.side_effect = [None, exposure]
+        mock_fetch_one.side_effect = [None, exposure, {"active_count": 0}]
 
         with tempfile.TemporaryDirectory() as tmpdir, patch(
             "app.services.external_skill_facade_service.get_settings",
@@ -238,7 +238,7 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
                 "file_policy_json": '{"allowed_content_types":["application/pdf"]}',
             }
         )
-        mock_fetch_one.side_effect = [None, exposure]
+        mock_fetch_one.side_effect = [None, exposure, {"active_count": 0}]
 
         with self.assertRaises(ExternalFacadeError) as ctx:
             create_external_run(
@@ -325,7 +325,7 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
 
         exposure = self._general_exposure()
         exposure["file_policy_json"] = '{"max_files":"bad","max_file_size_bytes":"also_bad"}'
-        mock_fetch_one.side_effect = [None, exposure]
+        mock_fetch_one.side_effect = [None, exposure, {"active_count": 0}]
 
         response = create_external_run(
             MagicMock(),

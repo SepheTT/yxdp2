@@ -92,6 +92,7 @@ class ExternalSkillFacadeAdminHelperTests(unittest.TestCase):
         from app.services.external_skill_facade_admin_service import validate_adapter_kind
 
         self.assertEqual(validate_adapter_kind("general_json_skill"), "general_json_skill")
+        self.assertEqual(validate_adapter_kind("general_file_skill"), "general_file_skill")
         with self.assertRaisesRegex(ValueError, "UNKNOWN_ADAPTER_KIND"):
             validate_adapter_kind("custom_adapter")
 

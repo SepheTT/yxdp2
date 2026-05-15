@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from starlette.datastructures import UploadFile
@@ -30,7 +30,7 @@ def _error_response(exc: ExternalFacadeError) -> HTTPException:
     )
 
 
-def _extract_bearer_token(authorization: str | None) -> str | None:
+def _extract_bearer_token(authorization: Optional[str]) -> Optional[str]:
     value = str(authorization or "").strip()
     if not value.lower().startswith("bearer "):
         return None
@@ -50,7 +50,7 @@ def _enforce_request_size(request: Request) -> None:
 
 
 def require_external_auth(
-    authorization: str | None = Header(None, alias="Authorization"),
+    authorization: Optional[str] = Header(None, alias="Authorization"),
     conn=Depends(get_db),
 ) -> ExternalAuthContext:
     try:
@@ -122,7 +122,7 @@ def list_skills_endpoint(
 @router.post("/skill-runs")
 async def create_skill_run_endpoint(
     request: Request,
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     conn=Depends(get_db),
     ctx: ExternalAuthContext = Depends(require_external_auth),
 ):

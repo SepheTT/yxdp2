@@ -5,22 +5,13 @@ import asyncio
 import json
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol
 
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
-from app.services.general_task_service import create_general_task
+from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
-
-_EXTERNAL_OPTION_DENYLIST = {
-    "kb_scope",
-    "data_source_scope",
-    "rule_scope",
-    "skill_run_context",
-    "safe_mode",
-    "mode",
-    "client_reference_id",
-}
 
 
 def _loads_json(value: Any, default: Any) -> Any:
@@ -95,7 +86,7 @@ def _general_payload_from_external(run_row: dict[str, Any]) -> dict[str, Any]:
     sanitized_options = {
         str(key): value
         for key, value in options.items()
-        if not str(key).startswith("_") and str(key) not in _EXTERNAL_OPTION_DENYLIST
+        if not str(key).startswith("_") and str(key) not in EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST
     }
     return {
         "skill_id": run_row.get("skill_id"),
@@ -103,6 +94,35 @@ def _general_payload_from_external(run_row: dict[str, Any]) -> dict[str, Any]:
         "input_files": [],
         "options": sanitized_options,
     }
+
+
+def _public_general_result(general: dict[str, Any]) -> dict[str, Any]:
+    output_object = _loads_json(general.get("output_object_json"), None)
+    if isinstance(output_object, dict):
+        return _strip_internal_result_keys(output_object)
+    return {"output": general.get("output") or ""}
+
+
+def _strip_internal_result_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        projected: dict[str, Any] = {}
+        for key, item in value.items():
+            key_str = str(key)
+            if key_str.startswith("_") or key_str in {
+                "general_run_id",
+                "review_run_id",
+                "run_id",
+                "file_id",
+                "storage_key",
+                "stored_path",
+                "internal_error",
+            }:
+                continue
+            projected[key_str] = _strip_internal_result_keys(item)
+        return projected
+    if isinstance(value, list):
+        return [_strip_internal_result_keys(item) for item in value]
+    return value
 
 
 class GeneralJsonSkillAdapter:
@@ -156,14 +176,7 @@ class GeneralJsonSkillAdapter:
         if status in {"queued", "running"}:
             return AdapterSyncResult(status="running")
         if status == "success":
-            output_object = _loads_json(general.get("output_object_json"), None)
-            if isinstance(output_object, dict):
-                result = output_object
-            else:
-                result = {"output": general.get("output") or ""}
-            if general.get("output_file_id"):
-                result["output_file_id"] = general.get("output_file_id")
-                result["output_file_name"] = general.get("output_file_name")
+            result = _public_general_result(general)
             return AdapterSyncResult(status="succeeded", result_json=result, completed_at=general.get("ended_at"))
         if status == "cancelled":
             return AdapterSyncResult(status="cancelled", completed_at=general.get("ended_at") or utc_now_iso())
@@ -198,6 +211,80 @@ class GeneralJsonSkillAdapter:
             (now, "external_cancel", run_id),
         )
         return AdapterCancelResult(cancelled=bool(updated), internal_status="cancelled" if updated else None)
+
+
+class GeneralFileSkillAdapter(GeneralJsonSkillAdapter):
+    adapter_kind = "general_file_skill"
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        if not artifacts:
+            raise ValueError("general_file_skill requires PDF artifacts")
+        if len(artifacts) > 5:
+            raise ValueError("general_file_skill accepts at most 5 PDF artifacts")
+        for artifact in artifacts:
+            if str(artifact.get("content_type") or "").lower() != "application/pdf":
+                raise ValueError("general_file_skill accepts PDF artifacts only")
+        runtime_options = _loads_json(run_row.get("runtime_options_json"), {})
+        if isinstance(runtime_options, dict) and runtime_options.get("kb_doc_ids"):
+            raise ValueError("general_file_skill does not support kb_doc_ids in V0")
+        imported_files: list[dict[str, Any]] = []
+        try:
+            for artifact in artifacts:
+                imported_files.append(_import_external_artifact_as_file(conn, run_row, artifact))
+            imported_file_ids = [
+                str(item.get("file_id") or "").strip()
+                for item in imported_files
+                if str(item.get("file_id") or "").strip()
+            ]
+            payload = _general_payload_from_external(run_row)
+            request_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+
+            from app.services.general_task_service import submit_external_general_file_task
+
+            result = submit_external_general_file_task(
+                conn,
+                tenant_id=str(run_row.get("tenant_id") or ""),
+                facade_user_id=str(run_row.get("facade_user_id") or ""),
+                external_run_id=str(run_row.get("external_run_id") or ""),
+                exposure_id=str(run_row.get("exposure_id") or ""),
+                skill_id=str(run_row.get("skill_id") or ""),
+                skill_version_id=str(run_row.get("skill_version_id") or ""),
+                input_text=str(payload.get("input_text") or ""),
+                imported_file_ids=imported_file_ids,
+                request_options=request_options,
+            )
+        except Exception:
+            imported_file_ids = [
+                str(imported_file.get("file_id") or "").strip()
+                for imported_file in imported_files
+                if str(imported_file.get("file_id") or "").strip()
+            ]
+            if imported_file_ids:
+                try:
+                    execute(
+                        conn,
+                        """
+                        UPDATE files
+                        SET lifecycle_status = 'deleted'
+                        WHERE file_id = ANY(%s)
+                          AND source_channel = 'external_facade'
+                        """,
+                        (imported_file_ids,),
+                    )
+                except Exception:
+                    logger.warning("Failed to soft-delete imported external facade files", exc_info=True)
+            for imported_file in imported_files:
+                stored_path = str(imported_file.get("stored_path") or "").strip()
+                if stored_path:
+                    try:
+                        Path(stored_path).unlink(missing_ok=True)
+                    except OSError:
+                        logger.warning("Failed to clean imported external facade file %s", stored_path, exc_info=True)
+            raise
+        run_id = str(result.get("run_id") or "")
+        if not run_id:
+            raise RuntimeError("general file task did not return run_id")
+        return AdapterRunRef(kind="general_run", run_id=run_id)
 
 
 def _normalize_string_list(value: Any) -> list[str]:
@@ -489,6 +576,7 @@ class CaseReviewPdfAdapter:
 
 _ADAPTERS: dict[str, ExternalSkillAdapter] = {
     GeneralJsonSkillAdapter.adapter_kind: GeneralJsonSkillAdapter(),
+    GeneralFileSkillAdapter.adapter_kind: GeneralFileSkillAdapter(),
     CaseReviewPdfAdapter.adapter_kind: CaseReviewPdfAdapter(),
 }
 
