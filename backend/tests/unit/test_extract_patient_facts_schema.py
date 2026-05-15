@@ -43,6 +43,18 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
             llm_task_model_overrides={},
         )
 
+    @staticmethod
+    def _direct_llm_settings() -> SimpleNamespace:
+        return SimpleNamespace(
+            llm_enabled=True,
+            llm_mock_mode=False,
+            llm_api_key="test-key",
+            llm_api_base="http://127.0.0.1:8000",
+            llm_task_model_overrides={},
+            llm_timeout_seconds=90,
+            model_registry_enabled="false",
+        )
+
     def _build_state(self, *, parsed_text: str, manual_notes: str = "") -> dict:
         return {
             "patient_context": {
@@ -245,6 +257,65 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
 
         self.assertGreaterEqual(checks["count"], 2)
         mock_segment_llm.assert_not_called()
+
+    def test_direct_segment_extraction_uses_chart_qc_json_parser_repairs(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+        response_content = (
+            "模型输出如下：```json\n"
+            '{"diagnoses":["高血压"],"medications":[{"name":"氨氯地平"}]}\n'
+            "``` 以上为结构化结果。"
+        )
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                return_value={"choices": [{"message": {"content": response_content}}]},
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        self.assertIn("高血压", result["patient_facts"]["diagnoses"])
+        medication_names = [item["name"] for item in result["patient_facts"]["medications"]]
+        self.assertIn("氨氯地平", medication_names)
+        self.assertEqual(result.get("runtime_diagnostics"), None)
+
+    def test_direct_segment_json_parse_failure_records_runtime_diagnostic(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                return_value={"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
+                return_value=({"diagnoses": ["高血压"], "medications": []}, {"task": "extract_patient_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        diagnostics = result.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["node"], "extract_patient_facts")
+        self.assertEqual(diagnostics[0]["task"], "extract_segment_facts")
+        self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
+        self.assertTrue(result.get("flags", {}).get("llm_runtime_degraded"))
+        self.assertEqual(result["llm_events"][0]["error_code"], "json_parse_truncated")
 
 
 class TestRuleEngineTopLevelViews(unittest.TestCase):
