@@ -1,13 +1,15 @@
 # Chart-QC Accel-1 Investigation
 
 Date: 2026-05-15
-Branch: `codex/chart-qc-accel1-investigation`
-Scope: investigation only; no production concurrency change.
+Original branch: `codex/chart-qc-accel1-investigation`
+Scope: investigation plus default-off smoke gate; no published skill enables
+production concurrency yet.
 
 ## Summary
 
-Accel-1 is still not implemented. Current `main` keeps chart-QC reasoning unit
-execution serial with `max_parallel = 1`.
+Accel-1 production rollout is still not implemented. Current `main` keeps
+chart-QC reasoning unit execution serial unless a chart-QC reasoning schema
+explicitly opts in with `max_parallel > 1`.
 
 The stabilization and hotfix work through PR #280 removed the main blockers
 for a measured Accel-1 experiment:
@@ -18,30 +20,27 @@ for a measured Accel-1 experiment:
 - Segment JSON parsing now uses the shared chart-QC parser and diagnostics.
 - Cancellation progress is emitted as `cancelled`, not `error`.
 
-This is enough to start Accel-1 smoke measurement. It is not enough to ship
-parallel reasoning by simply changing the hard-coded constant.
+This is enough to start Accel-1 smoke measurement. It is not enough to enable
+parallel reasoning on a published skill without the stochastic baseline and
+real-provider concurrency smoke described below.
 
 ## Current Code Facts
 
-`backend/app/graph/nodes/run_reasoning_units.py` still contains a local
-constant:
+`backend/app/graph/nodes/run_reasoning_units.py` resolves concurrency through
+`_resolve_reasoning_max_parallel(...)`.
 
-```python
-max_parallel = 1
-```
+Current guardrails:
 
-The parallel branch already exists below it and uses `ThreadPoolExecutor`.
-Because the constant is local and hard-coded, any implementation that changes
-it directly would affect all skills using this node and would bypass the
-skill/run isolation required by the acceleration plan.
+- Default remains `1`.
+- Only chart-QC contexts can honor `reasoning_schema.max_parallel`.
+- Non-chart-QC skill contexts ignore `max_parallel` and remain serial.
+- Values below `1` or invalid values fall back to `1`.
+- Values above the current safety cap are clamped to `4`.
+- No checked-in chart-QC package has been modified to opt in.
 
-Implementation must therefore introduce a skill-scoped or run-scoped setting
-before enabling non-1 concurrency. Acceptable shapes:
-
-- `reasoning_schema.max_parallel`
-- equivalent runtime option injected for the pilot run
-
-Default must remain `1`.
+The parallel branch uses `ThreadPoolExecutor`, but it remains dormant for all
+existing published skills unless their chart-QC reasoning schema is explicitly
+changed.
 
 ## Historical Rollback Evidence
 
@@ -94,7 +93,7 @@ Implications:
 - The frozen baseline is adequate for unit-latency direction, but not enough
   for prompt-content analysis or full provider audit analysis.
 
-## Required Accel-1 Smoke Before Implementation
+## Required Accel-1 Smoke Before Production Rollout
 
 Do not enable production parallelism yet.
 
@@ -128,17 +127,17 @@ Decision rule:
 
 ## Implementation Preconditions
 
-Only after smoke passes:
+Smoke-gate foundation has chosen the bundle/schema-level path:
+`reasoning_schema.max_parallel`. Only after smoke passes:
 
-1. Choose bundle-level vs runtime-option config in a short design note.
-2. Keep default `max_parallel = 1`.
-3. Apply opt-in only to the chart-QC pilot skill/run.
-4. Preserve the cancellation checks added in PR #277-#280.
-5. Keep all existing parser/audit diagnostics.
-6. Add cross-skill smoke for medication review and chat/general skill paths.
+1. Keep default `max_parallel = 1`.
+2. Apply opt-in only to the chart-QC pilot skill/run.
+3. Preserve the cancellation checks added in PR #277-#280.
+4. Keep all existing parser/audit diagnostics.
+5. Add cross-skill smoke for medication review and chat/general skill paths.
 
 ## Current Recommendation
 
 Proceed to Accel-1 smoke measurement.
 
-Do not ship Accel-1 production parallelism in this PR.
+Do not enable Accel-1 production parallelism on a published skill in this PR.
