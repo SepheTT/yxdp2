@@ -493,6 +493,37 @@ class TestReviewEnqueueFailureObservability(unittest.TestCase):
 
 class TestReviewWorkerIdempotency(unittest.TestCase):
     @patch("app.worker.append_review_run_event")
+    @patch("app.worker.get_conn")
+    def test_record_live_progress_event_uses_fresh_connection(self, mock_get_conn, mock_append_event):
+        from app.graph.progress import ProgressEvent
+        from app.worker import _record_live_progress_event
+
+        event_conn = MagicMock()
+        cm = MagicMock()
+        cm.__enter__.return_value = event_conn
+        cm.__exit__.return_value = False
+        mock_get_conn.return_value = cm
+
+        event = ProgressEvent(
+            node="run_reasoning_units.unit",
+            status="start",
+            label="质控单元 1/2：入院记录",
+            detail="",
+            step_index=0,
+            total_steps=2,
+            phase=3,
+        )
+
+        _record_live_progress_event("run-live", event)
+
+        mock_append_event.assert_called_once()
+        self.assertIs(mock_append_event.call_args.args[0], event_conn)
+        self.assertEqual(mock_append_event.call_args.args[1], "run-live")
+        self.assertEqual(mock_append_event.call_args.kwargs["event_type"], "start")
+        self.assertEqual(mock_append_event.call_args.kwargs["status"], "start")
+        event_conn.commit.assert_called_once()
+
+    @patch("app.worker.append_review_run_event")
     @patch("app.worker.push_error")
     @patch("app.worker.execute")
     @patch("app.worker.run_engine_workflow")

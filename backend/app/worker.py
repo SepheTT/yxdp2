@@ -343,18 +343,29 @@ async def _review_worker_shutdown(ctx: dict[str, Any]) -> None:
             await task
 
 
+def _record_live_progress_event(run_id: str, event: ProgressEvent) -> None:
+    """Persist progress outside the long-running workflow transaction."""
+
+    try:
+        with get_conn() as event_conn:
+            append_review_run_event(
+                event_conn,
+                run_id,
+                event_type=event.status or "progress",
+                status=event.status or "progress",
+                label=event.label or event.node,
+                detail=event.detail,
+                payload=event.to_dict(),
+            )
+            event_conn.commit()
+    except Exception:
+        logger.exception("Failed to append live review progress event for run_id=%s", run_id)
+
+
 def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
     def _callback(event: ProgressEvent) -> None:
         push_event(rid, event)
-        append_review_run_event(
-            conn,
-            rid,
-            event_type=event.status or "progress",
-            status=event.status or "progress",
-            label=event.label or event.node,
-            detail=event.detail,
-            payload=event.to_dict(),
-        )
+        _record_live_progress_event(rid, event)
 
     with get_conn() as conn:
         claim = claim_review_run_for_execution(conn, rid)
