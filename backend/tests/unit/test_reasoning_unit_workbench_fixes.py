@@ -580,6 +580,42 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
         self.assertEqual(out["llm_events"][-1]["reason"], "upstream_llm_failure")
 
     @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_generate_report_uses_local_summary_for_chart_qc(
+        self,
+        mock_llm_generate_report,
+    ) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        state = {
+            "current_capability_type": "chart_qc",
+            "findings": [
+                {
+                    "finding_id": "f-1",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "evidence": [{"source_scope": "case"}],
+                },
+                {
+                    "finding_id": "f-2",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "evidence": [{"source_scope": "case"}],
+                },
+            ],
+            "flags": {"blocked": False, "insufficient_info": False},
+            "review_types": ["chart_qc_case_review"],
+            "llm_events": [],
+        }
+
+        out = generate_report(state)
+        report = out["report"]
+
+        mock_llm_generate_report.assert_not_called()
+        self.assertEqual(report["overall_risk_level"], "high")
+        self.assertIn("已生成 2 条结构化结论", report["overall_summary"])
+        self.assertEqual(out["llm_events"][-1]["reason"], "chart_qc_local_summary")
+
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
     def test_generate_report_fail_closed_summary_even_with_partial_findings(
         self,
         mock_llm_generate_report,

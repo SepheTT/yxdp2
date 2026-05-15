@@ -149,6 +149,20 @@ def _llm_failure_diagnostics(state: GraphState) -> list[dict]:
     return result
 
 
+def _is_chart_qc_report_state(state: GraphState) -> bool:
+    capability_type = str(
+        state.get("current_capability_type")
+        or state.get("capability_type")
+        or (state.get("current_case_skill_run") or {}).get("capability_type")
+        or ""
+    ).strip()
+    if capability_type == "chart_qc":
+        return True
+
+    review_types = state.get("review_types") or []
+    return any(str(item or "").strip() in {"chart_qc", "chart_qc_case_review"} for item in review_types)
+
+
 def generate_report(state: GraphState) -> GraphState:
     findings = state.get("findings", [])
     report_sections = state.get("report_sections")
@@ -228,6 +242,16 @@ def generate_report(state: GraphState) -> GraphState:
             "task": "generate_report",
             "skipped": True,
             "reason": "upstream_llm_failure",
+        })
+    elif _is_chart_qc_report_state(state):
+        llm_result = {
+            "overall_summary": _fallback_summary(findings),
+            "overall_risk_level": _fallback_overall_risk(findings, blocked),
+        }
+        state.setdefault("llm_events", []).append({
+            "task": "generate_report",
+            "skipped": True,
+            "reason": "chart_qc_local_summary",
         })
     else:
         llm_result, llm_meta = llm_generate_report(llm_input)
