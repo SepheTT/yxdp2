@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
@@ -22,6 +23,63 @@ from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_s
 from app.services.library_access_service import resolve_readable_doc_ids
 
 _SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
+logger = logging.getLogger(__name__)
+
+
+def _is_chart_qc_v2_retrieve_step(state: GraphState, conn: Any) -> bool:
+    if conn is None or not hasattr(conn, "commit"):
+        return False
+    capability_type = str(state.get("current_capability_type") or "").strip()
+    if capability_type != "chart_qc":
+        return False
+    step_meta = state.get("current_pipeline_step") or {}
+    return str(step_meta.get("step") or "").strip() == "retrieve_evidence"
+
+
+def _close_chart_qc_retrieve_transaction(state: GraphState, conn: Any, *, reason: str) -> None:
+    """Close V2 chart-QC metadata transactions before long retrieval work."""
+    if not _is_chart_qc_v2_retrieve_step(state, conn):
+        return
+    try:
+        conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("chart_qc retrieve_evidence failed to close transaction before %s", reason)
+        raise RuntimeError(f"chart_qc retrieve_evidence could not close transaction before {reason}: {exc}") from exc
+
+
+def _fetch_rule_ref_doc_ids_by_ref(
+    conn: Any,
+    rule_refs: list[str],
+    *,
+    readable_set: set[str],
+) -> dict[str, list[str]]:
+    clean_refs = _dedupe_doc_ids(rule_refs)
+    if not clean_refs:
+        return {}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT rule_id, kb_doc_id
+          FROM rule_asset_sources
+         WHERE rule_id = ANY(%s)
+           AND kb_doc_id IS NOT NULL
+        """,
+        (clean_refs,),
+    )
+    by_ref: dict[str, list[str]] = {ref: [] for ref in clean_refs}
+    seen: dict[str, set[str]] = {ref: set() for ref in clean_refs}
+    for row in rows:
+        doc_id = str(row.get("kb_doc_id") or "").strip()
+        if not doc_id or doc_id not in readable_set:
+            continue
+        rule_id = str(row.get("rule_id") or "").strip()
+        target_refs = [rule_id] if rule_id in by_ref else clean_refs
+        for ref in target_refs:
+            if doc_id in seen[ref]:
+                continue
+            seen[ref].add(doc_id)
+            by_ref[ref].append(doc_id)
+    return by_ref
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -736,6 +794,23 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         fallback_bound_doc_ids = [d for d in _raw_fallback if d in readable_set]
 
+    findings = state.get("findings", []) or []
+    rule_refs_by_index: dict[int, list[str]] = {
+        idx: _finding_rule_refs(finding)
+        for idx, finding in enumerate(findings)
+        if isinstance(finding, dict)
+    }
+    all_rule_refs = _dedupe_doc_ids(
+        [ref for refs in rule_refs_by_index.values() for ref in refs]
+    )
+    rule_ref_doc_ids_by_ref = _fetch_rule_ref_doc_ids_by_ref(
+        conn,
+        all_rule_refs,
+        readable_set=readable_set,
+    )
+
+    _close_chart_qc_retrieve_transaction(state, conn, reason="metadata prefetch")
+
     if retrieval_path == "pg_qdrant" and not use_skill_run_mock_fast_path:
         index_case_chunks(
             case_id=str(state.get("case_id") or ""),
@@ -749,24 +824,14 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     def _rule_ref_doc_ids(rule_refs: list[str]) -> list[str]:
         if not rule_refs:
             return []
-        rows = fetch_all(
-            conn,
-            """
-            SELECT DISTINCT kb_doc_id
-              FROM rule_asset_sources
-             WHERE rule_id = ANY(%s)
-               AND kb_doc_id IS NOT NULL
-            """,
-            (rule_refs,),
-        )
         doc_ids: list[str] = []
         seen: set[str] = set()
-        for row in rows:
-            doc_id = str(row.get("kb_doc_id") or "").strip()
-            if not doc_id or doc_id not in readable_set or doc_id in seen:
-                continue
-            seen.add(doc_id)
-            doc_ids.append(doc_id)
+        for ref in rule_refs:
+            for doc_id in rule_ref_doc_ids_by_ref.get(ref, []):
+                if doc_id in seen:
+                    continue
+                seen.add(doc_id)
+                doc_ids.append(doc_id)
         return doc_ids
 
     # ── rule_ref → citation registry shortcut ──
@@ -966,7 +1031,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 if fallback_hits:
                     f_case_hits = fallback_hits
                     case_fallback_used = True
-        rule_ref_doc_ids = _rule_ref_doc_ids(_finding_rule_refs(finding))
+        rule_ref_doc_ids = _rule_ref_doc_ids(rule_refs_by_index.get(index, []))
         f_kb_doc_ids, f_kb_scope = _resolve_finding_kb_scope_doc_ids(
             runtime_reference_doc_ids=runtime_reference_doc_ids,
             selected_bound_doc_ids=selected_bound_doc_ids,
@@ -980,7 +1045,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         if get_settings().feature_linearrag and f_kb_doc_ids:
             f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(
                 query=query, doc_ids=f_kb_doc_ids, top_k=40,
-                domain="medical", mode="live", conn=conn,
+                domain="medical", mode="live", conn=None,
             )
             _linearrag_used = True
             _linearrag_fallback_reason = _lr_meta.get("fallback_reason")
@@ -1107,7 +1172,6 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         return finding, selected_hits, trace_entry
 
     # --- Parallel per-finding retrieval ---
-    findings = state.get("findings", [])
     if findings:
         max_workers = min(6, len(findings))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
