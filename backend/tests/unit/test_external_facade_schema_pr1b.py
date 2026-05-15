@@ -32,7 +32,11 @@ class ExternalFacadeSchemaPr1bTests(unittest.TestCase):
         tree = ast.parse(source)
 
         destructive_patterns = {
-            "drop": re.compile(r"\bDROP\b\s+(?:TABLE|COLUMN|INDEX|VIEW|SCHEMA|DATABASE)\b", re.IGNORECASE),
+            "drop_object": re.compile(
+                r"\bDROP\b\s+(?:TABLE|COLUMN|INDEX|VIEW|SCHEMA|DATABASE|CONSTRAINT)\b",
+                re.IGNORECASE,
+            ),
+            "drop_column_attribute": re.compile(r"\bDROP\b\s+(?:DEFAULT|NOT\s+NULL)\b", re.IGNORECASE),
             "truncate": re.compile(r"\bTRUNCATE\b\s+(?:TABLE\s+)?[a-z_]", re.IGNORECASE),
             "delete": re.compile(r"\bDELETE\b\s+FROM\b", re.IGNORECASE),
         }
