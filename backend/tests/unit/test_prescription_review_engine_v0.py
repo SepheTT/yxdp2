@@ -554,6 +554,92 @@ class PrescriptionReviewEngineV0Tests(unittest.TestCase):
         self.assertEqual(candidates[0]["chunk_id"], "chunk-rule")
         self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "rule_asset_sources")
 
+    def test_chart_qc_v2_retrieve_prefetches_rule_refs_before_long_retrieval(self) -> None:
+        from app.graph.nodes.retrieve_evidence import retrieve_evidence
+
+        class Conn:
+            def __init__(self) -> None:
+                self.commits = 0
+
+            def commit(self) -> None:
+                self.commits += 1
+
+        conn = Conn()
+        state = {
+            "run_id": "run-chart-qc",
+            "case_id": "case-1",
+            "case_version": 1,
+            "user_id": "user-1",
+            "skill_ids_used": ["skill-chart-qc"],
+            "current_capability_type": "chart_qc",
+            "current_pipeline_step": {"step": "retrieve_evidence"},
+            "chunks": [],
+            "runtime_options": {"strict_mode": False},
+            "findings": [
+                {
+                    "finding_id": "finding-1",
+                    "finding_type": "issue",
+                    "review_type": "chart_qc_case_review",
+                    "_rule_refs": ["规则0016"],
+                    "evidence_queries": ["入院记录 24小时"],
+                },
+                {
+                    "finding_id": "finding-2",
+                    "finding_type": "issue",
+                    "review_type": "chart_qc_case_review",
+                    "_rule_refs": ["规则0016"],
+                    "evidence_queries": ["入院记录 超时"],
+                },
+            ],
+        }
+        kb_hit = {
+            "chunk_id": "chunk-rule",
+            "doc_id": "doc-rule",
+            "doc_title": "山东病历书写规范",
+            "text": "入院记录应在入院后24小时内完成。",
+            "source_scope": "kb",
+            "retrieval_score": 1.0,
+        }
+
+        def _assert_tx_closed_before_index(**_kwargs):
+            self.assertGreaterEqual(conn.commits, 1)
+
+        with (
+            patch("app.graph.nodes.retrieve_evidence.choose_retrieval_path", return_value="pg_qdrant"),
+            patch("app.graph.nodes.retrieve_evidence.check_kb_readiness", return_value={"ready": True}),
+            patch("app.graph.nodes.retrieve_evidence.resolve_readable_doc_ids", return_value=["doc-rule"]),
+            patch("app.graph.nodes.retrieve_evidence.list_bound_doc_ids_for_skills", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.index_case_chunks", side_effect=_assert_tx_closed_before_index),
+            patch(
+                "app.graph.nodes.retrieve_evidence.fetch_all",
+                return_value=[{"rule_id": "规则0016", "kb_doc_id": "doc-rule"}],
+            ) as mock_fetch_all,
+            patch(
+                "app.graph.nodes.retrieve_evidence.get_settings",
+                return_value=SimpleNamespace(
+                    feature_linearrag=False,
+                    vector_backend="mock",
+                    llm_mock_mode=False,
+                    evidence_rerank_strategy="bge",
+                    evidence_rerank_top_k=8,
+                    evidence_rerank_llm_fallback_enabled=False,
+                ),
+            ),
+            patch("app.graph.nodes.retrieve_evidence.search_case_hybrid", return_value=[]),
+            patch("app.graph.nodes.retrieve_evidence.search_kb_hybrid", return_value=[kb_hit]) as search_kb,
+            patch(
+                "app.graph.nodes.retrieve_evidence._select_hits_with_rerank",
+                return_value=([dict(kb_hit, _evidence_source="kb")], {"rationale": "test", "backend": "test", "strategy": "test"}),
+            ),
+        ):
+            result = retrieve_evidence(state, conn)
+
+        self.assertEqual(conn.commits, 1)
+        mock_fetch_all.assert_called_once()
+        self.assertEqual(search_kb.call_count, 2)
+        self.assertEqual(result["retrieval_trace"][0]["kb_scope"], "rule_asset_sources")
+        self.assertEqual(result["retrieval_trace"][1]["kb_scope"], "rule_asset_sources")
+
     def test_bound_reference_docs_take_precedence_over_seed_ppi_rule_source(self) -> None:
         from app.graph.nodes.retrieve_evidence import retrieve_evidence
 
