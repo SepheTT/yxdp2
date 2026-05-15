@@ -13,6 +13,14 @@ _SPEC.loader.exec_module(script)
 
 
 class ChartQcFragileUnitsJsonScriptTests(unittest.TestCase):
+    def test_default_contracts_include_full_flow_truncated_homepage_unit(self):
+        contract = script.DEFAULT_CONTRACTS["sd_unit_binganshouye"]
+
+        self.assertEqual(contract["version"], script.CONTRACT_VERSION)
+        self.assertIn("首页", " ".join(contract["instructions"]))
+        self.assertLessEqual(contract["max_reasoning_chars"], 150)
+        self.assertLessEqual(contract["max_recommendation_chars"], 50)
+
     def test_nested_contracts_reports_existing_and_covered_paths(self):
         payload = {
             "reasoning_schema": {

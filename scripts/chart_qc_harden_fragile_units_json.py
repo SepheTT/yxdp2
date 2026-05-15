@@ -68,6 +68,22 @@ def _contract(
 
 
 DEFAULT_CONTRACTS: dict[str, dict[str, Any]] = {
+    "sd_unit_binganshouye": _contract(
+        observed_failure_mode=(
+            "2026-05-15 full flow validation observed truncated JSON on 病案首页 batch 1/2 "
+            "while the run recovered and completed."
+        ),
+        instructions=[
+            "本单元包含多个首页字段检查点；每次只回答当前批次 id，不要补写其他首页字段。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短首页原文或“证据不足”。",
+            "不要使用“人话解释/判定依据/病历具体情况”等分段标题，不要复制首页长表格或费用明细。",
+            "pass/na 的 recommendation 留空；issue 的 recommendation 只写一个最小整改动作。",
+            "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
+        ],
+        max_reasoning_chars=150,
+        max_recommendation_chars=50,
+        max_quote_chars=50,
+    ),
     "sd_unit_weizhonghulijilu": _contract(
         observed_failure_mode="2026-05-15 smoke observed an empty first response recovered by JSON retry.",
         instructions=[
