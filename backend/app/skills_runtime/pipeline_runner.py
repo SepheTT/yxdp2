@@ -22,6 +22,7 @@ class PipelineExecutionContext:
     capability_type: str = ""
     progress_callback: Callable[[ProgressEvent], None] | None = None
     cancel_check: Callable[[], None] | None = None
+    before_step: Callable[[PipelineStepPlan, dict[str, Any]], None] | None = None
 
 
 StepHandler = Callable[[dict[str, Any], PipelineStepPlan, PipelineExecutionContext], Optional[dict[str, Any]]]
@@ -230,6 +231,8 @@ def run_compiled_pipeline(
         )
         t0 = time.monotonic()
         try:
+            if context.before_step is not None:
+                context.before_step(step, current_state)
             updated = handler(current_state, step, context)
             if updated is not None:
                 current_state = updated
