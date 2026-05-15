@@ -8,6 +8,7 @@ from app.services.external_facade_schema_preflight import (
     _external_run_id_index_problem,
     _runtime_origin_column_problem,
     classify_root_cause,
+    inspect_repo_migration_evidence,
     parse_targets,
     render_markdown,
 )
@@ -203,3 +204,12 @@ class ExternalFacadeSchemaPreflightTests(unittest.TestCase):
         self.assertIn("External Facade Schema Preflight PR -1a", memo)
         self.assertIn("Root-cause classification: `partial_migration`", memo)
         self.assertIn("Missing tables", memo)
+
+    def test_current_code_model_matches_preflight_required_objects(self):
+        evidence = inspect_repo_migration_evidence()
+
+        self.assertEqual([], evidence.code_model_missing_tables)
+        self.assertEqual({}, evidence.code_model_missing_columns)
+        self.assertEqual({}, evidence.code_model_missing_indexes)
+        self.assertTrue(evidence.has_alembic_env)
+        self.assertTrue(evidence.has_alembic_revisions)

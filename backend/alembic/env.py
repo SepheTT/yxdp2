@@ -20,7 +20,10 @@ if config.config_file_name is not None:
 try:
     settings = get_settings()
     if settings.pg_dsn:
-        config.set_main_option("sqlalchemy.url", settings.pg_dsn)
+        pg_dsn = settings.pg_dsn
+        if pg_dsn.startswith("postgresql://"):
+            pg_dsn = pg_dsn.replace("postgresql://", "postgresql+psycopg://", 1)
+        config.set_main_option("sqlalchemy.url", pg_dsn)
 except Exception:
     pass
 

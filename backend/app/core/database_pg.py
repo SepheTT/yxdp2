@@ -655,6 +655,7 @@ review_runs = Table(
     Column("catalog_snapshot_hash", String),
     Column("run_purpose", String, nullable=False, server_default="production_review"),
     Column("external_run_id", String),
+    Column("runtime_origin", Text, nullable=False, server_default="internal"),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
     Index(
@@ -1501,6 +1502,7 @@ general_runs = Table(
     Column("department_id", String),
     Column("visibility_scope", String, server_default="user"),
     Column("external_run_id", String),
+    Column("runtime_origin", Text, nullable=False, server_default="internal"),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
@@ -1829,6 +1831,21 @@ external_run_artifacts = Table(
         unique=True,
         postgresql_where=text("client_file_id IS NOT NULL"),
     ),
+)
+
+skill_version_external_interfaces = Table(
+    "skill_version_external_interfaces",
+    metadata,
+    Column("skill_version_id", Text, ForeignKey("skill_versions.skill_version_id"), primary_key=True),
+    Column("skill_id", Text, ForeignKey("skills.skill_id"), nullable=False),
+    Column("schema_version", Text, nullable=False),
+    Column("interface_json", JSONB, nullable=False),
+    Column("source", Text, nullable=False, server_default="manual"),
+    Column("created_by", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("idx_skill_version_external_interfaces_skill", "skill_id"),
+    Index("idx_skill_version_external_interfaces_schema_version", "schema_version"),
 )
 
 # ─── Scheduled Tasks ──────────────────────────────────────────────────
@@ -2357,6 +2374,10 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS external_run_id VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_origin TEXT DEFAULT 'internal'",
+        "UPDATE general_runs SET runtime_origin = 'internal' WHERE runtime_origin IS NULL",
+        "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET DEFAULT 'internal'",
+        "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET NOT NULL",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_general_runs_external_run_id
            ON general_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",
@@ -2404,6 +2425,10 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS external_run_id VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runtime_origin TEXT DEFAULT 'internal'",
+        "UPDATE review_runs SET runtime_origin = 'internal' WHERE runtime_origin IS NULL",
+        "ALTER TABLE review_runs ALTER COLUMN runtime_origin SET DEFAULT 'internal'",
+        "ALTER TABLE review_runs ALTER COLUMN runtime_origin SET NOT NULL",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_review_runs_external_run_id
            ON review_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",

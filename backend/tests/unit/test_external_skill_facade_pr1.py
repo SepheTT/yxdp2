@@ -28,6 +28,49 @@ class ExternalSkillFacadeSchemaTests(unittest.TestCase):
         self.assertIn("uq_review_runs_external_run_id", {idx.name for idx in db.review_runs.indexes})
         self.assertIn("uq_general_runs_external_run_id", {idx.name for idx in db.general_runs.indexes})
 
+    def test_v04_runtime_origin_columns_exist(self):
+        from app.core import database_pg as db
+
+        for table in (db.review_runs, db.general_runs):
+            with self.subTest(table=table.name):
+                self.assertIn("runtime_origin", table.c)
+                self.assertFalse(table.c.runtime_origin.nullable)
+                self.assertEqual("internal", str(table.c.runtime_origin.server_default.arg))
+
+    def test_v04_external_interface_table_exists(self):
+        from app.core import database_pg as db
+        from sqlalchemy import Text
+
+        self.assertIn("skill_version_external_interfaces", db.metadata.tables)
+        table = db.skill_version_external_interfaces
+        self.assertEqual(
+            {
+                "skill_version_id",
+                "skill_id",
+                "schema_version",
+                "interface_json",
+                "source",
+                "created_by",
+                "created_at",
+                "updated_at",
+            },
+            set(table.c.keys()),
+        )
+        self.assertIsInstance(table.c.skill_version_id.type, Text)
+        self.assertIsInstance(table.c.skill_id.type, Text)
+        self.assertIn("idx_skill_version_external_interfaces_skill", {idx.name for idx in table.indexes})
+        self.assertIn("idx_skill_version_external_interfaces_schema_version", {idx.name for idx in table.indexes})
+
+    def test_v04_init_pg_tables_migration_sql_exists(self):
+        from app.core import database_pg as db
+
+        source = Path(db.__file__).read_text(encoding="utf-8")
+        self.assertIn('skill_version_external_interfaces = Table(\n    "skill_version_external_interfaces"', source)
+        self.assertIn("ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_origin TEXT DEFAULT 'internal'", source)
+        self.assertIn("ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runtime_origin TEXT DEFAULT 'internal'", source)
+        self.assertIn("ALTER TABLE general_runs ALTER COLUMN runtime_origin SET NOT NULL", source)
+        self.assertIn("ALTER TABLE review_runs ALTER COLUMN runtime_origin SET NOT NULL", source)
+
     def test_pr1_does_not_add_platform_v0_tables(self):
         from app.core import database_pg as db
 
