@@ -316,6 +316,10 @@ def execute_v2_declarative(
             halt_after_step=halt_cb,
             skip_step=skip_cb,
         )
+    except ReviewRunCancelled:
+        if savepoint_active:
+            _rollback_savepoint(conn)
+        raise
     except Exception as exc:
         if savepoint_active:
             _rollback_savepoint(conn)

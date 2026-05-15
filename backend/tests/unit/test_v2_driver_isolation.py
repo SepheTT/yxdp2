@@ -154,6 +154,34 @@ class V2SavepointTests(unittest.TestCase):
         # release happens after rollback to clean up the savepoint name
         self.assertEqual(len(sp_release), 1)
 
+    def test_cancel_path_rolls_back_savepoint_without_wrapping(self) -> None:
+        from app.graph.cancellation import ReviewRunCancelled
+        from app.skills_runtime import v2_driver
+        from app.skills_runtime.pipeline_runner import PipelineStepRegistry
+        from app.skills_runtime.v2_driver import execute_v2_declarative
+
+        registry = PipelineStepRegistry()
+
+        def _cancel(s, *_a, **_kw):
+            raise ReviewRunCancelled("rr-1")
+
+        registry.register("parse_pdf", _cancel)
+        registry.register("chunk_documents", lambda s, *a, **k: s)
+        registry.register("llm_reason", lambda s, *a, **k: s)
+        registry.register("persist_finding", lambda s, *a, **k: s)
+
+        conn = self._RecordingConn()
+        with patch.object(v2_driver, "build_legacy_graph_step_registry", return_value=registry):
+            with self.assertRaises(ReviewRunCancelled):
+                execute_v2_declarative(conn, _state(), decision=_decision())
+
+        sp_open = [c for c in conn.calls if c.startswith("SAVEPOINT ")]
+        sp_rollback = [c for c in conn.calls if c.startswith("ROLLBACK TO SAVEPOINT ")]
+        sp_release = [c for c in conn.calls if c.startswith("RELEASE SAVEPOINT ")]
+        self.assertEqual(len(sp_open), 1)
+        self.assertEqual(len(sp_rollback), 1)
+        self.assertEqual(len(sp_release), 1)
+
 
 class V2HaltSemanticsTests(unittest.TestCase):
     """V1 has conditional edges that short-circuit on flags.blocked / state.errors.
