@@ -1,0 +1,75 @@
+{
+  "clone": {
+    "changed_paths": [
+      "reasoning_schema_json.sd_unit_zhiqingtongyi.json_stability_contract",
+      "reasoning_schema_json.sd_unit_section.json_stability_contract",
+      "reasoning_schema_json.sd_unit_yizhudan.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.sd_unit_zhiqingtongyi.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.sd_unit_section.json_stability_contract",
+      "runtime_bundle_json.reasoning_schema.sd_unit_yizhudan.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.sd_unit_zhiqingtongyi.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.sd_unit_section.json_stability_contract",
+      "authoring_bundle_json.reasoning_schema.sd_unit_yizhudan.json_stability_contract"
+    ],
+    "contract_version": "2026-05-15-v1",
+    "created_at": "2026-05-15T18:14:39.302847+00:00",
+    "dryrun_approval_note": "Preserved from source version because this operator patch changes only prompt-level JSON stability instructions, not checkpoint ids, schemas, or clinical rule text.",
+    "dryrun_approval_preserved": true,
+    "method_compile_hash_preserved": true,
+    "missing_by_payload": {},
+    "nested_contract_coverage": {
+      "authoring_bundle_json": {
+        "covered_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "existing_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "payload_has_object": true
+      },
+      "runtime_bundle_json": {
+        "covered_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "existing_reasoning_schema_paths": [
+          "reasoning_schema"
+        ],
+        "payload_has_object": true
+      }
+    },
+    "new_skill_version_id": "ff15c756-de7a-48e0-a52c-13185bfccef2",
+    "new_version_label": "0514-complete-json-stability-zhiqing-yizhu-section-20260516",
+    "source_skill_version_id": "abfbbf60-c962-47df-9134-23f3c48555f9",
+    "source_version_label": "0514-complete-json-stability-20260515155638",
+    "target_unit_ids": [
+      "sd_unit_section",
+      "sd_unit_yizhudan",
+      "sd_unit_zhiqingtongyi"
+    ]
+  },
+  "contract_version": "2026-05-15-v1",
+  "mode": "execute",
+  "publish_warnings": [],
+  "published": {
+    "hardened_unit_ids": [
+      "bz0508_system_data_boundary",
+      "sd_global_unit_4",
+      "sd_unit_binganshouye",
+      "sd_unit_ruyuanjilu",
+      "sd_unit_section",
+      "sd_unit_weizhonghulijilu",
+      "sd_unit_yizhudan",
+      "sd_unit_zhiqingtongyi"
+    ],
+    "is_published": true,
+    "skill_version_id": "ff15c756-de7a-48e0-a52c-13185bfccef2",
+    "version_label": "0514-complete-json-stability-zhiqing-yizhu-section-20260516"
+  },
+  "schema_version": "chart-qc-fragile-units-json-stability/v1",
+  "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+  "target_unit_ids": [
+    "sd_unit_section",
+    "sd_unit_yizhudan",
+    "sd_unit_zhiqingtongyi"
+  ]
+}

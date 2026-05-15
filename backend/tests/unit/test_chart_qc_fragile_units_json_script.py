@@ -24,6 +24,17 @@ class ChartQcFragileUnitsJsonScriptTests(unittest.TestCase):
         self.assertLessEqual(contract["max_reasoning_chars"], 150)
         self.assertLessEqual(contract["max_recommendation_chars"], 50)
 
+    def test_default_contracts_include_max_parallel2_fragile_units(self):
+        for unit_id in ("sd_unit_zhiqingtongyi", "sd_unit_yizhudan", "sd_unit_section"):
+            with self.subTest(unit_id=unit_id):
+                contract = script.DEFAULT_CONTRACTS[unit_id]
+                self.assertEqual(contract["version"], script.CONTRACT_VERSION)
+                instructions = " ".join(contract["instructions"])
+                self.assertIn("results", instructions)
+                self.assertIn("一个 JSON 对象", instructions)
+                self.assertLessEqual(contract["max_reasoning_chars"], 150)
+                self.assertLessEqual(contract["max_recommendation_chars"], 50)
+
     def test_nested_contracts_reports_existing_and_covered_paths(self):
         payload = {
             "reasoning_schema": {
