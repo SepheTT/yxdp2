@@ -35,6 +35,29 @@ class ChartQcFragileUnitsJsonScriptTests(unittest.TestCase):
                 self.assertLessEqual(contract["max_reasoning_chars"], 150)
                 self.assertLessEqual(contract["max_recommendation_chars"], 50)
 
+        zhiqing = script.DEFAULT_CONTRACTS["sd_unit_zhiqingtongyi"]
+        self.assertIn("max_parallel=3", zhiqing["observed_failure_mode"])
+        self.assertLessEqual(zhiqing["max_reasoning_chars"], 135)
+        self.assertLessEqual(zhiqing["max_recommendation_chars"], 45)
+
+    def test_default_contracts_include_max_parallel3_probe_units(self):
+        shoushu = script.DEFAULT_CONTRACTS["sd_unit_shoushujilu"]
+        self.assertEqual(shoushu["version"], script.CONTRACT_VERSION)
+        shoushu_instructions = " ".join(shoushu["instructions"])
+        self.assertIn("手术记录", shoushu_instructions)
+        self.assertIn("介入", shoushu_instructions)
+        self.assertIn("results", shoushu_instructions)
+        self.assertLessEqual(shoushu["max_reasoning_chars"], 145)
+        self.assertLessEqual(shoushu["max_recommendation_chars"], 50)
+
+        ruyuan = script.DEFAULT_CONTRACTS["sd_unit_ruyuanjilu"]
+        ruyuan_instructions = " ".join(ruyuan["instructions"])
+        self.assertIn("batch 2/5", ruyuan["observed_failure_mode"])
+        self.assertIn("不要复制入院记录模板", ruyuan_instructions)
+        self.assertIn("results", ruyuan_instructions)
+        self.assertLessEqual(ruyuan["max_reasoning_chars"], 145)
+        self.assertLessEqual(ruyuan["max_recommendation_chars"], 50)
+
     def test_nested_contracts_reports_existing_and_covered_paths(self):
         payload = {
             "reasoning_schema": {
