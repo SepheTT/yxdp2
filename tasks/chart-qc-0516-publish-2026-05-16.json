@@ -1,0 +1,253 @@
+{
+  "execute": true,
+  "external_interface_materialization": {
+    "candidate_count": 1,
+    "dry_run": false,
+    "existing": [
+      {
+        "capability_type": "chart_qc",
+        "runtime_adapter": "clinical_case",
+        "skill_code": "chart_qc_0516",
+        "skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+        "skill_name": "病历质控0516",
+        "skill_version_id": "d7429633-38d7-4cbb-bba5-587761932499",
+        "version_label": "0516-package-formal-qc-20260516154909"
+      }
+    ],
+    "inserted": [],
+    "profile_id": "chart_qc.clinical_case.single_pdf.v1",
+    "schema_version": "external-interface/v1",
+    "scope": {
+      "all": false,
+      "skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+      "skill_version_id": "d7429633-38d7-4cbb-bba5-587761932499"
+    },
+    "skipped": [],
+    "source": "profile_publish_hook:chart_qc.clinical_case.single_pdf.v1"
+  },
+  "external_readiness": {
+    "blockers": [],
+    "cancel_guarantee": {
+      "accepted": "guaranteed",
+      "running_compute": "best_effort",
+      "running_db_state": "best_effort"
+    },
+    "capability_type": "chart_qc",
+    "contract": {
+      "accepts_files": true,
+      "accepts_text": false,
+      "admin_fixed_fields": [
+        "skill_id",
+        "skill_version_id",
+        "selected_skill_ids",
+        "kb_doc_ids"
+      ],
+      "caller_supplied_fields": [
+        "input.case_name",
+        "input.patient_id_masked",
+        "input.patient_context",
+        "files"
+      ],
+      "domain_shape": "case_review",
+      "file_count": {
+        "max": 1,
+        "min": 1
+      },
+      "file_policy": {
+        "allowed_content_types": [
+          "application/pdf"
+        ],
+        "max_file_size_bytes": 52428800
+      },
+      "files_required": true,
+      "result_shape": "case_review_report",
+      "runtime_file_purpose": "case_pdf",
+      "schema_version": "external-interface/v1"
+    },
+    "contract_source": "explicit",
+    "interface": {
+      "adapter_kind": "case_review_pdf",
+      "implemented": true,
+      "label": "Single PDF Case Review API"
+    },
+    "profile": {
+      "adapter_kind": "case_review_pdf",
+      "label": "Single PDF Chart QC API",
+      "materialization_status": "present",
+      "profile_id": "chart_qc.clinical_case.single_pdf.v1",
+      "setup_requirements": [
+        "kb_doc_ids"
+      ]
+    },
+    "setup_options": null,
+    "skill_code": "chart_qc_0516",
+    "skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+    "skill_name": "病历质控0516",
+    "skill_version_id": "d7429633-38d7-4cbb-bba5-587761932499",
+    "status": "ready",
+    "suggested_external_skill_id": "chart_qc.v1",
+    "suggested_file_policy": {
+      "allowed_content_types": [
+        "application/pdf"
+      ],
+      "max_file_size_bytes": 52428800,
+      "max_files": 1
+    },
+    "version_label": "0516-package-formal-qc-20260516154909"
+  },
+  "generated_at": "2026-05-16T16:01:00Z",
+  "kb_bindings": {
+    "already_matching_count": 2,
+    "copied_count": 0,
+    "readable_reference_doc_count": 2,
+    "source_doc_ids": [
+      "3eafb0a7-bf01-45af-b173-b39f965f3479",
+      "bc7aeae6-f8b6-4358-bc52-2062a5d29617"
+    ],
+    "source_reference_binding_count": 2,
+    "source_skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "target_docs": [
+      {
+        "binding_role": "reference",
+        "doc_id": "3eafb0a7-bf01-45af-b173-b39f965f3479",
+        "doc_title": "病历内涵质控规则",
+        "is_searchable": true,
+        "priority": 101,
+        "visibility_scope": "system"
+      },
+      {
+        "binding_role": "reference",
+        "doc_id": "bc7aeae6-f8b6-4358-bc52-2062a5d29617",
+        "doc_title": "卫健委2025病历质控规范",
+        "is_searchable": true,
+        "priority": 100,
+        "visibility_scope": "system"
+      }
+    ],
+    "target_reference_binding_count": 2,
+    "target_skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+    "updated_count": 0
+  },
+  "package": {
+    "package_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
+    "package_id": "canonical-chart-qc-0516-package",
+    "validation_issues": []
+  },
+  "package_row": {
+    "action": "updated",
+    "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/chart_platform/method_packages/chart_qc_0516_v1",
+    "compatibility_status": "compatible",
+    "package_id": "canonical-chart-qc-0516-package",
+    "validation_issue_count": 0
+  },
+  "schema_version": "chart-qc-0516-publish/v1",
+  "skill": {
+    "action": "updated",
+    "capability_type": "chart_qc",
+    "execution_profile": "medical_strict",
+    "skill_code": "chart_qc_0516",
+    "skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+    "skill_name": "病历质控0516",
+    "skill_scope": "case",
+    "status": "published"
+  },
+  "source_0514_before": {
+    "published_version": {
+      "is_published": 1,
+      "package_id": null,
+      "runtime_adapter": "clinical_case",
+      "runtime_mode": "default",
+      "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+      "version_label": "0514-complete-json-stability-shangjichafang-mp3-20260516"
+    },
+    "skill": {
+      "capability_type": "chart_qc",
+      "execution_profile": "medical_strict",
+      "skill_code": "platform-chart-qc-0514-v1",
+      "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+      "skill_name": "病历质控0514",
+      "skill_scope": "case",
+      "status": "published"
+    }
+  },
+  "verdict": {
+    "blocking": [],
+    "status": "pass"
+  },
+  "verification": {
+    "package_row": {
+      "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/chart_platform/method_packages/chart_qc_0516_v1",
+      "import_status": "materialized",
+      "materialized_skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+      "materialized_version_id": "d7429633-38d7-4cbb-bba5-587761932499",
+      "package_id": "canonical-chart-qc-0516-package"
+    },
+    "published_version_row": {
+      "is_published": 1,
+      "method_compile_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
+      "package_id": "canonical-chart-qc-0516-package",
+      "runtime_adapter": "clinical_case",
+      "runtime_mode": "default"
+    },
+    "reference_kb_bindings": [
+      {
+        "binding_role": "reference",
+        "binding_scope": "specific_skill",
+        "doc_id": "3eafb0a7-bf01-45af-b173-b39f965f3479",
+        "doc_title": "病历内涵质控规则",
+        "enabled": true,
+        "is_searchable": true,
+        "priority": 101,
+        "visibility_scope": "system"
+      },
+      {
+        "binding_role": "reference",
+        "binding_scope": "specific_skill",
+        "doc_id": "bc7aeae6-f8b6-4358-bc52-2062a5d29617",
+        "doc_title": "卫健委2025病历质控规范",
+        "enabled": true,
+        "is_searchable": true,
+        "priority": 100,
+        "visibility_scope": "system"
+      }
+    ],
+    "skill_row": {
+      "capability_type": "chart_qc",
+      "execution_profile": "medical_strict",
+      "skill_scope": "case",
+      "status": "published"
+    },
+    "source_0514_after": {
+      "published_version": {
+        "is_published": 1,
+        "package_id": null,
+        "runtime_adapter": "clinical_case",
+        "runtime_mode": "default",
+        "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+        "version_label": "0514-complete-json-stability-shangjichafang-mp3-20260516"
+      },
+      "skill": {
+        "capability_type": "chart_qc",
+        "execution_profile": "medical_strict",
+        "skill_code": "platform-chart-qc-0514-v1",
+        "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+        "skill_name": "病历质控0514",
+        "skill_scope": "case",
+        "status": "published"
+      }
+    }
+  },
+  "version": {
+    "action": "existing",
+    "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/chart_platform/method_packages/chart_qc_0516_v1",
+    "bundle_status": "ready",
+    "is_published": 1,
+    "method_compile_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
+    "package_id": "canonical-chart-qc-0516-package",
+    "runtime_adapter": "clinical_case",
+    "runtime_mode": "default",
+    "runtime_status": "ready",
+    "skill_version_id": "d7429633-38d7-4cbb-bba5-587761932499",
+    "version_label": "0516-package-formal-qc-20260516154909"
+  }
+}
