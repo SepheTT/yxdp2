@@ -263,6 +263,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     readiness?.blockers?.some((blocker) => blocker.setup_fields?.includes("kb_doc_ids")),
   );
   const kbDocOptions = readiness?.setup_options?.kb_doc_ids ?? [];
+  const kbDocOptionIdsKey = kbDocOptions.map((item) => item.doc_id).filter(Boolean).join("\u001f");
   const selectedKbDocIdSet = useMemo(() => new Set(selectedKbDocIds), [selectedKbDocIds]);
   const curlExample = useMemo(
     () =>
@@ -298,12 +299,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       setSelectedKbDocIds([]);
       return;
     }
-    setSelectedKbDocIds(
-      (readiness.setup_options?.kb_doc_ids ?? [])
-        .map((item) => item.doc_id)
-        .filter((docId): docId is string => Boolean(docId)),
-    );
-  }, [needsKbSetup, readiness]);
+    setSelectedKbDocIds(kbDocOptionIdsKey ? kbDocOptionIdsKey.split("\u001f") : []);
+  }, [
+    debouncedTenantId,
+    kbDocOptionIdsKey,
+    needsKbSetup,
+    readiness?.interface?.adapter_kind,
+    selectedVersion?.skill_version_id,
+    skill.skill_id,
+  ]);
 
   const creatableWithSetup =
     adapterKind === "case_review_pdf" && needsKbSetup && selectedKbDocIds.length > 0;
@@ -691,6 +695,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       <Label className="text-xs">开放 API 可用知识库文档</Label>
                       <div className="mt-1 text-xs text-muted-foreground">
                         默认勾选当前技能已绑定、且该租户可读的知识库文档；取消勾选只会收紧外部调用范围。
+                        如果列表与预期不符，请检查技能知识库绑定是否启用 reference 角色，以及租户知识库权限。
                       </div>
                     </div>
                     <Badge variant="outline">{selectedKbDocIds.length}/{kbDocOptions.length}</Badge>

@@ -98,6 +98,7 @@ def resolve_external_exposure_readiness_batch(
                         )
                     ],
                     "suggested_file_policy": None,
+                    "setup_options": None,
                 }
             )
             continue

@@ -88,10 +88,13 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /setup_fields/);
   assert.match(source, /setup_options/);
   assert.match(source, /开放 API 可用知识库文档/);
+  assert.match(source, /kbDocOptionIdsKey/);
   assert.match(source, /selectedKbDocIds/);
   assert.match(source, /kb_doc_ids: selectedKbDocIds/);
+  assert.match(source, /租户知识库权限/);
   assert.doesNotMatch(source, /KB 文档 ID/);
   assert.doesNotMatch(source, /kbDocIdsText/);
+  assert.doesNotMatch(source, /\[needsKbSetup, readiness\]/);
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
   assert.match(source, /external-case-name/);
   assert.match(source, /external-patient-context/);
