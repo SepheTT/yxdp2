@@ -1,0 +1,253 @@
+{
+  "checks": {
+    "compiled_rule_signatures": {
+      "matches": true,
+      "package": [
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_global_document_integrity",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_global_document_integrity"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_cross_document_consistency",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_cross_document_consistency"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_required_sections_gate",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_required_sections_gate"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_homepage_priority_rules",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_homepage_priority_rules"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_timeliness_chain",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_timeliness_chain"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_surgery_anesthesia_chain",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_surgery_anesthesia_chain"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_consent_chain",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_consent_chain"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_orders_reports_nursing",
+          "rule_type": "decision",
+          "severity": "medium",
+          "source_rule_id": "sd_orders_reports_nursing"
+        }
+      ],
+      "package_count": 8,
+      "source": [
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_global_document_integrity",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_global_document_integrity"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_cross_document_consistency",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_cross_document_consistency"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_required_sections_gate",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_required_sections_gate"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_homepage_priority_rules",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_homepage_priority_rules"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_timeliness_chain",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_timeliness_chain"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_surgery_anesthesia_chain",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_surgery_anesthesia_chain"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_consent_chain",
+          "rule_type": "decision",
+          "severity": "high",
+          "source_rule_id": "sd_consent_chain"
+        },
+        {
+          "emits_finding": true,
+          "rule_id": "chart_qc_0514_sd_orders_reports_nursing",
+          "rule_type": "decision",
+          "severity": "medium",
+          "source_rule_id": "sd_orders_reports_nursing"
+        }
+      ],
+      "source_count": 8
+    },
+    "db_package_registration": {
+      "action": "inserted",
+      "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/chart_platform/method_packages/chart_qc_0516_v1",
+      "compatibility_status": "compatible",
+      "import_status": "staged",
+      "package_id": "canonical-chart-qc-0516-package",
+      "registered": true
+    },
+    "exact_copy_artifacts": {
+      "authoring_bundle": {
+        "matches": true,
+        "package_path": "compiled/authoring_bundle.json",
+        "package_sha256": "sha256:e3ae3077a8bc1d4eb3018598476ca38436d974c832a198bb692e5391e3936748",
+        "source_sha256": "sha256:e3ae3077a8bc1d4eb3018598476ca38436d974c832a198bb692e5391e3936748"
+      },
+      "compiled_dsl": {
+        "matches": true,
+        "package_path": "compiled/compiled_dsl.json",
+        "package_sha256": "sha256:c62aaacd614c74d00931ec1cf2f3f6315d3bcbabd912bdf3a59e8ec3515ab8cb",
+        "source_sha256": "sha256:c62aaacd614c74d00931ec1cf2f3f6315d3bcbabd912bdf3a59e8ec3515ab8cb"
+      },
+      "facts_contract": {
+        "matches": true,
+        "package_path": "source/facts_contract.json",
+        "package_sha256": "sha256:047b19f5d243d1017a10a276d6ba942e5bb4143d55cf8eb0255205831f095218",
+        "source_sha256": "sha256:047b19f5d243d1017a10a276d6ba942e5bb4143d55cf8eb0255205831f095218"
+      },
+      "launch_contract": {
+        "matches": true,
+        "package_path": "compiled/launch_contract.json",
+        "package_sha256": "sha256:adc08559fa3d9fc761ea56ea85903a694f67a99a74b96e226805e95732727f33",
+        "source_sha256": "sha256:adc08559fa3d9fc761ea56ea85903a694f67a99a74b96e226805e95732727f33"
+      },
+      "reasoning_schema": {
+        "matches": true,
+        "package_path": "source/reasoning_schema.json",
+        "package_sha256": "sha256:569e030eb94911cf11a0274e0991f2438248da6be286a8c4771ebcbf51d84911",
+        "source_sha256": "sha256:569e030eb94911cf11a0274e0991f2438248da6be286a8c4771ebcbf51d84911"
+      },
+      "report_template": {
+        "matches": true,
+        "package_path": "source/report_template.json",
+        "package_sha256": "sha256:92e86fa6bb7a5f336ce9c21f4b21e8da91979782e5a49b7bf7b4b5754aacdb98",
+        "source_sha256": "sha256:92e86fa6bb7a5f336ce9c21f4b21e8da91979782e5a49b7bf7b4b5754aacdb98"
+      },
+      "runtime_bundle": {
+        "matches": true,
+        "package_path": "compiled/runtime_bundle.json",
+        "package_sha256": "sha256:c62790e23350ded28986098a4baeadf783ac34d4623c78dc74cd2aa3f91c501c",
+        "source_sha256": "sha256:c62790e23350ded28986098a4baeadf783ac34d4623c78dc74cd2aa3f91c501c"
+      },
+      "section_schema": {
+        "matches": true,
+        "package_path": "source/section_schema.json",
+        "package_sha256": "sha256:65cb2dd99ac77fbd573171e560677086eee704821d5d74fc1996f829db2fffb8",
+        "source_sha256": "sha256:65cb2dd99ac77fbd573171e560677086eee704821d5d74fc1996f829db2fffb8"
+      },
+      "skill_config": {
+        "matches": true,
+        "package_path": "source/skill_config.json",
+        "package_sha256": "sha256:6007141520e06410623831ddb34ebe82bc3b38dd6ee8046c8d8d43befde01540",
+        "source_sha256": "sha256:6007141520e06410623831ddb34ebe82bc3b38dd6ee8046c8d8d43befde01540"
+      }
+    },
+    "json_stability_contracts": {
+      "package_count": 10,
+      "payloads_match": true,
+      "source_count": 10,
+      "unit_ids": [
+        "bz0508_system_data_boundary",
+        "sd_global_unit_4",
+        "sd_unit_binganshouye",
+        "sd_unit_ruyuanjilu",
+        "sd_unit_section",
+        "sd_unit_shangjichafang",
+        "sd_unit_shoushujilu",
+        "sd_unit_weizhonghulijilu",
+        "sd_unit_yizhudan",
+        "sd_unit_zhiqingtongyi"
+      ],
+      "unit_ids_match": true
+    },
+    "max_parallel": {
+      "matches": true,
+      "package": 2,
+      "source": 2
+    },
+    "method_hash_policy": {
+      "manifest_method_compile_hash": "sha256:fed9007e2aa880559a7169685e184fee156425bb01955a498959a183d94da14d",
+      "note": "PR1 preserves the published semantic hash with sha256: prefix; package_hash records package file contents separately.",
+      "source_bare_hash": "fed9007e2aa880559a7169685e184fee156425bb01955a498959a183d94da14d"
+    },
+    "package_contract_validation": {
+      "issues": [],
+      "passed": true
+    },
+    "reasoning_unit_count": {
+      "matches": true,
+      "package": 35,
+      "source": 35
+    },
+    "reasoning_unit_ids": {
+      "extra_in_package": [],
+      "matches": true,
+      "missing_from_package": []
+    }
+  },
+  "generated_at": "2026-05-16T15:31:20Z",
+  "schema_version": "chart-qc-0516-package-equivalence/v1",
+  "source": {
+    "method_compile_hash": "fed9007e2aa880559a7169685e184fee156425bb01955a498959a183d94da14d",
+    "method_version": "chart-qc-0514-complete-v1",
+    "package_id": null,
+    "runtime_adapter": "clinical_case",
+    "runtime_mode": "default",
+    "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "skill_name": "病历质控0514",
+    "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+    "version_label": "0514-complete-json-stability-shangjichafang-mp3-20260516"
+  },
+  "target": {
+    "manifest_package_hash": "sha256:211c945446a14e099b745e5867c389788ac7866197f3b560b711f6ef71082d50",
+    "package_id": "canonical-chart-qc-0516-package",
+    "package_root": "backend/app/chart_platform/method_packages/chart_qc_0516_v1"
+  },
+  "verdict": {
+    "blocking": [],
+    "status": "pass"
+  }
+}

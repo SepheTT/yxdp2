@@ -1,0 +1,14 @@
+{
+  "capabilities": [
+    "chart_qc",
+    "clinical_case",
+    "case_pdf",
+    "llm_reasoning"
+  ],
+  "non_capabilities": [
+    "clinical_table_batch",
+    "spreadsheet_input",
+    "max_parallel_3_or_4"
+  ],
+  "schema_version": "package-capabilities/v1"
+}
