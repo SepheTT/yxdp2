@@ -51,6 +51,23 @@ Note: Frontend uses custom `NEXT_DIST_DIR` — dev builds go to `.next-dev`, pro
 docker-compose up -d   # PostgreSQL 16, Redis 7, Qdrant v1.11
 ```
 
+### Chart-QC Flow Validation
+Use this script instead of ad hoc SQL/Python when re-checking the current Chart-QC `max_parallel=2` flow, cancel handling, and cross-skill smoke.
+
+```bash
+# Read-only summary mode: reuse existing run IDs and regenerate the validation pack.
+PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py \
+  --full-flow-run-id <chart_qc_success_run_id> \
+  --cancel-run-id <chart_qc_cancelled_run_id> \
+  --general-run-id <general_skill_success_run_id> \
+  --medication-run-id <medication_skill_success_run_id>
+
+# Execute mode: launches real backend runs; backend + worker must already be running.
+PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py --execute
+```
+
+The script writes `tasks/chart-qc-flow-validation-pack-YYYY-MM-DD.{json,md}` by default and intentionally keeps `max_parallel=3/4` experiments out of scope.
+
 ## Architecture
 
 ### Stack

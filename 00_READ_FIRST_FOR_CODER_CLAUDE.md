@@ -14,6 +14,10 @@
 输出要求：问题点 + 触发条件 + 推理链路 + 证据段落 + 建议动作（可追溯）。
 每次提交附变更清单、验证结果、未决风险与下一步计划。
 
+## Operational Shortcuts
+
+- Chart-QC 流程验证不要靠临时 SQL/Python 拼片段；优先使用 `AGENTS.md` 中的 `Chart-QC Flow Validation` 脚本说明，脚本路径为 `scripts/chart_qc_flow_validation.py`。它用于当前 `max_parallel=2` 的 full-flow、cancel、general skill、medication skill 验证包；`max_parallel=3/4` 实验不在该脚本默认验证范围内。
+
 ## LLM Governance
 
 - Chat/reasoning provider 配置走 DB model registry；`LLM_API_BASE` / `LLM_API_KEY` / `LLM_MODEL_NAME` 仅保留为首次 bootstrap 和 mock fallback。
