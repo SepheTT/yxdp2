@@ -124,6 +124,33 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_INPUT_CONTRACT_MISSING")
 
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_chart_qc_profile_only_readiness_is_blocked_until_materialized(self, mock_fetch_one):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        mock_fetch_one.return_value = _skill_row(
+            None,
+            skill_name="病历质控0514",
+            skill_code="platform-chart-qc-0514-v1",
+            capability_type="chart_qc",
+            execution_profile="medical_strict",
+            runtime_adapter="clinical_case",
+        )
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
+            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+        )
+
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["contract_source"], "profile_candidate")
+        self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_PROFILE_NOT_MATERIALIZED")
+        self.assertEqual(result["profile"]["profile_id"], "chart_qc.clinical_case.single_pdf.v1")
+        self.assertEqual(result["profile"]["materialization_status"], "missing")
+        self.assertEqual(result["interface"]["adapter_kind"], "case_review_pdf")
+        self.assertEqual(result["contract"]["accepts_text"], False)
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     def test_future_result_shape_is_explicitly_unsupported(self, mock_fetch_one):
         from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 
@@ -272,9 +299,14 @@ class ExternalInterfaceBoundaryGuardTests(unittest.TestCase):
             "services/deep_agent_tool_runtime_service.py",
             "services/review_service.py",
             "services/skill_run_service.py",
+            "services/skill_snapshot_service.py",
             "api/v1/chat.py",
         ]
-        forbidden = ("skill_version_external_interfaces", "external_interface")
+        forbidden = (
+            "skill_version_external_interfaces",
+            "external_interface",
+            "external_interface_profile_service",
+        )
         for rel in runtime_paths:
             source = (app_root / rel).read_text(encoding="utf-8")
             for needle in forbidden:

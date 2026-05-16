@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from app.core.database import fetch_one
 from app.external.adapters import get_adapter
 from app.schemas.external_interface import ExternalInterfaceV1
+from app.services.external_interface_profile_service import match_external_interface_profile
 from app.services.external_skill_facade_admin_service import (
     EXTERNAL_FACADE_ADAPTER_KINDS,
     facade_user_id_for_tenant,
@@ -63,6 +64,32 @@ def resolve_external_exposure_readiness(
 
     raw_interface = row.get("interface_json")
     if raw_interface is None:
+        profile = match_external_interface_profile(row)
+        if profile:
+            contract = profile.contract()
+            interface = _derive_interface(contract)
+            if interface is not None:
+                adapter_kind = interface["adapter_kind"]
+                implemented = adapter_kind in EXTERNAL_FACADE_ADAPTER_KINDS and get_adapter(adapter_kind) is not None
+                interface["implemented"] = implemented
+                base.update(
+                    {
+                        "status": BLOCKED_STATUS,
+                        "contract_source": "profile_candidate",
+                        "profile": profile.readiness_payload(materialization_status="missing"),
+                        "interface": interface,
+                        "contract": contract.public_contract(),
+                        "suggested_file_policy": _suggested_file_policy(contract),
+                        "cancel_guarantee": _cancel_guarantee(adapter_kind),
+                        "blockers": [
+                            _blocker(
+                                "EXTERNAL_PROFILE_NOT_MATERIALIZED",
+                                "This skill version matches a certified external profile, but the version metadata row has not been materialized.",
+                            )
+                        ],
+                    }
+                )
+                return base
         base.update(
             {
                 "status": UNSUPPORTED_STATUS,
@@ -103,6 +130,7 @@ def resolve_external_exposure_readiness(
     base["contract_source"] = "explicit"
     base["contract"] = contract.public_contract()
     base["suggested_file_policy"] = _suggested_file_policy(contract)
+    base["profile"] = None
 
     if interface is None:
         base.update(
@@ -204,6 +232,7 @@ def _base_response(row: dict[str, Any]) -> dict[str, Any]:
         "contract_source": "missing",
         "contract": None,
         "blockers": [],
+        "profile": None,
         "suggested_external_skill_id": _suggested_external_skill_id(row),
         "suggested_file_policy": None,
     }
