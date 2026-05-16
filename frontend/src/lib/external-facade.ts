@@ -3,15 +3,15 @@ import type { ExternalExposureReadiness } from "./api";
 export function externalReadinessLabel(status: string | null | undefined): string {
   switch (status) {
     case "ready":
-      return "Ready";
+      return "可开放";
     case "setup_required":
-      return "Setup required";
+      return "需配置";
     case "blocked":
-      return "Blocked";
+      return "已阻断";
     case "unsupported":
-      return "Unsupported";
+      return "不支持";
     default:
-      return status || "Unknown";
+      return status || "未知";
   }
 }
 
@@ -28,13 +28,13 @@ export function suggestedClientTimeoutSeconds(readiness: ExternalExposureReadine
 
 export function filePolicySummary(readiness: ExternalExposureReadiness | null): string {
   const policy = readiness?.suggested_file_policy;
-  if (!policy) return "No external files";
+  if (!policy) return "不接收外部文件";
   const maxFiles = policy.max_files ?? "-";
   const maxMb = policy.max_file_size_bytes
     ? Math.round(policy.max_file_size_bytes / 1024 / 1024)
     : "-";
   const types = (policy.allowed_content_types ?? []).join(", ") || "-";
-  return `${maxFiles} file(s), ${types}, ${maxMb} MB max`;
+  return `最多 ${maxFiles} 个文件，${types}，单文件 ${maxMb} MB`;
 }
 
 export function buildExternalCurlExample(params: {
@@ -56,7 +56,7 @@ export function buildExternalCurlExample(params: {
   const input =
     params.adapterKind === "case_review_pdf"
       ? {
-          case_name: params.caseReviewInput?.caseName || "External chart QC case",
+          case_name: params.caseReviewInput?.caseName || "外部病历质控病例",
           patient_id_masked: params.caseReviewInput?.patientIdMasked || "masked-001",
           patient_context: params.caseReviewInput?.patientContext ?? {},
         }

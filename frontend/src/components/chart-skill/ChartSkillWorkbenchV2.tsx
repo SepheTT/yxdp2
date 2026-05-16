@@ -881,14 +881,14 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           <DialogTrigger asChild>
             <Button size="sm" variant="outline">
               <Network className="mr-1 h-3.5 w-3.5" />
-              External API
+              开放 API
             </Button>
           </DialogTrigger>
           <DialogContent className="flex h-[100dvh] w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[min(90vh,900px)] sm:w-[92vw] sm:max-w-[1180px] sm:rounded-lg">
             <DialogHeader className="border-b border-border-faint px-4 py-4 text-left sm:px-6">
-              <DialogTitle>External API</DialogTitle>
+              <DialogTitle>开放 API</DialogTitle>
               <DialogDescription>
-                Configure and test the external facade for this published chart QC version.
+                配置并测试当前已发布病历质控版本的开放 API。
               </DialogDescription>
             </DialogHeader>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">

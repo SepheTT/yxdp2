@@ -62,7 +62,7 @@ function requestPayload(
   const input =
     adapterKind === "case_review_pdf"
       ? {
-          case_name: caseReviewInput?.caseName || "External chart QC case",
+          case_name: caseReviewInput?.caseName || "外部病历质控病例",
           patient_id_masked: caseReviewInput?.patientIdMasked || "masked-001",
           patient_context: patientContext,
         }
@@ -116,9 +116,9 @@ function parsePatientContextJson(value: string): { context: Record<string, unkno
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return { context: parsed as Record<string, unknown>, error: null };
     }
-    return { context: {}, error: "Patient context must be a JSON object." };
+    return { context: {}, error: "患者上下文必须是 JSON 对象。" };
   } catch {
-    return { context: {}, error: "Patient context JSON is invalid." };
+    return { context: {}, error: "患者上下文 JSON 格式不正确。" };
   }
 }
 
@@ -130,6 +130,54 @@ function fileMatchesAllowedTypes(file: File, allowedTypes: string[]): boolean {
   return normalized.includes("application/pdf") && file.name.toLowerCase().endsWith(".pdf");
 }
 
+const BLOCKER_MESSAGE_CN: Record<string, string> = {
+  SKILL_VERSION_NOT_FOUND: "没有找到这个技能版本。",
+  SKILL_VERSION_NOT_PUBLISHED: "当前固定的技能版本还没有发布。",
+  SKILL_NOT_PUBLISHED: "这个技能还没有发布或未处于可用状态。",
+  RUNTIME_NOT_READY: "这个技能版本的运行时还没有准备好。",
+  BUNDLE_NOT_READY: "这个技能版本的 bundle 还没有准备好。",
+  EXTERNAL_PROFILE_NOT_MATERIALIZED: "已匹配到开放 API profile，但还没有物化到版本元数据；需要先运行 profile backfill 或重新发布。",
+  EXTERNAL_INPUT_CONTRACT_MISSING: "这个技能版本还没有开放 API 输入契约。",
+  EXTERNAL_INPUT_CONTRACT_INVALID: "这个技能版本的开放 API 输入契约无效。",
+  EXTERNAL_INTERFACE_PROFILE_DRIFT: "已物化的开放 API 契约和当前 profile 不一致，请先检查 drift 报告再修改开放配置。",
+  EXTERNAL_INTERFACE_UNSUPPORTED: "当前开放 API 契约还没有可用适配器支持。",
+  ADAPTER_NOT_IMPLEMENTED: "当前适配器还没有实现。",
+  EXECUTION_PROFILE_MISMATCH: "单 PDF 病历质控开放 API 需要 medical_strict 执行 profile。",
+  FACADE_USER_INACTIVE: "该租户的 facade 用户未启用。",
+  FACADE_USER_VALIDATION_FAILED: "该租户的 facade 用户还没有准备好。",
+  GENERAL_SKILL_INSTALL_VALIDATION_FAILED: "该租户的 facade 用户还不能运行这个通用技能。",
+  SKILL_INSTALL_REQUIRED: "该租户的 facade 用户还没有安装这个技能。",
+  CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "创建病历质控开放配置前，需要先配置该租户可用的 KB 文档 allowlist。",
+  EXTERNAL_SKILL_ID_ALREADY_EXPOSED: "该租户下已有一个 active 开放配置使用了这个建议的外部技能 ID。",
+};
+
+function blockerMessage(blocker: { code: string; message?: string }): string {
+  return BLOCKER_MESSAGE_CN[blocker.code] ?? blocker.message ?? "";
+}
+
+function interfaceLabel(label: string | null | undefined): string {
+  if (label === "Text JSON API") return "文本 JSON API";
+  if (label === "File Task API") return "文件任务 API";
+  if (label === "Single PDF Case Review API") return "单 PDF 病历质控 API";
+  return label || "-";
+}
+
+function guaranteeLabel(value: string | null | undefined): string {
+  if (value === "guaranteed") return "保证";
+  if (value === "best_effort") return "尽力而为";
+  if (value === "none") return "不保证";
+  return value || "-";
+}
+
+function runStatusLabel(value: string | null | undefined): string {
+  if (value === "accepted") return "已受理";
+  if (value === "running") return "运行中";
+  if (value === "succeeded") return "已成功";
+  if (value === "failed") return "已失败";
+  if (value === "cancelled") return "已取消";
+  return value || "-";
+}
+
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
   const [tenantId, setTenantId] = useState("hospital-a");
   const [debouncedTenantId, setDebouncedTenantId] = useState("hospital-a");
@@ -138,7 +186,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [externalSkillId, setExternalSkillId] = useState("");
   const [inputText, setInputText] = useState("请基于上传材料生成医保申诉要点。");
-  const [caseName, setCaseName] = useState("External chart QC case");
+  const [caseName, setCaseName] = useState("外部病历质控病例");
   const [patientIdMasked, setPatientIdMasked] = useState("masked-001");
   const [patientContextJson, setPatientContextJson] = useState("{}");
   const [idempotencyKey, setIdempotencyKey] = useState("case-001");
@@ -160,7 +208,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [runInspection, setRunInspection] = useState<AdminExternalRunInspection | null>(null);
   const [inspectingRun, setInspectingRun] = useState(false);
   const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
-  const [failReason, setFailReason] = useState("marked failed by admin");
+  const [failReason, setFailReason] = useState("管理员手动标记失败");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -186,7 +234,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       .catch((error) => {
         if (cancelled) return;
         setReadiness(null);
-        setReadinessError(error instanceof Error ? error.message : "加载 External API readiness 失败");
+        setReadinessError(error instanceof Error ? error.message : "加载开放 API 状态失败");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -301,12 +349,12 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       });
       setApiKey(result.api_key?.plain_key || null);
       setApiKeyNotice(result.api_key?.message || null);
-      toast.success("External exposure 已创建");
+      toast.success("开放 API 配置已创建");
       if (result.api_key?.reuse_existing) {
-        toast.info("Tenant already has an active key; use rotate-key when a new plain key is needed.");
+        toast.info("该租户已有可用 API key；只有需要新的明文 key 时才需要轮换。");
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "创建 exposure 失败");
+      toast.error(error instanceof Error ? error.message : "创建开放配置失败");
     } finally {
       setCreating(false);
     }
@@ -314,7 +362,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
   async function handleValidateRequest() {
     if (!exposure) {
-      toast.error("请先创建 exposure，再校验请求");
+      toast.error("请先创建开放配置，再校验请求");
       return;
     }
     if (patientContextError) {
@@ -322,7 +370,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       return;
     }
     if (hasFileContractError) {
-      toast.error("文件不符合 external interface contract");
+      toast.error("文件不符合开放 API 契约");
       return;
     }
     setValidating(true);
@@ -348,11 +396,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
   async function handleRealRun() {
     if (!costConfirmed) {
-      toast.error("请先确认会消耗 LLM credits");
+      toast.error("请先确认会消耗 LLM 额度");
       return;
     }
     if (!apiKey) {
-      toast.error("API key 只在创建或轮换时显示一次；请先创建 exposure 或轮换 key");
+      toast.error("API key 只在创建或轮换时显示一次；请先创建开放配置或轮换 key");
       return;
     }
     if (patientContextError) {
@@ -360,7 +408,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       return;
     }
     if (hasFileContractError) {
-      toast.error("文件不符合 external interface contract");
+      toast.error("文件不符合开放 API 契约");
       return;
     }
     setRunning(true);
@@ -374,9 +422,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       setRunResult(result);
       setRunInspection(null);
       if (result.idempotency_mismatch) {
-        toast.warning("Idempotency-Key was reused with a different body; showing the first run response.");
+        toast.warning("这个 Idempotency-Key 被不同请求体重复使用；当前显示首次请求的响应。");
       } else {
-        toast.success(`External run 已创建: ${result.external_run_id}`);
+        toast.success(`外部 run 已创建：${result.external_run_id}`);
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建真实 run 失败");
@@ -392,7 +440,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       const result = await inspectAdminExternalRun(runId);
       setRunInspection(result);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "刷新 external run 状态失败");
+      toast.error(error instanceof Error ? error.message : "刷新外部 run 状态失败");
     } finally {
       setInspectingRun(false);
     }
@@ -402,15 +450,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     if (!exposure) return;
     if (
       !window.confirm(
-        `Rotate the API key for tenant "${exposure.tenant_id || tenantId}"? This revokes the active key for ALL exposures of this tenant. Existing clients will receive 401.`,
+        `确定轮换租户 "${exposure.tenant_id || tenantId}" 的 API key？这会撤销该租户下所有开放配置当前使用的 key，旧客户端会收到 401。`,
       )
     ) return;
     try {
       const result = await rotateAdminExternalExposureKey(exposure.exposure_id);
       setApiKey(result.api_key.plain_key || null);
       setExposure({ ...exposure, active_key_prefix: result.api_key.key_prefix });
-      setApiKeyNotice("New API key was rotated and is shown once.");
-      toast.success("API key rotated");
+      setApiKeyNotice("新的 API key 已轮换完成，并且只会显示这一次。");
+      toast.success("API key 已轮换");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "轮换 API key 失败");
     }
@@ -418,15 +466,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
   async function handleFailRun(): Promise<void> {
     if (!externalRunId) return;
-    if (!window.confirm(`Mark external run ${externalRunId} as failed?`)) return;
+    if (!window.confirm(`确定把外部 run ${externalRunId} 标记为失败？`)) return;
     setAdminRunActionLoading("fail");
     try {
-      const result = await failAdminExternalRun(externalRunId, failReason.trim() || "marked failed by admin");
+      const result = await failAdminExternalRun(externalRunId, failReason.trim() || "管理员手动标记失败");
       setRunInspection(result);
       setRunResult((current) => ({ ...(current ?? {}), external_run_id: externalRunId, status: result.run.status }));
-      toast.success("External run marked failed");
+      toast.success("外部 run 已标记为失败");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "标记 external run 失败");
+      toast.error(error instanceof Error ? error.message : "标记外部 run 失败");
     } finally {
       setAdminRunActionLoading(null);
     }
@@ -434,15 +482,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
   async function handleCancelRun(): Promise<void> {
     if (!externalRunId || !apiKey) return;
-    if (!window.confirm(`Request external caller-style cancel for run ${externalRunId}?`)) return;
+    if (!window.confirm(`确定按外部调用方路径取消 run ${externalRunId}？`)) return;
     setAdminRunActionLoading("cancel");
     try {
       const result = await cancelExternalSkillRun(apiKey, externalRunId);
       setRunResult((current) => ({ ...(current ?? {}), ...result }));
       await refreshRunInspection(externalRunId);
-      toast.success("External run cancel requested");
+      toast.success("已请求取消外部 run");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "取消 external run 失败");
+      toast.error(error instanceof Error ? error.message : "取消外部 run 失败");
     } finally {
       setAdminRunActionLoading(null);
     }
@@ -450,15 +498,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
   async function handleRetryRun(): Promise<void> {
     if (!externalRunId) return;
-    if (!window.confirm(`Retry external run ${externalRunId}? This resets the run to accepted.`)) return;
+    if (!window.confirm(`确定重试外部 run ${externalRunId}？它会被重置为 accepted 状态。`)) return;
     setAdminRunActionLoading("retry");
     try {
       const result = await retryAdminExternalRun(externalRunId);
       setRunInspection(result);
       setRunResult((current) => ({ ...(current ?? {}), external_run_id: externalRunId, status: result.run.status }));
-      toast.success("External run retried");
+      toast.success("外部 run 已重试");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重试 external run 失败");
+      toast.error(error instanceof Error ? error.message : "重试外部 run 失败");
     } finally {
       setAdminRunActionLoading(null);
     }
@@ -488,21 +536,21 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     <div className="space-y-4">
       <Tabs defaultValue="status" className="w-full">
         <TabsList className="w-full justify-start">
-          <TabsTrigger value="status">Status & Setup</TabsTrigger>
-          <TabsTrigger value="wizard">Wizard & Test</TabsTrigger>
+          <TabsTrigger value="status">状态与配置</TabsTrigger>
+          <TabsTrigger value="wizard">创建与测试</TabsTrigger>
         </TabsList>
 
         <TabsContent value="status" className="mt-4 space-y-4">
           <div className="rounded-lg border border-border-faint bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-semibold text-foreground">External API readiness</h3>
+                <h3 className="text-sm font-semibold text-foreground">开放 API 状态</h3>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Resolver owns adapter choice and exposure blockers.
+                  系统根据当前发布版本判断适配器、开放条件和阻断项。
                 </p>
               </div>
               <Badge variant={statusBadgeVariant(readiness?.status)}>
-                {loading ? "Loading" : externalReadinessLabel(readiness?.status)}
+                {loading ? "加载中" : externalReadinessLabel(readiness?.status)}
               </Badge>
             </div>
             {readinessError ? (
@@ -512,41 +560,41 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             ) : null}
             <div className="mt-4 grid gap-3 md:grid-cols-2">
               <div className="rounded-md border border-border-faint bg-card px-3 py-3">
-                <div className="text-xs text-muted-foreground">Recommended interface</div>
-                <div className="mt-1 text-sm font-medium">{readiness?.interface?.label ?? "-"}</div>
+                <div className="text-xs text-muted-foreground">推荐接口</div>
+                  <div className="mt-1 text-sm font-medium">{interfaceLabel(readiness?.interface?.label)}</div>
               </div>
               <div className="rounded-md border border-border-faint bg-card px-3 py-3">
-                <div className="text-xs text-muted-foreground">Pinned version</div>
+                <div className="text-xs text-muted-foreground">固定版本</div>
                 <div className="mt-1 break-all text-sm font-medium">
                   {selectedVersionLabel}
-                  {selectedVersion?.is_published ? <Badge className="ml-2" variant="secondary">published</Badge> : null}
+                  {selectedVersion?.is_published ? <Badge className="ml-2" variant="secondary">已发布</Badge> : null}
                 </div>
                 <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{selectedVersionId || "-"}</div>
               </div>
               <div className="rounded-md border border-border-faint bg-card px-3 py-3">
-                <div className="text-xs text-muted-foreground">Input summary</div>
+                <div className="text-xs text-muted-foreground">输入摘要</div>
                 <div className="mt-1 text-sm">{filePolicySummary(readiness)}</div>
               </div>
               <div className="rounded-md border border-border-faint bg-card px-3 py-3">
-                <div className="text-xs text-muted-foreground">Cancel guarantee</div>
+                <div className="text-xs text-muted-foreground">取消保障</div>
                 <div className="mt-1 space-y-1 text-sm">
-                  <div>accepted: {readiness?.cancel_guarantee?.accepted ?? "-"}</div>
-                  <div>running DB state: {readiness?.cancel_guarantee?.running_db_state ?? "-"}</div>
-                  <div>running compute: {readiness?.cancel_guarantee?.running_compute ?? "-"}</div>
+                  <div>已受理阶段：{guaranteeLabel(readiness?.cancel_guarantee?.accepted)}</div>
+                  <div>运行中数据库状态：{guaranteeLabel(readiness?.cancel_guarantee?.running_db_state)}</div>
+                  <div>运行中计算：{guaranteeLabel(readiness?.cancel_guarantee?.running_compute)}</div>
                 </div>
               </div>
             </div>
             <div className="mt-4 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-              Suggested client timeout: {suggestedClientTimeoutSeconds(readiness)}s. Reusing an Idempotency-Key with a different body returns the first response.
+              建议客户端超时：{suggestedClientTimeoutSeconds(readiness)} 秒。相同 Idempotency-Key 若配了不同请求体，会返回首次请求的响应。
             </div>
           </div>
 
           <div className="rounded-lg border border-border-faint bg-background p-4">
-            <h3 className="text-sm font-semibold text-foreground">Blockers</h3>
+            <h3 className="text-sm font-semibold text-foreground">阻断项</h3>
             <div className="mt-3 space-y-2">
               {loading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading readiness
+                  <Loader2 className="h-4 w-4 animate-spin" /> 正在加载开放状态
                 </div>
               ) : readiness?.blockers?.length ? (
                 readiness.blockers.map((blocker) => (
@@ -554,16 +602,16 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <div>
                       <div className="font-semibold">{blocker.code}</div>
-                      <div>{blocker.message}</div>
+                      <div>{blockerMessage(blocker)}</div>
                       {blocker.setup_fields?.length ? (
-                        <div className="mt-1">Setup fields: {blocker.setup_fields.join(", ")}</div>
+                        <div className="mt-1">需要配置字段：{blocker.setup_fields.join(", ")}</div>
                       ) : null}
                     </div>
                   </div>
                 ))
               ) : (
                 <div className="flex items-center gap-2 text-sm text-success-fg">
-                  <CheckCircle2 className="h-4 w-4" /> No resolver blockers
+                  <CheckCircle2 className="h-4 w-4" /> 当前没有阻断项
                 </div>
               )}
             </div>
@@ -576,20 +624,20 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-info-fg" />
-                <h3 className="text-sm font-semibold text-foreground">Create exposure</h3>
+                <h3 className="text-sm font-semibold text-foreground">创建开放配置</h3>
               </div>
               <div className="space-y-2">
-                <Label className="text-xs" htmlFor="external-tenant-id">Tenant ID</Label>
+                <Label className="text-xs" htmlFor="external-tenant-id">租户 ID</Label>
                 <Input id="external-tenant-id" value={tenantId} onChange={(event) => setTenantId(event.target.value)} />
               </div>
               <div className="space-y-2">
-                <Label className="text-xs" htmlFor="external-skill-id">External skill ID</Label>
+                <Label className="text-xs" htmlFor="external-skill-id">外部技能 ID</Label>
                 <Input id="external-skill-id" value={externalSkillId} onChange={(event) => setExternalSkillId(event.target.value)} />
               </div>
               {readiness?.suggested_file_policy ? (
                 <div className="grid gap-3 rounded-md border border-border-faint bg-card p-3 md:grid-cols-3">
                   <div className="space-y-2">
-                    <Label className="text-xs" htmlFor="external-policy-max-files">Max files</Label>
+                    <Label className="text-xs" htmlFor="external-policy-max-files">最多文件数</Label>
                     <Input
                       id="external-policy-max-files"
                       inputMode="numeric"
@@ -598,7 +646,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     />
                   </div>
                   <div className="space-y-2 md:col-span-2">
-                    <Label className="text-xs" htmlFor="external-policy-types">Allowed content types</Label>
+                    <Label className="text-xs" htmlFor="external-policy-types">允许的文件类型</Label>
                     <Input
                       id="external-policy-types"
                       value={filePolicyAllowedTypes}
@@ -606,7 +654,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label className="text-xs" htmlFor="external-policy-size">Max MB/file</Label>
+                    <Label className="text-xs" htmlFor="external-policy-size">单文件上限 MB</Label>
                     <Input
                       id="external-policy-size"
                       inputMode="numeric"
@@ -615,40 +663,40 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     />
                   </div>
                   <div className="md:col-span-2 self-end text-xs text-muted-foreground">
-                    These values may only tighten the version contract.
+                    这些值只能收紧当前版本契约，不能放宽。
                   </div>
                 </div>
               ) : null}
               {adapterKind === "case_review_pdf" && needsKbSetup ? (
                 <div className="space-y-2 rounded-md border border-border-faint bg-card p-3">
-                  <Label className="text-xs" htmlFor="external-kb-doc-ids">KB document IDs</Label>
+                  <Label className="text-xs" htmlFor="external-kb-doc-ids">KB 文档 ID</Label>
                   <Textarea
                     id="external-kb-doc-ids"
                     rows={3}
                     value={kbDocIdsText}
                     onChange={(event) => setKbDocIdsText(event.target.value)}
-                    placeholder="One doc_id per line, or comma-separated"
+                    placeholder="每行一个 doc_id，也可以用逗号分隔"
                   />
                   <div className="text-xs text-muted-foreground">
-                    Used as admin runtime_options for case_review_pdf; external callers cannot override it.
+                    这里会写入 case_review_pdf 的管理员 runtime_options；外部调用方不能覆盖。
                   </div>
                 </div>
               ) : null}
               <Button size="sm" onClick={handleCreateExposure} disabled={effectiveCreateDisabled}>
                 {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
-                Create exposure
+                创建开放配置
               </Button>
               {!canCreateExternalExposure(readiness) && !creatableWithSetup ? (
-                <p className="text-xs text-muted-foreground">Blocked/unsupported readiness cannot create an exposure.</p>
+                <p className="text-xs text-muted-foreground">当前状态为阻断或不支持时，不能创建开放配置。</p>
               ) : null}
               {apiKey ? (
                 <div className="rounded-md border border-warning-border bg-warning-bg p-3">
-                  <div className="text-xs font-semibold text-warning-fg">API key is shown once</div>
+                  <div className="text-xs font-semibold text-warning-fg">API key 只显示一次</div>
                   <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{apiKey}</code>
                 </div>
               ) : exposure?.active_key_prefix ? (
                 <div className="space-y-1 text-xs text-muted-foreground">
-                  <div>Active tenant key prefix: {exposure.active_key_prefix}</div>
+                  <div>当前租户 key 前缀：{exposure.active_key_prefix}</div>
                   {apiKeyNotice ? <div>{apiKeyNotice}</div> : null}
                 </div>
               ) : null}
@@ -656,17 +704,17 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 <div className="space-y-1">
                   <Button size="sm" variant="outline" onClick={() => void handleRotateKey()}>
                     <KeyRound className="mr-2 h-4 w-4" />
-                    Rotate tenant key
+                    轮换租户 key
                   </Button>
                   <div className="text-xs text-muted-foreground">
-                    Rotation revokes the active key for all exposures under tenant {exposure.tenant_id || tenantId}.
+                    轮换会撤销租户 {exposure.tenant_id || tenantId} 下所有开放配置正在使用的 key。
                   </div>
                 </div>
               ) : null}
             </div>
 
             <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
-              <h3 className="text-sm font-semibold text-foreground">Generated curl</h3>
+              <h3 className="text-sm font-semibold text-foreground">生成的 curl 示例</h3>
               <pre className="max-h-[260px] overflow-auto rounded-md bg-muted p-3 text-xs leading-5">
                 {curlExample}
               </pre>
@@ -679,15 +727,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 {adapterKind === "case_review_pdf" ? (
                   <div className="space-y-3 rounded-md border border-border-faint bg-card p-3">
                     <div className="space-y-2">
-                      <Label className="text-xs" htmlFor="external-case-name">Case name</Label>
+                      <Label className="text-xs" htmlFor="external-case-name">病例名称</Label>
                       <Input id="external-case-name" value={caseName} onChange={(event) => setCaseName(event.target.value)} />
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-xs" htmlFor="external-patient-id">Masked patient ID</Label>
+                      <Label className="text-xs" htmlFor="external-patient-id">脱敏患者 ID</Label>
                       <Input id="external-patient-id" value={patientIdMasked} onChange={(event) => setPatientIdMasked(event.target.value)} />
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-xs" htmlFor="external-patient-context">Patient context JSON</Label>
+                      <Label className="text-xs" htmlFor="external-patient-context">患者上下文 JSON</Label>
                       <Textarea
                         id="external-patient-context"
                         rows={4}
@@ -702,7 +750,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   </div>
                 ) : (
                   <div className="space-y-2">
-                    <Label className="text-xs" htmlFor="external-input-text">Request input_text</Label>
+                    <Label className="text-xs" htmlFor="external-input-text">请求 input_text</Label>
                     <Textarea id="external-input-text" rows={4} value={inputText} onChange={(event) => setInputText(event.target.value)} />
                   </div>
                 )}
@@ -719,7 +767,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs" htmlFor="external-client-reference-id">Client reference ID</Label>
+                  <Label className="text-xs" htmlFor="external-client-reference-id">客户端引用 ID</Label>
                   <Input
                     id="external-client-reference-id"
                     value={clientReferenceId}
@@ -727,7 +775,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs" htmlFor="external-files">PDF files</Label>
+                  <Label className="text-xs" htmlFor="external-files">PDF 文件</Label>
                   <Input
                     id="external-files"
                     type="file"
@@ -735,23 +783,23 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     accept="application/pdf,.pdf"
                     onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
                   />
-                  <div className="text-xs text-muted-foreground">{files.length} file(s) selected</div>
+                  <div className="text-xs text-muted-foreground">已选择 {files.length} 个文件</div>
                   {fileCountExceeded ? (
-                    <div className="text-xs text-danger-fg">Selected files exceed the max_files contract ({maxFiles}).</div>
+                    <div className="text-xs text-danger-fg">选择的文件数超过 max_files 契约（{maxFiles}）。</div>
                   ) : null}
                   {fileCountBelowMinimum ? (
                     <div className="text-xs text-danger-fg">
-                      This adapter requires at least {Math.max(minFiles, 1)} file(s).
+                      该适配器至少需要 {Math.max(minFiles, 1)} 个文件。
                     </div>
                   ) : null}
                   {fileSizeViolations.length ? (
                     <div className="text-xs text-danger-fg">
-                      File size exceeds the max_file_size_bytes policy: {fileSizeViolations.map((file) => file.name).join(", ")}.
+                      文件大小超过 max_file_size_bytes 策略：{fileSizeViolations.map((file) => file.name).join(", ")}。
                     </div>
                   ) : null}
                   {fileTypeViolations.length ? (
                     <div className="text-xs text-danger-fg">
-                      File content type is outside the allowed policy: {fileTypeViolations.map((file) => file.name).join(", ")}.
+                      文件类型不在允许范围内：{fileTypeViolations.map((file) => file.name).join(", ")}。
                     </div>
                   ) : null}
                 </div>
@@ -764,11 +812,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   disabled={validating || !exposure || hasFileContractError || Boolean(patientContextError)}
                 >
                   {validating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
-                  Validate request
+                  校验请求
                 </Button>
                 {validationResult ? (
                   <div className={`rounded-md border px-3 py-2 text-xs ${validationResult.valid ? "border-success-border bg-success-bg text-success-fg" : "border-danger-border bg-danger-bg text-danger-fg"}`}>
-                    <div className="font-semibold">{validationResult.valid ? "Valid request" : "Validation failed"}</div>
+                    <div className="font-semibold">{validationResult.valid ? "请求有效" : "校验失败"}</div>
                     {validationResult.errors.length ? (
                       <ul className="mt-2 space-y-1">
                         {validationResult.errors.map((error) => (
@@ -786,7 +834,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     checked={costConfirmed}
                     onChange={(event) => setCostConfirmed(event.target.checked)}
                   />
-                  <span>This will run the model and may consume LLM credits.</span>
+                  <span>这会真实运行模型，可能消耗 LLM 额度。</span>
                 </label>
                 <Button
                   size="sm"
@@ -795,7 +843,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   disabled={running || !costConfirmed || !exposure || hasFileContractError || Boolean(patientContextError)}
                 >
                   {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
-                  Create real test run
+                  创建真实试跑
                 </Button>
                 {runResult ? (
                   <div className="space-y-2">
@@ -811,12 +859,12 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       <div className="space-y-2 rounded-md border border-border-faint bg-card p-3 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <div>
-                            <div className="font-semibold text-foreground">Admin run inspection</div>
-                            <div className="text-muted-foreground">status: {runStatus || "-"}</div>
+                            <div className="font-semibold text-foreground">管理员 run 检查</div>
+                            <div className="text-muted-foreground">状态：{runStatusLabel(runStatus)}</div>
                           </div>
                           <Button size="sm" variant="outline" onClick={() => void refreshRunInspection()} disabled={inspectingRun}>
                             {inspectingRun ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                            Refresh
+                            刷新
                           </Button>
                         </div>
                         {runInspection ? (
@@ -825,7 +873,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                           </pre>
                         ) : null}
                         <div className="grid gap-2 border-t border-border-faint pt-2">
-                          <Label className="text-xs" htmlFor="external-run-fail-reason">Fail reason</Label>
+                          <Label className="text-xs" htmlFor="external-run-fail-reason">失败原因</Label>
                           <Textarea
                             id="external-run-fail-reason"
                             rows={2}
@@ -840,7 +888,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                               disabled={adminRunActionLoading !== null || isTerminalExternalRunStatus(runStatus) || !apiKey}
                             >
                               {adminRunActionLoading === "cancel" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                              Cancel
+                              取消
                             </Button>
                             <Button
                               size="sm"
@@ -849,7 +897,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                               disabled={adminRunActionLoading !== null || isTerminalExternalRunStatus(runStatus)}
                             >
                               {adminRunActionLoading === "fail" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                              Mark failed
+                              标记失败
                             </Button>
                             <Button
                               size="sm"
@@ -858,7 +906,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                               disabled={adminRunActionLoading !== null || !(runStatus === "failed" || runStatus === "cancelled")}
                             >
                               {adminRunActionLoading === "retry" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                              Retry
+                              重试
                             </Button>
                           </div>
                         </div>

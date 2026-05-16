@@ -37,10 +37,10 @@ const readyFileTask = {
 };
 
 test("readiness labels match admin statuses", () => {
-  assert.equal(externalReadinessLabel("ready"), "Ready");
-  assert.equal(externalReadinessLabel("setup_required"), "Setup required");
-  assert.equal(externalReadinessLabel("blocked"), "Blocked");
-  assert.equal(externalReadinessLabel("unsupported"), "Unsupported");
+  assert.equal(externalReadinessLabel("ready"), "可开放");
+  assert.equal(externalReadinessLabel("setup_required"), "需配置");
+  assert.equal(externalReadinessLabel("blocked"), "已阻断");
+  assert.equal(externalReadinessLabel("unsupported"), "不支持");
 });
 
 test("only ready resolver output can create exposure", () => {
@@ -139,15 +139,15 @@ test("skill detail external api panel wires current-run repair and caller cancel
   assert.match(source, /failAdminExternalRun/);
   assert.match(source, /retryAdminExternalRun/);
   assert.match(source, /cancelExternalSkillRun/);
-  assert.match(source, /Mark failed/);
-  assert.match(source, /ALL exposures of this tenant/);
+  assert.match(source, /标记失败/);
+  assert.match(source, /所有开放配置/);
 });
 
 test("chart skill workbench exposes external api setup dialog", () => {
   const source = readFileSync(new URL("../components/chart-skill/ChartSkillWorkbenchV2.tsx", import.meta.url), "utf8");
   assert.match(source, /ExternalApiPanel/);
-  assert.match(source, /External API/);
-  assert.match(source, /Open API setup|Configure and test the external facade/);
+  assert.match(source, /开放 API/);
+  assert.match(source, /配置并测试当前已发布病历质控版本的开放 API/);
 });
 
 test("skill editor invalid tab query falls back to prompt", () => {
@@ -169,7 +169,7 @@ test("cancel guarantee with no compute cancellation recommends 300 seconds", () 
 });
 
 test("file policy summary is human-readable", () => {
-  assert.equal(filePolicySummary(readyFileTask), "5 file(s), application/pdf, 50 MB max");
+  assert.equal(filePolicySummary(readyFileTask), "最多 5 个文件，application/pdf，单文件 50 MB");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
