@@ -51,7 +51,7 @@ def _load_artifacts(conn: Any, external_run_id: str) -> list[dict[str, Any]]:
         conn,
         """
         SELECT artifact_id, client_file_id, original_name, content_type,
-               storage_key, size_bytes, sha256
+               storage_key, size_bytes, sha256, imported_file_id
         FROM external_run_artifacts
         WHERE external_run_id = %s
         ORDER BY artifact_id

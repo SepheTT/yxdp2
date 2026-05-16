@@ -45,10 +45,19 @@ function statusBadgeVariant(status: string | undefined): "default" | "secondary"
   return "outline";
 }
 
-function requestPayload(externalSkillId: string, inputText: string, clientReferenceId: string): Record<string, unknown> {
+function requestPayload(
+  externalSkillId: string,
+  inputText: string,
+  clientReferenceId: string,
+  adapterKind?: string | null,
+): Record<string, unknown> {
+  const input =
+    adapterKind === "case_review_pdf"
+      ? { case_name: "External chart QC case", patient_id_masked: "masked-001", patient_context: {} }
+      : { input_text: inputText };
   return {
     external_skill_id: externalSkillId,
-    input: { input_text: inputText },
+    input,
     options: { mode: "production", client_reference_id: clientReferenceId || "case-001" },
   };
 }
@@ -77,6 +86,13 @@ function buildRequestedFilePolicy(
   };
 }
 
+function parseListInput(value: string): string[] {
+  return value
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
   const [tenantId, setTenantId] = useState("hospital-a");
   const [debouncedTenantId, setDebouncedTenantId] = useState("hospital-a");
@@ -90,6 +106,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
   const [filePolicyAllowedTypes, setFilePolicyAllowedTypes] = useState("");
   const [filePolicyMaxSizeMb, setFilePolicyMaxSizeMb] = useState("");
+  const [kbDocIdsText, setKbDocIdsText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [exposure, setExposure] = useState<AdminExternalExposure | null>(null);
   const [apiKey, setApiKey] = useState<string | null>(null);
@@ -153,6 +170,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   }, [readiness]);
 
   const adapterKind = readiness?.interface?.adapter_kind ?? null;
+  const needsKbSetup = Boolean(
+    readiness?.blockers?.some((blocker) => blocker.setup_fields?.includes("kb_doc_ids")),
+  );
   const curlExample = useMemo(
     () =>
       buildExternalCurlExample({
@@ -166,7 +186,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     [adapterKind, apiKey, clientReferenceId, externalSkillId, idempotencyKey, inputText, readiness?.suggested_external_skill_id],
   );
 
-  const createDisabled = !selectedVersion || !canCreateExternalExposure(readiness) || creating;
+  const creatableWithSetup =
+    adapterKind === "case_review_pdf" && needsKbSetup && parseListInput(kbDocIdsText).length > 0;
+  const effectiveCreateDisabled =
+    !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
   const selectedVersionLabel = selectedVersion?.version_label ?? "-";
   const selectedVersionId = selectedVersion?.skill_version_id ?? "";
 
@@ -187,6 +210,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
           filePolicyAllowedTypes,
           filePolicyMaxSizeMb,
         ),
+        runtime_options:
+          adapterKind === "case_review_pdf"
+            ? { selected_skill_ids: [skill.skill_id], kb_doc_ids: parseListInput(kbDocIdsText) }
+            : undefined,
       });
       setExposure({
         ...result.exposure,
@@ -214,7 +241,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     try {
       const result = await validateAdminExternalExposureRequest(exposure.exposure_id, {
         idempotency_key: idempotencyKey,
-        request: requestPayload(externalSkillId, inputText, clientReferenceId),
+        request: requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind),
         files: files.map((file, index) => ({
           client_file_id: `file_${index + 1}`,
           original_name: file.name,
@@ -245,7 +272,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       const result = await createExternalSkillRunMultipart(
         apiKey,
         idempotencyKey,
-        requestPayload(externalSkillId, inputText, clientReferenceId),
+        requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind),
         files,
       );
       setRunResult(result);
@@ -390,11 +417,26 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   </div>
                 </div>
               ) : null}
-              <Button size="sm" onClick={handleCreateExposure} disabled={createDisabled}>
+              {adapterKind === "case_review_pdf" && needsKbSetup ? (
+                <div className="space-y-2 rounded-md border border-border-faint bg-card p-3">
+                  <Label className="text-xs" htmlFor="external-kb-doc-ids">KB document IDs</Label>
+                  <Textarea
+                    id="external-kb-doc-ids"
+                    rows={3}
+                    value={kbDocIdsText}
+                    onChange={(event) => setKbDocIdsText(event.target.value)}
+                    placeholder="One doc_id per line, or comma-separated"
+                  />
+                  <div className="text-xs text-muted-foreground">
+                    Used as admin runtime_options for case_review_pdf; external callers cannot override it.
+                  </div>
+                </div>
+              ) : null}
+              <Button size="sm" onClick={handleCreateExposure} disabled={effectiveCreateDisabled}>
                 {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
                 Create exposure
               </Button>
-              {!canCreateExternalExposure(readiness) ? (
+              {!canCreateExternalExposure(readiness) && !creatableWithSetup ? (
                 <p className="text-xs text-muted-foreground">Blocked/unsupported readiness cannot create an exposure.</p>
               ) : null}
               {apiKey ? (

@@ -9,6 +9,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MIGRATION_PATH = REPO_ROOT / "backend/alembic/versions/20260516_0001_external_facade_v04_schema.py"
 ALEMBIC_ENV_PATH = REPO_ROOT / "backend/alembic/env.py"
+ARTIFACT_IMPORT_LINK_MIGRATION_PATH = (
+    REPO_ROOT / "backend/alembic/versions/20260516_0003_external_artifact_import_link.py"
+)
 
 
 class ExternalFacadeSchemaPr1bTests(unittest.TestCase):
@@ -48,6 +51,21 @@ class ExternalFacadeSchemaPr1bTests(unittest.TestCase):
         for name, pattern in destructive_patterns.items():
             with self.subTest(pattern=name):
                 self.assertIsNone(pattern.search(combined))
+
+
+class ExternalFacadeSchemaPrHTests(unittest.TestCase):
+    def test_artifact_import_link_schema_exists_in_model_and_migration(self):
+        from app.core import database_pg as db
+
+        self.assertIn("imported_file_id", db.external_run_artifacts.c)
+        index_names = {index.name for index in db.external_run_artifacts.indexes}
+        self.assertIn("uq_external_artifacts_imported_file_id", index_names)
+
+        source = ARTIFACT_IMPORT_LINK_MIGRATION_PATH.read_text(encoding="utf-8")
+        self.assertIn("revision: str = \"20260516_0003\"", source)
+        self.assertIn("down_revision: Union[str, None] = \"20260516_0002\"", source)
+        self.assertIn("ADD COLUMN IF NOT EXISTS imported_file_id VARCHAR", source)
+        self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS uq_external_artifacts_imported_file_id", source)
 
 
 if __name__ == "__main__":

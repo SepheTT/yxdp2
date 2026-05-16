@@ -48,9 +48,13 @@ export function buildExternalCurlExample(params: {
   const apiKey = params.apiKeyPlaceholder || "<external-api-key>";
   const idempotencyKey = params.idempotencyKeyPlaceholder || "case-001";
   const clientReferenceId = params.clientReferenceId || idempotencyKey;
+  const input =
+    params.adapterKind === "case_review_pdf"
+      ? { case_name: "External chart QC case", patient_id_masked: "masked-001", patient_context: {} }
+      : { input_text: params.inputText };
   const requestJson = JSON.stringify({
     external_skill_id: params.externalSkillId,
-    input: { input_text: params.inputText },
+    input,
     options: { mode: "production", client_reference_id: clientReferenceId },
   });
   if (params.adapterKind === "general_file_skill" || params.adapterKind === "case_review_pdf") {

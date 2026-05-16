@@ -1821,11 +1821,18 @@ external_run_artifacts = Table(
     Column("content_type", String),
     Column("sha256", String, nullable=False),
     Column("size_bytes", Integer, nullable=False),
+    Column("imported_file_id", String),
     Column("created_at", DateTime(timezone=True), nullable=False),
     # Reserved for V1 retention cleanup; V0 does not write this column.
     Column("deleted_at", DateTime(timezone=True)),
     Index("idx_external_artifacts_run", "external_run_id"),
     Index("idx_external_artifacts_tenant_created", "tenant_id", "created_at"),
+    Index(
+        "uq_external_artifacts_imported_file_id",
+        "imported_file_id",
+        unique=True,
+        postgresql_where=text("imported_file_id IS NOT NULL"),
+    ),
     Index(
         "uq_external_artifacts_run_client_file",
         "external_run_id",
@@ -2382,6 +2389,10 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET NOT NULL",
         "ALTER TABLE external_idempotency_keys ADD COLUMN IF NOT EXISTS first_request_fingerprint_json TEXT",
         "ALTER TABLE external_idempotency_keys ADD COLUMN IF NOT EXISTS replay_warning_json TEXT",
+        "ALTER TABLE external_run_artifacts ADD COLUMN IF NOT EXISTS imported_file_id VARCHAR",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_external_artifacts_imported_file_id
+           ON external_run_artifacts(imported_file_id)
+           WHERE imported_file_id IS NOT NULL""",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_general_runs_external_run_id
            ON general_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",

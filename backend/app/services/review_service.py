@@ -1491,6 +1491,25 @@ def _assert_kb_bindings_ready(
         )
 
 
+def _bound_reference_doc_ids(conn: Any, selected_skill_ids: list[str]) -> set[str]:
+    normalized = [str(skill_id or "").strip() for skill_id in selected_skill_ids if str(skill_id or "").strip()]
+    if not normalized:
+        return set()
+    placeholders = ",".join("%s" for _ in normalized)
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT DISTINCT doc_id
+        FROM skill_kb_bindings
+        WHERE skill_id IN ({placeholders})
+          AND enabled IS TRUE
+          AND (binding_role IS NULL OR binding_role = 'reference')
+        """,
+        tuple(normalized),
+    )
+    return {str(row.get("doc_id") or "").strip() for row in rows if str(row.get("doc_id") or "").strip()}
+
+
 def _file_display_name(row: dict[str, Any]) -> str:
     name = str(row.get("original_name") or "").strip()
     file_id = str(row.get("file_id") or "").strip()
@@ -1540,11 +1559,50 @@ def _assert_source_files_available(files: list[dict]) -> list[dict]:
 def _load_files(conn: Any, file_ids: list[str]) -> list[dict]:
     files: list[dict] = []
     for file_id in file_ids:
-        row = fetch_one(conn, "SELECT * FROM files WHERE file_id = %s", (file_id,))
+        row = fetch_one(
+            conn,
+            """
+            SELECT *
+            FROM files
+            WHERE file_id = %s
+              AND COALESCE(source_channel, '') <> 'external_facade'
+              AND COALESCE(lifecycle_status, 'active') = 'active'
+            """,
+            (file_id,),
+        )
         if not row:
             raise ValueError(f"file_id not found: {file_id}")
         files.append(row)
     return _assert_source_files_available(files)
+
+
+def _load_external_facade_artifact_file(
+    conn: Any,
+    *,
+    file_id: str,
+    external_run_id: str,
+    artifact_id: str,
+    facade_user_id: str,
+) -> dict:
+    row = fetch_one(
+        conn,
+        """
+        SELECT f.*
+        FROM files f
+        JOIN external_run_artifacts a ON a.imported_file_id = f.file_id
+        WHERE f.file_id = %s
+          AND a.external_run_id = %s
+          AND a.artifact_id = %s
+          AND f.owner_user_id = %s
+          AND f.source_channel = 'external_facade'
+          AND f.lifecycle_status = 'active'
+        LIMIT 1
+        """,
+        (file_id, external_run_id, artifact_id, facade_user_id),
+    )
+    if not row:
+        raise ValueError("external facade artifact file not found for this run")
+    return _assert_source_files_available([dict(row)])[0]
 
 
 def _sanitize_debug_override_runtime(runtime_options: dict[str, Any]) -> dict[str, Any]:
@@ -2544,7 +2602,13 @@ async def submit_external_review(
     review_types, selected_skill_ids = _resolve_review_input(conn, payload, user_id=facade_user_id, role="member")
     skill_version_id = str(request_options.get("skill_version_id") or "").strip()
     selected_skill_snapshots = _external_selected_skill_snapshots(conn, selected_skill_ids, skill_version_id)
-    _load_files(conn, payload.file_ids)
+    _load_external_facade_artifact_file(
+        conn,
+        file_id=artifact_file_id,
+        external_run_id=external_run_id,
+        artifact_id=artifact_id,
+        facade_user_id=facade_user_id,
+    )
     _validate_review_launch_input(
         conn,
         payload,
@@ -2559,7 +2623,10 @@ async def submit_external_review(
         str(doc_id)
         for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
     )
-    allowed_doc_ids = [doc_id for doc_id in configured_kb_doc_ids if doc_id in readable_doc_ids]
+    bound_doc_ids = _bound_reference_doc_ids(conn, selected_skill_ids)
+    allowed_doc_ids = [
+        doc_id for doc_id in configured_kb_doc_ids if doc_id in readable_doc_ids and doc_id in bound_doc_ids
+    ]
     if not allowed_doc_ids:
         raise ValueError("case_review_pdf KB scope is empty")
 
@@ -2595,8 +2662,8 @@ async def submit_external_review(
         INSERT INTO review_runs(
           run_id, case_id, review_types_json, skill_ids_json, selected_skills_json, runner_scope, primary_skill_id,
           status, final_outcome, runtime_options_json, engine_profile, case_snapshot_version, owner_user_id, visibility_scope,
-          department_id, approval_status, external_run_id, created_at
-        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+          department_id, approval_status, external_run_id, runtime_origin, created_at
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
         (
             run_id,
@@ -2616,6 +2683,7 @@ async def submit_external_review(
             _dept_id,
             _approval_status,
             external_run_id,
+            "external_facade",
             now,
         ),
     )

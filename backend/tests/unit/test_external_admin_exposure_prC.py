@@ -31,6 +31,37 @@ def _ready_file_task() -> dict:
     }
 
 
+def _setup_required_case_review() -> dict:
+    return {
+        "status": "setup_required",
+        "skill_id": "skill-chart-qc",
+        "skill_version_id": "version-chart-qc",
+        "skill_name": "病历质控0514",
+        "version_label": "v1",
+        "interface": {"label": "Single PDF Case Review API", "adapter_kind": "case_review_pdf", "implemented": True},
+        "contract": {
+            "accepts_text": False,
+            "accepts_files": True,
+            "files_required": True,
+            "file_count": {"min": 1, "max": 1},
+            "domain_shape": "case_review",
+            "result_shape": "case_review_report",
+        },
+        "blockers": [
+            {
+                "code": "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
+                "message": "case_review_pdf exposures require tenant KB allowlist setup.",
+                "setup_fields": ["kb_doc_ids"],
+            }
+        ],
+        "suggested_file_policy": {
+            "max_files": 1,
+            "allowed_content_types": ["application/pdf"],
+            "max_file_size_bytes": 50 * 1024 * 1024,
+        },
+    }
+
+
 def _exposure_row(**overrides) -> dict:
     row = {
         "exposure_id": "exposure-1",
@@ -173,6 +204,58 @@ class AdminExposureApiServiceTests(unittest.TestCase):
             )
 
         self.assertEqual(ctx.exception.code, "ADAPTER_OVERRIDE_FORBIDDEN")
+
+    @patch("app.services.external_skill_exposure_admin_service._validated_runtime_options_for_adapter")
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_case_review_exposure_allows_kb_setup_runtime_options(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        mock_validate_runtime_options,
+    ):
+        from app.services.external_skill_exposure_admin_service import create_admin_exposure
+
+        sanitized_options = {"selected_skill_ids": ["skill-chart-qc"], "kb_doc_ids": ["doc-1"]}
+        mock_validate_runtime_options.return_value = sanitized_options
+        mock_readiness.return_value = _setup_required_case_review()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "hospital-a", "status": "active"},
+            None,
+            _exposure_row(
+                tenant_id="hospital-a",
+                external_skill_id="chart_qc.v1",
+                display_name="病历质控0514",
+                skill_id="skill-chart-qc",
+                skill_version_id="version-chart-qc",
+                adapter_kind="case_review_pdf",
+                runtime_options_json=json.dumps(sanitized_options),
+            ),
+            {"api_key_id": "key-existing", "key_prefix": "esk_existing"},
+        ]
+
+        result = create_admin_exposure(
+            MagicMock(),
+            {
+                "tenant_id": "hospital-a",
+                "skill_id": "skill-chart-qc",
+                "skill_version_id": "version-chart-qc",
+                "external_skill_id": "chart_qc.v1",
+                "display_name": "病历质控0514",
+                "runtime_options": sanitized_options,
+            },
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["exposure"]["adapter_kind"], "case_review_pdf")
+        self.assertEqual(result["exposure"]["runtime_options"], sanitized_options)
+        mock_validate_runtime_options.assert_called_once_with(
+            ANY,
+            adapter_kind="case_review_pdf",
+            tenant_id="hospital-a",
+            skill_id="skill-chart-qc",
+            runtime_options=sanitized_options,
+        )
 
     @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
     @patch("app.services.external_skill_exposure_admin_service.fetch_one")

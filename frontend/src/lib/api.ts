@@ -2840,7 +2840,14 @@ export type ExternalExposureReadiness = {
   } | null;
   contract_source?: string | null;
   contract?: Record<string, unknown> | null;
-  blockers?: Array<{ code: string; message: string }>;
+  profile?: {
+    profile_id?: string;
+    label?: string;
+    adapter_kind?: string;
+    materialization_status?: "missing" | "present" | "drift" | string;
+    setup_requirements?: string[];
+  } | null;
+  blockers?: Array<{ code: string; message: string; setup_fields?: string[] }>;
   suggested_external_skill_id?: string | null;
   suggested_file_policy?: {
     max_files?: number | null;
