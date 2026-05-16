@@ -1,0 +1,639 @@
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+from app.services.external_skill_facade_admin_service import (
+    generate_external_api_key,
+    validate_external_skill_id,
+    validate_runtime_options_no_internal_keys,
+)
+
+
+DEFAULT_ALLOWED_MODES = ["production", "sandbox"]
+MUTABLE_EXPOSURE_STATUSES = {"active", "suspended", "archived"}
+ADMIN_VALIDATE_ALLOWED_MODES = {"production", "sandbox"}
+
+
+class ExternalExposureAdminError(Exception):
+    def __init__(
+        self,
+        status_code: int,
+        code: str,
+        message: str,
+        *,
+        details: dict[str, Any] | None = None,
+    ):
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.details = details or {}
+
+
+def list_admin_exposures(
+    conn: Any,
+    *,
+    tenant_id: str | None = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    clauses = ["1 = 1"]
+    params: list[Any] = []
+    if tenant_id:
+        clauses.append("e.tenant_id = %s")
+        params.append(str(tenant_id).strip())
+    if status:
+        clauses.append("e.status = %s")
+        params.append(str(status).strip())
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT e.exposure_id, e.tenant_id, t.tenant_name, e.external_skill_id,
+               e.display_name, e.skill_id, s.skill_name, e.skill_version_id,
+               sv.version_label, e.adapter_kind, e.status, e.file_policy_json,
+               e.created_by, e.created_at, e.updated_at,
+               (
+                   SELECT k.key_prefix
+                   FROM external_api_keys k
+                   WHERE k.tenant_id = e.tenant_id
+                     AND k.status = 'active'
+                   ORDER BY k.created_at DESC
+                   LIMIT 1
+               ) AS active_key_prefix
+        FROM external_skill_exposures e
+        LEFT JOIN external_tenants t ON t.tenant_id = e.tenant_id
+        LEFT JOIN skills s ON s.skill_id = e.skill_id
+        LEFT JOIN skill_versions sv ON sv.skill_version_id = e.skill_version_id
+        WHERE {" AND ".join(clauses)}
+        ORDER BY e.updated_at DESC, e.external_skill_id ASC
+        """,
+        tuple(params),
+    )
+    return {"exposures": [_project_exposure(row) for row in rows]}
+
+
+def get_admin_exposure(conn: Any, exposure_id: str) -> dict[str, Any]:
+    return {"exposure": _project_exposure(_load_exposure(conn, exposure_id))}
+
+
+def create_admin_exposure(
+    conn: Any,
+    payload: dict[str, Any],
+    *,
+    actor_user_id: str,
+) -> dict[str, Any]:
+    _reject_adapter_override(payload)
+    tenant_id = _optional_string(payload.get("tenant_id"))
+    if tenant_id:
+        _require_active_tenant(conn, tenant_id)
+    skill_id = _required_string(payload.get("skill_id"), "skill_id")
+    skill_version_id = _required_string(payload.get("skill_version_id"), "skill_version_id")
+    external_skill_id = _validate_external_skill_id(payload.get("external_skill_id"))
+    display_name = _required_string(payload.get("display_name"), "display_name")
+    runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
+
+    readiness = resolve_external_exposure_readiness(
+        conn,
+        skill_id=skill_id,
+        skill_version_id=skill_version_id,
+        tenant_id=tenant_id,
+    )
+    _require_readiness_ready(readiness)
+    _reject_external_skill_collision(conn, tenant_id=tenant_id, external_skill_id=external_skill_id)
+    interface = readiness.get("interface") or {}
+    adapter_kind = str(interface.get("adapter_kind") or "")
+    file_policy = _tightened_file_policy(readiness, payload.get("file_policy") or None)
+    now = utc_now_iso()
+    exposure_id = str(uuid.uuid4())
+    input_schema = {
+        "schema_version": "external-input/v1",
+        "interface": interface,
+        "contract": readiness.get("contract"),
+    }
+    output_schema = {
+        "schema_version": "external-output/v1",
+        "result_shape": (readiness.get("contract") or {}).get("result_shape"),
+    }
+    row = fetch_one(
+        conn,
+        """
+        INSERT INTO external_skill_exposures(
+            exposure_id, tenant_id, external_skill_id, display_name, skill_id,
+            skill_version_id, adapter_kind, status, input_schema_json,
+            output_schema_json, file_policy_json, runtime_options_json,
+            created_by, created_at, updated_at
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, 'active', %s, %s, %s, %s, %s, %s, %s)
+        RETURNING exposure_id, tenant_id, external_skill_id, display_name,
+                  skill_id, skill_version_id, adapter_kind, status,
+                  input_schema_json, output_schema_json, file_policy_json,
+                  runtime_options_json, created_by, created_at, updated_at
+        """,
+        (
+            exposure_id,
+            tenant_id,
+            external_skill_id,
+            display_name,
+            skill_id,
+            skill_version_id,
+            adapter_kind,
+            _dumps_json(input_schema),
+            _dumps_json(output_schema),
+            _dumps_json(file_policy),
+            _dumps_json(runtime_options),
+            actor_user_id,
+            now,
+            now,
+        ),
+    )
+    response: dict[str, Any] = {"exposure": _project_exposure(row or {"exposure_id": exposure_id})}
+    if tenant_id:
+        response["api_key"] = _create_tenant_key(
+            conn,
+            tenant_id=tenant_id,
+            display_name=f"{external_skill_id} API key",
+        )
+    return response
+
+
+def update_admin_exposure(
+    conn: Any,
+    exposure_id: str,
+    payload: dict[str, Any],
+    *,
+    actor_user_id: str,
+) -> dict[str, Any]:
+    _reject_adapter_override(payload)
+    immutable = {"tenant_id", "skill_id", "skill_version_id", "external_skill_id"}
+    attempted = sorted(key for key in immutable if key in payload)
+    if attempted:
+        raise ExternalExposureAdminError(
+            400,
+            "EXPOSURE_VERSION_PIN_IMMUTABLE",
+            "Exposure tenant, skill, version, and external_skill_id are immutable in V0.",
+            details={"fields": attempted},
+        )
+    existing = _load_exposure(conn, exposure_id)
+    updates: list[str] = []
+    params: list[Any] = []
+    if "display_name" in payload:
+        updates.append("display_name = %s")
+        params.append(_required_string(payload.get("display_name"), "display_name"))
+    if "status" in payload:
+        status = _required_string(payload.get("status"), "status")
+        if status not in MUTABLE_EXPOSURE_STATUSES:
+            raise ExternalExposureAdminError(400, "INVALID_EXPOSURE_STATUS", "Exposure status is invalid.")
+        updates.append("status = %s")
+        params.append(status)
+    if "file_policy" in payload:
+        readiness = resolve_external_exposure_readiness(
+            conn,
+            skill_id=str(existing["skill_id"]),
+            skill_version_id=str(existing["skill_version_id"]),
+            tenant_id=_optional_string(existing.get("tenant_id")),
+        )
+        file_policy = _tightened_file_policy(readiness, payload.get("file_policy") or None)
+        updates.append("file_policy_json = %s")
+        params.append(_dumps_json(file_policy))
+    if "runtime_options" in payload:
+        runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
+        updates.append("runtime_options_json = %s")
+        params.append(_dumps_json(runtime_options))
+    if not updates:
+        return {"exposure": _project_exposure(existing)}
+    updates.append("updated_at = %s")
+    params.append(utc_now_iso())
+    params.append(exposure_id)
+    row = fetch_one(
+        conn,
+        f"""
+        UPDATE external_skill_exposures
+        SET {", ".join(updates)}
+        WHERE exposure_id = %s
+        RETURNING exposure_id, tenant_id, external_skill_id, display_name,
+                  skill_id, skill_version_id, adapter_kind, status,
+                  input_schema_json, output_schema_json, file_policy_json,
+                  runtime_options_json, created_by, created_at, updated_at
+        """,
+        tuple(params),
+    )
+    if not row:
+        raise ExternalExposureAdminError(404, "EXPOSURE_NOT_FOUND", "external exposure not found")
+    return {"exposure": _project_exposure(row)}
+
+
+def rotate_admin_exposure_key(
+    conn: Any,
+    exposure_id: str,
+    *,
+    actor_user_id: str,
+) -> dict[str, Any]:
+    row = _load_exposure(conn, exposure_id)
+    tenant_id = _optional_string(row.get("tenant_id"))
+    if not tenant_id:
+        raise ExternalExposureAdminError(
+            400,
+            "TENANT_KEY_NOT_AVAILABLE",
+            "Global exposures do not own a tenant API key.",
+        )
+    now = utc_now_iso()
+    execute(
+        conn,
+        """
+        UPDATE external_api_keys
+        SET status = 'revoked', revoked_at = %s
+        WHERE tenant_id = %s AND status = 'active'
+        """,
+        (now, tenant_id),
+    )
+    key = _create_tenant_key(
+        conn,
+        tenant_id=tenant_id,
+        display_name=f"{row.get('external_skill_id')} rotated by {actor_user_id}",
+    )
+    return {"exposure": _project_exposure(row), "api_key": key}
+
+
+def validate_admin_exposure_request(
+    conn: Any,
+    exposure_id: str,
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    exposure = _load_exposure(conn, exposure_id)
+    readiness = resolve_external_exposure_readiness(
+        conn,
+        skill_id=str(exposure["skill_id"]),
+        skill_version_id=str(exposure["skill_version_id"]),
+        tenant_id=_optional_string(exposure.get("tenant_id")),
+    )
+    errors: list[dict[str, str]] = []
+    if readiness.get("status") != "ready":
+        errors.append(
+            {
+                "code": "EXPOSURE_NOT_READY",
+                "message": "The pinned skill version is not ready for this exposure.",
+            }
+        )
+        errors.extend(readiness.get("blockers") or [])
+    idempotency_key = str(payload.get("idempotency_key") or "").strip()
+    if not idempotency_key:
+        errors.append({"code": "IDEMPOTENCY_KEY_REQUIRED", "message": "Idempotency-Key is required."})
+    elif len(idempotency_key) > 200:
+        errors.append({"code": "IDEMPOTENCY_KEY_TOO_LONG", "message": "Idempotency-Key is too long."})
+
+    request_payload = payload.get("request") or {}
+    if not isinstance(request_payload, dict):
+        errors.append({"code": "REQUEST_BODY_INVALID", "message": "request must be a JSON object."})
+        request_payload = {}
+    request_skill_id = str(request_payload.get("external_skill_id") or "").strip()
+    if request_skill_id != str(exposure.get("external_skill_id") or ""):
+        errors.append(
+            {
+                "code": "EXTERNAL_SKILL_ID_MISMATCH",
+                "message": "request.external_skill_id must match the exposure.",
+            }
+        )
+    input_payload = request_payload.get("input") if isinstance(request_payload, dict) else None
+    if input_payload is not None and not isinstance(input_payload, dict):
+        errors.append({"code": "INPUT_INVALID", "message": "request.input must be a JSON object."})
+    options = request_payload.get("options") if isinstance(request_payload, dict) else None
+    if options is not None and not isinstance(options, dict):
+        errors.append({"code": "OPTIONS_INVALID", "message": "request.options must be a JSON object."})
+        options = {}
+    mode = str((options or {}).get("mode") or "production").strip() or "production"
+    if mode not in ADMIN_VALIDATE_ALLOWED_MODES:
+        errors.append({"code": "MODE_NOT_ALLOWED", "message": "request.options.mode is not allowed."})
+
+    files = payload.get("files") or []
+    if not isinstance(files, list):
+        errors.append({"code": "FILES_INVALID", "message": "files must be a list."})
+        files = []
+    errors.extend(_validate_file_descriptors(exposure, files))
+
+    return {
+        "valid": not errors,
+        "errors": errors,
+        "exposure_id": exposure.get("exposure_id"),
+        "external_skill_id": exposure.get("external_skill_id"),
+        "checks": {
+            "idempotency_key": bool(idempotency_key),
+            "file_count": len(files),
+            "readiness_status": readiness.get("status"),
+        },
+    }
+
+
+def _load_exposure(conn: Any, exposure_id: str) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        """
+        SELECT e.exposure_id, e.tenant_id, t.tenant_name, e.external_skill_id,
+               e.display_name, e.skill_id, s.skill_name, e.skill_version_id,
+               sv.version_label, e.adapter_kind, e.status, e.input_schema_json,
+               e.output_schema_json, e.file_policy_json, e.runtime_options_json,
+               e.created_by, e.created_at, e.updated_at,
+               (
+                   SELECT k.key_prefix
+                   FROM external_api_keys k
+                   WHERE k.tenant_id = e.tenant_id
+                     AND k.status = 'active'
+                   ORDER BY k.created_at DESC
+                   LIMIT 1
+               ) AS active_key_prefix
+        FROM external_skill_exposures e
+        LEFT JOIN external_tenants t ON t.tenant_id = e.tenant_id
+        LEFT JOIN skills s ON s.skill_id = e.skill_id
+        LEFT JOIN skill_versions sv ON sv.skill_version_id = e.skill_version_id
+        WHERE e.exposure_id = %s
+        LIMIT 1
+        """,
+        (exposure_id,),
+    )
+    if not row:
+        raise ExternalExposureAdminError(404, "EXPOSURE_NOT_FOUND", "external exposure not found")
+    return dict(row)
+
+
+def _project_exposure(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "exposure_id": row.get("exposure_id"),
+        "tenant_id": row.get("tenant_id"),
+        "tenant_name": row.get("tenant_name"),
+        "external_skill_id": row.get("external_skill_id"),
+        "display_name": row.get("display_name"),
+        "skill_id": row.get("skill_id"),
+        "skill_name": row.get("skill_name"),
+        "skill_version_id": row.get("skill_version_id"),
+        "version_label": row.get("version_label"),
+        "adapter_kind": row.get("adapter_kind"),
+        "status": row.get("status"),
+        "input_schema": _loads_json(row.get("input_schema_json"), {}),
+        "output_schema": _loads_json(row.get("output_schema_json"), {}),
+        "file_policy": _loads_json(row.get("file_policy_json"), {}),
+        "runtime_options": _loads_json(row.get("runtime_options_json"), {}),
+        "active_key_prefix": row.get("active_key_prefix"),
+        "created_by": row.get("created_by"),
+        "created_at": row.get("created_at"),
+        "updated_at": row.get("updated_at"),
+    }
+
+
+def _require_active_tenant(conn: Any, tenant_id: str) -> dict[str, Any]:
+    row = fetch_one(
+        conn,
+        "SELECT tenant_id, tenant_name, status FROM external_tenants WHERE tenant_id = %s",
+        (tenant_id,),
+    )
+    if not row:
+        raise ExternalExposureAdminError(404, "TENANT_NOT_FOUND", "external tenant not found")
+    if str(row.get("status") or "") != "active":
+        raise ExternalExposureAdminError(409, "TENANT_NOT_ACTIVE", "external tenant is not active")
+    return dict(row)
+
+
+def _reject_external_skill_collision(conn: Any, *, tenant_id: str | None, external_skill_id: str) -> None:
+    if tenant_id:
+        row = fetch_one(
+            conn,
+            """
+            SELECT exposure_id
+            FROM external_skill_exposures
+            WHERE tenant_id = %s
+              AND external_skill_id = %s
+              AND status <> 'archived'
+            LIMIT 1
+            """,
+            (tenant_id, external_skill_id),
+        )
+    else:
+        row = fetch_one(
+            conn,
+            """
+            SELECT exposure_id
+            FROM external_skill_exposures
+            WHERE tenant_id IS NULL
+              AND external_skill_id = %s
+              AND status <> 'archived'
+            LIMIT 1
+            """,
+            (external_skill_id,),
+        )
+    if row:
+        raise ExternalExposureAdminError(
+            409,
+            "EXTERNAL_SKILL_ID_COLLISION",
+            "An exposure already uses this external_skill_id for the tenant.",
+        )
+
+
+def _create_tenant_key(conn: Any, *, tenant_id: str, display_name: str) -> dict[str, Any]:
+    plain_key, key_prefix, key_hash = generate_external_api_key()
+    now = utc_now_iso()
+    api_key_id = str(uuid.uuid4())
+    fetch_one(
+        conn,
+        """
+        INSERT INTO external_api_keys(
+            api_key_id, tenant_id, key_prefix, key_hash, display_name,
+            status, allowed_modes_json, scopes_json, created_at
+        )
+        VALUES (%s, %s, %s, %s, %s, 'active', %s, %s, %s)
+        RETURNING api_key_id
+        """,
+        (
+            api_key_id,
+            tenant_id,
+            key_prefix,
+            key_hash,
+            display_name,
+            _dumps_json(DEFAULT_ALLOWED_MODES),
+            _dumps_json(["runs:create", "runs:read", "runs:cancel"]),
+            now,
+        ),
+    )
+    return {
+        "api_key_id": api_key_id,
+        "key_prefix": key_prefix,
+        "plain_key": plain_key,
+        "display_once": True,
+    }
+
+
+def _require_readiness_ready(readiness: dict[str, Any]) -> None:
+    if readiness.get("status") == "ready":
+        return
+    raise ExternalExposureAdminError(
+        409,
+        "EXPOSURE_NOT_READY",
+        "The selected skill version cannot be exposed yet.",
+        details={
+            "status": readiness.get("status"),
+            "blockers": readiness.get("blockers") or [],
+        },
+    )
+
+
+def _tightened_file_policy(readiness: dict[str, Any], requested: Any) -> dict[str, Any]:
+    version_policy = readiness.get("suggested_file_policy")
+    if not version_policy:
+        if requested:
+            raise ExternalExposureAdminError(
+                400,
+                "FILE_POLICY_WIDENS_VERSION_CONTRACT",
+                "This skill version does not accept external files.",
+            )
+        return {}
+    if requested is None:
+        requested = {}
+    if not isinstance(requested, dict):
+        raise ExternalExposureAdminError(400, "FILE_POLICY_INVALID", "file_policy must be a JSON object")
+    contract = readiness.get("contract") or {}
+    file_count = contract.get("file_count") or {}
+    min_files = int(file_count.get("min") or 0)
+    version_max_files = int(version_policy.get("max_files") or 0)
+    version_max_size = int(version_policy.get("max_file_size_bytes") or 0)
+    version_types = {
+        str(item or "").strip().lower()
+        for item in (version_policy.get("allowed_content_types") or [])
+        if str(item or "").strip()
+    }
+    max_files = int(requested.get("max_files") or version_max_files)
+    if max_files < min_files:
+        raise ExternalExposureAdminError(
+            400,
+            "FILE_POLICY_TOO_STRICT",
+            "file_policy.max_files is below the version's required minimum.",
+        )
+    if version_max_files and max_files > version_max_files:
+        raise ExternalExposureAdminError(
+            400,
+            "FILE_POLICY_WIDENS_VERSION_CONTRACT",
+            "file_policy.max_files widens the version contract.",
+        )
+    requested_types = requested.get("allowed_content_types")
+    if requested_types is None:
+        allowed_types = sorted(version_types)
+    elif not isinstance(requested_types, list):
+        raise ExternalExposureAdminError(
+            400,
+            "FILE_POLICY_INVALID",
+            "file_policy.allowed_content_types must be a list.",
+        )
+    else:
+        allowed_types = sorted(
+            {
+                str(item or "").strip().lower()
+                for item in requested_types
+                if str(item or "").strip()
+            }
+        )
+        if not allowed_types or not set(allowed_types).issubset(version_types):
+            raise ExternalExposureAdminError(
+                400,
+                "FILE_POLICY_WIDENS_VERSION_CONTRACT",
+                "file_policy.allowed_content_types widens the version contract.",
+            )
+    max_size = int(requested.get("max_file_size_bytes") or version_max_size)
+    if max_size <= 0:
+        raise ExternalExposureAdminError(400, "FILE_POLICY_INVALID", "file_policy.max_file_size_bytes is invalid.")
+    if version_max_size and max_size > version_max_size:
+        raise ExternalExposureAdminError(
+            400,
+            "FILE_POLICY_WIDENS_VERSION_CONTRACT",
+            "file_policy.max_file_size_bytes widens the version contract.",
+        )
+    return {
+        "max_files": max_files,
+        "allowed_content_types": allowed_types,
+        "max_file_size_bytes": max_size,
+    }
+
+
+def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> list[dict[str, str]]:
+    errors: list[dict[str, str]] = []
+    adapter_kind = str(exposure.get("adapter_kind") or "")
+    policy = _loads_json(exposure.get("file_policy_json"), {})
+    max_files = int((policy or {}).get("max_files") or 0)
+    max_file_size = int((policy or {}).get("max_file_size_bytes") or 0)
+    allowed_types = {
+        str(item or "").strip().lower()
+        for item in ((policy or {}).get("allowed_content_types") or [])
+        if str(item or "").strip()
+    }
+    if adapter_kind == "general_json_skill" and files:
+        errors.append({"code": "FILES_NOT_ALLOWED", "message": "This exposure does not accept files."})
+    if adapter_kind == "case_review_pdf" and len(files) != 1:
+        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires exactly one PDF file."})
+    if adapter_kind == "general_file_skill" and not 1 <= len(files) <= 5:
+        errors.append({"code": "FILE_COUNT_INVALID", "message": "This exposure requires 1-5 PDF files."})
+    if max_files and len(files) > max_files:
+        errors.append({"code": "FILE_COUNT_INVALID", "message": "Too many files for this exposure policy."})
+    seen: set[str] = set()
+    for item in files:
+        if not isinstance(item, dict):
+            errors.append({"code": "FILE_DESCRIPTOR_INVALID", "message": "Each file descriptor must be an object."})
+            continue
+        client_file_id = str(item.get("client_file_id") or "").strip()
+        if not client_file_id:
+            errors.append({"code": "CLIENT_FILE_ID_REQUIRED", "message": "client_file_id is required."})
+        elif client_file_id in seen:
+            errors.append({"code": "CLIENT_FILE_ID_DUPLICATE", "message": "client_file_id must be unique."})
+        seen.add(client_file_id)
+        content_type = str(item.get("content_type") or "").strip().lower()
+        if allowed_types and content_type not in allowed_types:
+            errors.append({"code": "CONTENT_TYPE_NOT_ALLOWED", "message": "file content_type is not allowed."})
+        try:
+            size_bytes = int(item.get("size_bytes") or 0)
+        except (TypeError, ValueError):
+            size_bytes = 0
+        if size_bytes <= 0:
+            errors.append({"code": "FILE_SIZE_INVALID", "message": "file size_bytes must be greater than zero."})
+        elif max_file_size and size_bytes > max_file_size:
+            errors.append({"code": "FILE_TOO_LARGE", "message": "file exceeds max_file_size_bytes."})
+    return errors
+
+
+def _reject_adapter_override(payload: dict[str, Any]) -> None:
+    if "adapter_kind" in payload:
+        raise ExternalExposureAdminError(
+            400,
+            "ADAPTER_OVERRIDE_FORBIDDEN",
+            "adapter_kind is derived by the readiness resolver and cannot be set by admin.",
+        )
+
+
+def _validate_external_skill_id(raw: Any) -> str:
+    try:
+        return validate_external_skill_id(str(raw or ""))
+    except ValueError as exc:
+        raise ExternalExposureAdminError(400, "INVALID_EXTERNAL_SKILL_ID", "external_skill_id is invalid") from exc
+
+
+def _required_string(raw: Any, field_name: str) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        raise ExternalExposureAdminError(400, "REQUEST_VALIDATION_FAILED", f"{field_name} is required")
+    return value
+
+
+def _optional_string(raw: Any) -> str | None:
+    value = str(raw or "").strip()
+    return value or None
+
+
+def _loads_json(value: Any, default: Any) -> Any:
+    if value is None:
+        return default
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(str(value))
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+def _dumps_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))

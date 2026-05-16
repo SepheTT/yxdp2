@@ -1803,6 +1803,8 @@ external_idempotency_keys = Table(
     Column("external_skill_id", String, nullable=False),
     Column("external_run_id", String, ForeignKey("external_skill_runs.external_run_id"), nullable=False),
     Column("response_json", Text, nullable=False),
+    Column("first_request_fingerprint_json", Text),
+    Column("replay_warning_json", Text),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Index("idx_external_idempotency_run", "external_run_id"),
 )
@@ -2378,6 +2380,8 @@ def init_pg_tables() -> None:
         "UPDATE general_runs SET runtime_origin = 'internal' WHERE runtime_origin IS NULL",
         "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET DEFAULT 'internal'",
         "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET NOT NULL",
+        "ALTER TABLE external_idempotency_keys ADD COLUMN IF NOT EXISTS first_request_fingerprint_json TEXT",
+        "ALTER TABLE external_idempotency_keys ADD COLUMN IF NOT EXISTS replay_warning_json TEXT",
         """CREATE UNIQUE INDEX IF NOT EXISTS uq_general_runs_external_run_id
            ON general_runs(external_run_id)
            WHERE external_run_id IS NOT NULL""",

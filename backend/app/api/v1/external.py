@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from starlette.datastructures import UploadFile
 
 from app.api.deps import get_db
@@ -65,6 +65,13 @@ def _parse_json_request(raw: Any) -> dict[str, Any]:
     return dict(raw)
 
 
+def _public_create_response(payload: dict[str, Any], response: Response) -> dict[str, Any]:
+    public_payload = dict(payload)
+    if public_payload.pop("_idempotency_mismatch", False):
+        response.headers["X-Idempotency-Mismatch"] = "true"
+    return public_payload
+
+
 async def _parse_create_request(request: Request) -> tuple[dict[str, Any], list[ExternalFilePayload]]:
     _enforce_request_size(request)
     content_type = str(request.headers.get("content-type") or "").lower()
@@ -122,19 +129,21 @@ def list_skills_endpoint(
 @router.post("/skill-runs")
 async def create_skill_run_endpoint(
     request: Request,
+    response: Response,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     conn=Depends(get_db),
     ctx: ExternalAuthContext = Depends(require_external_auth),
 ):
     try:
         envelope, files = await _parse_create_request(request)
-        return create_external_run(
+        payload = create_external_run(
             conn,
             ctx,
             idempotency_key=idempotency_key or "",
             envelope=envelope,
             files=files,
         )
+        return _public_create_response(payload, response)
     except ExternalFacadeError as exc:
         raise _error_response(exc) from exc
 

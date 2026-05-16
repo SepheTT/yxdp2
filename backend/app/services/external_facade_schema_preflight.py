@@ -28,6 +28,7 @@ REQUIRED_FACADE_TABLES: tuple[str, ...] = (
 REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     "general_runs": ("external_run_id", "runtime_origin"),
     "review_runs": ("external_run_id", "runtime_origin"),
+    "external_idempotency_keys": ("first_request_fingerprint_json", "replay_warning_json"),
 }
 
 RUNTIME_ORIGIN_REQUIRED_DEFAULT = "'internal'"

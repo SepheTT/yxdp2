@@ -264,6 +264,47 @@ def _canonical_request_fingerprint(envelope: dict[str, Any], artifacts: list[dic
     return hashlib.sha256(_dumps_json(payload).encode("utf-8")).hexdigest()
 
 
+def _request_json_for_fingerprint(
+    external_skill_id: str,
+    input_payload: dict[str, Any],
+    options: dict[str, Any],
+    files: list[ExternalFilePayload],
+) -> dict[str, Any]:
+    return {
+        "external_skill_id": external_skill_id,
+        "input": input_payload,
+        "options": options,
+        "files": [
+            {
+                "client_file_id": item.client_file_id,
+                "original_name": item.original_name,
+                "content_type": item.content_type,
+                "size_bytes": len(item.data),
+            }
+            for item in files
+        ],
+    }
+
+
+def _fingerprint_artifacts_from_payloads(files: list[ExternalFilePayload]) -> list[dict[str, Any]]:
+    return [
+        {
+            "client_file_id": item.client_file_id,
+            "sha256": hashlib.sha256(item.data).hexdigest(),
+            "size_bytes": len(item.data),
+        }
+        for item in files
+    ]
+
+
+def _fingerprint_sha(value: Any) -> str | None:
+    data = _loads_json(value, {})
+    if not isinstance(data, dict):
+        return None
+    sha = str(data.get("sha256") or "").strip()
+    return sha or None
+
+
 def _validate_file_policy(
     exposure: dict[str, Any],
     files: list[ExternalFilePayload],
@@ -433,12 +474,14 @@ def _stage_artifacts(
     return artifacts
 
 
-def _idempotent_replay_response(row: dict[str, Any]) -> dict[str, Any]:
+def _idempotent_replay_response(row: dict[str, Any], *, mismatch: bool = False) -> dict[str, Any]:
     """Return the original create-time response; callers GET the run for current state."""
     response = _loads_json(row.get("response_json"), {})
     if not isinstance(response, dict):
         response = {}
     response["idempotent_replay"] = True
+    if mismatch:
+        response["_idempotency_mismatch"] = True
     return response
 
 
@@ -457,6 +500,12 @@ def create_external_run(
         raise ExternalFacadeError(400, "REQUEST_VALIDATION_FAILED", "Idempotency-Key is too long")
 
     external_skill_id, input_payload, options = _normalize_create_envelope(envelope)
+    file_payloads = list(files or [])
+    request_json = _request_json_for_fingerprint(external_skill_id, input_payload, options, file_payloads)
+    current_fingerprint = _canonical_request_fingerprint(
+        request_json,
+        _fingerprint_artifacts_from_payloads(file_payloads),
+    )
     execute(
         conn,
         "SELECT pg_advisory_xact_lock(hashtext(%s))",
@@ -465,7 +514,7 @@ def create_external_run(
     existing = fetch_one(
         conn,
         """
-        SELECT external_skill_id, response_json
+        SELECT external_skill_id, response_json, first_request_fingerprint_json
         FROM external_idempotency_keys
         WHERE api_key_id = %s AND idempotency_key = %s
         """,
@@ -474,30 +523,40 @@ def create_external_run(
     if existing:
         if str(existing.get("external_skill_id") or "") != external_skill_id:
             raise ExternalFacadeError(409, "CONFLICT_SKILL_MISMATCH", "Idempotency-Key was used for another skill")
-        return _idempotent_replay_response(existing)
+        mismatch = (
+            _fingerprint_sha(existing.get("first_request_fingerprint_json")) is not None
+            and _fingerprint_sha(existing.get("first_request_fingerprint_json")) != current_fingerprint
+        )
+        if mismatch:
+            execute(
+                conn,
+                """
+                UPDATE external_idempotency_keys
+                SET replay_warning_json = %s
+                WHERE api_key_id = %s AND idempotency_key = %s
+                """,
+                (
+                    _dumps_json(
+                        {
+                            "code": "IDEMPOTENCY_REPLAY_BODY_MISMATCH",
+                            "message": "Replay body differs from the first request; returning the first response.",
+                            "observed_request_fingerprint": {"sha256": current_fingerprint},
+                            "recorded_at": _utcnow(),
+                        }
+                    ),
+                    ctx.api_key_id,
+                    idem_key,
+                ),
+            )
+        return _idempotent_replay_response(existing, mismatch=mismatch)
 
     exposure = _load_exposure(conn, ctx, external_skill_id)
     mode = _validate_mode(ctx, options)
-    file_payloads = list(files or [])
     _validate_file_policy(exposure, file_payloads)
     _enforce_global_active_run_cap(conn)
 
     external_run_id = str(uuid.uuid4())
     now = _utcnow()
-    request_json = {
-        "external_skill_id": external_skill_id,
-        "input": input_payload,
-        "options": options,
-        "files": [
-            {
-                "client_file_id": item.client_file_id,
-                "original_name": item.original_name,
-                "content_type": item.content_type,
-                "size_bytes": len(item.data),
-            }
-            for item in file_payloads
-        ],
-    }
     storage_keys: list[str] = []
     try:
         execute(
@@ -550,9 +609,9 @@ def create_external_run(
             """
             INSERT INTO external_idempotency_keys(
                 api_key_id, idempotency_key, tenant_id, external_skill_id,
-                external_run_id, response_json, created_at
+                external_run_id, response_json, first_request_fingerprint_json, created_at
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
             """,
             (
                 ctx.api_key_id,
@@ -561,6 +620,7 @@ def create_external_run(
                 external_skill_id,
                 external_run_id,
                 _dumps_json(response),
+                _dumps_json(fingerprint),
                 now,
             ),
         )
