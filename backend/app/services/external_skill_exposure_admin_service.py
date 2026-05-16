@@ -61,6 +61,7 @@ def list_admin_exposures(
         SELECT e.exposure_id, e.tenant_id, t.tenant_name, e.external_skill_id,
                e.display_name, e.skill_id, s.skill_name, e.skill_version_id,
                sv.version_label, e.adapter_kind, e.status, e.file_policy_json,
+               e.input_schema_json, e.output_schema_json, e.runtime_options_json,
                e.created_by, e.created_at, e.updated_at,
                (
                    SELECT k.key_prefix

@@ -41,6 +41,11 @@ export function buildExternalCurlExample(params: {
   externalSkillId: string;
   adapterKind?: string | null;
   inputText: string;
+  caseReviewInput?: {
+    caseName?: string;
+    patientIdMasked?: string;
+    patientContext?: Record<string, unknown>;
+  };
   clientReferenceId?: string;
   apiKeyPlaceholder?: string;
   idempotencyKeyPlaceholder?: string;
@@ -50,7 +55,11 @@ export function buildExternalCurlExample(params: {
   const clientReferenceId = params.clientReferenceId || idempotencyKey;
   const input =
     params.adapterKind === "case_review_pdf"
-      ? { case_name: "External chart QC case", patient_id_masked: "masked-001", patient_context: {} }
+      ? {
+          case_name: params.caseReviewInput?.caseName || "External chart QC case",
+          patient_id_masked: params.caseReviewInput?.patientIdMasked || "masked-001",
+          patient_context: params.caseReviewInput?.patientContext ?? {},
+        }
       : { input_text: params.inputText };
   const requestJson = JSON.stringify({
     external_skill_id: params.externalSkillId,

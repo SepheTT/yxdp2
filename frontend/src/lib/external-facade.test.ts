@@ -67,9 +67,17 @@ test("case review curl uses structured case fields instead of input_text", () =>
     externalSkillId: "chart_qc.v1",
     adapterKind: "case_review_pdf",
     inputText: "ignored free text",
+    caseReviewInput: {
+      caseName: "PPI medication QC",
+      patientIdMasked: "masked-ppi-001",
+      patientContext: { department: "消化科" },
+    },
     clientReferenceId: "case-456",
   });
   assert.match(curl, /case_name/);
+  assert.match(curl, /PPI medication QC/);
+  assert.match(curl, /masked-ppi-001/);
+  assert.match(curl, /department/);
   assert.match(curl, /patient_id_masked/);
   assert.doesNotMatch(curl, /input_text/);
   assert.match(curl, /application\/pdf/);
@@ -80,12 +88,17 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /setup_fields/);
   assert.match(source, /kb_doc_ids: parseListInput\(kbDocIdsText\)/);
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
+  assert.match(source, /external-case-name/);
+  assert.match(source, /external-patient-context/);
+  assert.match(source, /parsePatientContextJson/);
+  assert.match(source, /hasFileContractError/);
 });
 
 test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
   const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
   assert.match(source, /listExternalExposureReadiness/);
   assert.doesNotMatch(source, /getExternalExposureReadiness\(/);
+  assert.match(source, /tab=external-api/);
   assert.match(source, /External APIs/);
 });
 
@@ -96,10 +109,52 @@ test("api client exposes batch readiness endpoints", () => {
   assert.match(source, /\/admin\/external\/skills\/exposure-readiness-list/);
 });
 
+test("api client exposes admin run operations for external facade support", () => {
+  const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.match(source, /inspectAdminExternalRun/);
+  assert.match(source, /listAdminExternalRuns/);
+  assert.match(source, /failAdminExternalRun/);
+  assert.match(source, /retryAdminExternalRun/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /rotateAdminExternalExposureKey/);
+  assert.match(source, /getAdminExternalExposure/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /cancelExternalSkillRun/);
+});
+
+test("external api management surfaces exposures, recent runs, and ops actions", () => {
+  const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /listAdminExternalExposures/);
+  assert.match(source, /listAdminExternalRuns/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /Recent runs/);
+  assert.match(source, /External facade ops/);
+  assert.match(source, /janitorDryRunDone/);
+  assert.match(source, /ALL exposures of this tenant/);
+});
+
+test("skill detail external api panel wires current-run repair and caller cancel", () => {
+  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /failAdminExternalRun/);
+  assert.match(source, /retryAdminExternalRun/);
+  assert.match(source, /cancelExternalSkillRun/);
+  assert.match(source, /Mark failed/);
+  assert.match(source, /ALL exposures of this tenant/);
+});
+
+test("skill editor invalid tab query falls back to prompt", () => {
+  const source = readFileSync(new URL("../components/skill-editor/SkillEditorPage.tsx", import.meta.url), "utf8");
+  assert.match(source, /VALID_EDITOR_TABS/);
+  assert.match(source, /normalizeEditorTab/);
+});
+
 test("sidebar exposes the external api management page", () => {
   const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
   assert.match(source, /External APIs/);
   assert.match(source, /\/external-apis/);
+  const authSource = readFileSync(new URL("./auth-context.tsx", import.meta.url), "utf8");
+  assert.match(authSource, /"\/external-apis"/);
 });
 
 test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {

@@ -12,11 +12,17 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   createAdminExternalExposure,
   createExternalSkillRunMultipart,
+  cancelExternalSkillRun,
+  failAdminExternalRun,
   getExternalExposureReadiness,
+  inspectAdminExternalRun,
+  retryAdminExternalRun,
+  rotateAdminExternalExposureKey,
   validateAdminExternalExposureRequest,
 } from "@/lib/api";
 import type {
   AdminExternalExposure,
+  AdminExternalRunInspection,
   AdminExternalExposureValidationResult,
   ExternalExposureReadiness,
   SkillItem,
@@ -50,10 +56,16 @@ function requestPayload(
   inputText: string,
   clientReferenceId: string,
   adapterKind?: string | null,
+  caseReviewInput?: { caseName: string; patientIdMasked: string; patientContextJson: string },
 ): Record<string, unknown> {
+  const patientContext = parsePatientContextJson(caseReviewInput?.patientContextJson ?? "").context;
   const input =
     adapterKind === "case_review_pdf"
-      ? { case_name: "External chart QC case", patient_id_masked: "masked-001", patient_context: {} }
+      ? {
+          case_name: caseReviewInput?.caseName || "External chart QC case",
+          patient_id_masked: caseReviewInput?.patientIdMasked || "masked-001",
+          patient_context: patientContext,
+        }
       : { input_text: inputText };
   return {
     external_skill_id: externalSkillId,
@@ -93,6 +105,31 @@ function parseListInput(value: string): string[] {
     .filter(Boolean);
 }
 
+function isTerminalExternalRunStatus(status: string | null | undefined): boolean {
+  return status === "succeeded" || status === "failed" || status === "cancelled";
+}
+
+function parsePatientContextJson(value: string): { context: Record<string, unknown>; error: string | null } {
+  if (!value.trim()) return { context: {}, error: null };
+  try {
+    const parsed = JSON.parse(value);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { context: parsed as Record<string, unknown>, error: null };
+    }
+    return { context: {}, error: "Patient context must be a JSON object." };
+  } catch {
+    return { context: {}, error: "Patient context JSON is invalid." };
+  }
+}
+
+function fileMatchesAllowedTypes(file: File, allowedTypes: string[]): boolean {
+  if (!allowedTypes.length) return true;
+  const normalized = allowedTypes.map((item) => item.toLowerCase());
+  const type = file.type.toLowerCase();
+  if (type && normalized.includes(type)) return true;
+  return normalized.includes("application/pdf") && file.name.toLowerCase().endsWith(".pdf");
+}
+
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
   const [tenantId, setTenantId] = useState("hospital-a");
   const [debouncedTenantId, setDebouncedTenantId] = useState("hospital-a");
@@ -101,6 +138,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [externalSkillId, setExternalSkillId] = useState("");
   const [inputText, setInputText] = useState("请基于上传材料生成医保申诉要点。");
+  const [caseName, setCaseName] = useState("External chart QC case");
+  const [patientIdMasked, setPatientIdMasked] = useState("masked-001");
+  const [patientContextJson, setPatientContextJson] = useState("{}");
   const [idempotencyKey, setIdempotencyKey] = useState("case-001");
   const [clientReferenceId, setClientReferenceId] = useState("case-001");
   const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
@@ -117,6 +157,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [costConfirmed, setCostConfirmed] = useState(false);
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<Record<string, unknown> | null>(null);
+  const [runInspection, setRunInspection] = useState<AdminExternalRunInspection | null>(null);
+  const [inspectingRun, setInspectingRun] = useState(false);
+  const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
+  const [failReason, setFailReason] = useState("marked failed by admin");
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -170,6 +214,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   }, [readiness]);
 
   const adapterKind = readiness?.interface?.adapter_kind ?? null;
+  const caseReviewInput = { caseName, patientIdMasked, patientContextJson };
+  const parsedPatientContext = useMemo(() => parsePatientContextJson(patientContextJson), [patientContextJson]);
+  const patientContextError = adapterKind === "case_review_pdf" ? parsedPatientContext.error : null;
   const needsKbSetup = Boolean(
     readiness?.blockers?.some((blocker) => blocker.setup_fields?.includes("kb_doc_ids")),
   );
@@ -179,17 +226,50 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         externalSkillId: externalSkillId || readiness?.suggested_external_skill_id || "external_skill.v1",
         adapterKind,
         inputText,
+        caseReviewInput: {
+          caseName,
+          patientIdMasked,
+          patientContext: parsedPatientContext.error ? {} : parsedPatientContext.context,
+        },
         clientReferenceId,
         apiKeyPlaceholder: apiKey ? "<shown-once-api-key>" : "<external-api-key>",
         idempotencyKeyPlaceholder: idempotencyKey || "case-001",
       }),
-    [adapterKind, apiKey, clientReferenceId, externalSkillId, idempotencyKey, inputText, readiness?.suggested_external_skill_id],
+    [
+      adapterKind,
+      apiKey,
+      caseName,
+      clientReferenceId,
+      externalSkillId,
+      idempotencyKey,
+      inputText,
+      patientIdMasked,
+      parsedPatientContext,
+      readiness?.suggested_external_skill_id,
+    ],
   );
 
   const creatableWithSetup =
     adapterKind === "case_review_pdf" && needsKbSetup && parseListInput(kbDocIdsText).length > 0;
   const effectiveCreateDisabled =
     !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
+  const maxFiles = readiness?.suggested_file_policy?.max_files ?? null;
+  const maxFileSizeBytes = readiness?.suggested_file_policy?.max_file_size_bytes ?? null;
+  const allowedContentTypes = readiness?.suggested_file_policy?.allowed_content_types ?? [];
+  const fileCountExceeded = typeof maxFiles === "number" && files.length > maxFiles;
+  const minFiles = readiness?.contract && typeof readiness.contract === "object"
+    ? Number((readiness.contract as { file_count?: { min?: number } }).file_count?.min ?? 0)
+    : 0;
+  const filesRequired = Boolean((readiness?.contract as { files_required?: boolean } | null | undefined)?.files_required);
+  const fileCountBelowMinimum = (filesRequired || minFiles > 0) && files.length < Math.max(minFiles, 1);
+  const fileSizeViolations = typeof maxFileSizeBytes === "number"
+    ? files.filter((file) => file.size > maxFileSizeBytes)
+    : [];
+  const fileTypeViolations = files.filter((file) => !fileMatchesAllowedTypes(file, allowedContentTypes));
+  const hasFileContractError =
+    fileCountExceeded || fileCountBelowMinimum || fileSizeViolations.length > 0 || fileTypeViolations.length > 0;
+  const externalRunId = typeof runResult?.external_run_id === "string" ? runResult.external_run_id : "";
+  const runStatus = runInspection?.run?.status ?? (typeof runResult?.status === "string" ? runResult.status : null);
   const selectedVersionLabel = selectedVersion?.version_label ?? "-";
   const selectedVersionId = selectedVersion?.skill_version_id ?? "";
 
@@ -237,11 +317,19 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       toast.error("请先创建 exposure，再校验请求");
       return;
     }
+    if (patientContextError) {
+      toast.error(patientContextError);
+      return;
+    }
+    if (hasFileContractError) {
+      toast.error("文件不符合 external interface contract");
+      return;
+    }
     setValidating(true);
     try {
       const result = await validateAdminExternalExposureRequest(exposure.exposure_id, {
         idempotency_key: idempotencyKey,
-        request: requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind),
+        request: requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind, caseReviewInput),
         files: files.map((file, index) => ({
           client_file_id: `file_${index + 1}`,
           original_name: file.name,
@@ -267,15 +355,24 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       toast.error("API key 只在创建或轮换时显示一次；请先创建 exposure 或轮换 key");
       return;
     }
+    if (patientContextError) {
+      toast.error(patientContextError);
+      return;
+    }
+    if (hasFileContractError) {
+      toast.error("文件不符合 external interface contract");
+      return;
+    }
     setRunning(true);
     try {
       const result = await createExternalSkillRunMultipart(
         apiKey,
         idempotencyKey,
-        requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind),
+        requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind, caseReviewInput),
         files,
       );
       setRunResult(result);
+      setRunInspection(null);
       if (result.idempotency_mismatch) {
         toast.warning("Idempotency-Key was reused with a different body; showing the first run response.");
       } else {
@@ -287,6 +384,105 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       setRunning(false);
     }
   }
+
+  async function refreshRunInspection(runId = externalRunId): Promise<void> {
+    if (!runId) return;
+    setInspectingRun(true);
+    try {
+      const result = await inspectAdminExternalRun(runId);
+      setRunInspection(result);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "刷新 external run 状态失败");
+    } finally {
+      setInspectingRun(false);
+    }
+  }
+
+  async function handleRotateKey(): Promise<void> {
+    if (!exposure) return;
+    if (
+      !window.confirm(
+        `Rotate the API key for tenant "${exposure.tenant_id || tenantId}"? This revokes the active key for ALL exposures of this tenant. Existing clients will receive 401.`,
+      )
+    ) return;
+    try {
+      const result = await rotateAdminExternalExposureKey(exposure.exposure_id);
+      setApiKey(result.api_key.plain_key || null);
+      setExposure({ ...exposure, active_key_prefix: result.api_key.key_prefix });
+      setApiKeyNotice("New API key was rotated and is shown once.");
+      toast.success("API key rotated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "轮换 API key 失败");
+    }
+  }
+
+  async function handleFailRun(): Promise<void> {
+    if (!externalRunId) return;
+    if (!window.confirm(`Mark external run ${externalRunId} as failed?`)) return;
+    setAdminRunActionLoading("fail");
+    try {
+      const result = await failAdminExternalRun(externalRunId, failReason.trim() || "marked failed by admin");
+      setRunInspection(result);
+      setRunResult((current) => ({ ...(current ?? {}), external_run_id: externalRunId, status: result.run.status }));
+      toast.success("External run marked failed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "标记 external run 失败");
+    } finally {
+      setAdminRunActionLoading(null);
+    }
+  }
+
+  async function handleCancelRun(): Promise<void> {
+    if (!externalRunId || !apiKey) return;
+    if (!window.confirm(`Request external caller-style cancel for run ${externalRunId}?`)) return;
+    setAdminRunActionLoading("cancel");
+    try {
+      const result = await cancelExternalSkillRun(apiKey, externalRunId);
+      setRunResult((current) => ({ ...(current ?? {}), ...result }));
+      await refreshRunInspection(externalRunId);
+      toast.success("External run cancel requested");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "取消 external run 失败");
+    } finally {
+      setAdminRunActionLoading(null);
+    }
+  }
+
+  async function handleRetryRun(): Promise<void> {
+    if (!externalRunId) return;
+    if (!window.confirm(`Retry external run ${externalRunId}? This resets the run to accepted.`)) return;
+    setAdminRunActionLoading("retry");
+    try {
+      const result = await retryAdminExternalRun(externalRunId);
+      setRunInspection(result);
+      setRunResult((current) => ({ ...(current ?? {}), external_run_id: externalRunId, status: result.run.status }));
+      toast.success("External run retried");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重试 external run 失败");
+    } finally {
+      setAdminRunActionLoading(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!externalRunId || isTerminalExternalRunStatus(runStatus)) return;
+    let cancelled = false;
+    async function poll() {
+      if (cancelled) return;
+      try {
+        const result = await inspectAdminExternalRun(externalRunId);
+        if (!cancelled) setRunInspection(result);
+      } catch {
+        // The manual refresh button surfaces errors; background polling stays quiet.
+      }
+    }
+    void poll();
+    const timer = window.setInterval(() => void poll(), 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [externalRunId, runStatus]);
 
   return (
     <div className="space-y-4">
@@ -333,8 +529,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               </div>
               <div className="rounded-md border border-border-faint bg-card px-3 py-3">
                 <div className="text-xs text-muted-foreground">Cancel guarantee</div>
-                <div className="mt-1 text-sm">
-                  running compute: {readiness?.cancel_guarantee?.running_compute ?? "-"}
+                <div className="mt-1 space-y-1 text-sm">
+                  <div>accepted: {readiness?.cancel_guarantee?.accepted ?? "-"}</div>
+                  <div>running DB state: {readiness?.cancel_guarantee?.running_db_state ?? "-"}</div>
+                  <div>running compute: {readiness?.cancel_guarantee?.running_compute ?? "-"}</div>
                 </div>
               </div>
             </div>
@@ -357,6 +555,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     <div>
                       <div className="font-semibold">{blocker.code}</div>
                       <div>{blocker.message}</div>
+                      {blocker.setup_fields?.length ? (
+                        <div className="mt-1">Setup fields: {blocker.setup_fields.join(", ")}</div>
+                      ) : null}
                     </div>
                   </div>
                 ))
@@ -367,6 +568,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               )}
             </div>
           </div>
+
         </TabsContent>
 
         <TabsContent value="wizard" className="mt-4 space-y-4">
@@ -450,6 +652,17 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   {apiKeyNotice ? <div>{apiKeyNotice}</div> : null}
                 </div>
               ) : null}
+              {exposure ? (
+                <div className="space-y-1">
+                  <Button size="sm" variant="outline" onClick={() => void handleRotateKey()}>
+                    <KeyRound className="mr-2 h-4 w-4" />
+                    Rotate tenant key
+                  </Button>
+                  <div className="text-xs text-muted-foreground">
+                    Rotation revokes the active key for all exposures under tenant {exposure.tenant_id || tenantId}.
+                  </div>
+                </div>
+              ) : null}
             </div>
 
             <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
@@ -463,10 +676,36 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
           <div className="rounded-lg border border-border-faint bg-background p-4">
             <div className="grid gap-4 lg:grid-cols-[1fr_0.8fr]">
               <div className="space-y-3">
-                <div className="space-y-2">
-                  <Label className="text-xs" htmlFor="external-input-text">Request input_text</Label>
-                  <Textarea id="external-input-text" rows={4} value={inputText} onChange={(event) => setInputText(event.target.value)} />
-                </div>
+                {adapterKind === "case_review_pdf" ? (
+                  <div className="space-y-3 rounded-md border border-border-faint bg-card p-3">
+                    <div className="space-y-2">
+                      <Label className="text-xs" htmlFor="external-case-name">Case name</Label>
+                      <Input id="external-case-name" value={caseName} onChange={(event) => setCaseName(event.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-xs" htmlFor="external-patient-id">Masked patient ID</Label>
+                      <Input id="external-patient-id" value={patientIdMasked} onChange={(event) => setPatientIdMasked(event.target.value)} />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-xs" htmlFor="external-patient-context">Patient context JSON</Label>
+                      <Textarea
+                        id="external-patient-context"
+                        rows={4}
+                        value={patientContextJson}
+                        onChange={(event) => setPatientContextJson(event.target.value)}
+                        aria-invalid={Boolean(patientContextError)}
+                      />
+                      {patientContextError ? (
+                        <div className="text-xs text-danger-fg">{patientContextError}</div>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <Label className="text-xs" htmlFor="external-input-text">Request input_text</Label>
+                    <Textarea id="external-input-text" rows={4} value={inputText} onChange={(event) => setInputText(event.target.value)} />
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label className="text-xs" htmlFor="external-idempotency-key">Idempotency-Key</Label>
                   <Input
@@ -497,11 +736,33 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
                   />
                   <div className="text-xs text-muted-foreground">{files.length} file(s) selected</div>
+                  {fileCountExceeded ? (
+                    <div className="text-xs text-danger-fg">Selected files exceed the max_files contract ({maxFiles}).</div>
+                  ) : null}
+                  {fileCountBelowMinimum ? (
+                    <div className="text-xs text-danger-fg">
+                      This adapter requires at least {Math.max(minFiles, 1)} file(s).
+                    </div>
+                  ) : null}
+                  {fileSizeViolations.length ? (
+                    <div className="text-xs text-danger-fg">
+                      File size exceeds the max_file_size_bytes policy: {fileSizeViolations.map((file) => file.name).join(", ")}.
+                    </div>
+                  ) : null}
+                  {fileTypeViolations.length ? (
+                    <div className="text-xs text-danger-fg">
+                      File content type is outside the allowed policy: {fileTypeViolations.map((file) => file.name).join(", ")}.
+                    </div>
+                  ) : null}
                 </div>
               </div>
 
               <div className="space-y-3">
-                <Button size="sm" onClick={handleValidateRequest} disabled={validating || !exposure}>
+                <Button
+                  size="sm"
+                  onClick={handleValidateRequest}
+                  disabled={validating || !exposure || hasFileContractError || Boolean(patientContextError)}
+                >
                   {validating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
                   Validate request
                 </Button>
@@ -531,7 +792,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   size="sm"
                   variant="outline"
                   onClick={handleRealRun}
-                  disabled={running || !costConfirmed || !exposure}
+                  disabled={running || !costConfirmed || !exposure || hasFileContractError || Boolean(patientContextError)}
                 >
                   {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
                   Create real test run
@@ -546,6 +807,63 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     <pre className="max-h-[160px] overflow-auto rounded-md bg-muted p-3 text-xs">
                       {JSON.stringify(runResult, null, 2)}
                     </pre>
+                    {externalRunId ? (
+                      <div className="space-y-2 rounded-md border border-border-faint bg-card p-3 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="font-semibold text-foreground">Admin run inspection</div>
+                            <div className="text-muted-foreground">status: {runStatus || "-"}</div>
+                          </div>
+                          <Button size="sm" variant="outline" onClick={() => void refreshRunInspection()} disabled={inspectingRun}>
+                            {inspectingRun ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                            Refresh
+                          </Button>
+                        </div>
+                        {runInspection ? (
+                          <pre className="max-h-[180px] overflow-auto rounded-md bg-muted p-3">
+                            {JSON.stringify(runInspection, null, 2)}
+                          </pre>
+                        ) : null}
+                        <div className="grid gap-2 border-t border-border-faint pt-2">
+                          <Label className="text-xs" htmlFor="external-run-fail-reason">Fail reason</Label>
+                          <Textarea
+                            id="external-run-fail-reason"
+                            rows={2}
+                            value={failReason}
+                            onChange={(event) => setFailReason(event.target.value)}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleCancelRun()}
+                              disabled={adminRunActionLoading !== null || isTerminalExternalRunStatus(runStatus) || !apiKey}
+                            >
+                              {adminRunActionLoading === "cancel" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              Cancel
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleFailRun()}
+                              disabled={adminRunActionLoading !== null || isTerminalExternalRunStatus(runStatus)}
+                            >
+                              {adminRunActionLoading === "fail" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              Mark failed
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleRetryRun()}
+                              disabled={adminRunActionLoading !== null || !(runStatus === "failed" || runStatus === "cancelled")}
+                            >
+                              {adminRunActionLoading === "retry" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              Retry
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
