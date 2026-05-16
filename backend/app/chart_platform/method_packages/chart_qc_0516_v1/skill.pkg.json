@@ -11,11 +11,11 @@
   "files": [
     {
       "path": "SKILL.md",
-      "sha256": "sha256:b266b77b9d4d3a382038d782ebe9740669fa5ff607f7378feb4841e788d083e0"
+      "sha256": "sha256:b8f52f6cc769aa6318e5960512d41d66ed46c175db08f2e7002a3e3f1bf2efe9"
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:e3ae3077a8bc1d4eb3018598476ca38436d974c832a198bb692e5391e3936748"
+      "sha256": "sha256:daddc7ec6c86792a7449fe3414c61735bea09099c676d568c3834c9c17c98bbe"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -27,7 +27,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:c62790e23350ded28986098a4baeadf783ac34d4623c78dc74cd2aa3f91c501c"
+      "sha256": "sha256:705c619e30d4e862c369e5e0cd95b000bfb612f63944c5a8e35d63e613d01e29"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -71,7 +71,7 @@
     },
     {
       "path": "source/known_limits.md",
-      "sha256": "sha256:bae12e53489961c6a74017bec4f16f3e72a4710a313d0b8c06d1af597ff0a2a5"
+      "sha256": "sha256:065b5dc761ad2ac67ce1f521db6d28b2480381013123dfbc9f524c5d80316791"
     },
     {
       "path": "source/parser_preset.json",
@@ -79,7 +79,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:569e030eb94911cf11a0274e0991f2438248da6be286a8c4771ebcbf51d84911"
+      "sha256": "sha256:8d63563c15f825522d106a155396d92a7a3f513f330879bb83664c1325a1b472"
     },
     {
       "path": "source/report_template.json",
@@ -87,7 +87,7 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:65e9e2c77c389536ff9db17b8b1db327b23eaad005114cc88c3565d72a930d5f"
+      "sha256": "sha256:3d266c419293483e42ec7d8c1f832053603108049bd0d9aa7bfeabf72f66f4a0"
     },
     {
       "path": "source/section_schema.json",
@@ -106,11 +106,16 @@
     "runtime_adapter": "clinical_case"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:211c945446a14e099b745e5867c389788ac7866197f3b560b711f6ef71082d50",
+  "package_hash": "sha256:9ad470585dd326d36315723dd77130ee0b1090d4a2a47cb83dcb5606948ca9c6",
   "pr1_equivalence": {
     "behavior_change_intent": "none",
     "source_skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
     "source_skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae"
+  },
+  "pr2_deterministic_formal_qc": {
+    "behavior_change_intent": "formal checkpoints may short-circuit LLM only when high-confidence field hints provide evidence; otherwise they fall back to LLM.",
+    "marker_version": "2026-05-16-v1",
+    "subset_id": "chart_qc_0516_formal_qc_pr2_v1"
   },
   "schema_version": "portable-skill-package/v2",
   "source_environment": {

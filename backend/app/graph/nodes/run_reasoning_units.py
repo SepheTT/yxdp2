@@ -462,6 +462,10 @@ def _selected_section_indexes(section_ids: list[str]) -> set[int]:
 
 
 def _supports_deterministic_hybrid(checkpoint: dict[str, Any]) -> bool:
+    formal_qc = checkpoint.get("deterministic_formal_qc")
+    if isinstance(formal_qc, dict) and formal_qc.get("enabled") is True:
+        engine = str(formal_qc.get("engine") or formal_qc.get("execution_engine") or "").strip()
+        return engine in {"", "document_field_hints_v1"}
     return str(checkpoint.get("source") or "").strip() == "shandong_checklist"
 
 
