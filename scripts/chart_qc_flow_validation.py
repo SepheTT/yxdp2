@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import mimetypes
 import sys
 import time
 import urllib.error
@@ -76,20 +77,77 @@ def _http_json(
     return json.loads(raw or "{}")
 
 
+def _http_upload_file(
+    *,
+    backend_url: str,
+    user_id: str,
+    file_path: Path,
+    upload_filename: str,
+) -> list[str]:
+    if not file_path.is_file():
+        raise FileNotFoundError(f"case input file not found: {file_path}")
+
+    boundary = f"----chart-qc-flow-validation-{int(time.time() * 1000)}"
+    content_type = mimetypes.guess_type(upload_filename)[0] or "application/octet-stream"
+    file_bytes = file_path.read_bytes()
+    body = b"".join(
+        [
+            f"--{boundary}\r\n".encode("utf-8"),
+            (
+                'Content-Disposition: form-data; name="files"; '
+                f'filename="{upload_filename}"\r\n'
+            ).encode("utf-8"),
+            f"Content-Type: {content_type}\r\n\r\n".encode("utf-8"),
+            file_bytes,
+            b"\r\n",
+            f"--{boundary}--\r\n".encode("utf-8"),
+        ]
+    )
+    request = urllib.request.Request(
+        backend_url.rstrip("/") + "/api/v1/files",
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(body)),
+            "X-User-Id": user_id,
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            raw = response.read().decode("utf-8")
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"POST /api/v1/files failed: HTTP {exc.code}: {detail}") from exc
+
+    payload = json.loads(raw or "{}")
+    data = payload.get("data") if isinstance(payload, dict) else {}
+    file_ids = data.get("file_ids") if isinstance(data, dict) else None
+    if not isinstance(file_ids, list) or not all(str(item).strip() for item in file_ids):
+        raise RuntimeError(f"file upload response did not contain file_ids: {payload}")
+    return [str(item) for item in file_ids]
+
+
 def _create_skill_run(
     *,
     backend_url: str,
     user_id: str,
     skill_id: str,
     case_id: str | None = None,
+    input_files: list[str] | None = None,
     input_text: str | None = None,
+    case_options: dict[str, Any] | None = None,
     debug_source: str,
 ) -> str:
+    options = dict(case_options or {})
+    options["debug_override_source"] = debug_source
     payload: dict[str, Any] = {
         "skill_id": skill_id,
-        "runtime_options": {"options": {"debug_override_source": debug_source}},
+        "runtime_options": {"options": options},
     }
-    if case_id:
+    if input_files:
+        payload["input_files"] = input_files
+    elif case_id:
         payload["case_id"] = case_id
     if input_text:
         payload["input_text"] = input_text
@@ -360,6 +418,7 @@ def _case_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: str)
         detail = {"success": False, "error": str(exc)}
     summary = {
         "run_id": run_id,
+        "case_id": row.get("case_id"),
         "status": row.get("status"),
         "final_outcome": row.get("final_outcome"),
         "duration_ms": row.get("duration_ms"),
@@ -411,12 +470,30 @@ def _general_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: s
 
 def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
     run_ids: dict[str, str] = {}
+    uploaded_file_ids: list[str] = []
+    case_options: dict[str, Any] = {}
+    if args.case_input_file:
+        uploaded_file_ids = _http_upload_file(
+            backend_url=args.backend_url,
+            user_id=args.user_id,
+            file_path=Path(args.case_input_file).expanduser().resolve(strict=False),
+            upload_filename=args.upload_filename,
+        )
+        case_options = {
+            "case_name": args.case_name,
+            "patient_id_masked": args.patient_id_masked,
+            "source_type": args.source_type,
+        }
+        print(f"uploaded case input file as file_id(s): {', '.join(uploaded_file_ids)}")
+
     if not args.skip_full_flow and not args.full_flow_run_id:
         run_ids["full_flow"] = _create_skill_run(
             backend_url=args.backend_url,
             user_id=args.user_id,
             skill_id=args.chart_qc_skill_id,
-            case_id=args.case_id,
+            case_id=None if uploaded_file_ids else args.case_id,
+            input_files=uploaded_file_ids or None,
+            case_options=case_options,
             debug_source="chart-qc-flow-validation-script/full-flow",
         )
     if not args.skip_cancel and not args.cancel_run_id:
@@ -424,7 +501,9 @@ def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
             backend_url=args.backend_url,
             user_id=args.user_id,
             skill_id=args.chart_qc_skill_id,
-            case_id=args.case_id,
+            case_id=None if uploaded_file_ids else args.case_id,
+            input_files=uploaded_file_ids or None,
+            case_options=case_options,
             debug_source="chart-qc-flow-validation-script/cancel",
         )
         run_ids["cancel"] = cancel_run_id
@@ -443,7 +522,9 @@ def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
             backend_url=args.backend_url,
             user_id=args.user_id,
             skill_id=args.medication_skill_id,
-            case_id=args.case_id,
+            case_id=None if uploaded_file_ids else args.case_id,
+            input_files=uploaded_file_ids or None,
+            case_options=case_options,
             debug_source="chart-qc-flow-validation-script/medication",
         )
     return run_ids
@@ -480,12 +561,15 @@ def build_snapshot(args: argparse.Namespace) -> dict[str, Any]:
             **version,
         }
         if full_flow_run_id and not args.skip_full_flow:
-            chart_qc["full_flow_run"] = _case_run_summary(
+            full_flow_summary = _case_run_summary(
                 conn,
                 full_flow_run_id,
                 backend_url=args.backend_url,
                 user_id=args.user_id,
             )
+            chart_qc["full_flow_run"] = full_flow_summary
+            if full_flow_summary.get("case_id"):
+                chart_qc["case_id"] = full_flow_summary["case_id"]
         if cancel_run_id and not args.skip_cancel:
             chart_qc["cancel_flow_run"] = _case_run_summary(
                 conn,
@@ -519,7 +603,17 @@ def build_snapshot(args: argparse.Namespace) -> dict[str, Any]:
             "backend_url": args.backend_url,
             "auth_mode": f"AUTH_DEBUG_MODE with X-User-Id={args.user_id}",
             "llm_mock_mode": False,
+            "case_input_source": (
+                args.case_input_source
+                or ("uploaded_file" if args.case_input_file else "existing_case_id")
+            ),
+            "case_upload_filename": (
+                args.upload_filename
+                if (args.case_input_file or args.case_input_source == "uploaded_file")
+                else None
+            ),
         },
+        "operator_notes": list(args.validation_note or []),
         "chart_qc": chart_qc,
         "cross_skill_smoke": cross_skill,
         "verdict": verdict,
@@ -569,6 +663,7 @@ def _verdict(*, chart_qc: dict[str, Any], cross_skill: dict[str, Any]) -> dict[s
 def render_markdown(snapshot: dict[str, Any]) -> str:
     chart_qc = snapshot.get("chart_qc") or {}
     cross = snapshot.get("cross_skill_smoke") or {}
+    environment = snapshot.get("environment") or {}
     full_flow = chart_qc.get("full_flow_run") or {}
     cancel = chart_qc.get("cancel_flow_run") or {}
     general = cross.get("general_skill") or {}
@@ -590,9 +685,18 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
         f"- Published version: `{chart_qc.get('skill_version_id')}`",
         f"- Version label: `{chart_qc.get('version_label')}`",
         f"- Effective `reasoning_schema.max_parallel`: `{chart_qc.get('effective_max_parallel')}`",
-        f"- Source case: `{chart_qc.get('case_id')}`",
+        f"- Source case: `{full_flow.get('case_id') or chart_qc.get('case_id')}`",
+        f"- Case input source: `{environment.get('case_input_source')}`",
+        f"- Case upload filename: `{environment.get('case_upload_filename') or 'n/a'}`",
         "",
     ]
+
+    notes = snapshot.get("operator_notes") or []
+    if notes:
+        lines.extend(["## Operator Notes", ""])
+        for note in notes:
+            lines.append(f"- {note}")
+        lines.append("")
 
     if full_flow:
         lines.extend(
@@ -709,6 +813,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--user-id", default=DEFAULT_USER_ID)
     parser.add_argument("--chart-qc-skill-id", default=DEFAULT_CHART_QC_SKILL_ID)
     parser.add_argument("--case-id", default=DEFAULT_CASE_ID)
+    parser.add_argument(
+        "--case-input-file",
+        default="",
+        help=(
+            "Upload this local PDF as a fresh case input for execute-mode case runs. "
+            "The local path is not written to output artifacts."
+        ),
+    )
+    parser.add_argument(
+        "--upload-filename",
+        default="chart-qc-validation.pdf",
+        help="Sanitized filename sent to /api/v1/files when --case-input-file is used",
+    )
+    parser.add_argument(
+        "--case-input-source",
+        default="",
+        choices=["", "existing_case_id", "uploaded_file", "external_case"],
+        help="Override the recorded case input source for read-only packs built from existing run ids.",
+    )
+    parser.add_argument("--case-name", default="Chart-QC flow validation case")
+    parser.add_argument("--patient-id-masked", default="FLOW-VALIDATION")
+    parser.add_argument("--source-type", default="inpatient", choices=["inpatient", "outpatient", "other"])
     parser.add_argument("--general-skill-id", default=DEFAULT_GENERAL_SKILL_ID)
     parser.add_argument("--general-input", default=DEFAULT_GENERAL_INPUT)
     parser.add_argument("--medication-skill-id", default=DEFAULT_MEDICATION_SKILL_ID)
@@ -726,8 +852,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--full-flow-timeout-seconds", type=int, default=1800)
     parser.add_argument("--json-output", default=str(_default_json_output()))
     parser.add_argument("--markdown-output", default=str(_default_markdown_output()))
+    parser.add_argument(
+        "--validation-note",
+        action="append",
+        default=[],
+        help="Add an operator note to the generated markdown/json validation pack.",
+    )
     parser.add_argument("--stdout", action="store_true", help="Also print markdown to stdout")
     args = parser.parse_args(argv)
+    if args.case_input_file and not args.execute:
+        parser.error("--case-input-file is only supported with --execute")
     if not args.execute and not any(
         [
             args.full_flow_run_id,

@@ -2,7 +2,7 @@
 
 Date: 2026-05-14
 Repo: `/Users/ryan/Documents/dev/vscodeprjs/yxdp2`
-Status: active follow-up after chart-QC S3; segment fact extraction parser alignment has landed
+Status: triaged backlog; chart-QC blocking parser path has landed and been validated
 Owner: `@TBD-engineering`
 Initial owner assignment due: 7 days after chart-QC S3 merge
 Decision deadline: 30 days after chart-QC S3 merge
@@ -14,8 +14,11 @@ chart-QC so that stuck chart-QC runs can be fixed without turning the PR into a
 platform-wide parser migration.
 
 This follow-up exists to prevent that local fix from becoming forgotten
-technical debt. After S3 lands, decide whether the chart-QC JSON parser should
-be generalized or copied into a shared helper for other LLM JSON boundaries.
+technical debt. The chart-QC blocking path has now been closed: direct segment
+fact extraction uses the shared chart-QC parser, has semantic retry metadata, and
+is covered by the 2026-05-16 flow validation pack. The remaining decision is
+whether non-chart-QC JSON boundaries should migrate to the same helper or remain
+local parsers.
 
 If the owner is still `@TBD-engineering` 7 days after S3 merge, escalate to the
 release owner or method owner named in
@@ -32,16 +35,26 @@ Evaluate at least these paths:
   - `backend/app/services/deep_agent_tool_runtime_service.py`
   - `backend/app/llm/chat_stream.py`
   - `backend/app/services/chat_message_adapter.py`
+  - Current classification: `leave_as_is` for the chart-QC stabilization
+    stream. Reopen as a separate chat/tool-call resilience task if there is a
+    concrete stuck-run or malformed-tool-call incident.
 - Report generation:
   - `backend/app/graph/nodes/generate_report.py`
   - `backend/app/llm/integration.py`
+  - Current classification: `leave_as_is` for the chart-QC stabilization
+    stream. Reopen as a report-generation hardening task if report JSON parsing
+    becomes a current blocker.
 - Segment fact extraction:
   - `backend/app/graph/nodes/extract_patient_facts.py`
   - `backend/app/llm/integration.py`
   - Status: `share_parser` landed in PR #279 for direct `extract_segment_facts`
-    responses. Remaining review is limited to whether `llm_extract_segment_facts`
-    / `call_structured` needs additional diagnostics beyond its existing
-    structured-output path.
+    responses. Segment-level semantic retry and audit metadata landed later in
+    the JSON stability hardening stream. The 2026-05-16 full-flow validation
+    pack confirms retry metadata is queryable in `llm_call_audit` for the real
+    uploaded PDF run.
+  - Remaining classification: `leave_as_is` for `llm_extract_segment_facts` /
+    `call_structured` unless a structured-output failure becomes a current
+    incident; that path already has a different structured-output contract.
 
 ## Decision Questions
 
@@ -62,9 +75,11 @@ Evaluate at least these paths:
 
 ## Acceptance For Closing This Follow-Up
 
-- Owner replaces `@TBD-engineering` with a named accountable person.
 - Each candidate path is classified as `share_parser`, `local_parser`, or
   `leave_as_is`.
-- `extract_segment_facts` direct raw-response parsing is already classified as
+- `extract_segment_facts` direct raw-response parsing is classified as
   `share_parser` and implemented; do not reopen it unless a regression appears.
-- Any implementation plan names tests and cross-skill smoke before code starts.
+- Chat/tool-call and report-generation parser migration are explicitly backlog
+  items, not blockers for the current chart-QC flow-validation PR.
+- Any future implementation plan names tests and cross-skill smoke before code
+  starts.

@@ -64,6 +64,13 @@ PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py 
 
 # Execute mode: launches real backend runs; backend + worker must already be running.
 PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py --execute
+
+# Execute mode with a real local PDF. Use a sanitized upload filename so local
+# PHI-bearing paths/names are not written into committed artifacts.
+PYTHONPATH=backend backend/.venv/bin/python scripts/chart_qc_flow_validation.py \
+  --execute \
+  --case-input-file /absolute/path/to/real-case.pdf \
+  --upload-filename chart-qc-validation.pdf
 ```
 
 The script writes `tasks/chart-qc-flow-validation-pack-YYYY-MM-DD.{json,md}` by default and intentionally keeps `max_parallel=3/4` experiments out of scope.

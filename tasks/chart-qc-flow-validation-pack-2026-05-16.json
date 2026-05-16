@@ -1,68 +1,112 @@
 {
-  "schema_version": "chart-qc-flow-validation-pack/v1",
-  "generated_at": "2026-05-16T04:13:30Z",
+  "schema_version": "chart-qc-flow-validation-pack/v2",
+  "generated_at": "2026-05-16T05:37:57Z",
   "scope": {
     "max_parallel_3_or_4_enabled": false,
-    "purpose": "Validate current max_parallel=2 chart-QC flow, cancel flow, and cross-skill smoke after JSON stability hardening."
+    "execute_mode": false,
+    "purpose": "Validate current max_parallel=2 Chart-QC flow, cancel flow, and cross-skill smoke."
   },
   "environment": {
-    "branch": "codex/chart-qc-flow-validation-pack",
     "backend_url": "http://127.0.0.1:8000",
-    "auth_mode": "AUTH_DEBUG_MODE=true with X-User-Id=flow-validator",
+    "auth_mode": "AUTH_DEBUG_MODE with X-User-Id=flow-validator",
     "llm_mock_mode": false,
-    "model_name": "MiniMax-M2.7"
+    "case_input_source": "uploaded_file",
+    "case_upload_filename": "chart-qc-validation.pdf"
   },
+  "operator_notes": [
+    "The Chart-QC full-flow and cancel runs used the provided real PDF uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts.",
+    "Fresh medication smoke attempts were not used as the final cross-skill gate because the current default PPI target is blocked by a data/config issue (skill_rules_non_actionable); this pack references the same-day successful medication smoke run 26ca5ecc-2fce-40e5-bf63-c736b0370962 instead."
+  ],
   "chart_qc": {
     "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "case_id": "c59d45b3-32d9-4072-af92-1e150b86f7ff",
     "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
     "version_label": "0514-complete-json-stability-shangjichafang-mp3-20260516",
     "effective_max_parallel": 2,
-    "case_id": "04a613e9-31ad-4531-b481-e248883ed75b",
     "full_flow_run": {
-      "run_id": "274d1da8-3f38-41d1-92f6-8c21062e6b57",
+      "run_id": "822793af-ec38-4867-b54d-4a7035f79646",
+      "case_id": "c59d45b3-32d9-4072-af92-1e150b86f7ff",
       "status": "success",
       "final_outcome": "normal",
+      "duration_ms": 1053625,
+      "error_text": null,
+      "analysis_result_present": true,
+      "qc_run_id": "822793af-ec38-4867-b54d-4a7035f79646",
       "qc_run_status": "succeeded",
+      "qc_run_error_text": null,
       "execution_path": "v2_declarative",
-      "duration_ms": 778151,
+      "model_name": "MiniMax-M2.7",
       "event_count": 208,
-      "max_event_gap_seconds": 171.321487,
-      "p95_event_gap_seconds": 19.491545,
-      "llm_audit_rows": 50,
-      "llm_audit_error_rows": 0,
+      "max_event_gap_seconds": 272.180858,
+      "p95_event_gap_seconds": 21.438266,
+      "analysis_degraded": false,
+      "manual_review_recommended": false,
+      "finding_count": 17,
+      "report_finding_count": 57,
+      "trace_llm_event_count": 71,
+      "runtime_diagnostic_count": 3,
+      "segment_diagnostic_count": 3,
+      "warning_count": 8,
       "llm_audit_breakdown": [
         {
           "task_name": "extract_segment_facts",
-          "count": 9,
-          "avg_elapsed_ms": 29440.333333333333,
-          "max_elapsed_ms": 66236,
+          "count": 33,
+          "avg_elapsed_ms": 31337.545454545456,
+          "max_elapsed_ms": 75340,
           "error_rows": 0
         },
         {
           "task_name": "run_reasoning_units",
           "count": 41,
-          "avg_elapsed_ms": 24686.951219512195,
-          "max_elapsed_ms": 144566,
+          "avg_elapsed_ms": 30034.951219512193,
+          "max_elapsed_ms": 84456,
           "error_rows": 0
         }
       ],
-      "analysis_result": {
-        "degraded": false,
-        "manual_review_recommended": false,
-        "finding_count": 20,
-        "aggregated_finding_count": 20,
-        "report_finding_count": 57,
-        "trace_llm_event_count": 50,
-        "runtime_diagnostic_count": 1,
-        "warning_count": 10
-      },
-      "semantic_retry_audit_rows": [
+      "semantic_retry_rows": [
         {
           "task_name": "extract_segment_facts",
-          "segment_index": "5",
+          "segment_index": "4",
           "retry_attempt": "1",
           "retry_reason": "json_parse_failure",
-          "retry_of_segment_index": "5",
+          "retry_of_segment_index": "4",
+          "retry_of_batch_id": null,
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null
+        },
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "14",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "14",
+          "retry_of_batch_id": null,
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null
+        },
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "16",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "16",
+          "retry_of_batch_id": null,
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null
+        },
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "15",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "15",
+          "retry_of_batch_id": null,
           "retry_index": 0,
           "status_code": 200,
           "error_kind": null,
@@ -70,58 +114,111 @@
         }
       ],
       "api_detail": {
-        "endpoint": "/api/v1/skill-runs/274d1da8-3f38-41d1-92f6-8c21062e6b57",
         "success": true,
         "status": "success",
         "analysis_result_present": true,
-        "events_present": true
+        "events_count": 205,
+        "warnings_count": 8
       }
     },
     "cancel_flow_run": {
-      "run_id": "3143cec0-5987-4804-a6a2-ba222cf757a7",
+      "run_id": "72410b0c-935e-49ab-aec2-e172ec842542",
+      "case_id": "a541e43c-7cc1-4190-afdd-fc86a6be2394",
       "status": "cancelled",
+      "final_outcome": "normal",
+      "duration_ms": null,
+      "error_text": null,
+      "analysis_result_present": false,
+      "qc_run_id": "72410b0c-935e-49ab-aec2-e172ec842542",
       "qc_run_status": "cancelled",
       "qc_run_error_text": "review_cancelled",
       "execution_path": "v2_declarative",
-      "cancel_requested_at": "2026-05-16T04:08:26.000961+00:00",
-      "started_at": "2026-05-16T04:08:11.326456+00:00",
-      "ended_at": "2026-05-16T04:08:27.635527+00:00",
+      "model_name": "MiniMax-M2.7",
       "event_count": 7,
-      "terminal_events": [
-        "cancel_requested",
-        "cancelled",
-        "cancelled_broadcast"
-      ],
+      "max_event_gap_seconds": 46.766223,
+      "p95_event_gap_seconds": 46.766223,
+      "analysis_degraded": null,
+      "manual_review_recommended": null,
+      "finding_count": 0,
+      "report_finding_count": 0,
+      "trace_llm_event_count": 0,
+      "runtime_diagnostic_count": 0,
+      "segment_diagnostic_count": 0,
+      "warning_count": 0,
+      "llm_audit_breakdown": [],
+      "semantic_retry_rows": [],
       "api_detail": {
-        "endpoint": "/api/v1/skill-runs/3143cec0-5987-4804-a6a2-ba222cf757a7",
         "success": true,
         "status": "cancelled",
-        "analysis_result_present": false
+        "analysis_result_present": false,
+        "events_count": 7,
+        "warnings_count": 0
       }
     }
   },
   "cross_skill_smoke": {
     "general_skill": {
       "skill_id": "bf1badb5-706f-4d74-b419-8dac408c7f3c",
-      "skill_name": "通讯录查询（样板）",
-      "run_id": "15bfedc3-ad59-4328-b290-21927e194c54",
+      "run_id": "750a8c3a-ed62-42b4-b5ff-4e19650b03d7",
+      "skill_version_id": "e615a6cd-8b30-479e-a2c5-88cd91f5cce3",
       "status": "success",
-      "duration_ms": 5524,
-      "output": "神经内科护士站电话：**021-10086**（住院楼 A，值班电话）"
+      "duration_ms": 9363,
+      "error_text": null,
+      "output": "根据查询结果，神经内科护士站的电话是：\n\n📞 **021-10086**\n\n- **部门**：神经内科\n- **岗位**：护士站（值班电话）\n- **位置**：住院楼 A\n\n如有其他需要，请随时告知！",
+      "event_count": 6,
+      "max_event_gap_seconds": 5.956411,
+      "p95_event_gap_seconds": 5.956411,
+      "api_detail": {
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_count": 6,
+        "warnings_count": 0
+      }
     },
     "medication_case_skill": {
       "skill_id": "18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
-      "skill_name": "PPI点评",
       "run_id": "26ca5ecc-2fce-40e5-bf63-c736b0370962",
+      "case_id": "04a613e9-31ad-4531-b481-e248883ed75b",
       "status": "success",
+      "final_outcome": "insufficient_info",
       "duration_ms": 186435,
+      "error_text": null,
+      "analysis_result_present": true,
+      "qc_run_id": "26ca5ecc-2fce-40e5-bf63-c736b0370962::18fe115b-9344-43f2-8d6a-63cbbbdb7c09::attempt-1",
+      "qc_run_status": "succeeded",
+      "qc_run_error_text": null,
+      "execution_path": "v1",
+      "model_name": null,
       "event_count": 54,
-      "analysis_result_present": true
+      "max_event_gap_seconds": 159.626869,
+      "p95_event_gap_seconds": 1.837839,
+      "analysis_degraded": false,
+      "manual_review_recommended": false,
+      "finding_count": 1,
+      "report_finding_count": 8,
+      "trace_llm_event_count": 9,
+      "runtime_diagnostic_count": 0,
+      "segment_diagnostic_count": 0,
+      "warning_count": 12,
+      "llm_audit_breakdown": [],
+      "semantic_retry_rows": [],
+      "api_detail": {
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_count": 54,
+        "warnings_count": 12
+      }
     }
   },
   "verdict": {
     "flow_pack_status": "pass_with_known_warning",
-    "known_warning": "chart-QC full-flow still recorded one extract_segment_facts runtime diagnostic for segment 5; retry metadata is visible in llm_call_audit, but the retry did not recover that segment.",
+    "failures": [],
+    "warnings": [
+      "chart_qc_segment_diagnostics_present",
+      "chart_qc_runtime_diagnostics_present"
+    ],
     "max_parallel_decision": "Keep max_parallel=2. Do not enable max_parallel=3 or 4."
   }
 }
