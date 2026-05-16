@@ -84,6 +84,7 @@ class AdminExposureApiServiceTests(unittest.TestCase):
             {"tenant_id": "tenant-1", "status": "active"},
             None,
             inserted,
+            None,
             {"api_key_id": "key-1"},
         ]
 
@@ -103,6 +104,7 @@ class AdminExposureApiServiceTests(unittest.TestCase):
         self.assertEqual(result["exposure"]["adapter_kind"], "general_file_skill")
         self.assertEqual(result["exposure"]["file_policy"]["max_files"], 5)
         self.assertEqual(result["api_key"]["plain_key"], "esk_plain")
+        self.assertTrue(result["api_key"]["display_once"])
         insert_sql = mock_fetch_one.call_args_list[2].args[1]
         self.assertIn("INSERT INTO external_skill_exposures", insert_sql)
         self.assertIn("adapter_kind", insert_sql)
@@ -112,6 +114,44 @@ class AdminExposureApiServiceTests(unittest.TestCase):
             skill_version_id="version-1",
             tenant_id="tenant-1",
         )
+
+    @patch("app.services.external_skill_exposure_admin_service.generate_external_api_key")
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_second_tenant_exposure_reuses_existing_active_key(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        mock_key,
+    ):
+        from app.services.external_skill_exposure_admin_service import create_admin_exposure
+
+        mock_readiness.return_value = _ready_file_task()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "tenant-1", "status": "active"},
+            None,
+            _exposure_row(exposure_id="exposure-2", external_skill_id="other_skill.v1"),
+            {"api_key_id": "key-existing", "key_prefix": "esk_existing"},
+        ]
+
+        result = create_admin_exposure(
+            MagicMock(),
+            {
+                "tenant_id": "tenant-1",
+                "skill_id": "skill-1",
+                "skill_version_id": "version-1",
+                "external_skill_id": "other_skill.v1",
+                "display_name": "Other skill",
+            },
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["api_key"]["api_key_id"], "key-existing")
+        self.assertEqual(result["api_key"]["key_prefix"], "esk_existing")
+        self.assertFalse(result["api_key"]["display_once"])
+        self.assertTrue(result["api_key"]["reuse_existing"])
+        self.assertNotIn("plain_key", result["api_key"])
+        mock_key.assert_not_called()
 
     def test_create_rejects_raw_adapter_override(self):
         from app.services.external_skill_exposure_admin_service import (
@@ -259,6 +299,131 @@ class AdminExposureApiServiceTests(unittest.TestCase):
         self.assertIn("IDEMPOTENCY_KEY_REQUIRED", {item["code"] for item in result["errors"]})
         self.assertIn("EXTERNAL_SKILL_ID_MISMATCH", {item["code"] for item in result["errors"]})
         self.assertIn("CONTENT_TYPE_NOT_ALLOWED", {item["code"] for item in result["errors"]})
+
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_validate_request_reports_forbidden_internal_fields(self, mock_fetch_one, mock_readiness):
+        from app.services.external_skill_exposure_admin_service import validate_admin_exposure_request
+
+        mock_fetch_one.return_value = _exposure_row()
+        mock_readiness.return_value = _ready_file_task()
+
+        result = validate_admin_exposure_request(
+            MagicMock(),
+            "exposure-1",
+            {
+                "idempotency_key": "idem-1",
+                "request": {
+                    "external_skill_id": "insurance_appeal.v1",
+                    "input": {"input_text": "hello", "_internal_key": "secret"},
+                    "options": {
+                        "mode": "sandbox",
+                        "client_reference_id": "case-1",
+                        "runtime_origin": "internal",
+                        "selected_skill_ids": ["skill-2"],
+                    },
+                },
+                "files": [
+                    {
+                        "client_file_id": "case-1",
+                        "content_type": "application/pdf",
+                        "size_bytes": 1024,
+                    }
+                ],
+            },
+        )
+
+        self.assertFalse(result["valid"])
+        messages = {item["message"] for item in result["errors"] if item["code"] == "FORBIDDEN_REQUEST_FIELD"}
+        self.assertIn("request.input._internal_key is not accepted by the external facade.", messages)
+        self.assertIn("request.options.runtime_origin is not accepted by the external facade.", messages)
+        self.assertIn("request.options.selected_skill_ids is not accepted by the external facade.", messages)
+        self.assertNotIn("request.options.mode is not accepted by the external facade.", messages)
+
+    @patch(
+        "app.services.external_skill_exposure_admin_service.generate_external_api_key",
+        return_value=("esk_new", "esk_new_prefix", "hash-new"),
+    )
+    @patch("app.services.external_skill_exposure_admin_service.execute")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_rotate_tenant_key_revokes_existing_tenant_keys_and_returns_new_plain_key(
+        self,
+        mock_fetch_one,
+        mock_execute,
+        _mock_key,
+    ):
+        from app.services.external_skill_exposure_admin_service import rotate_admin_exposure_key
+
+        mock_fetch_one.side_effect = [_exposure_row(), {"api_key_id": "key-new"}]
+
+        result = rotate_admin_exposure_key(MagicMock(), "exposure-1", actor_user_id="admin-1")
+
+        self.assertEqual(result["api_key"]["plain_key"], "esk_new")
+        self.assertTrue(result["api_key"]["display_once"])
+        revoke_sql = mock_execute.call_args.args[1]
+        self.assertIn("UPDATE external_api_keys", revoke_sql)
+        self.assertIn("WHERE tenant_id = %s AND status = 'active'", revoke_sql)
+        self.assertEqual(mock_execute.call_args.args[2], (ANY, "tenant-1"))
+
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_update_file_policy_requires_current_readiness_ready(self, mock_fetch_one, mock_readiness):
+        from app.services.external_skill_exposure_admin_service import (
+            ExternalExposureAdminError,
+            update_admin_exposure,
+        )
+
+        mock_fetch_one.return_value = _exposure_row()
+        mock_readiness.return_value = {
+            **_ready_file_task(),
+            "status": "blocked",
+            "blockers": [{"code": "ADAPTER_NOT_IMPLEMENTED", "message": "blocked"}],
+        }
+
+        with self.assertRaises(ExternalExposureAdminError) as ctx:
+            update_admin_exposure(
+                MagicMock(),
+                "exposure-1",
+                {"file_policy": {"max_files": 2}},
+                actor_user_id="admin-1",
+            )
+
+        self.assertEqual(ctx.exception.code, "EXPOSURE_NOT_READY")
+
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_update_status_allows_mutable_statuses(self, mock_fetch_one):
+        from app.services.external_skill_exposure_admin_service import update_admin_exposure
+
+        mock_fetch_one.side_effect = [
+            _exposure_row(status="active"),
+            _exposure_row(status="suspended"),
+        ]
+
+        result = update_admin_exposure(
+            MagicMock(),
+            "exposure-1",
+            {"status": "suspended"},
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["exposure"]["status"], "suspended")
+        update_sql = mock_fetch_one.call_args.args[1]
+        self.assertIn("UPDATE external_skill_exposures", update_sql)
+        self.assertIn("status = %s", update_sql)
+
+    @patch("app.services.external_skill_exposure_admin_service.fetch_all")
+    def test_list_exposures_filters_by_tenant_and_status(self, mock_fetch_all):
+        from app.services.external_skill_exposure_admin_service import list_admin_exposures
+
+        mock_fetch_all.return_value = [_exposure_row()]
+
+        result = list_admin_exposures(MagicMock(), tenant_id="tenant-1", status="active")
+
+        self.assertEqual(result["exposures"][0]["exposure_id"], "exposure-1")
+        sql_text = mock_fetch_all.call_args.args[1]
+        self.assertIn("e.tenant_id = %s", sql_text)
+        self.assertIn("e.status = %s", sql_text)
+        self.assertEqual(mock_fetch_all.call_args.args[2], ("tenant-1", "active"))
 
 
 class ExternalIdempotencyMismatchTests(unittest.TestCase):

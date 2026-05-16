@@ -11,11 +11,16 @@ from app.services.external_skill_facade_admin_service import (
     validate_external_skill_id,
     validate_runtime_options_no_internal_keys,
 )
+from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST
 
 
 DEFAULT_ALLOWED_MODES = ["production", "sandbox"]
 MUTABLE_EXPOSURE_STATUSES = {"active", "suspended", "archived"}
 ADMIN_VALIDATE_ALLOWED_MODES = {"production", "sandbox"}
+ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS = {"mode", "client_reference_id"}
+ADMIN_VALIDATE_FORBIDDEN_REQUEST_FIELDS = (
+    EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST - ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS
+)
 
 
 class ExternalExposureAdminError(Exception):
@@ -151,7 +156,7 @@ def create_admin_exposure(
     )
     response: dict[str, Any] = {"exposure": _project_exposure(row or {"exposure_id": exposure_id})}
     if tenant_id:
-        response["api_key"] = _create_tenant_key(
+        response["api_key"] = _get_or_create_tenant_key(
             conn,
             tenant_id=tenant_id,
             display_name=f"{external_skill_id} API key",
@@ -195,6 +200,7 @@ def update_admin_exposure(
             skill_version_id=str(existing["skill_version_id"]),
             tenant_id=_optional_string(existing.get("tenant_id")),
         )
+        _require_readiness_ready(readiness)
         file_policy = _tightened_file_policy(readiness, payload.get("file_policy") or None)
         updates.append("file_policy_json = %s")
         params.append(_dumps_json(file_policy))
@@ -299,10 +305,14 @@ def validate_admin_exposure_request(
     input_payload = request_payload.get("input") if isinstance(request_payload, dict) else None
     if input_payload is not None and not isinstance(input_payload, dict):
         errors.append({"code": "INPUT_INVALID", "message": "request.input must be a JSON object."})
+    elif isinstance(input_payload, dict):
+        _append_forbidden_request_field_errors(errors, "request.input", input_payload)
     options = request_payload.get("options") if isinstance(request_payload, dict) else None
     if options is not None and not isinstance(options, dict):
         errors.append({"code": "OPTIONS_INVALID", "message": "request.options must be a JSON object."})
         options = {}
+    elif isinstance(options, dict):
+        _append_forbidden_request_field_errors(errors, "request.options", options)
     mode = str((options or {}).get("mode") or "production").strip() or "production"
     if mode not in ADMIN_VALIDATE_ALLOWED_MODES:
         errors.append({"code": "MODE_NOT_ALLOWED", "message": "request.options.mode is not allowed."})
@@ -462,6 +472,35 @@ def _create_tenant_key(conn: Any, *, tenant_id: str, display_name: str) -> dict[
     }
 
 
+def _get_or_create_tenant_key(conn: Any, *, tenant_id: str, display_name: str) -> dict[str, Any]:
+    existing = _get_active_tenant_key(conn, tenant_id=tenant_id)
+    if existing:
+        return {
+            "api_key_id": existing.get("api_key_id"),
+            "key_prefix": existing.get("key_prefix"),
+            "display_once": False,
+            "reuse_existing": True,
+            "message": "Tenant already has an active API key; rotate the tenant key to display a new plain key.",
+        }
+    return _create_tenant_key(conn, tenant_id=tenant_id, display_name=display_name)
+
+
+def _get_active_tenant_key(conn: Any, *, tenant_id: str) -> dict[str, Any] | None:
+    row = fetch_one(
+        conn,
+        """
+        SELECT api_key_id, key_prefix
+        FROM external_api_keys
+        WHERE tenant_id = %s
+          AND status = 'active'
+        ORDER BY created_at DESC
+        LIMIT 1
+        """,
+        (tenant_id,),
+    )
+    return dict(row) if row else None
+
+
 def _require_readiness_ready(readiness: dict[str, Any]) -> None:
     if readiness.get("status") == "ready":
         return
@@ -594,6 +633,22 @@ def _validate_file_descriptors(exposure: dict[str, Any], files: list[Any]) -> li
         elif max_file_size and size_bytes > max_file_size:
             errors.append({"code": "FILE_TOO_LARGE", "message": "file exceeds max_file_size_bytes."})
     return errors
+
+
+def _append_forbidden_request_field_errors(
+    errors: list[dict[str, str]],
+    path: str,
+    payload: dict[str, Any],
+) -> None:
+    for key in payload:
+        key_text = str(key)
+        if key_text.startswith("_") or key_text in ADMIN_VALIDATE_FORBIDDEN_REQUEST_FIELDS:
+            errors.append(
+                {
+                    "code": "FORBIDDEN_REQUEST_FIELD",
+                    "message": f"{path}.{key_text} is not accepted by the external facade.",
+                }
+            )
 
 
 def _reject_adapter_override(payload: dict[str, Any]) -> None:
