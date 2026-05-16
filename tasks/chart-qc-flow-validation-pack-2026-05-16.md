@@ -1,6 +1,6 @@
 # Chart-QC Flow Validation Pack
 
-Generated at: `2026-05-16T07:32:59Z`
+Generated at: `2026-05-16T08:07:07Z`
 
 ## Scope
 
@@ -12,49 +12,49 @@ This validation intentionally keeps `max_parallel=3/4` out of scope.
 - Published version: `7ff2b03e-430f-4977-b6a4-20e56aafb7ae`
 - Version label: `0514-complete-json-stability-shangjichafang-mp3-20260516`
 - Effective `reasoning_schema.max_parallel`: `2`
-- Source case: `c59d45b3-32d9-4072-af92-1e150b86f7ff`
+- Source case: `0e437fb2-309a-4bc0-8312-7b6196a81740`
 - Case input source: `uploaded_file`
 - Case upload filename: `chart-qc-validation.pdf`
 
 ## Operator Notes
 
-- The Chart-QC full-flow and cancel runs used the provided real PDF uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts.
+- Fresh final validation pack: Chart-QC full-flow, Chart-QC cancel, general skill smoke, and medication/PPI smoke were all executed after PR #313 on main.
+- The provided real PDF was uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts.
 
 ## 1. Chart-QC Full Flow
 
-- Run id: `822793af-ec38-4867-b54d-4a7035f79646`
+- Run id: `25c59135-5335-41b1-867f-30ad14bc7efe`
 - Status: `success`
 - Final outcome: `normal`
 - `qc_run.status`: `succeeded`
 - Execution path: `v2_declarative`
-- Duration: `1053625 ms`
+- Duration: `931411 ms`
 - Persisted events: `208`
-- Max event gap: `272.181s`
-- P95 event gap: `21.438s`
+- Max event gap: `327.932s`
+- P95 event gap: `17.979s`
 - `runtime_diagnostics`: `3`
 - Segment diagnostics: `3`
 - Trace `llm_events`: `71`
-- Trace warnings: `8`
+- Trace warnings: `6`
 
 LLM audit breakdown:
 
 | task | calls | avg elapsed | max elapsed | error rows |
 | --- | ---: | ---: | ---: | ---: |
-| `extract_segment_facts` | 33 | 31338 ms | 75340 ms | 0 |
-| `run_reasoning_units` | 41 | 30035 ms | 84456 ms | 0 |
+| `extract_segment_facts` | 32 | 30626 ms | 73236 ms | 0 |
+| `run_reasoning_units` | 41 | 24191 ms | 62459 ms | 0 |
 
 Semantic retry rows:
 
 | task | segment | retry_attempt | retry_reason | retry_index | status_code | provider error |
 | --- | --- | --- | --- | ---: | ---: | --- |
-| `extract_segment_facts` | `4` | `1` | `json_parse_failure` | 0 | 200 | none |
-| `extract_segment_facts` | `14` | `1` | `json_parse_failure` | 0 | 200 | none |
-| `extract_segment_facts` | `16` | `1` | `json_parse_failure` | 0 | 200 | none |
-| `extract_segment_facts` | `15` | `1` | `json_parse_failure` | 0 | 200 | none |
+| `extract_segment_facts` | `6` | `1` | `json_parse_failure` | 0 | 200 | none |
+| `extract_segment_facts` | `3` | `1` | `json_parse_failure` | 0 | 200 | none |
+| `extract_segment_facts` | `17` | `1` | `json_parse_failure` | 0 | 200 | none |
 
 ## 2. Chart-QC Cancel Flow
 
-- Run id: `72410b0c-935e-49ab-aec2-e172ec842542`
+- Run id: `030455d0-a92c-4746-b454-4f92f13cae79`
 - Final `review_runs.status`: `cancelled`
 - Final `qc_run.status`: `cancelled`
 - `qc_run.error_text`: `review_cancelled`
@@ -64,25 +64,23 @@ Semantic retry rows:
 ## 3. General Skill Smoke
 
 - Skill id: `bf1badb5-706f-4d74-b419-8dac408c7f3c`
-- Run id: `750a8c3a-ed62-42b4-b5ff-4e19650b03d7`
+- Run id: `293b1337-7ba6-4e93-b9ae-7aba82273bb8`
 - Status: `success`
-- Duration: `9363 ms`
-- Output: `根据查询结果，神经内科护士站的电话是：
+- Duration: `14570 ms`
+- Output: `根据查询结果：
 
-📞 **021-10086**
+| 科室 | 联系人 | 职位 | 电话 | 院区 |
+|------|--------|------|------|------|
+| 神经内科 | 护士站 | 值班电话 | **021-10086** | 住院楼 A |
 
-- **部门**：神经内科
-- **岗位**：护士站（值班电话）
-- **位置**：住院楼 A
-
-如有其他需要，请随时告知！`
+如需联系其他部门，请告诉我。`
 
 ## 4. Medication Case-Skill Smoke
 
 - Skill id: `0b87c2d0-8688-428b-9754-72faddb2ae45`
-- Run id: `881124ef-314d-4f08-9617-15ab013e6a86`
+- Run id: `1fb5a6db-d08b-4aaf-a797-cc7a7c0107b0`
 - Status: `success`
-- Duration: `271277 ms`
+- Duration: `488703 ms`
 - Persisted events: `54`
 - `analysis_result` present: `True`
 
