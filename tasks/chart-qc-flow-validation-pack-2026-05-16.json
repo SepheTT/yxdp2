@@ -1,6 +1,6 @@
 {
   "schema_version": "chart-qc-flow-validation-pack/v2",
-  "generated_at": "2026-05-16T05:37:57Z",
+  "generated_at": "2026-05-16T07:32:59Z",
   "scope": {
     "max_parallel_3_or_4_enabled": false,
     "execute_mode": false,
@@ -14,8 +14,7 @@
     "case_upload_filename": "chart-qc-validation.pdf"
   },
   "operator_notes": [
-    "The Chart-QC full-flow and cancel runs used the provided real PDF uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts.",
-    "Fresh medication smoke attempts were not used as the final cross-skill gate because the current default PPI target is blocked by a data/config issue (skill_rules_non_actionable); this pack references the same-day successful medication smoke run 26ca5ecc-2fce-40e5-bf63-c736b0370962 instead."
+    "The Chart-QC full-flow and cancel runs used the provided real PDF uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts."
   ],
   "chart_qc": {
     "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
@@ -117,7 +116,7 @@
         "success": true,
         "status": "success",
         "analysis_result_present": true,
-        "events_count": 205,
+        "events_count": 208,
         "warnings_count": 8
       }
     },
@@ -177,38 +176,38 @@
       }
     },
     "medication_case_skill": {
-      "skill_id": "18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
-      "run_id": "26ca5ecc-2fce-40e5-bf63-c736b0370962",
+      "skill_id": "0b87c2d0-8688-428b-9754-72faddb2ae45",
+      "run_id": "881124ef-314d-4f08-9617-15ab013e6a86",
       "case_id": "04a613e9-31ad-4531-b481-e248883ed75b",
       "status": "success",
       "final_outcome": "insufficient_info",
-      "duration_ms": 186435,
+      "duration_ms": 271277,
       "error_text": null,
       "analysis_result_present": true,
-      "qc_run_id": "26ca5ecc-2fce-40e5-bf63-c736b0370962::18fe115b-9344-43f2-8d6a-63cbbbdb7c09::attempt-1",
+      "qc_run_id": "881124ef-314d-4f08-9617-15ab013e6a86::0b87c2d0-8688-428b-9754-72faddb2ae45::attempt-1",
       "qc_run_status": "succeeded",
       "qc_run_error_text": null,
       "execution_path": "v1",
       "model_name": null,
       "event_count": 54,
-      "max_event_gap_seconds": 159.626869,
-      "p95_event_gap_seconds": 1.837839,
+      "max_event_gap_seconds": 176.955314,
+      "p95_event_gap_seconds": 11.981896,
       "analysis_degraded": false,
       "manual_review_recommended": false,
       "finding_count": 1,
-      "report_finding_count": 8,
-      "trace_llm_event_count": 9,
+      "report_finding_count": 3,
+      "trace_llm_event_count": 10,
       "runtime_diagnostic_count": 0,
       "segment_diagnostic_count": 0,
-      "warning_count": 12,
+      "warning_count": 5,
       "llm_audit_breakdown": [],
       "semantic_retry_rows": [],
       "api_detail": {
         "success": true,
         "status": "success",
         "analysis_result_present": true,
-        "events_count": 54,
-        "warnings_count": 12
+        "events_count": 51,
+        "warnings_count": 5
       }
     }
   },

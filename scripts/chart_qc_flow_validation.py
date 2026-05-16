@@ -32,7 +32,7 @@ DEFAULT_CHART_QC_SKILL_ID = "6be6d766-3256-4128-9749-39808aaddf08"
 DEFAULT_CASE_ID = "04a613e9-31ad-4531-b481-e248883ed75b"
 DEFAULT_GENERAL_SKILL_ID = "bf1badb5-706f-4d74-b419-8dac408c7f3c"
 DEFAULT_GENERAL_INPUT = "神经内科护士站电话"
-DEFAULT_MEDICATION_SKILL_ID = "18fe115b-9344-43f2-8d6a-63cbbbdb7c09"
+DEFAULT_MEDICATION_SKILL_ID = "0b87c2d0-8688-428b-9754-72faddb2ae45"
 TERMINAL_STATUSES = {"success", "failed", "cancelled", "partial_failed"}
 
 
@@ -163,6 +163,49 @@ def _create_skill_run(
     if not run_id:
         raise RuntimeError(f"create skill-run response did not contain run_id: {response}")
     return run_id
+
+
+def _assert_medication_skill_actionable(skill_id: str) -> None:
+    """Fail fast when the selected medication smoke target cannot emit findings."""
+    with get_conn() as conn:
+        row = fetch_one(
+            conn,
+            """
+            SELECT s.skill_name, sv.skill_version_id, sv.version_label, sv.compiled_dsl_json
+              FROM skills s
+              LEFT JOIN LATERAL (
+                  SELECT skill_version_id, version_label, compiled_dsl_json
+                    FROM skill_versions
+                   WHERE skill_id = s.skill_id
+                     AND is_published = 1
+                   ORDER BY created_at DESC
+                   LIMIT 1
+              ) sv ON true
+             WHERE s.skill_id = %s
+            """,
+            (skill_id,),
+        )
+    if not row:
+        raise RuntimeError(f"medication smoke skill not found: {skill_id}")
+
+    dsl = loads_json(row.get("compiled_dsl_json"), {})
+    rules = dsl.get("rules") if isinstance(dsl, dict) else []
+    actionable_count = sum(
+        1
+        for rule in (rules or [])
+        if isinstance(rule, dict)
+        and rule.get("runtime_enabled") is not False
+        and rule.get("emits_finding") is not False
+    )
+    if actionable_count <= 0:
+        skill_name = row.get("skill_name") or skill_id
+        version_label = row.get("version_label") or row.get("skill_version_id") or "unpublished"
+        raise RuntimeError(
+            "medication smoke skill has no actionable compiled rules: "
+            f"{skill_name} ({skill_id}), version={version_label}. "
+            "Choose a published case skill with compiled_dsl_json.rules where "
+            "runtime_enabled and emits_finding are not false."
+        )
 
 
 def _cancel_skill_run(*, backend_url: str, user_id: str, run_id: str) -> dict[str, Any]:
@@ -518,6 +561,7 @@ def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
             debug_source="chart-qc-flow-validation-script/general",
         )
     if not args.skip_medication and not args.medication_run_id:
+        _assert_medication_skill_actionable(args.medication_skill_id)
         run_ids["medication"] = _create_skill_run(
             backend_url=args.backend_url,
             user_id=args.user_id,
@@ -876,20 +920,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    snapshot = build_snapshot(args)
-    json_output = Path(args.json_output).expanduser().resolve(strict=False)
-    markdown_output = Path(args.markdown_output).expanduser().resolve(strict=False)
-    json_output.parent.mkdir(parents=True, exist_ok=True)
-    markdown_output.parent.mkdir(parents=True, exist_ok=True)
-    json_output.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, default=_json_default), encoding="utf-8")
-    markdown = render_markdown(snapshot)
-    markdown_output.write_text(markdown, encoding="utf-8")
-    if args.stdout:
-        print(markdown)
-    print(f"Wrote {json_output}")
-    print(f"Wrote {markdown_output}")
-    close_pool()
-    return 0 if snapshot.get("verdict", {}).get("flow_pack_status") != "fail" else 1
+    try:
+        snapshot = build_snapshot(args)
+        json_output = Path(args.json_output).expanduser().resolve(strict=False)
+        markdown_output = Path(args.markdown_output).expanduser().resolve(strict=False)
+        json_output.parent.mkdir(parents=True, exist_ok=True)
+        markdown_output.parent.mkdir(parents=True, exist_ok=True)
+        json_output.write_text(
+            json.dumps(snapshot, ensure_ascii=False, indent=2, default=_json_default),
+            encoding="utf-8",
+        )
+        markdown = render_markdown(snapshot)
+        markdown_output.write_text(markdown, encoding="utf-8")
+        if args.stdout:
+            print(markdown)
+        print(f"Wrote {json_output}")
+        print(f"Wrote {markdown_output}")
+        return 0 if snapshot.get("verdict", {}).get("flow_pack_status") != "fail" else 1
+    except RuntimeError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        close_pool()
 
 
 if __name__ == "__main__":

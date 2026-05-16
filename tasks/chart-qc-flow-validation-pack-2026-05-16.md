@@ -1,6 +1,6 @@
 # Chart-QC Flow Validation Pack
 
-Generated at: `2026-05-16T05:37:57Z`
+Generated at: `2026-05-16T07:32:59Z`
 
 ## Scope
 
@@ -19,7 +19,6 @@ This validation intentionally keeps `max_parallel=3/4` out of scope.
 ## Operator Notes
 
 - The Chart-QC full-flow and cancel runs used the provided real PDF uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts.
-- Fresh medication smoke attempts were not used as the final cross-skill gate because the current default PPI target is blocked by a data/config issue (skill_rules_non_actionable); this pack references the same-day successful medication smoke run 26ca5ecc-2fce-40e5-bf63-c736b0370962 instead.
 
 ## 1. Chart-QC Full Flow
 
@@ -80,10 +79,10 @@ Semantic retry rows:
 
 ## 4. Medication Case-Skill Smoke
 
-- Skill id: `18fe115b-9344-43f2-8d6a-63cbbbdb7c09`
-- Run id: `26ca5ecc-2fce-40e5-bf63-c736b0370962`
+- Skill id: `0b87c2d0-8688-428b-9754-72faddb2ae45`
+- Run id: `881124ef-314d-4f08-9617-15ab013e6a86`
 - Status: `success`
-- Duration: `186435 ms`
+- Duration: `271277 ms`
 - Persisted events: `54`
 - `analysis_result` present: `True`
 
