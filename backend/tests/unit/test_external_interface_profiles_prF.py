@@ -44,6 +44,48 @@ class ExternalInterfaceProfileRegistryTests(unittest.TestCase):
             with self.subTest(row=row):
                 self.assertIsNone(match_external_interface_profile(row))
 
+    def test_enabled_profiles_have_public_adapter_and_no_internal_caller_fields(self):
+        for profile in enabled_external_interface_profiles():
+            with self.subTest(profile_id=profile.profile_id):
+                contract = profile.contract()
+                interface = _derive_interface(contract)
+                self.assertIsNotNone(interface)
+                assert interface is not None
+                self.assertEqual(interface["adapter_kind"], profile.adapter_kind)
+                self.assertTrue(interface["label"])
+                if contract.accepts_files:
+                    self.assertGreaterEqual(contract.file_count.max, contract.file_count.min)
+                    self.assertTrue(contract.file_policy.allowed_content_types)
+                    self.assertGreater(contract.file_policy.max_file_size_bytes, 0)
+                forbidden_fields = {"runtime_origin", "adapter_kind", "selected_skill_ids", "kb_doc_ids"}
+                self.assertTrue(
+                    forbidden_fields.isdisjoint(set(contract.caller_supplied_fields)),
+                    contract.caller_supplied_fields,
+                )
+
+    def test_public_projection_strips_internal_result_keys_for_enabled_profiles(self):
+        from app.external.adapters import _strip_internal_result_keys
+        from app.external.projection import INTERNAL_RESULT_PROJECTION_DENYLIST
+
+        dirty_result = {
+            "ok": True,
+            "run_id": "internal-run",
+            "nested": {
+                "file_id": "file-1",
+                "storage_key": "secret",
+                "_debug": {"review_run_id": "review-1"},
+                "visible": "yes",
+            },
+        }
+        for profile in enabled_external_interface_profiles():
+            with self.subTest(profile_id=profile.profile_id):
+                clean = _strip_internal_result_keys(dirty_result)
+                rendered = repr(clean)
+                for denied in INTERNAL_RESULT_PROJECTION_DENYLIST:
+                    self.assertNotIn(denied, rendered)
+                self.assertNotIn("_debug", rendered)
+                self.assertEqual(clean["nested"]["visible"], "yes")
+
 
 if __name__ == "__main__":
     unittest.main()

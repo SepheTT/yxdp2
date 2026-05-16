@@ -7,7 +7,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from app.core.database import fetch_one
+from app.core.database import fetch_all, fetch_one
 from app.external.adapters import get_adapter
 from app.schemas.external_interface import ExternalInterfaceV1
 from app.services.external_interface_profile_service import match_external_interface_profile
@@ -23,6 +23,7 @@ READY_STATUS = "ready"
 SETUP_REQUIRED_STATUS = "setup_required"
 BLOCKED_STATUS = "blocked"
 UNSUPPORTED_STATUS = "unsupported"
+MAX_BATCH_READINESS_ITEMS = 100
 
 
 class ExternalExposureReadinessError(Exception):
@@ -47,7 +48,149 @@ def resolve_external_exposure_readiness(
             "SKILL_VERSION_NOT_FOUND",
             "skill version not found for this skill",
         )
+    return _resolve_external_exposure_readiness_from_row(conn, row, tenant_id=tenant_id)
 
+
+def resolve_external_exposure_readiness_batch(
+    conn: Any,
+    *,
+    items: list[dict[str, str]],
+    tenant_id: str | None = None,
+) -> dict[str, Any]:
+    normalized_items = [
+        {
+            "skill_id": str(item.get("skill_id") or "").strip(),
+            "skill_version_id": str(item.get("skill_version_id") or "").strip(),
+        }
+        for item in items
+    ]
+    if len(normalized_items) > MAX_BATCH_READINESS_ITEMS:
+        raise ExternalExposureReadinessError(
+            400,
+            "READINESS_BATCH_TOO_LARGE",
+            f"readiness batch is limited to {MAX_BATCH_READINESS_ITEMS} items",
+        )
+    rows = _load_skill_version_interfaces(conn, items=normalized_items)
+    row_by_key = {
+        (str(row.get("skill_id") or ""), str(row.get("skill_version_id") or "")): row
+        for row in rows
+    }
+    responses: list[dict[str, Any]] = []
+    descriptors: list[dict[str, Any]] = []
+    for index, item in enumerate(normalized_items):
+        key = (item["skill_id"], item["skill_version_id"])
+        row = row_by_key.get(key)
+        if not row:
+            responses.append(
+                {
+                    "skill_id": item["skill_id"],
+                    "skill_version_id": item["skill_version_id"],
+                    "status": UNSUPPORTED_STATUS,
+                    "interface": None,
+                    "contract": None,
+                    "contract_source": "not_found",
+                    "profile": None,
+                    "blockers": [
+                        _blocker(
+                            "SKILL_VERSION_NOT_FOUND",
+                            "skill version not found for this skill",
+                        )
+                    ],
+                    "suggested_file_policy": None,
+                }
+            )
+            continue
+        response = _resolve_external_exposure_readiness_from_row(conn, row, tenant_id=None)
+        responses.append(response)
+        interface = response.get("interface") or {}
+        adapter_kind = str(interface.get("adapter_kind") or "")
+        if tenant_id and response.get("status") == READY_STATUS and interface.get("implemented"):
+            descriptors.append(
+                {
+                    "index": index,
+                    "skill_id": str(row.get("skill_id") or ""),
+                    "adapter_kind": adapter_kind,
+                    "suggested_external_skill_id": str(response.get("suggested_external_skill_id") or ""),
+                }
+            )
+
+    if tenant_id and descriptors:
+        tenant_blockers_by_index = _tenant_setup_blockers_batch(
+            conn,
+            tenant_id=tenant_id,
+            descriptors=descriptors,
+        )
+        for index, blockers in tenant_blockers_by_index.items():
+            if blockers:
+                responses[index]["status"] = SETUP_REQUIRED_STATUS
+                responses[index]["blockers"] = list(responses[index].get("blockers") or []) + blockers
+    return {"items": responses, "count": len(responses)}
+
+
+def list_external_exposure_readiness(
+    conn: Any,
+    *,
+    tenant_id: str | None = None,
+    capability_type: str | None = None,
+    status: str | None = None,
+    profile: str | None = None,
+    search: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    limit_value = max(1, min(int(limit or 100), MAX_BATCH_READINESS_ITEMS))
+    rows = _load_published_skill_version_interfaces(
+        conn,
+        capability_type=capability_type,
+        search=search,
+        limit=limit_value,
+    )
+    responses = [
+        _resolve_external_exposure_readiness_from_row(conn, row, tenant_id=None)
+        for row in rows
+    ]
+    descriptors: list[dict[str, Any]] = []
+    if tenant_id:
+        for index, response in enumerate(responses):
+            interface = response.get("interface") or {}
+            if response.get("status") == READY_STATUS and interface.get("implemented"):
+                descriptors.append(
+                    {
+                        "index": index,
+                        "skill_id": str(response.get("skill_id") or ""),
+                        "adapter_kind": str(interface.get("adapter_kind") or ""),
+                        "suggested_external_skill_id": str(response.get("suggested_external_skill_id") or ""),
+                    }
+                )
+        tenant_blockers_by_index = _tenant_setup_blockers_batch(
+            conn,
+            tenant_id=tenant_id,
+            descriptors=descriptors,
+        )
+        for index, blockers in tenant_blockers_by_index.items():
+            if blockers:
+                responses[index]["status"] = SETUP_REQUIRED_STATUS
+                responses[index]["blockers"] = list(responses[index].get("blockers") or []) + blockers
+        _attach_existing_exposures(conn, tenant_id=tenant_id, responses=responses)
+
+    filtered = []
+    status_filter = str(status or "").strip().lower()
+    profile_filter = str(profile or "").strip()
+    for response in responses:
+        if status_filter and str(response.get("status") or "").lower() != status_filter:
+            continue
+        response_profile = response.get("profile") or {}
+        if profile_filter and str(response_profile.get("profile_id") or "") != profile_filter:
+            continue
+        filtered.append(response)
+    return {"items": filtered, "count": len(filtered), "limit": limit_value}
+
+
+def _resolve_external_exposure_readiness_from_row(
+    conn: Any,
+    row: dict[str, Any],
+    *,
+    tenant_id: str | None = None,
+) -> dict[str, Any]:
     base = _base_response(row)
     lifecycle_blocker = _lifecycle_blocker(row)
     if lifecycle_blocker:
@@ -220,12 +363,122 @@ def _load_skill_version_interface(conn: Any, *, skill_id: str, skill_version_id:
     return dict(row) if row else None
 
 
+def _load_skill_version_interfaces(conn: Any, *, items: list[dict[str, str]]) -> list[dict[str, Any]]:
+    valid_items = [
+        item
+        for item in items
+        if str(item.get("skill_id") or "").strip()
+        and str(item.get("skill_version_id") or "").strip()
+    ]
+    if not valid_items:
+        return []
+    values_sql = ", ".join(["(%s, %s)" for _ in valid_items])
+    params: list[Any] = []
+    for item in valid_items:
+        params.extend([item["skill_id"], item["skill_version_id"]])
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT
+            s.skill_id,
+            s.skill_name,
+            s.skill_code,
+            s.capability_type,
+            s.execution_profile,
+            s.status AS skill_status,
+            sv.skill_version_id,
+            sv.version_label,
+            sv.is_published,
+            sv.runtime_mode,
+            sv.runtime_adapter,
+            sv.runtime_status,
+            sv.bundle_status,
+            ei.schema_version AS external_interface_schema_version,
+            ei.interface_json,
+            ei.source AS external_interface_source,
+            ei.updated_at AS external_interface_updated_at
+        FROM (VALUES {values_sql}) AS requested(skill_id, skill_version_id)
+        JOIN skills s ON s.skill_id = requested.skill_id
+        JOIN skill_versions sv
+          ON sv.skill_id = s.skill_id
+         AND sv.skill_version_id = requested.skill_version_id
+        LEFT JOIN skill_version_external_interfaces ei
+          ON ei.skill_version_id = sv.skill_version_id
+        """,
+        tuple(params),
+    )
+    return [dict(row) for row in rows]
+
+
+def _load_published_skill_version_interfaces(
+    conn: Any,
+    *,
+    capability_type: str | None,
+    search: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    clauses = ["latest.rn = 1"]
+    params: list[Any] = []
+    capability = str(capability_type or "").strip()
+    if capability:
+        clauses.append("s.capability_type = %s")
+        params.append(capability)
+    q = str(search or "").strip()
+    if q:
+        clauses.append(
+            "(s.skill_name ILIKE %s OR s.skill_code ILIKE %s OR s.capability_type ILIKE %s)"
+        )
+        like = f"%{q}%"
+        params.extend([like, like, like])
+    params.append(limit)
+    rows = fetch_all(
+        conn,
+        f"""
+        WITH latest_published AS (
+            SELECT
+                sv.*,
+                ROW_NUMBER() OVER (PARTITION BY sv.skill_id ORDER BY sv.created_at DESC) AS rn
+            FROM skill_versions sv
+            WHERE sv.is_published = 1
+        )
+        SELECT
+            s.skill_id,
+            s.skill_name,
+            s.skill_code,
+            s.capability_type,
+            s.execution_profile,
+            s.status AS skill_status,
+            latest.skill_version_id,
+            latest.version_label,
+            latest.is_published,
+            latest.runtime_mode,
+            latest.runtime_adapter,
+            latest.runtime_status,
+            latest.bundle_status,
+            ei.schema_version AS external_interface_schema_version,
+            ei.interface_json,
+            ei.source AS external_interface_source,
+            ei.updated_at AS external_interface_updated_at
+        FROM skills s
+        JOIN latest_published latest ON latest.skill_id = s.skill_id
+        LEFT JOIN skill_version_external_interfaces ei
+          ON ei.skill_version_id = latest.skill_version_id
+        WHERE {" AND ".join(clauses)}
+        ORDER BY s.updated_at DESC, s.skill_name ASC
+        LIMIT %s
+        """,
+        tuple(params),
+    )
+    return [dict(row) for row in rows]
+
+
 def _base_response(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "skill_id": row.get("skill_id"),
         "skill_version_id": row.get("skill_version_id"),
         "skill_name": row.get("skill_name"),
         "skill_code": row.get("skill_code"),
+        "capability_type": row.get("capability_type"),
         "version_label": row.get("version_label"),
         "status": UNSUPPORTED_STATUS,
         "interface": None,
@@ -364,6 +617,158 @@ def _tenant_setup_blockers(
                 )
             )
     return blockers
+
+
+def _tenant_setup_blockers_batch(
+    conn: Any,
+    *,
+    tenant_id: str,
+    descriptors: list[dict[str, Any]],
+) -> dict[int, list[dict[str, str]]]:
+    blockers_by_index: dict[int, list[dict[str, str]]] = {
+        int(descriptor["index"]): [] for descriptor in descriptors
+    }
+    if not descriptors:
+        return blockers_by_index
+    facade_user_id = facade_user_id_for_tenant(tenant_id)
+    user_blocker: dict[str, str] | None = None
+    facade_user_active = False
+    try:
+        user = validate_facade_user(conn, facade_user_id)
+        facade_user_active = True
+        if not user.get("is_active"):
+            user_blocker = _blocker("FACADE_USER_INACTIVE", "The tenant facade user is inactive.")
+    except ValueError as exc:
+        user_blocker = _blocker(
+            _validation_error_code(exc, "FACADE_USER_VALIDATION_FAILED"),
+            "The tenant facade user is not ready.",
+        )
+    if user_blocker:
+        for blockers in blockers_by_index.values():
+            blockers.append(user_blocker)
+
+    general_descriptors = [
+        descriptor
+        for descriptor in descriptors
+        if descriptor.get("adapter_kind") in {"general_json_skill", "general_file_skill"}
+    ]
+    if facade_user_active and not user_blocker and general_descriptors:
+        skill_ids = sorted({str(descriptor.get("skill_id") or "") for descriptor in general_descriptors})
+        install_rows = fetch_all(
+            conn,
+            """
+            SELECT installed_skill_id
+            FROM skill_installs
+            WHERE installed_skill_id = ANY(%s)
+              AND user_id IN ('system', 'default', %s)
+              AND status = 'active'
+            """,
+            (skill_ids, facade_user_id),
+        )
+        installed_skill_ids = {str(row.get("installed_skill_id") or "") for row in install_rows}
+        for descriptor in general_descriptors:
+            skill_id = str(descriptor.get("skill_id") or "")
+            if skill_id not in installed_skill_ids:
+                blockers_by_index[int(descriptor["index"])].append(
+                    _blocker(
+                        "SKILL_INSTALL_REQUIRED",
+                        "The tenant facade user cannot run this general skill yet.",
+                    )
+                )
+
+    for descriptor in descriptors:
+        if descriptor.get("adapter_kind") == "case_review_pdf":
+            blocker = _blocker(
+                "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
+                "Configure a tenant KB allowlist before creating this case review exposure.",
+            )
+            blocker["setup_fields"] = ["kb_doc_ids"]
+            blockers_by_index[int(descriptor["index"])].append(blocker)
+
+    suggested_ids = sorted(
+        {
+            str(descriptor.get("suggested_external_skill_id") or "")
+            for descriptor in descriptors
+            if str(descriptor.get("suggested_external_skill_id") or "")
+        }
+    )
+    if suggested_ids:
+        collision_rows = fetch_all(
+            conn,
+            """
+            SELECT external_skill_id, exposure_id
+            FROM external_skill_exposures
+            WHERE tenant_id = %s
+              AND external_skill_id = ANY(%s)
+              AND status = 'active'
+            """,
+            (tenant_id, suggested_ids),
+        )
+        collisions = {str(row.get("external_skill_id") or "") for row in collision_rows}
+        for descriptor in descriptors:
+            suggested_external_skill_id = str(descriptor.get("suggested_external_skill_id") or "")
+            if suggested_external_skill_id in collisions:
+                blockers_by_index[int(descriptor["index"])].append(
+                    _blocker(
+                        "EXTERNAL_SKILL_ID_ALREADY_EXPOSED",
+                        "An active exposure already uses the suggested external skill id for this tenant.",
+                    )
+                )
+    return blockers_by_index
+
+
+def _attach_existing_exposures(
+    conn: Any,
+    *,
+    tenant_id: str,
+    responses: list[dict[str, Any]],
+) -> None:
+    version_ids = sorted(
+        {
+            str(response.get("skill_version_id") or "")
+            for response in responses
+            if str(response.get("skill_version_id") or "")
+        }
+    )
+    if not version_ids:
+        return
+    rows = fetch_all(
+        conn,
+        """
+        SELECT e.exposure_id, e.tenant_id, e.external_skill_id, e.display_name,
+               e.skill_id, e.skill_version_id, e.adapter_kind, e.status,
+               e.updated_at,
+               (
+                   SELECT k.key_prefix
+                   FROM external_api_keys k
+                   WHERE k.tenant_id = e.tenant_id
+                     AND k.status = 'active'
+                   ORDER BY k.created_at DESC
+                   LIMIT 1
+               ) AS active_key_prefix
+        FROM external_skill_exposures e
+        WHERE e.tenant_id = %s
+          AND e.skill_version_id = ANY(%s)
+        ORDER BY e.updated_at DESC
+        """,
+        (tenant_id, version_ids),
+    )
+    by_version: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        version_id = str(row.get("skill_version_id") or "")
+        by_version.setdefault(version_id, dict(row))
+    for response in responses:
+        existing = by_version.get(str(response.get("skill_version_id") or ""))
+        if existing:
+            response["existing_exposure"] = {
+                "exposure_id": existing.get("exposure_id"),
+                "external_skill_id": existing.get("external_skill_id"),
+                "display_name": existing.get("display_name"),
+                "adapter_kind": existing.get("adapter_kind"),
+                "status": existing.get("status"),
+                "active_key_prefix": existing.get("active_key_prefix"),
+                "updated_at": existing.get("updated_at"),
+            }
 
 
 def _suggested_external_skill_id(row: dict[str, Any]) -> str:

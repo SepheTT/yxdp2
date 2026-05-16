@@ -2831,6 +2831,7 @@ export type ExternalExposureReadiness = {
   skill_version_id: string;
   skill_name?: string | null;
   skill_code?: string | null;
+  capability_type?: string | null;
   version_label?: string | null;
   status: "ready" | "setup_required" | "blocked" | "unsupported" | string;
   interface?: {
@@ -2858,6 +2859,15 @@ export type ExternalExposureReadiness = {
     accepted?: string;
     running_db_state?: string;
     running_compute?: string;
+  } | null;
+  existing_exposure?: {
+    exposure_id?: string | null;
+    external_skill_id?: string | null;
+    display_name?: string | null;
+    adapter_kind?: string | null;
+    status?: string | null;
+    active_key_prefix?: string | null;
+    updated_at?: string | null;
   } | null;
 };
 
@@ -2930,6 +2940,54 @@ export async function getExternalExposureReadiness(
     withQuery(`/admin/external/skills/${encodeURIComponent(skillId)}/exposure-readiness`, {
       skill_version_id: skillVersionId,
       tenant_id: tenantId,
+    }),
+  );
+}
+
+export async function getExternalExposureReadinessBatch(
+  items: Array<{ skill_id: string; skill_version_id: string }>,
+  tenantId?: string,
+): Promise<{ items: ExternalExposureReadiness[]; count: number }> {
+  return requestJson<{ items: ExternalExposureReadiness[]; count: number }>(
+    "/admin/external/skills/exposure-readiness:batch",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: tenantId || undefined,
+        items,
+      }),
+    },
+  );
+}
+
+export async function listExternalExposureReadiness(params?: {
+  tenant_id?: string;
+  capability_type?: string;
+  status?: string;
+  profile?: string;
+  search?: string;
+  limit?: number;
+}): Promise<{ items: ExternalExposureReadiness[]; count: number; limit?: number }> {
+  return requestJson<{ items: ExternalExposureReadiness[]; count: number; limit?: number }>(
+    withQuery("/admin/external/skills/exposure-readiness-list", {
+      tenant_id: params?.tenant_id,
+      capability_type: params?.capability_type,
+      status: params?.status,
+      profile: params?.profile,
+      search: params?.search,
+      limit: params?.limit,
+    }),
+  );
+}
+
+export async function listAdminExternalExposures(params?: {
+  tenant_id?: string;
+  status?: string;
+}): Promise<{ exposures: AdminExternalExposure[] }> {
+  return requestJson<{ exposures: AdminExternalExposure[] }>(
+    withQuery("/admin/external/exposures", {
+      tenant_id: params?.tenant_id,
+      status: params?.status,
     }),
   );
 }
