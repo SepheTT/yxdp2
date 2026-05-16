@@ -49,6 +49,19 @@ _CHART_QC_PARSE_RETRY_ERROR_CODES = frozenset({
 _HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
 _HYBRID_FAIL_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["fail_confidence_min"])
 _HYBRID_PASS_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["pass_confidence_min"])
+_FORMAL_QC_REVIEW_FAIL_MIN_CONFIDENCE = "medium"
+_FORMAL_QC_REVIEW_FAIL_REASONS = frozenset({
+    "empty_value",
+    "placeholder_value",
+    "invalid_placeholder",
+    "missing_time_component",
+    "all_care_days_empty",
+    "rescue_counts_empty",
+    "success_count_exceeds_total",
+})
+_FORMAL_QC_UNSAFE_PASS_REASONS = frozenset({
+    "value_present",
+})
 _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_call_failed",
     "llm_provider_insufficient_balance",
@@ -462,11 +475,44 @@ def _selected_section_indexes(section_ids: list[str]) -> set[int]:
 
 
 def _supports_deterministic_hybrid(checkpoint: dict[str, Any]) -> bool:
+    if _explicit_formal_qc_engine(checkpoint) is not None:
+        return True
+    return str(checkpoint.get("source") or "").strip() == "shandong_checklist"
+
+
+def _explicit_formal_qc_engine(checkpoint: dict[str, Any]) -> str | None:
     formal_qc = checkpoint.get("deterministic_formal_qc")
     if isinstance(formal_qc, dict) and formal_qc.get("enabled") is True:
         engine = str(formal_qc.get("engine") or formal_qc.get("execution_engine") or "").strip()
-        return engine in {"", "document_field_hints_v1"}
-    return str(checkpoint.get("source") or "").strip() == "shandong_checklist"
+        if engine in {"", "document_field_hints_v1"}:
+            return engine or "document_field_hints_v1"
+    return None
+
+
+def _formal_qc_review_hint_as_fail(hint: dict[str, Any]) -> dict[str, Any] | None:
+    if str(hint.get("suggested_result") or "").strip() != "review":
+        return None
+    reason = str(hint.get("reason") or "").strip()
+    if reason not in _FORMAL_QC_REVIEW_FAIL_REASONS:
+        return None
+    if not _hint_confidence_at_least(
+        str(hint.get("confidence") or ""),
+        _FORMAL_QC_REVIEW_FAIL_MIN_CONFIDENCE,
+    ):
+        return None
+    evidence = str(hint.get("evidence") or "").strip()
+    if not evidence:
+        return None
+    chosen = dict(hint)
+    chosen["suggested_result"] = "fail"
+    chosen["_formal_qc_original_suggested_result"] = "review"
+    chosen["_formal_qc_compiled_reason"] = reason
+    return chosen
+
+
+def _formal_qc_hint_allows_pass(hint: dict[str, Any]) -> bool:
+    reason = str(hint.get("reason") or "").strip()
+    return reason not in _FORMAL_QC_UNSAFE_PASS_REASONS
 
 
 def _pick_deterministic_hint_for_checkpoint(
@@ -500,6 +546,14 @@ def _pick_deterministic_hint_for_checkpoint(
     if not candidates:
         return None, []
 
+    formal_qc_engine = _explicit_formal_qc_engine(checkpoint)
+    if formal_qc_engine is not None:
+        for hint in candidates:
+            formal_fail = _formal_qc_review_hint_as_fail(hint)
+            if formal_fail is not None:
+                formal_fail["_formal_qc_engine"] = formal_qc_engine
+                return formal_fail, candidates
+
     high_fails = [
         hint
         for hint in candidates
@@ -507,6 +561,8 @@ def _pick_deterministic_hint_for_checkpoint(
         and _hint_confidence_at_least(str(hint.get("confidence") or ""), fail_confidence_min)
     ]
     if high_fails:
+        if formal_qc_engine is not None:
+            high_fails[0]["_formal_qc_engine"] = formal_qc_engine
         return high_fails[0], candidates
 
     strong_passes = [
@@ -514,8 +570,11 @@ def _pick_deterministic_hint_for_checkpoint(
         for hint in candidates
         if str(hint.get("suggested_result") or "").strip() == "pass"
         and _hint_confidence_at_least(str(hint.get("confidence") or ""), pass_confidence_min)
+        and (formal_qc_engine is None or _formal_qc_hint_allows_pass(hint))
     ]
     if strong_passes and len(strong_passes) == len(candidates):
+        if formal_qc_engine is not None:
+            strong_passes[0]["_formal_qc_engine"] = formal_qc_engine
         return strong_passes[0], candidates
 
     return None, candidates
@@ -539,6 +598,8 @@ def _render_deterministic_hint_reasoning(
 ) -> str:
     result = str(hint.get("suggested_result") or "").strip()
     label = "issue" if result == "fail" else "pass"
+    formal_engine = str(hint.get("_formal_qc_engine") or "").strip()
+    checker_label = "形式质控规则引擎" if formal_engine else "结构化字段提示"
     field_name = str(checkpoint.get("field") or checkpoint.get("check") or checkpoint.get("id") or "").strip()
     notes = [str(item).strip() for item in (hint.get("notes") or []) if str(item).strip()]
     note_text = "；".join(notes[:2])
@@ -548,11 +609,12 @@ def _render_deterministic_hint_reasoning(
     section_label = str(hint.get("_instance_name") or hint.get("_section_type") or "当前文书").strip()
     confidence = str(hint.get("confidence") or "").strip() or "medium"
     reason_code = str(hint.get("reason") or "").strip() or "heuristic_match"
+    original_result = str(hint.get("_formal_qc_original_suggested_result") or "").strip()
     if result == "fail":
-        headline = f"结构化字段提示已可直接判定「{field_name}」存在问题"
+        headline = f"{checker_label}已可直接判定「{field_name}」存在问题"
         recommendation = "建议优先人工复核该字段及其对应文书。"
     else:
-        headline = f"结构化字段提示显示「{field_name}」已满足要求"
+        headline = f"{checker_label}显示「{field_name}」已满足要求"
         recommendation = "当前字段提示未发现异常，可将模型资源留给未决检查点。"
     basis_parts = [
         f"字段提示结果={result}",
@@ -560,6 +622,10 @@ def _render_deterministic_hint_reasoning(
         f"reason={reason_code}",
         f"命中文书={section_label}",
     ]
+    if formal_engine:
+        basis_parts.append(f"engine={formal_engine}")
+    if original_result:
+        basis_parts.append(f"原始提示结果={original_result}")
     if candidate_count > 1:
         basis_parts.append(f"命中 section={candidate_count}")
     if observed_text:
@@ -568,7 +634,7 @@ def _render_deterministic_hint_reasoning(
         basis_parts.append(note_text)
     return (
         f"结论：[{label}] {headline}\n"
-        f"人话解释：该检查点先走结构化字段提示，当前结果可直接复用，无需等待完整 LLM 推理。\n"
+        f"人话解释：该检查点先走{checker_label}，当前结果可直接复用，无需等待完整 LLM 推理。\n"
         f"判定依据：{'；'.join(basis_parts)}\n"
         f"病历具体情况：{evidence}\n"
         f"建议：{recommendation}"
@@ -775,6 +841,8 @@ def _resolve_deterministic_checkpoint_results(
             continue
         cp_id = str(checkpoint.get("id") or "").strip()
         result = str(chosen_hint.get("suggested_result") or "").strip()
+        formal_engine = str(chosen_hint.get("_formal_qc_engine") or "").strip()
+        deterministic_source = "deterministic_formal_qc" if formal_engine else "deterministic_hint"
         reasoning = _render_deterministic_hint_reasoning(
             checkpoint=checkpoint,
             hint=chosen_hint,
@@ -787,7 +855,7 @@ def _resolve_deterministic_checkpoint_results(
             "reasoning": reasoning,
             "recommendation": recommendation,
             "severity": str(checkpoint.get("severity") or "").strip(),
-            "source": "deterministic_hint",
+            "source": deterministic_source,
             "confidence": _hint_confidence_score(
                 result,
                 str(chosen_hint.get("confidence") or ""),
@@ -795,6 +863,8 @@ def _resolve_deterministic_checkpoint_results(
             ),
             "kb_query_hints": [],
         }
+        if formal_engine:
+            normalized["deterministic_engine"] = formal_engine
         normalized_results.append(normalized)
         hint_result_by_id[cp_id] = result
         finding = _build_platform_finding(

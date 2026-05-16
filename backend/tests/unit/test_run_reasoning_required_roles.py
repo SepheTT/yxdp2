@@ -916,8 +916,229 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         mock_llm.assert_not_called()
         self.assertEqual(len(findings), 1)
         self.assertEqual(findings[0]["_checkpoint_id"], "FORMAL-001")
-        self.assertEqual(outcomes[0]["source"], "deterministic_hint")
+        self.assertIn("形式质控规则引擎", findings[0]["reasoning_path"])
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc")
         self.assertEqual(outcomes[0]["status"], "issue")
+        self.assertIn("engine=document_field_hints_v1", outcomes[0]["rationale"])
+
+    def test_formal_qc_marker_compiles_review_empty_value_to_issue(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-EMPTY",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "出院时间",
+                    "suggestion": "补录完整的出院时间。",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-EMPTY",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                        "notes": ["字段已出现但值为空。"],
+                        "observed_labels": ["出院时间"],
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["_checkpoint_id"], "FORMAL-EMPTY")
+        self.assertIn("原始提示结果=review", findings[0]["reasoning_path"])
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc")
+        self.assertEqual(outcomes[0]["status"], "issue")
+        self.assertEqual(outcomes[0]["raw_result"], "fail")
+
+    def test_formal_qc_marker_does_not_compile_low_confidence_value_present_pass(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["discharge_summary"], "required": True, "display_name": "出院记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-PRESENT",
+                    "check": "出院记录诊断字段是否可判定",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "诊断",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "出院记录",
+                "text": "出院诊断：冠心病",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-PRESENT",
+                        "suggested_result": "pass",
+                        "confidence": "low",
+                        "reason": "value_present",
+                        "evidence": "出院诊断：冠心病",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"FORMAL-PRESENT","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["FORMAL-PRESENT"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_called_once()
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_formal_qc_marker_requires_case_evidence_before_compiling_issue(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-NO-EVIDENCE",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "出院时间",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "医嘱单正文",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-NO-EVIDENCE",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "empty_value",
+                        "evidence": "",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"FORMAL-NO-EVIDENCE","result":"insufficient_info","reasoning":"need evidence","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["FORMAL-NO-EVIDENCE"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_called_once()
+        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
+        self.assertEqual(outcomes[0]["source"], "llm")
 
     def test_policy_diagnostics_are_logged_once_per_resolver_call(self):
         policy = {
