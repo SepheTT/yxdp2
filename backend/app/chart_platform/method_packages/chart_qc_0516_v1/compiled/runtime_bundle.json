@@ -1988,7 +1988,6 @@
     "deterministic_hint_policy": {
       "enabled": true,
       "fail_confidence_min": "high",
-      "formal_qc_subset_id": "chart_qc_0516_formal_qc_pr2_v1",
       "hint_source": "document_field_hints",
       "pass_confidence_min": "medium",
       "unresolved_action": "fallback_to_llm"

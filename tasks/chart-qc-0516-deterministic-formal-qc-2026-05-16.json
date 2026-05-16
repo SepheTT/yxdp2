@@ -1,11 +1,11 @@
 {
   "checkpoint_source_filter": "shandong_checklist",
   "execution_point": "run_reasoning_units.deterministic_hint_short_circuit",
-  "generated_at": "2026-05-16T15:40:56Z",
+  "generated_at": "2026-05-16T15:48:04Z",
   "marker_version": "2026-05-16-v1",
   "package": {
     "file_count": 24,
-    "package_hash": "sha256:9ad470585dd326d36315723dd77130ee0b1090d4a2a47cb83dcb5606948ca9c6",
+    "package_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
     "validation_issues": []
   },
   "package_id": "canonical-chart-qc-0516-package",

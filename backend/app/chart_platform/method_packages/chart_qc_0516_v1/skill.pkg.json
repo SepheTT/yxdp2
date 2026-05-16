@@ -15,7 +15,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:daddc7ec6c86792a7449fe3414c61735bea09099c676d568c3834c9c17c98bbe"
+      "sha256": "sha256:95e430f26973c27668f1ec49b1fdcd8a52d25cdf6eb0328fc3e5e2cfab34843e"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -27,7 +27,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:705c619e30d4e862c369e5e0cd95b000bfb612f63944c5a8e35d63e613d01e29"
+      "sha256": "sha256:7ae176583bc4d46f0ffd6af6646711eaa91f1b3a7e0d64c561ce17ad25ce4647"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -79,7 +79,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:8d63563c15f825522d106a155396d92a7a3f513f330879bb83664c1325a1b472"
+      "sha256": "sha256:5059257ee4b728029e1cfd955cf61aa7626e6fad76214454c343828e75606835"
     },
     {
       "path": "source/report_template.json",
@@ -106,7 +106,7 @@
     "runtime_adapter": "clinical_case"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:9ad470585dd326d36315723dd77130ee0b1090d4a2a47cb83dcb5606948ca9c6",
+  "package_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
   "pr1_equivalence": {
     "behavior_change_intent": "none",
     "source_skill_id": "6be6d766-3256-4128-9749-39808aaddf08",

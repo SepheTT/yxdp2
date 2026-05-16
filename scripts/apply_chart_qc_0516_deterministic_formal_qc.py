@@ -127,9 +127,9 @@ def _mark_reasoning_schema(reasoning_schema: dict[str, Any]) -> dict[str, Any]:
             marked_units.add(str(unit.get("unit_id") or ""))
 
     reasoning_schema["formal_qc_deterministic_subset"] = _subset_summary(reasoning_schema)
-    reasoning_schema.setdefault("deterministic_hint_policy", {})
-    if isinstance(reasoning_schema["deterministic_hint_policy"], dict):
-        reasoning_schema["deterministic_hint_policy"]["formal_qc_subset_id"] = SUBSET_ID
+    policy = reasoning_schema.get("deterministic_hint_policy")
+    if isinstance(policy, dict):
+        policy.pop("formal_qc_subset_id", None)
     return {
         "marked_checkpoint_count": marked_count,
         "marked_unit_count": len({unit_id for unit_id in marked_units if unit_id}),
