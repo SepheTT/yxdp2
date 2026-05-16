@@ -1,0 +1,21 @@
+{
+  "accepts_file_types": [
+    "pdf"
+  ],
+  "contract_schema_version": "v2",
+  "entry_label": "开始分析",
+  "export_formats": [],
+  "generates_rule_assets": false,
+  "history_mode": "runs",
+  "max_file_size_mb": 50,
+  "max_files_per_run": 1,
+  "mode": "job",
+  "needs_case_pdf": true,
+  "needs_kb_docs": false,
+  "needs_rule_assets": false,
+  "requires_upload": true,
+  "result_surface": "review_detail",
+  "runner_scope": "case",
+  "supports_inline_edit": false,
+  "uses_legacy_rule_reasoner": true
+}

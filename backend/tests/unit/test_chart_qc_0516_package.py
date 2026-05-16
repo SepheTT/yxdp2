@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from app.services.portable_method_package_contract import validate_portable_package_files
+
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "chart_qc_0516_v1"
+REPORT_PATH = Path(__file__).resolve().parents[3] / "tasks" / "chart-qc-0516-package-equivalence-2026-05-16.json"
+
+
+def _package_files() -> dict[str, bytes]:
+    return {
+        path.relative_to(PACKAGE_ROOT).as_posix(): path.read_bytes()
+        for path in sorted(PACKAGE_ROOT.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _package_json(path: str) -> dict[str, object]:
+    return json.loads((PACKAGE_ROOT / path).read_text(encoding="utf-8"))
+
+
+class ChartQc0516PackageTests(unittest.TestCase):
+    def test_package_validates_as_portable_v2_case_pdf_method(self) -> None:
+        files = _package_files()
+        manifest = _package_json("skill.pkg.json")
+
+        self.assertEqual(manifest["schema_version"], "portable-skill-package/v2")
+        self.assertEqual(manifest["source_skill"]["skill_name"], "病历质控0516")
+        self.assertEqual(manifest["source_skill"]["source_skill_name"], "病历质控0514")
+        self.assertEqual(manifest["source_skill"]["skill_id"], "canonical-chart-qc-0516-package")
+        self.assertEqual(manifest["method"]["product_id"], "chart_qc_case_review")
+        self.assertEqual(manifest["method"]["runtime_adapter"], "clinical_case")
+        self.assertEqual(manifest["source_version"]["source_skill_version_id"], "7ff2b03e-430f-4977-b6a4-20e56aafb7ae")
+        self.assertEqual(
+            manifest["source_version"]["method_compile_hash"],
+            "sha256:fed9007e2aa880559a7169685e184fee156425bb01955a498959a183d94da14d",
+        )
+        self.assertEqual(validate_portable_package_files(files), [])
+
+    def test_input_contract_is_pdf_only_not_table_batch(self) -> None:
+        input_contract = _package_json("source/input_contract.json")
+        launch_contract = _package_json("compiled/launch_contract.json")
+        parser_preset = _package_json("source/parser_preset.json")
+
+        self.assertEqual(input_contract["input_kind"], "case_pdf")
+        self.assertEqual(input_contract["accepted_file_types"], ["pdf"])
+        self.assertEqual(parser_preset["schema_version"], "chart-section-parser-preset/v1")
+        self.assertEqual(parser_preset["section_schema_preset_id"], "shandong_inpatient_cn_v1")
+        self.assertTrue(launch_contract["needs_case_pdf"])
+        self.assertEqual(launch_contract["accepts_file_types"], ["pdf"])
+        self.assertEqual(launch_contract["max_files_per_run"], 1)
+        self.assertIsNot(launch_contract.get("needs_table_file"), True)
+        for disallowed in ("xlsx", "xls", "csv"):
+            self.assertIn(disallowed, input_contract["disallowed_file_types"])
+
+    def test_reasoning_snapshot_preserves_0514_operational_contracts(self) -> None:
+        reasoning_schema = _package_json("source/reasoning_schema.json")
+        units = reasoning_schema["reasoning_units"]
+        contracts = {
+            unit["unit_id"]: unit["json_stability_contract"]
+            for unit in units
+            if unit.get("json_stability_contract")
+        }
+
+        self.assertEqual(len(units), 35)
+        self.assertEqual(reasoning_schema["max_parallel"], 2)
+        self.assertEqual(len(contracts), 10)
+        self.assertEqual(
+            {contract["version"] for contract in contracts.values()},
+            {"2026-05-15-v1"},
+        )
+        self.assertIn("sd_unit_binganshouye", contracts)
+        self.assertIn("sd_unit_ruyuanjilu", contracts)
+
+    def test_compiled_rules_are_preserved_but_source_rule_pack_is_not_engine(self) -> None:
+        compiled = _package_json("compiled/compiled_dsl.json")
+        rule_pack = _package_json("source/rule_pack.json")
+
+        self.assertEqual(len(compiled["rules"]), 8)
+        self.assertEqual(len(rule_pack["rules"]), 8)
+        self.assertEqual(
+            [rule["rule_id"] for rule in rule_pack["rules"]],
+            [rule["rule_id"] for rule in compiled["rules"]],
+        )
+        self.assertTrue(all(rule["runtime_enabled"] is False for rule in rule_pack["rules"]))
+        self.assertIn("not a deterministic execution engine", " ".join(rule_pack["notes"]))
+
+    def test_equivalence_report_passes_core_snapshot_gates(self) -> None:
+        report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
+        checks = report["checks"]
+
+        self.assertEqual(report["verdict"], {"status": "pass", "blocking": []})
+        self.assertTrue(checks["reasoning_unit_count"]["matches"])
+        self.assertTrue(checks["reasoning_unit_ids"]["matches"])
+        self.assertTrue(checks["max_parallel"]["matches"])
+        self.assertTrue(checks["json_stability_contracts"]["unit_ids_match"])
+        self.assertTrue(checks["json_stability_contracts"]["payloads_match"])
+        self.assertTrue(checks["compiled_rule_signatures"]["matches"])
+        self.assertEqual(checks["db_package_registration"]["package_id"], "canonical-chart-qc-0516-package")
+
+
+if __name__ == "__main__":
+    unittest.main()
