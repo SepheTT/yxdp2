@@ -228,6 +228,8 @@ class ExternalSkillFacadeAdminRuntimeTests(unittest.TestCase):
         sql = mock_fetch_all.call_args.args[1]
         params = mock_fetch_all.call_args.args[2]
         self.assertIn("FROM external_skill_runs r", sql)
+        self.assertIn("LEFT JOIN external_api_keys", sql)
+        self.assertIn("LEFT JOIN external_skill_exposures", sql)
         self.assertIn("r.tenant_id = %s", sql)
         self.assertIn("r.status = %s", sql)
         self.assertEqual(params, ("tenant-1", "failed", 25))

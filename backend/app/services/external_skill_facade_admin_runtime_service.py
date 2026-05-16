@@ -45,9 +45,9 @@ def _fetch_external_run(conn: Any, external_run_id: str) -> dict[str, Any]:
                r.cancel_requested_at, r.cancel_reason,
                r.created_at, r.started_at, r.completed_at, r.facade_user_id
         FROM external_skill_runs r
-        JOIN external_tenants t ON t.tenant_id = r.tenant_id
-        JOIN external_api_keys k ON k.api_key_id = r.api_key_id
-        JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
+        LEFT JOIN external_tenants t ON t.tenant_id = r.tenant_id
+        LEFT JOIN external_api_keys k ON k.api_key_id = r.api_key_id
+        LEFT JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
         WHERE r.external_run_id = %s
         """,
         (external_run_id,),
@@ -203,9 +203,9 @@ def list_external_skill_runs(
                r.cancel_requested_at, r.cancel_reason,
                r.created_at, r.started_at, r.completed_at, r.facade_user_id
         FROM external_skill_runs r
-        JOIN external_tenants t ON t.tenant_id = r.tenant_id
-        JOIN external_api_keys k ON k.api_key_id = r.api_key_id
-        JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
+        LEFT JOIN external_tenants t ON t.tenant_id = r.tenant_id
+        LEFT JOIN external_api_keys k ON k.api_key_id = r.api_key_id
+        LEFT JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
         WHERE {" AND ".join(clauses)}
         ORDER BY r.created_at DESC, r.external_run_id DESC
         LIMIT %s

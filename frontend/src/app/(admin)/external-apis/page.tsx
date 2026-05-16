@@ -677,10 +677,16 @@ export default function ExternalApisPage(): JSX.Element {
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="exposure-file-policy">File policy JSON</Label>
+                      <p className="text-xs text-muted-foreground">
+                        May only tighten the pinned version contract; widening is rejected by the backend.
+                      </p>
                       <Textarea id="exposure-file-policy" rows={5} value={exposureFilePolicyJson} onChange={(event) => setExposureFilePolicyJson(event.target.value)} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="exposure-runtime-options">Runtime options JSON</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Admin-fixed fields stay pinned to this exposure. For case_review_pdf, keep selected_skill_ids fixed and edit kb_doc_ids only when changing the tenant KB allowlist.
+                      </p>
                       <Textarea id="exposure-runtime-options" rows={5} value={exposureRuntimeOptionsJson} onChange={(event) => setExposureRuntimeOptionsJson(event.target.value)} />
                     </div>
                     <Button size="sm" onClick={() => void handleSaveExposure()} disabled={savingExposure}>
@@ -785,6 +791,9 @@ export default function ExternalApisPage(): JSX.Element {
                 <div className="mt-3 space-y-2">
                   <Label htmlFor="run-fail-reason">Fail reason</Label>
                   <Textarea id="run-fail-reason" rows={2} value={failReason} onChange={(event) => setFailReason(event.target.value)} />
+                  <p className="text-xs text-muted-foreground">
+                    Fail marks facade DB state only; in-flight worker compute may continue until the runtime observes cancellation or finishes.
+                  </p>
                 </div>
                 {selectedRun ? (
                   <pre className="mt-4 max-h-[420px] overflow-auto rounded-md bg-muted p-3 text-xs">
@@ -804,7 +813,7 @@ export default function ExternalApisPage(): JSX.Element {
                 <div>
                   <div className="text-sm font-medium text-foreground">Artifact janitor</div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    Scans external facade artifact storage across tenants. Cleanup is disabled until a dry-run succeeds in this session.
+                    Scans external facade artifact storage across tenants. Cleanup is disabled until a dry-run succeeds in this session, then cleanup rescans before deleting.
                   </div>
                 </div>
               </div>
