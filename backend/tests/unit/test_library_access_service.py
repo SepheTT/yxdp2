@@ -362,6 +362,25 @@ class TestSQLGeneration(unittest.TestCase):
         params = self.calls[0][1]
         self.assertIn("bob", params)
 
+    def test_reference_doc_options_sql_filters_skill_bindings_and_readability(self):
+        from app.services.library_access_service import resolve_readable_reference_doc_options_for_skill
+
+        resolve_readable_reference_doc_options_for_skill(
+            self.conn,
+            user_id="external_facade:hospital-a",
+            skill_id="skill-1",
+        )
+
+        sql, params = self.calls[0]
+        self.assertIn("FROM skill_kb_bindings b", sql)
+        self.assertIn("JOIN kb_documents d ON d.doc_id = b.doc_id", sql)
+        self.assertIn("LEFT JOIN files f ON f.file_id = d.source_file_id", sql)
+        self.assertIn("b.skill_id = %s", sql)
+        self.assertIn("(b.binding_role IS NULL OR b.binding_role = 'reference')", sql)
+        self.assertIn("d.is_searchable = TRUE", sql)
+        self.assertIn("f.lifecycle_status = 'active'", sql)
+        self.assertEqual(params[0], "skill-1")
+
 
 if __name__ == "__main__":
     unittest.main()

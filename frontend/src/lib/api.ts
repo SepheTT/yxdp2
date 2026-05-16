@@ -2855,6 +2855,16 @@ export type ExternalExposureReadiness = {
     allowed_content_types?: string[];
     max_file_size_bytes?: number | null;
   } | null;
+  setup_options?: {
+    kb_doc_ids?: Array<{
+      doc_id: string;
+      doc_title?: string | null;
+      doc_type?: string | null;
+      version_label?: string | null;
+      binding_role?: string | null;
+      priority?: number | null;
+    }>;
+  } | null;
   cancel_guarantee?: {
     accepted?: string;
     running_db_state?: string;

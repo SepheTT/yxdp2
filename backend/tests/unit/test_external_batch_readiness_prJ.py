@@ -68,6 +68,28 @@ class ExternalBatchReadinessServiceTests(unittest.TestCase):
         self.assertIn("FROM (VALUES", sql_text)
         self.assertIn("requested(skill_id, skill_version_id)", sql_text)
 
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_all")
+    def test_batch_readiness_not_found_shape_includes_setup_options(self, mock_fetch_all):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness_batch
+
+        mock_fetch_all.return_value = []
+
+        result = resolve_external_exposure_readiness_batch(
+            MagicMock(),
+            items=[
+                {
+                    "skill_id": "11111111-1111-4111-8111-111111111111",
+                    "skill_version_id": "22222222-2222-4222-8222-222222222222",
+                }
+            ],
+        )
+
+        item = result["items"][0]
+        self.assertEqual(item["status"], "unsupported")
+        self.assertEqual(item["blockers"][0]["code"], "SKILL_VERSION_NOT_FOUND")
+        self.assertIn("setup_options", item)
+        self.assertIsNone(item["setup_options"])
+
     @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
     @patch("app.services.external_skill_exposure_readiness_service.fetch_all")
     def test_readiness_list_uses_list_query_and_batches_tenant_setup(self, mock_fetch_all, mock_validate_user):

@@ -17,6 +17,7 @@ from app.services.external_skill_facade_admin_service import (
     validate_facade_user,
     validate_general_skill_install_gate,
 )
+from app.services import library_access_service
 
 
 READY_STATUS = "ready"
@@ -97,6 +98,7 @@ def resolve_external_exposure_readiness_batch(
                         )
                     ],
                     "suggested_file_policy": None,
+                    "setup_options": None,
                 }
             )
             continue
@@ -337,6 +339,14 @@ def _resolve_external_exposure_readiness_from_row(
         if tenant_blockers:
             status = SETUP_REQUIRED_STATUS
             blockers.extend(tenant_blockers)
+        setup_options = _case_review_setup_options(
+            conn,
+            tenant_id=tenant_id,
+            skill_id=str(row.get("skill_id") or ""),
+            adapter_kind=adapter_kind,
+        )
+        if setup_options is not None:
+            base["setup_options"] = setup_options
 
     base["status"] = status
     base["blockers"] = blockers
@@ -503,6 +513,7 @@ def _base_response(row: dict[str, Any]) -> dict[str, Any]:
         "profile": None,
         "suggested_external_skill_id": _suggested_external_skill_id(row),
         "suggested_file_policy": None,
+        "setup_options": None,
     }
 
 
@@ -651,6 +662,32 @@ def _tenant_setup_blockers(
                 )
             )
     return blockers
+
+
+def _case_review_setup_options(
+    conn: Any,
+    *,
+    tenant_id: str,
+    skill_id: str,
+    adapter_kind: str,
+) -> dict[str, Any] | None:
+    if adapter_kind != "case_review_pdf" or not tenant_id or not skill_id:
+        return None
+    facade_user_id = facade_user_id_for_tenant(tenant_id)
+    try:
+        user = validate_facade_user(conn, facade_user_id)
+    except ValueError:
+        return {"kb_doc_ids": []}
+    if not user.get("is_active"):
+        return {"kb_doc_ids": []}
+    return {
+        "kb_doc_ids": library_access_service.resolve_readable_reference_doc_options_for_skill(
+            conn,
+            user_id=facade_user_id,
+            is_admin=False,
+            skill_id=skill_id,
+        )
+    }
 
 
 def _tenant_setup_blockers_batch(
