@@ -98,6 +98,17 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
   assert.match(source, /external-case-name/);
   assert.match(source, /external-patient-context/);
+  assert.match(source, /病例补充信息（可选）/);
+  assert.doesNotMatch(source, /患者上下文 JSON/);
+  assert.match(source, /防重复请求键/);
+  assert.match(source, /客户端业务单号（可选）/);
+  assert.match(source, /需要确认开放 API 可用知识库文档/);
+  assert.match(source, /需要配置：\{setupFieldLabels/);
+  assert.match(source, /visibleBlockers/);
+  assert.match(source, /kbSetupSatisfiedInForm/);
+  assert.match(source, /知识库范围已确认/);
+  assert.doesNotMatch(source, /客户端引用 ID/);
+  assert.doesNotMatch(source, /<div className="font-semibold">\{blocker\.code\}<\/div>/);
   assert.match(source, /parsePatientContextJson/);
   assert.match(source, /hasFileContractError/);
 });

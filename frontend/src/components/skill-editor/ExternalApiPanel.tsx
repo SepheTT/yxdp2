@@ -110,9 +110,9 @@ function parsePatientContextJson(value: string): { context: Record<string, unkno
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       return { context: parsed as Record<string, unknown>, error: null };
     }
-    return { context: {}, error: "患者上下文必须是 JSON 对象。" };
+    return { context: {}, error: "病例补充信息必须是 JSON 对象，或直接留空。" };
   } catch {
-    return { context: {}, error: "患者上下文 JSON 格式不正确。" };
+    return { context: {}, error: "病例补充信息格式不正确，请填写 JSON 对象或留空。" };
   }
 }
 
@@ -141,12 +141,28 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
   FACADE_USER_VALIDATION_FAILED: "该租户的 facade 用户还没有准备好。",
   GENERAL_SKILL_INSTALL_VALIDATION_FAILED: "该租户的 facade 用户还不能运行这个通用技能。",
   SKILL_INSTALL_REQUIRED: "该租户的 facade 用户还没有安装这个技能。",
-  CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "创建病历质控开放配置前，需要先配置该租户可用的 KB 文档 allowlist。",
+  CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "创建病历质控开放配置前，需要在“创建与测试”中确认开放 API 可用知识库文档范围。",
   EXTERNAL_SKILL_ID_ALREADY_EXPOSED: "该租户下已有一个 active 开放配置使用了这个建议的外部技能 ID。",
 };
 
+const BLOCKER_TITLE_CN: Record<string, string> = {
+  CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "需要确认开放 API 可用知识库文档",
+};
+
+const SETUP_FIELD_LABEL_CN: Record<string, string> = {
+  kb_doc_ids: "开放 API 可用知识库文档",
+};
+
+function blockerTitle(blocker: { code: string }): string {
+  return BLOCKER_TITLE_CN[blocker.code] ?? blocker.code;
+}
+
 function blockerMessage(blocker: { code: string; message?: string }): string {
   return BLOCKER_MESSAGE_CN[blocker.code] ?? blocker.message ?? "";
+}
+
+function setupFieldLabels(fields: string[] | undefined): string {
+  return (fields ?? []).map((field) => SETUP_FIELD_LABEL_CN[field] ?? field).join("、");
 }
 
 function interfaceLabel(label: string | null | undefined): string {
@@ -182,7 +198,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [inputText, setInputText] = useState("请基于上传材料生成医保申诉要点。");
   const [caseName, setCaseName] = useState("外部病历质控病例");
   const [patientIdMasked, setPatientIdMasked] = useState("masked-001");
-  const [patientContextJson, setPatientContextJson] = useState("{}");
+  const [patientContextJson, setPatientContextJson] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState("case-001");
   const [clientReferenceId, setClientReferenceId] = useState("case-001");
   const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
@@ -311,6 +327,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
 
   const creatableWithSetup =
     adapterKind === "case_review_pdf" && needsKbSetup && selectedKbDocIds.length > 0;
+  const kbSetupSatisfiedInForm = creatableWithSetup;
+  const visibleBlockers = (readiness?.blockers ?? []).filter(
+    (blocker) => !(kbSetupSatisfiedInForm && blocker.code === "CASE_REVIEW_KB_ALLOWLIST_REQUIRED"),
+  );
   const effectiveCreateDisabled =
     !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
   const maxFiles = readiness?.suggested_file_policy?.max_files ?? null;
@@ -606,33 +626,41 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               </div>
             </div>
             <div className="mt-4 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-              建议客户端超时：{suggestedClientTimeoutSeconds(readiness)} 秒。相同 Idempotency-Key 若配了不同请求体，会返回首次请求的响应。
+              建议客户端超时：{suggestedClientTimeoutSeconds(readiness)} 秒。相同防重复请求键若配了不同请求体，会返回首次请求的响应。
             </div>
           </div>
 
           <div className="rounded-lg border border-border-faint bg-background p-4">
-            <h3 className="text-sm font-semibold text-foreground">阻断项</h3>
+            <h3 className="text-sm font-semibold text-foreground">待处理项</h3>
             <div className="mt-3 space-y-2">
               {loading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" /> 正在加载开放状态
                 </div>
-              ) : readiness?.blockers?.length ? (
-                readiness.blockers.map((blocker) => (
+              ) : visibleBlockers.length ? (
+                visibleBlockers.map((blocker) => (
                   <div key={blocker.code} className="flex gap-2 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <div>
-                      <div className="font-semibold">{blocker.code}</div>
+                      <div className="font-semibold">{blockerTitle(blocker)}</div>
                       <div>{blockerMessage(blocker)}</div>
                       {blocker.setup_fields?.length ? (
-                        <div className="mt-1">需要配置字段：{blocker.setup_fields.join(", ")}</div>
+                        <div className="mt-1">需要配置：{setupFieldLabels(blocker.setup_fields)}</div>
                       ) : null}
                     </div>
                   </div>
                 ))
+              ) : kbSetupSatisfiedInForm ? (
+                <div className="flex gap-2 rounded-md border border-success-border bg-success-bg px-3 py-2 text-xs text-success-fg">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <div>
+                    <div className="font-semibold">知识库范围已确认</div>
+                    <div>当前表单已选择 {selectedKbDocIds.length} 个开放 API 可用知识库文档。点击“创建开放配置”后生效。</div>
+                  </div>
+                </div>
               ) : (
                 <div className="flex items-center gap-2 text-sm text-success-fg">
-                  <CheckCircle2 className="h-4 w-4" /> 当前没有阻断项
+                  <CheckCircle2 className="h-4 w-4" /> 当前没有待处理项
                 </div>
               )}
             </div>
@@ -791,14 +819,18 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       <Input id="external-patient-id" value={patientIdMasked} onChange={(event) => setPatientIdMasked(event.target.value)} />
                     </div>
                     <div className="space-y-2">
-                      <Label className="text-xs" htmlFor="external-patient-context">患者上下文 JSON</Label>
+                      <Label className="text-xs" htmlFor="external-patient-context">病例补充信息（可选）</Label>
                       <Textarea
                         id="external-patient-context"
-                        rows={4}
+                        rows={3}
                         value={patientContextJson}
                         onChange={(event) => setPatientContextJson(event.target.value)}
                         aria-invalid={Boolean(patientContextError)}
+                        placeholder={'可留空；例如 {"department":"消化科","focus":"重点检查 PPI 使用合理性"}'}
                       />
+                      <div className="text-xs text-muted-foreground">
+                        主输入仍是上传的病历 PDF；这里只放外部系统已有的科室、就诊类型、关注点等结构化补充信息。
+                      </div>
                       {patientContextError ? (
                         <div className="text-xs text-danger-fg">{patientContextError}</div>
                       ) : null}
@@ -811,7 +843,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   </div>
                 )}
                 <div className="space-y-2">
-                  <Label className="text-xs" htmlFor="external-idempotency-key">Idempotency-Key</Label>
+                  <Label className="text-xs" htmlFor="external-idempotency-key">防重复请求键</Label>
                   <Input
                     id="external-idempotency-key"
                     value={idempotencyKey}
@@ -821,14 +853,20 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       setClientReferenceId((current) => (current === idempotencyKey ? next : current));
                     }}
                   />
+                  <div className="text-xs text-muted-foreground">
+                    同一次外部请求重试时保持不变，系统用它避免网络重试造成重复创建 run。换了请求内容就换一个值。
+                  </div>
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs" htmlFor="external-client-reference-id">客户端引用 ID</Label>
+                  <Label className="text-xs" htmlFor="external-client-reference-id">客户端业务单号（可选）</Label>
                   <Input
                     id="external-client-reference-id"
                     value={clientReferenceId}
                     onChange={(event) => setClientReferenceId(event.target.value)}
                   />
+                  <div className="text-xs text-muted-foreground">
+                    外部系统自己的病例号、工单号或流水号，用来对账和查找结果；不参与防重复。
+                  </div>
                 </div>
                 <div className="space-y-2">
                   <Label className="text-xs" htmlFor="external-files">PDF 文件</Label>
