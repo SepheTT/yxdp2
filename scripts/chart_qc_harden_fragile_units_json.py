@@ -195,6 +195,22 @@ DEFAULT_CONTRACTS: dict[str, dict[str, Any]] = {
         max_recommendation_chars=50,
         max_quote_chars=50,
     ),
+    "sd_unit_shangjichafang": _contract(
+        observed_failure_mode=(
+            "2026-05-16 max_parallel=3 follow-up smoke observed a raw parse failure on "
+            "上级医师查房记录 batch 1/1 that was recovered by semantic retry."
+        ),
+        instructions=[
+            "本单元只有 2 个上级医师首次查房检查点；只返回这 2 个 result，不要补写其他查房记录类型。",
+            "不要复制整段查房记录、病情分析长段或制度原文；每条最多引用 1 个查房时间/医师签名/缺失事实。",
+            "无法从 PDF 证明存在上级医师首次查房记录或查房时间时，返回 insufficient，不要硬判 pass/issue。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短查房记录事实或“证据不足”。",
+            "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
+        ],
+        max_reasoning_chars=135,
+        max_recommendation_chars=45,
+        max_quote_chars=45,
+    ),
 }
 
 
