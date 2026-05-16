@@ -2556,7 +2556,47 @@ def publish_version(
         warnings.append("该 Skill 尚未绑定任何知识库文档，推理时将缺少指南证据支持")
     if preflight_error:
         warnings.append(f"deep_agent preflight 失败: {preflight_error}")
+    hook_warning = _run_external_interface_profile_publish_hook(conn, skill_id, version_id)
+    if hook_warning:
+        warnings.append(hook_warning)
     return warnings
+
+
+def _run_external_interface_profile_publish_hook(conn, skill_id: str, version_id: str) -> str | None:
+    """Best-effort profile materialization after a skill version is marked published.
+
+    The API dependency owns the outer commit, so this hook cannot reliably open a
+    separate post-commit transaction from inside publish_version(). A SAVEPOINT
+    keeps hook failures from poisoning the publish transaction.
+    """
+    savepoint = "external_interface_profile_publish_hook"
+    try:
+        execute(conn, f"SAVEPOINT {savepoint}")
+        from app.services.external_interface_profile_materialization_service import (
+            materialize_matching_external_interface_profile_for_version,
+        )
+
+        materialize_matching_external_interface_profile_for_version(
+            conn,
+            skill_id=skill_id,
+            skill_version_id=version_id,
+            dry_run=False,
+        )
+        execute(conn, f"RELEASE SAVEPOINT {savepoint}")
+    except Exception as exc:
+        try:
+            execute(conn, f"ROLLBACK TO SAVEPOINT {savepoint}")
+            execute(conn, f"RELEASE SAVEPOINT {savepoint}")
+        except Exception:
+            logger.warning("Failed to rollback external interface publish hook savepoint", exc_info=True)
+        logger.warning(
+            "External interface profile publish hook failed for %s/%s: %s",
+            str(skill_id)[:8],
+            str(version_id)[:8],
+            exc,
+        )
+        return "external interface profile publish hook failed (see server log)"
+    return None
 
 
 def rollback_skill(conn, skill_id: str, target_version: str) -> None:

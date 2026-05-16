@@ -82,6 +82,26 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
 });
 
+test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
+  const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /listExternalExposureReadiness/);
+  assert.doesNotMatch(source, /getExternalExposureReadiness\(/);
+  assert.match(source, /External APIs/);
+});
+
+test("api client exposes batch readiness endpoints", () => {
+  const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.match(source, /getExternalExposureReadinessBatch/);
+  assert.match(source, /\/admin\/external\/skills\/exposure-readiness:batch/);
+  assert.match(source, /\/admin\/external\/skills\/exposure-readiness-list/);
+});
+
+test("sidebar exposes the external api management page", () => {
+  const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
+  assert.match(source, /External APIs/);
+  assert.match(source, /\/external-apis/);
+});
+
 test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {
   assert.equal(suggestedClientTimeoutSeconds(readyFileTask), 300);
 });

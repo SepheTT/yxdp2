@@ -99,6 +99,28 @@ class ExternalChartQcProfileBackfillTests(unittest.TestCase):
         self.assertEqual(report["existing"][0]["skill_version_id"], "7ff2b03e-430f-4977-b6a4-20e56aafb7ae")
         mock_fetch_one.assert_not_called()
 
+    @patch("app.services.external_interface_profile_materialization_service.fetch_one")
+    @patch("app.services.external_interface_profile_materialization_service.fetch_all")
+    def test_publish_hook_materializes_matching_profile_with_publish_source(self, mock_fetch_all, mock_fetch_one):
+        from app.services.external_interface_profile_materialization_service import (
+            materialize_matching_external_interface_profile_for_version,
+        )
+
+        mock_fetch_all.return_value = [_chart_qc_row()]
+        mock_fetch_one.return_value = {"skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae"}
+
+        report = materialize_matching_external_interface_profile_for_version(
+            MagicMock(),
+            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
+            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+        )
+
+        self.assertEqual(len(report["inserted"]), 1)
+        self.assertEqual(report["source"], "profile_publish_hook:chart_qc.clinical_case.single_pdf.v1")
+        params = mock_fetch_one.call_args.args[2]
+        self.assertEqual(params[4], "profile_publish_hook:chart_qc.clinical_case.single_pdf.v1")
+        self.assertEqual(params[5], "external_facade_profile_publish_hook")
+
     def test_materialization_requires_explicit_scope_or_all(self):
         from app.services.external_interface_profile_materialization_service import (
             ExternalInterfaceProfileMaterializationError,

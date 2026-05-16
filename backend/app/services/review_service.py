@@ -1419,7 +1419,7 @@ def _is_artifact_only_output(raw: Any) -> bool:
     return parsed == ["review_artifact"]
 
 
-def _assert_kb_bindings_ready(
+def assert_kb_bindings_ready(
     conn: Any,
     selected_skill_ids: list[str],
     review_types: list[str],
@@ -1489,6 +1489,9 @@ def _assert_kb_bindings_ready(
             + "; ".join(missing_by_review_type)
             + "。请先完成技能-文献绑定后重试，或关闭严格模式。"
         )
+
+
+_assert_kb_bindings_ready = assert_kb_bindings_ready
 
 
 def _bound_reference_doc_ids(conn: Any, selected_skill_ids: list[str]) -> set[str]:

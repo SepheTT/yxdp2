@@ -222,7 +222,7 @@ class ExternalReviewHelperTests(unittest.TestCase):
                 "skill_version_id": "review-version-1",
                 "version_label": "v1",
             },
-        ), patch("app.services.review_service._load_files"), patch(
+        ), patch("app.services.review_service._load_external_facade_artifact_file"), patch(
             "app.services.review_service._apply_engine_routing", return_value="medical_strict"
         ), patch(
             "app.services.library_access_service.resolve_readable_doc_ids", return_value=["doc-2", "doc-3"]
@@ -230,6 +230,8 @@ class ExternalReviewHelperTests(unittest.TestCase):
             "app.services.system_settings_service.get_kb_default_pdf_parse_strategy", return_value="default"
         ), patch(
             "app.services.review_service._assert_kb_bindings_ready"
+        ), patch(
+            "app.services.review_service._bound_reference_doc_ids", return_value={"doc-2"}
         ), patch(
             "app.services.review_service._resolve_review_approval_and_dept", return_value=("none", None)
         ), patch(

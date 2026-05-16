@@ -21,6 +21,7 @@ import {
   PenLine,
   Search,
   Boxes,
+  Network,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -117,6 +118,11 @@ export const ADMIN_ITEMS = [
     title: 'Skill 管理',
     url: '/skills',
     icon: BarChart3,
+  },
+  {
+    title: 'External APIs',
+    url: '/external-apis',
+    icon: Network,
   },
   {
     title: '知识库',

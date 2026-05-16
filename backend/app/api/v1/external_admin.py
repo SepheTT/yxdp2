@@ -10,7 +10,9 @@ from app.api.deps import get_db, require_role
 from app.schemas.auth import CurrentUser
 from app.services.external_skill_exposure_readiness_service import (
     ExternalExposureReadinessError,
+    list_external_exposure_readiness,
     resolve_external_exposure_readiness,
+    resolve_external_exposure_readiness_batch,
 )
 from app.services.external_skill_exposure_admin_service import (
     ExternalExposureAdminError,
@@ -84,6 +86,20 @@ class AdminExposureValidateRequest(BaseModel):
     files: list[AdminExposureValidateFile] = Field(default_factory=list)
 
 
+class AdminExposureReadinessBatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skill_id: str
+    skill_version_id: str
+
+
+class AdminExposureReadinessBatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: Optional[str] = None
+    items: list[AdminExposureReadinessBatchItem] = Field(default_factory=list, max_length=100)
+
+
 def _admin_error(exc: ExternalFacadeAdminError) -> HTTPException:
     return HTTPException(
         status_code=exc.status_code,
@@ -149,6 +165,60 @@ def external_skill_exposure_readiness_endpoint(
         )
     except ExternalExposureReadinessError as exc:
         raise _readiness_error(exc) from exc
+
+
+@router.post("/skills/exposure-readiness:batch")
+def external_skill_exposure_readiness_batch_endpoint(
+    body: AdminExposureReadinessBatchRequest,
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    items: list[dict[str, str]] = []
+    for item in body.items:
+        items.append(
+            {
+                "skill_id": _normalize_uuid_path(
+                    item.skill_id,
+                    code="SKILL_NOT_FOUND",
+                    message="skill not found",
+                ),
+                "skill_version_id": _normalize_uuid_path(
+                    item.skill_version_id,
+                    code="SKILL_VERSION_NOT_FOUND",
+                    message="skill version not found",
+                ),
+            }
+        )
+    try:
+        return resolve_external_exposure_readiness_batch(
+            conn,
+            items=items,
+            tenant_id=body.tenant_id,
+        )
+    except ExternalExposureReadinessError as exc:
+        raise _readiness_error(exc) from exc
+
+
+@router.get("/skills/exposure-readiness-list")
+def external_skill_exposure_readiness_list_endpoint(
+    tenant_id: Optional[str] = Query(default=None),
+    capability_type: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    profile: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=100),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    return list_external_exposure_readiness(
+        conn,
+        tenant_id=tenant_id,
+        capability_type=capability_type,
+        status=status,
+        profile=profile,
+        search=search,
+        limit=limit,
+    )
 
 
 @router.get("/exposures")
