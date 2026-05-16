@@ -28,6 +28,10 @@ class ChartQc0516PublishScriptTests(unittest.TestCase):
         self.assertEqual(report["skill"]["skill_name"], "病历质控0516")
         self.assertEqual(report["version"]["package_id"], "canonical-chart-qc-0516-package")
         self.assertEqual(report["external_readiness"]["status"], "ready")
+        self.assertEqual(report["kb_bindings"]["source_reference_binding_count"], 2)
+        self.assertEqual(report["kb_bindings"]["target_reference_binding_count"], 2)
+        self.assertEqual(report["kb_bindings"]["readable_reference_doc_count"], 2)
+        self.assertEqual(len(report["verification"]["reference_kb_bindings"]), 2)
         serialized = json.dumps(report, ensure_ascii=False)
         for forbidden in ("370283197605221824", "49557184", "10073139001", "Downloads/病历"):
             self.assertNotIn(forbidden, serialized)

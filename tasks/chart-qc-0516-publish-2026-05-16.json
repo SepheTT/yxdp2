@@ -3,11 +3,9 @@
   "external_interface_materialization": {
     "candidate_count": 1,
     "dry_run": false,
-    "existing": [],
-    "inserted": [
+    "existing": [
       {
         "capability_type": "chart_qc",
-        "dry_run": false,
         "runtime_adapter": "clinical_case",
         "skill_code": "chart_qc_0516",
         "skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
@@ -16,6 +14,7 @@
         "version_label": "0516-package-formal-qc-20260516154909"
       }
     ],
+    "inserted": [],
     "profile_id": "chart_qc.clinical_case.single_pdf.v1",
     "schema_version": "external-interface/v1",
     "scope": {
@@ -96,7 +95,39 @@
     },
     "version_label": "0516-package-formal-qc-20260516154909"
   },
-  "generated_at": "2026-05-16T15:49:09Z",
+  "generated_at": "2026-05-16T16:01:00Z",
+  "kb_bindings": {
+    "already_matching_count": 2,
+    "copied_count": 0,
+    "readable_reference_doc_count": 2,
+    "source_doc_ids": [
+      "3eafb0a7-bf01-45af-b173-b39f965f3479",
+      "bc7aeae6-f8b6-4358-bc52-2062a5d29617"
+    ],
+    "source_reference_binding_count": 2,
+    "source_skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "target_docs": [
+      {
+        "binding_role": "reference",
+        "doc_id": "3eafb0a7-bf01-45af-b173-b39f965f3479",
+        "doc_title": "病历内涵质控规则",
+        "is_searchable": true,
+        "priority": 101,
+        "visibility_scope": "system"
+      },
+      {
+        "binding_role": "reference",
+        "doc_id": "bc7aeae6-f8b6-4358-bc52-2062a5d29617",
+        "doc_title": "卫健委2025病历质控规范",
+        "is_searchable": true,
+        "priority": 100,
+        "visibility_scope": "system"
+      }
+    ],
+    "target_reference_binding_count": 2,
+    "target_skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
+    "updated_count": 0
+  },
   "package": {
     "package_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
     "package_id": "canonical-chart-qc-0516-package",
@@ -111,14 +142,14 @@
   },
   "schema_version": "chart-qc-0516-publish/v1",
   "skill": {
-    "action": "inserted",
+    "action": "updated",
     "capability_type": "chart_qc",
     "execution_profile": "medical_strict",
     "skill_code": "chart_qc_0516",
     "skill_id": "f1f6040f-5f4f-4897-a187-976205419e43",
     "skill_name": "病历质控0516",
     "skill_scope": "case",
-    "status": "draft"
+    "status": "published"
   },
   "source_0514_before": {
     "published_version": {
@@ -158,6 +189,28 @@
       "runtime_adapter": "clinical_case",
       "runtime_mode": "default"
     },
+    "reference_kb_bindings": [
+      {
+        "binding_role": "reference",
+        "binding_scope": "specific_skill",
+        "doc_id": "3eafb0a7-bf01-45af-b173-b39f965f3479",
+        "doc_title": "病历内涵质控规则",
+        "enabled": true,
+        "is_searchable": true,
+        "priority": 101,
+        "visibility_scope": "system"
+      },
+      {
+        "binding_role": "reference",
+        "binding_scope": "specific_skill",
+        "doc_id": "bc7aeae6-f8b6-4358-bc52-2062a5d29617",
+        "doc_title": "卫健委2025病历质控规范",
+        "enabled": true,
+        "is_searchable": true,
+        "priority": 100,
+        "visibility_scope": "system"
+      }
+    ],
     "skill_row": {
       "capability_type": "chart_qc",
       "execution_profile": "medical_strict",
@@ -185,7 +238,7 @@
     }
   },
   "version": {
-    "action": "inserted",
+    "action": "existing",
     "bundle_root_path": "/Users/ryan/Documents/dev/vscodeprjs/yxdp2/backend/app/chart_platform/method_packages/chart_qc_0516_v1",
     "bundle_status": "ready",
     "is_published": 1,

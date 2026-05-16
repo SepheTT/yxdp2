@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -242,6 +243,116 @@ def _ensure_skill(conn: Any) -> dict[str, Any]:
     return {"action": action, **(row or {"skill_id": skill_id})}
 
 
+def _copy_reference_kb_bindings(conn: Any, *, target_skill_id: str) -> dict[str, Any]:
+    from app.core.database import execute, utc_now_iso
+
+    source_rows = conn.execute(
+        """
+        SELECT binding_id, doc_id, binding_scope, enabled, priority, binding_role
+          FROM skill_kb_bindings
+         WHERE skill_id = %s
+           AND enabled IS TRUE
+           AND (binding_role IS NULL OR binding_role = 'reference')
+         ORDER BY priority DESC, doc_id
+        """,
+        (SOURCE_SKILL_ID,),
+    ).fetchall()
+    copied = 0
+    updated = 0
+    existing = 0
+    doc_ids: list[str] = []
+    for raw_row in source_rows:
+        row = dict(raw_row)
+        doc_id = str(row.get("doc_id") or "")
+        if not doc_id:
+            continue
+        doc_ids.append(doc_id)
+        current = _fetch_one(
+            conn,
+            """
+            SELECT binding_id, binding_scope, enabled, priority, binding_role
+              FROM skill_kb_bindings
+             WHERE skill_id = %s AND doc_id = %s
+            """,
+            (target_skill_id, doc_id),
+        )
+        params = (
+            str(row.get("binding_scope") or "specific_skill"),
+            bool(row.get("enabled") is not False),
+            int(row.get("priority") or 0),
+            row.get("binding_role") or "reference",
+        )
+        if current:
+            if (
+                current.get("binding_scope"),
+                bool(current.get("enabled") is not False),
+                int(current.get("priority") or 0),
+                current.get("binding_role") or "reference",
+            ) == params:
+                existing += 1
+            else:
+                execute(
+                    conn,
+                    """
+                    UPDATE skill_kb_bindings
+                       SET binding_scope = %s,
+                           enabled = %s,
+                           priority = %s,
+                           binding_role = %s
+                     WHERE skill_id = %s AND doc_id = %s
+                    """,
+                    params + (target_skill_id, doc_id),
+                )
+                updated += 1
+            continue
+        execute(
+            conn,
+            """
+            INSERT INTO skill_kb_bindings(
+              binding_id, skill_id, doc_id, binding_scope, enabled, priority, binding_role, created_at
+            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            (
+                str(uuid.uuid4()),
+                target_skill_id,
+                doc_id,
+                *params,
+                utc_now_iso(),
+            ),
+        )
+        copied += 1
+
+    bound_docs = conn.execute(
+        """
+        SELECT skb.doc_id, kd.doc_title, kd.visibility_scope, kd.is_searchable, skb.priority, skb.binding_role
+          FROM skill_kb_bindings skb
+          LEFT JOIN kb_documents kd ON kd.doc_id = skb.doc_id
+         WHERE skb.skill_id = %s
+           AND skb.enabled IS TRUE
+           AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+         ORDER BY skb.priority DESC, skb.doc_id
+        """,
+        (target_skill_id,),
+    ).fetchall()
+    readable_docs = [
+        dict(row)
+        for row in bound_docs
+        if dict(row).get("is_searchable") is True
+    ]
+    return {
+        "source_skill_id": SOURCE_SKILL_ID,
+        "target_skill_id": target_skill_id,
+        "source_reference_binding_count": len(source_rows),
+        "target_reference_binding_count": len(bound_docs),
+        "copied_count": copied,
+        "updated_count": updated,
+        "already_matching_count": existing,
+        "source_doc_ids": doc_ids,
+        "target_docs": [dict(row) for row in bound_docs],
+        "readable_reference_doc_count": len(readable_docs),
+    }
+
+
 def _version_payload(manifest: dict[str, Any]) -> dict[str, Any]:
     package_hash = str(manifest.get("package_hash") or "").strip()
     runtime_bundle = _json_load_file("compiled/runtime_bundle.json")
@@ -408,11 +519,25 @@ def _verification(conn: Any, *, skill_id: str, version_id: str) -> dict[str, Any
         "SELECT package_id, bundle_root_path, import_status, materialized_skill_id, materialized_version_id FROM skill_packages WHERE package_id = %s",
         (TARGET_PACKAGE_ID,),
     )
+    kb_bindings = conn.execute(
+        """
+        SELECT skb.doc_id, skb.binding_scope, skb.enabled, skb.priority, skb.binding_role,
+               kd.doc_title, kd.visibility_scope, kd.is_searchable
+          FROM skill_kb_bindings skb
+          LEFT JOIN kb_documents kd ON kd.doc_id = skb.doc_id
+         WHERE skb.skill_id = %s
+           AND skb.enabled IS TRUE
+           AND (skb.binding_role IS NULL OR skb.binding_role = 'reference')
+         ORDER BY skb.priority DESC, skb.doc_id
+        """,
+        (skill_id,),
+    ).fetchall()
     source_after = _fetch_source_baseline(conn)
     return {
         "skill_row": skill,
         "published_version_row": version,
         "package_row": package,
+        "reference_kb_bindings": [dict(row) for row in kb_bindings],
         "source_0514_after": source_after,
     }
 
@@ -448,6 +573,7 @@ def build_or_publish(*, dsn: str, execute: bool, output: Path) -> dict[str, Any]
 
         package_row = _ensure_package_row(conn, manifest, validation_issues)
         skill = _ensure_skill(conn)
+        kb_bindings = _copy_reference_kb_bindings(conn, target_skill_id=str(skill["skill_id"]))
         version = _ensure_version(conn, skill_id=str(skill["skill_id"]), manifest=manifest)
         external_interface = _materialize_external_interface(
             conn,
@@ -485,12 +611,17 @@ def build_or_publish(*, dsn: str, execute: bool, output: Path) -> dict[str, Any]
             blockers.append("version_is_published")
         if package_verify.get("materialized_skill_id") != skill["skill_id"]:
             blockers.append("package_materialized_skill_id")
+        if int(kb_bindings.get("target_reference_binding_count") or 0) <= 0:
+            blockers.append("reference_kb_bindings")
+        if int(kb_bindings.get("readable_reference_doc_count") or 0) <= 0:
+            blockers.append("readable_reference_kb_docs")
         if readiness.get("status") != "ready":
             blockers.append("external_readiness")
         report.update(
             {
                 "package_row": package_row,
                 "skill": skill,
+                "kb_bindings": kb_bindings,
                 "version": version,
                 "external_interface_materialization": external_interface,
                 "external_readiness": readiness,
