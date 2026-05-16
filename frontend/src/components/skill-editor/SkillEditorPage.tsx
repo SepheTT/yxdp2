@@ -74,6 +74,7 @@ import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
+import { ExternalApiPanel } from "./ExternalApiPanel";
 import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
 import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
 import { skillVersionArchetype } from "./archetypeBundle";
@@ -775,6 +776,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
+                    <TabsTrigger value="external-api">External API</TabsTrigger>
                     <TabsTrigger value="resources">资源</TabsTrigger>
                     {isGeneralFlexible && (
                       <TabsTrigger value="runtime">运行时</TabsTrigger>
@@ -905,6 +907,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         dispatch({ type: "SET_MODEL_CONFIG", payload: config })
                       }
                     />
+                  </TabsContent>
+
+                  <TabsContent value="external-api" className="mt-4">
+                    <ExternalApiPanel skill={skill} selectedVersion={selectedVersion ?? null} />
                   </TabsContent>
 
                   {isGeneralFlexible && (

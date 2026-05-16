@@ -1,0 +1,71 @@
+import { strict as assert } from "node:assert";
+import {
+  buildExternalCurlExample,
+  canCreateExternalExposure,
+  externalReadinessLabel,
+  filePolicySummary,
+  suggestedClientTimeoutSeconds,
+} from "./external-facade";
+
+let passed = 0;
+let failed = 0;
+
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.log(`  ✗ ${name}`);
+    console.log(`    ${error}`);
+  }
+}
+
+const readyFileTask = {
+  status: "ready",
+  skill_id: "skill-1",
+  skill_version_id: "version-1",
+  interface: { label: "File Task API", adapter_kind: "general_file_skill", implemented: true },
+  suggested_file_policy: {
+    max_files: 5,
+    allowed_content_types: ["application/pdf"],
+    max_file_size_bytes: 52_428_800,
+  },
+  cancel_guarantee: { accepted: "guaranteed", running_db_state: "best_effort", running_compute: "none" },
+};
+
+test("readiness labels match admin statuses", () => {
+  assert.equal(externalReadinessLabel("ready"), "Ready");
+  assert.equal(externalReadinessLabel("setup_required"), "Setup required");
+  assert.equal(externalReadinessLabel("blocked"), "Blocked");
+  assert.equal(externalReadinessLabel("unsupported"), "Unsupported");
+});
+
+test("only ready resolver output can create exposure", () => {
+  assert.equal(canCreateExternalExposure(readyFileTask), true);
+  assert.equal(canCreateExternalExposure({ ...readyFileTask, status: "blocked" }), false);
+});
+
+test("file task curl uses multipart and timeout guidance", () => {
+  const curl = buildExternalCurlExample({
+    externalSkillId: "insurance_appeal.v1",
+    adapterKind: "general_file_skill",
+    inputText: "请生成医保申诉要点。",
+  });
+  assert.match(curl, /--max-time 300/);
+  assert.match(curl, /-F 'request=/);
+  assert.match(curl, /application\/pdf/);
+  assert.doesNotMatch(curl, /adapter_kind/);
+});
+
+test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {
+  assert.equal(suggestedClientTimeoutSeconds(readyFileTask), 300);
+});
+
+test("file policy summary is human-readable", () => {
+  assert.equal(filePolicySummary(readyFileTask), "5 file(s), application/pdf, 50 MB max");
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

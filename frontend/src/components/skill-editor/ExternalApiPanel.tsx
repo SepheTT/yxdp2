@@ -1,0 +1,383 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Play, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  createAdminExternalExposure,
+  createExternalSkillRunMultipart,
+  getExternalExposureReadiness,
+  validateAdminExternalExposureRequest,
+} from "@/lib/api";
+import type {
+  AdminExternalExposure,
+  AdminExternalExposureValidationResult,
+  ExternalExposureReadiness,
+  SkillItem,
+  SkillVersion,
+} from "@/lib/api";
+import {
+  buildExternalCurlExample,
+  canCreateExternalExposure,
+  externalReadinessLabel,
+  filePolicySummary,
+  suggestedClientTimeoutSeconds,
+} from "@/lib/external-facade";
+
+type ExternalApiPanelProps = {
+  skill: SkillItem;
+  selectedVersion: SkillVersion | null;
+};
+
+function statusBadgeVariant(status: string | undefined): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "ready") return "default";
+  if (status === "setup_required") return "secondary";
+  if (status === "blocked") return "destructive";
+  return "outline";
+}
+
+function requestPayload(externalSkillId: string, inputText: string): Record<string, unknown> {
+  return {
+    external_skill_id: externalSkillId,
+    input: { input_text: inputText },
+    options: { mode: "production", client_reference_id: "case-001" },
+  };
+}
+
+export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
+  const [tenantId, setTenantId] = useState("hospital-a");
+  const [readiness, setReadiness] = useState<ExternalExposureReadiness | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [readinessError, setReadinessError] = useState<string | null>(null);
+  const [externalSkillId, setExternalSkillId] = useState("");
+  const [inputText, setInputText] = useState("请基于上传材料生成医保申诉要点。");
+  const [idempotencyKey, setIdempotencyKey] = useState("case-001");
+  const [files, setFiles] = useState<File[]>([]);
+  const [exposure, setExposure] = useState<AdminExternalExposure | null>(null);
+  const [apiKey, setApiKey] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [validating, setValidating] = useState(false);
+  const [validationResult, setValidationResult] = useState<AdminExternalExposureValidationResult | null>(null);
+  const [costConfirmed, setCostConfirmed] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [runResult, setRunResult] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    if (!selectedVersion?.skill_version_id) {
+      setReadiness(null);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setReadinessError(null);
+    void getExternalExposureReadiness(skill.skill_id, selectedVersion.skill_version_id, tenantId || undefined)
+      .then((result) => {
+        if (cancelled) return;
+        setReadiness(result);
+        setExternalSkillId((current) => current || result.suggested_external_skill_id || "");
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setReadiness(null);
+        setReadinessError(error instanceof Error ? error.message : "加载 External API readiness 失败");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedVersion?.skill_version_id, skill.skill_id, tenantId]);
+
+  const adapterKind = readiness?.interface?.adapter_kind ?? null;
+  const curlExample = useMemo(
+    () =>
+      buildExternalCurlExample({
+        externalSkillId: externalSkillId || readiness?.suggested_external_skill_id || "external_skill.v1",
+        adapterKind,
+        inputText,
+        apiKeyPlaceholder: apiKey ? "<shown-once-api-key>" : "<external-api-key>",
+        idempotencyKeyPlaceholder: idempotencyKey || "case-001",
+      }),
+    [adapterKind, apiKey, externalSkillId, idempotencyKey, inputText, readiness?.suggested_external_skill_id],
+  );
+
+  const createDisabled = !selectedVersion || !canCreateExternalExposure(readiness) || creating;
+  const selectedVersionLabel = selectedVersion?.version_label ?? "-";
+  const selectedVersionId = selectedVersion?.skill_version_id ?? "";
+
+  async function handleCreateExposure() {
+    if (!selectedVersion || !readiness) return;
+    setCreating(true);
+    setValidationResult(null);
+    try {
+      const result = await createAdminExternalExposure({
+        tenant_id: tenantId.trim() || null,
+        skill_id: skill.skill_id,
+        skill_version_id: selectedVersion.skill_version_id,
+        external_skill_id: externalSkillId,
+        display_name: skill.skill_name,
+        file_policy: readiness.suggested_file_policy ?? undefined,
+      });
+      setExposure(result.exposure);
+      setApiKey(result.api_key?.plain_key || null);
+      toast.success("External exposure 已创建");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "创建 exposure 失败");
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleValidateRequest() {
+    if (!exposure) {
+      toast.error("请先创建 exposure，再校验请求");
+      return;
+    }
+    setValidating(true);
+    try {
+      const result = await validateAdminExternalExposureRequest(exposure.exposure_id, {
+        idempotency_key: idempotencyKey,
+        request: requestPayload(externalSkillId, inputText),
+        files: files.map((file, index) => ({
+          client_file_id: `file_${index + 1}`,
+          original_name: file.name,
+          content_type: file.type || "application/octet-stream",
+          size_bytes: file.size,
+        })),
+      });
+      setValidationResult(result);
+      toast[result.valid ? "success" : "error"](result.valid ? "请求格式校验通过" : "请求格式校验未通过");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "校验请求失败");
+    } finally {
+      setValidating(false);
+    }
+  }
+
+  async function handleRealRun() {
+    if (!costConfirmed) {
+      toast.error("请先确认会消耗 LLM credits");
+      return;
+    }
+    if (!apiKey) {
+      toast.error("API key 只在创建或轮换时显示一次；请先创建 exposure 或轮换 key");
+      return;
+    }
+    setRunning(true);
+    try {
+      const result = await createExternalSkillRunMultipart(
+        apiKey,
+        idempotencyKey,
+        requestPayload(externalSkillId, inputText),
+        files,
+      );
+      setRunResult(result);
+      toast.success(`External run 已创建: ${result.external_run_id}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "创建真实 run 失败");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <Tabs defaultValue="status" className="w-full">
+        <TabsList className="w-full justify-start">
+          <TabsTrigger value="status">Status & Setup</TabsTrigger>
+          <TabsTrigger value="wizard">Wizard & Test</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="status" className="mt-4 space-y-4">
+          <div className="rounded-lg border border-border-faint bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">External API readiness</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Resolver owns adapter choice and exposure blockers.
+                </p>
+              </div>
+              <Badge variant={statusBadgeVariant(readiness?.status)}>
+                {loading ? "Loading" : externalReadinessLabel(readiness?.status)}
+              </Badge>
+            </div>
+            {readinessError ? (
+              <div className="mt-3 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
+                {readinessError}
+              </div>
+            ) : null}
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                <div className="text-xs text-muted-foreground">Recommended interface</div>
+                <div className="mt-1 text-sm font-medium">{readiness?.interface?.label ?? "-"}</div>
+              </div>
+              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                <div className="text-xs text-muted-foreground">Pinned version</div>
+                <div className="mt-1 break-all text-sm font-medium">
+                  {selectedVersionLabel}
+                  {selectedVersion?.is_published ? <Badge className="ml-2" variant="secondary">published</Badge> : null}
+                </div>
+                <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{selectedVersionId || "-"}</div>
+              </div>
+              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                <div className="text-xs text-muted-foreground">Input summary</div>
+                <div className="mt-1 text-sm">{filePolicySummary(readiness)}</div>
+              </div>
+              <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                <div className="text-xs text-muted-foreground">Cancel guarantee</div>
+                <div className="mt-1 text-sm">
+                  running compute: {readiness?.cancel_guarantee?.running_compute ?? "-"}
+                </div>
+              </div>
+            </div>
+            <div className="mt-4 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+              Suggested client timeout: {suggestedClientTimeoutSeconds(readiness)}s. Reusing an Idempotency-Key with a different body returns the first response.
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border-faint bg-background p-4">
+            <h3 className="text-sm font-semibold text-foreground">Blockers</h3>
+            <div className="mt-3 space-y-2">
+              {loading ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading readiness
+                </div>
+              ) : readiness?.blockers?.length ? (
+                readiness.blockers.map((blocker) => (
+                  <div key={blocker.code} className="flex gap-2 rounded-md border border-danger-border bg-danger-bg px-3 py-2 text-xs text-danger-fg">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <div>
+                      <div className="font-semibold">{blocker.code}</div>
+                      <div>{blocker.message}</div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <div className="flex items-center gap-2 text-sm text-success-fg">
+                  <CheckCircle2 className="h-4 w-4" /> No resolver blockers
+                </div>
+              )}
+            </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="wizard" className="mt-4 space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-info-fg" />
+                <h3 className="text-sm font-semibold text-foreground">Create exposure</h3>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs" htmlFor="external-tenant-id">Tenant ID</Label>
+                <Input id="external-tenant-id" value={tenantId} onChange={(event) => setTenantId(event.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs" htmlFor="external-skill-id">External skill ID</Label>
+                <Input id="external-skill-id" value={externalSkillId} onChange={(event) => setExternalSkillId(event.target.value)} />
+              </div>
+              <Button size="sm" onClick={handleCreateExposure} disabled={createDisabled}>
+                {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
+                Create exposure
+              </Button>
+              {!canCreateExternalExposure(readiness) ? (
+                <p className="text-xs text-muted-foreground">Blocked/unsupported readiness cannot create an exposure.</p>
+              ) : null}
+              {apiKey ? (
+                <div className="rounded-md border border-warning-border bg-warning-bg p-3">
+                  <div className="text-xs font-semibold text-warning-fg">API key is shown once</div>
+                  <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{apiKey}</code>
+                </div>
+              ) : exposure?.active_key_prefix ? (
+                <div className="text-xs text-muted-foreground">Active key prefix: {exposure.active_key_prefix}</div>
+              ) : null}
+            </div>
+
+            <div className="space-y-3 rounded-lg border border-border-faint bg-background p-4">
+              <h3 className="text-sm font-semibold text-foreground">Generated curl</h3>
+              <pre className="max-h-[260px] overflow-auto rounded-md bg-muted p-3 text-xs leading-5">
+                {curlExample}
+              </pre>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-border-faint bg-background p-4">
+            <div className="grid gap-4 lg:grid-cols-[1fr_0.8fr]">
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <Label className="text-xs" htmlFor="external-input-text">Request input_text</Label>
+                  <Textarea id="external-input-text" rows={4} value={inputText} onChange={(event) => setInputText(event.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs" htmlFor="external-idempotency-key">Idempotency-Key</Label>
+                  <Input id="external-idempotency-key" value={idempotencyKey} onChange={(event) => setIdempotencyKey(event.target.value)} />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs" htmlFor="external-files">PDF files</Label>
+                  <Input
+                    id="external-files"
+                    type="file"
+                    multiple
+                    accept="application/pdf,.pdf"
+                    onChange={(event) => setFiles(Array.from(event.target.files ?? []))}
+                  />
+                  <div className="text-xs text-muted-foreground">{files.length} file(s) selected</div>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <Button size="sm" onClick={handleValidateRequest} disabled={validating || !exposure}>
+                  {validating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                  Validate request
+                </Button>
+                {validationResult ? (
+                  <div className={`rounded-md border px-3 py-2 text-xs ${validationResult.valid ? "border-success-border bg-success-bg text-success-fg" : "border-danger-border bg-danger-bg text-danger-fg"}`}>
+                    <div className="font-semibold">{validationResult.valid ? "Valid request" : "Validation failed"}</div>
+                    {validationResult.errors.length ? (
+                      <ul className="mt-2 space-y-1">
+                        {validationResult.errors.map((error) => (
+                          <li key={`${error.code}:${error.message}`}>{error.code}: {error.message}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <label className="flex items-start gap-2 rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={costConfirmed}
+                    onChange={(event) => setCostConfirmed(event.target.checked)}
+                  />
+                  <span>This will run the model and may consume LLM credits.</span>
+                </label>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleRealRun}
+                  disabled={running || !costConfirmed || !exposure}
+                >
+                  {running ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+                  Create real test run
+                </Button>
+                {runResult ? (
+                  <pre className="max-h-[160px] overflow-auto rounded-md bg-muted p-3 text-xs">
+                    {JSON.stringify(runResult, null, 2)}
+                  </pre>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

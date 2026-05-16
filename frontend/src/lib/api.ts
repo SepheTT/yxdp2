@@ -2826,6 +2826,172 @@ export async function listSkillVersions(skillId: string): Promise<SkillVersion[]
   return requestJson<SkillVersion[]>(`/skills/${skillId}/versions`);
 }
 
+export type ExternalExposureReadiness = {
+  skill_id: string;
+  skill_version_id: string;
+  skill_name?: string | null;
+  skill_code?: string | null;
+  version_label?: string | null;
+  status: "ready" | "setup_required" | "blocked" | "unsupported" | string;
+  interface?: {
+    label?: string;
+    adapter_kind?: string;
+    implemented?: boolean;
+  } | null;
+  contract_source?: string | null;
+  contract?: Record<string, unknown> | null;
+  blockers?: Array<{ code: string; message: string }>;
+  suggested_external_skill_id?: string | null;
+  suggested_file_policy?: {
+    max_files?: number | null;
+    allowed_content_types?: string[];
+    max_file_size_bytes?: number | null;
+  } | null;
+  cancel_guarantee?: {
+    accepted?: string;
+    running_db_state?: string;
+    running_compute?: string;
+  } | null;
+};
+
+export type AdminExternalExposure = {
+  exposure_id: string;
+  tenant_id?: string | null;
+  tenant_name?: string | null;
+  external_skill_id: string;
+  display_name: string;
+  skill_id: string;
+  skill_name?: string | null;
+  skill_version_id?: string | null;
+  version_label?: string | null;
+  adapter_kind: string;
+  status: string;
+  input_schema?: Record<string, unknown>;
+  output_schema?: Record<string, unknown>;
+  file_policy?: Record<string, unknown>;
+  runtime_options?: Record<string, unknown>;
+  active_key_prefix?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type AdminExposureApiKey = {
+  api_key_id?: string;
+  key_prefix: string;
+  plain_key?: string;
+  display_once?: boolean;
+};
+
+export type CreateAdminExternalExposurePayload = {
+  tenant_id?: string | null;
+  skill_id: string;
+  skill_version_id: string;
+  external_skill_id: string;
+  display_name: string;
+  file_policy?: Record<string, unknown> | null;
+  runtime_options?: Record<string, unknown>;
+};
+
+export type AdminExternalExposureValidationFile = {
+  client_file_id: string;
+  original_name?: string | null;
+  content_type: string;
+  size_bytes: number;
+};
+
+export type AdminExternalExposureValidationResult = {
+  valid: boolean;
+  errors: Array<{ code: string; message: string }>;
+  exposure_id: string;
+  external_skill_id: string;
+  checks: {
+    idempotency_key?: boolean;
+    file_count?: number;
+    readiness_status?: string;
+  };
+};
+
+export async function getExternalExposureReadiness(
+  skillId: string,
+  skillVersionId: string,
+  tenantId?: string,
+): Promise<ExternalExposureReadiness> {
+  return requestJson<ExternalExposureReadiness>(
+    withQuery(`/admin/external/skills/${encodeURIComponent(skillId)}/exposure-readiness`, {
+      skill_version_id: skillVersionId,
+      tenant_id: tenantId,
+    }),
+  );
+}
+
+export async function createAdminExternalExposure(
+  payload: CreateAdminExternalExposurePayload,
+): Promise<{ exposure: AdminExternalExposure; api_key?: AdminExposureApiKey }> {
+  return requestJson<{ exposure: AdminExternalExposure; api_key?: AdminExposureApiKey }>(
+    "/admin/external/exposures",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function validateAdminExternalExposureRequest(
+  exposureId: string,
+  payload: {
+    idempotency_key: string;
+    request: Record<string, unknown>;
+    files: AdminExternalExposureValidationFile[];
+  },
+): Promise<AdminExternalExposureValidationResult> {
+  return requestJson<AdminExternalExposureValidationResult>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}/validate-request`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function createExternalSkillRunMultipart(
+  apiKey: string,
+  idempotencyKey: string,
+  requestPayload: Record<string, unknown>,
+  files: File[],
+): Promise<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean }> {
+  const formData = new FormData();
+  formData.append("request", JSON.stringify(requestPayload));
+  files.forEach((file, index) => {
+    formData.append(`file_${index + 1}`, file, file.name);
+  });
+  const response = await fetch(`${API_BASE}/external/skill-runs`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Idempotency-Key": idempotencyKey,
+    },
+    body: formData,
+  });
+  let payload: ApiEnvelope<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean }> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean }>;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const raw = getApiErrorInfo(payload);
+    throw new ApiRequestError(response.status, raw.detail || response.statusText || "request failed", raw.error_code, raw.detail, raw.raw_detail);
+  }
+  if (isApiEnvelope(payload)) {
+    return payload.data;
+  }
+  if (!payload) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+  return payload as unknown as { external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean };
+}
+
 export async function createSkillVersion(skillId: string, payload: CreateSkillVersionPayload): Promise<{ version_id: string }> {
   return requestJson<{ version_id: string }>(`/skills/${skillId}/versions`, {
     method: "POST",
