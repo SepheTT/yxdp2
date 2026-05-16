@@ -282,6 +282,7 @@ def import_local_skill_package(
         package_id,
         owner_user_id=owner_user_id,
         is_admin=True,
+        expose_bundle_root_path=False,
     )
     assert item is not None
     return {
