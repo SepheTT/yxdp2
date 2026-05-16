@@ -237,7 +237,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
                   {kv("Source Ref", item.source_ref)}
                   {kv("Source Branch", item.source_branch)}
                   {kv("Source Commit", item.source_commit_sha)}
-                  {kv("Bundle Root", item.bundle_root_path)}
+                  {item.bundle_root_path ? kv("Bundle Root", item.bundle_root_path) : null}
                   {kv("Materialized Skill", item.materialized_skill_name || item.materialized_skill_id)}
                   {kv("Materialized Version", item.materialized_version_id)}
                   {kv("Updated At", formatDateTime(item.updated_at))}

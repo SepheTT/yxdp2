@@ -107,7 +107,7 @@ def update_skill_package_materialization(
     )
 
 
-def _hydrate_package(row: dict[str, Any]) -> dict[str, Any]:
+def _hydrate_package(row: dict[str, Any], *, expose_bundle_root_path: bool = True) -> dict[str, Any]:
     item = dict(row)
     inferred_skill_id = item.get("inferred_materialized_skill_id")
     explicit_skill_id = item.get("materialized_skill_id")
@@ -126,6 +126,8 @@ def _hydrate_package(row: dict[str, Any]) -> dict[str, Any]:
     item["manifest"] = loads_json(item.get("manifest_json"), {})
     item["file_manifest"] = loads_json(item.get("file_manifest_json"), [])
     item["compatibility_report"] = loads_json(item.get("compatibility_report_json"), None)
+    if not expose_bundle_root_path:
+        item["bundle_root_path"] = None
     return item
 
 
@@ -172,12 +174,12 @@ def list_skill_packages(
         query += " AND p.import_status = %s"
         params.append(import_status)
     if materialized_skill_id:
-        query += " AND (p.materialized_skill_id = %s OR inferred.skill_id = %s)"
+        query += " AND (p.materialized_skill_id = %s OR (p.materialized_skill_id IS NULL AND inferred.skill_id = %s))"
         params.extend([materialized_skill_id, materialized_skill_id])
 
     query += " ORDER BY p.updated_at DESC, p.created_at DESC"
     rows = fetch_all(conn, query, tuple(params))
-    return [_hydrate_package(row) for row in rows]
+    return [_hydrate_package(row, expose_bundle_root_path=is_admin) for row in rows]
 
 
 def get_skill_package(
@@ -187,6 +189,7 @@ def get_skill_package(
     owner_user_id: str,
     is_admin: bool = False,
     include_system: bool = True,
+    expose_bundle_root_path: bool | None = None,
 ) -> dict[str, Any] | None:
     row = fetch_one(
         conn,
@@ -219,7 +222,8 @@ def get_skill_package(
         if str(row.get("owner_user_id") or "") not in visible_owners:
             return None
 
-    return _hydrate_package(row)
+    should_expose_bundle_root_path = is_admin if expose_bundle_root_path is None else expose_bundle_root_path
+    return _hydrate_package(row, expose_bundle_root_path=should_expose_bundle_root_path)
 
 
 def _is_relative_to(path: Path, root: Path) -> bool:
@@ -286,6 +290,7 @@ def list_skill_package_files(
         owner_user_id=owner_user_id,
         is_admin=is_admin,
         include_system=include_system,
+        expose_bundle_root_path=True,
     )
     if not item:
         raise ValueError("skill package not found")
@@ -299,7 +304,6 @@ def list_skill_package_files(
     files.sort(key=lambda item: str(item.get("path") or ""))
     return {
         "package_id": package_id,
-        "bundle_root_path": str(root),
         "files": files,
         "total": len(files),
     }
@@ -329,6 +333,7 @@ def read_skill_package_file(
         owner_user_id=owner_user_id,
         is_admin=is_admin,
         include_system=include_system,
+        expose_bundle_root_path=True,
     )
     if not item:
         raise ValueError("skill package not found")

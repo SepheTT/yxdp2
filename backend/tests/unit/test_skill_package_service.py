@@ -10,6 +10,7 @@ from unittest.mock import patch
 from app.core.config import get_settings
 from app.services.skill_package_service import (
     get_skill_package,
+    list_skill_packages,
     list_skill_package_files,
     read_skill_package_file,
 )
@@ -52,6 +53,7 @@ class SkillPackageServiceTests(unittest.TestCase):
 
         paths = [item["path"] for item in result["files"]]
         self.assertEqual(result["total"], 2)
+        self.assertNotIn("bundle_root_path", result)
         self.assertEqual(
             paths,
             [
@@ -117,6 +119,7 @@ class SkillPackageServiceTests(unittest.TestCase):
             return_value={
                 "package_id": "pkg-test",
                 "owner_user_id": "system",
+                "bundle_root_path": "/srv/private/package",
                 "manifest_json": "{}",
                 "file_manifest_json": "[]",
                 "compatibility_report_json": None,
@@ -139,7 +142,54 @@ class SkillPackageServiceTests(unittest.TestCase):
         self.assertEqual(result["materialized_skill_id"], "skill-from-version")
         self.assertEqual(result["materialized_version_id"], "version-from-package")
         self.assertEqual(result["materialized_skill_name"], "PPI 表格批量点评")
+        self.assertIsNone(result["bundle_root_path"])
         self.assertNotIn("inferred_materialized_skill_id", result)
+
+    def test_get_skill_package_can_expose_bundle_root_for_internal_file_reads(self) -> None:
+        with patch(
+            "app.services.skill_package_service.fetch_one",
+            return_value={
+                "package_id": "pkg-test",
+                "owner_user_id": "system",
+                "bundle_root_path": "/srv/private/package",
+                "manifest_json": "{}",
+                "file_manifest_json": "[]",
+                "compatibility_report_json": None,
+            },
+        ):
+            result = get_skill_package(
+                object(),
+                "pkg-test",
+                owner_user_id="doctor-1",
+                is_admin=False,
+                expose_bundle_root_path=True,
+            )
+
+        assert result is not None
+        self.assertEqual(result["bundle_root_path"], "/srv/private/package")
+
+    def test_list_skill_packages_filters_inferred_only_when_explicit_missing(self) -> None:
+        captured: dict[str, object] = {}
+
+        def fake_fetch_all(_conn: object, query: str, params: tuple[object, ...]) -> list[dict[str, object]]:
+            captured["query"] = query
+            captured["params"] = params
+            return []
+
+        with patch("app.services.skill_package_service.fetch_all", side_effect=fake_fetch_all):
+            result = list_skill_packages(
+                object(),
+                owner_user_id="doctor-1",
+                is_admin=False,
+                materialized_skill_id="skill-b",
+            )
+
+        self.assertEqual(result, [])
+        self.assertIn(
+            "(p.materialized_skill_id = %s OR (p.materialized_skill_id IS NULL AND inferred.skill_id = %s))",
+            str(captured["query"]),
+        )
+        self.assertEqual(captured["params"], (["doctor-1", "system", "default"], "skill-b", "skill-b"))
 
 
 if __name__ == "__main__":

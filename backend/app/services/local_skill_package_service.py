@@ -401,6 +401,7 @@ def materialize_local_skill_package(
         owner_user_id=owner_user_id,
         is_admin=is_admin,
         include_system=False,
+        expose_bundle_root_path=True,
     )
     if not item:
         raise ValueError("skill package not found")
