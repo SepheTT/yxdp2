@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, RefreshCw, Upload, AlertTriangle } from "lucide-react";
+import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, Network, RefreshCw, Upload, AlertTriangle } from "lucide-react";
 import {
   chartStudioGetAuthoring,
   chartStudioGetTableBatchDryRunReport,
@@ -21,7 +21,9 @@ import {
   type ChartValidationResult,
   type ImportPreviewResult,
   type PublishGateReadiness,
+  type SkillItem,
   type SkillPackageFile,
+  type SkillVersion,
 } from "@/lib/api";
 import {
   comparePpiRuleDimensions,
@@ -54,6 +56,7 @@ import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPane
 import SkillResourcesOverviewPanel from "@/components/skill-editor/SkillResourcesOverviewPanel";
 import ClinicalOverlayGovernancePanel from "@/components/skill-editor/ClinicalOverlayGovernancePanel";
 import PublishReadinessChecklistPanel from "@/components/skill-editor/PublishReadinessChecklistPanel";
+import { ExternalApiPanel } from "@/components/skill-editor/ExternalApiPanel";
 
 type Props = {
   skillId: string;
@@ -835,6 +838,37 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     typeof chartCatalog?.rule_count === "number" ? chartCatalog.rule_count : authoring.version.rule_count;
   const tableBatchReadiness = asRecord(authoring.table_batch_readiness);
   const tableBatchPublishBlocked = isPackageBackedTableBatch && tableBatchReadiness?.approved !== true;
+  const externalApiSkill = {
+    skill_id: authoring.skill_id,
+    skill_name: authoring.skill_name,
+    skill_code: authoring.skill_code,
+    skill_category: "医疗质控",
+    applicable_review_type: authoring.review_type,
+    status: authoring.version.is_published ? "published" : "draft",
+    execution_profile: "medical_strict",
+    domain_engine: "clinical",
+    capability_type: authoring.capability_type,
+    runtime_adapter: authoring.runtime_adapter,
+    created_at: "",
+    updated_at: "",
+  } as SkillItem;
+  const externalApiVersion = {
+    skill_version_id: authoring.version.version_id,
+    skill_id: authoring.skill_id,
+    version_label: authoring.version.version_label,
+    clinical_intent: authoring.version.clinical_intent,
+    logic_notes: authoring.version.logic_notes,
+    input_schema: authoring.input_schema || {},
+    output_schema: {},
+    rule_templates: [],
+    risk_mapping_rules: [],
+    compiled_dsl: {},
+    validation_messages: [],
+    is_published: authoring.version.is_published,
+    release_note: null,
+    created_at: "",
+    runtime_adapter: authoring.version.runtime_adapter || authoring.runtime_adapter,
+  } as SkillVersion;
 
   return (
     <div className="flex h-full flex-col">
@@ -856,6 +890,23 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         </div>
         {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
         <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button size="sm" variant="outline">
+              <Network className="mr-1 h-3.5 w-3.5" />
+              External API
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>External API</DialogTitle>
+              <DialogDescription>
+                Configure and test the external facade for this published chart QC version.
+              </DialogDescription>
+            </DialogHeader>
+            <ExternalApiPanel skill={externalApiSkill} selectedVersion={externalApiVersion} />
+          </DialogContent>
+        </Dialog>
         <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Button
           size="sm"

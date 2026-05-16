@@ -143,6 +143,13 @@ test("skill detail external api panel wires current-run repair and caller cancel
   assert.match(source, /ALL exposures of this tenant/);
 });
 
+test("chart skill workbench exposes external api setup dialog", () => {
+  const source = readFileSync(new URL("../components/chart-skill/ChartSkillWorkbenchV2.tsx", import.meta.url), "utf8");
+  assert.match(source, /ExternalApiPanel/);
+  assert.match(source, /External API/);
+  assert.match(source, /Open API setup|Configure and test the external facade/);
+});
+
 test("skill editor invalid tab query falls back to prompt", () => {
   const source = readFileSync(new URL("../components/skill-editor/SkillEditorPage.tsx", import.meta.url), "utf8");
   assert.match(source, /VALID_EDITOR_TABS/);
