@@ -89,5 +89,5 @@ Semantic retry rows:
 Flow status: `pass_with_known_warning`.
 
 - Failures: `none`
-- Warnings: `chart_qc_segment_diagnostics_present, chart_qc_runtime_diagnostics_present`
+- Warnings: `chart_qc_segment_diagnostics_present, chart_qc_runtime_diagnostics_present, chart_qc_long_event_gap_observed`
 - Decision: `Keep max_parallel=2. Do not enable max_parallel=3 or 4.`

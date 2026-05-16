@@ -34,6 +34,8 @@ DEFAULT_GENERAL_SKILL_ID = "bf1badb5-706f-4d74-b419-8dac408c7f3c"
 DEFAULT_GENERAL_INPUT = "神经内科护士站电话"
 DEFAULT_MEDICATION_SKILL_ID = "0b87c2d0-8688-428b-9754-72faddb2ae45"
 TERMINAL_STATUSES = {"success", "failed", "cancelled", "partial_failed"}
+LONG_EVENT_GAP_WARNING_SECONDS = 240.0
+LONG_EVENT_GAP_WARNING_CODE = "chart_qc_long_event_gap_observed"
 
 
 def _default_json_output() -> Path:
@@ -695,6 +697,8 @@ def _verdict(*, chart_qc: dict[str, Any], cross_skill: dict[str, Any]) -> dict[s
         warnings.append("chart_qc_segment_diagnostics_present")
     if full_flow and int(full_flow.get("runtime_diagnostic_count") or 0) > 0:
         warnings.append("chart_qc_runtime_diagnostics_present")
+    if full_flow and float(full_flow.get("max_event_gap_seconds") or 0) > LONG_EVENT_GAP_WARNING_SECONDS:
+        warnings.append(LONG_EVENT_GAP_WARNING_CODE)
     status = "fail" if failures else ("pass_with_known_warning" if warnings else "pass")
     return {
         "flow_pack_status": status,

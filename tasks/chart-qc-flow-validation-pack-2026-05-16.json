@@ -205,7 +205,8 @@
     "failures": [],
     "warnings": [
       "chart_qc_segment_diagnostics_present",
-      "chart_qc_runtime_diagnostics_present"
+      "chart_qc_runtime_diagnostics_present",
+      "chart_qc_long_event_gap_observed"
     ],
     "max_parallel_decision": "Keep max_parallel=2. Do not enable max_parallel=3 or 4."
   }
