@@ -38,6 +38,23 @@ _SEGMENT_JSON_RETRY_CONTRACT = """## JSON 修复重试要求
 - 只返回一个完整 JSON object。
 - 不要输出 Markdown、说明文字、前后缀或多个对象。
 - 如果没有可提取信息，返回空字段对象，不要返回空白内容。"""
+_SEGMENT_JSON_RETRY_TEMPLATE = """{
+  "diagnoses": [],
+  "medications": [],
+  "medication_changes": [],
+  "adverse_events": [],
+  "lab_results": [],
+  "vitals": [],
+  "procedures": [],
+  "course_events": [],
+  "allergies": null,
+  "comorbidities": [],
+  "chief_complaint": null,
+  "discharge_medications": [],
+  "followup_plan": null
+}"""
+_DEFAULT_SEGMENT_MAX_CHARS = 3500
+_CHART_QC_SEGMENT_MAX_CHARS = 2500
 
 
 def _compact_text(value: Optional[str]) -> str:
@@ -533,6 +550,40 @@ def _split_into_segments(text: str, max_chars: int = 3500) -> list[str]:
     return [s for s in segments if s.strip()]
 
 
+def _is_chart_qc_segment_context(state: dict | None) -> bool:
+    if not isinstance(state, dict):
+        return False
+    capability_type = str(state.get("current_capability_type") or "").strip().lower()
+    review_types = {str(item or "").strip().lower() for item in (state.get("review_types") or [])}
+    return capability_type == "chart_qc" or "chart_qc_case_review" in review_types
+
+
+def _segment_max_chars_for_state(state: dict | None) -> int:
+    if _is_chart_qc_segment_context(state):
+        return _CHART_QC_SEGMENT_MAX_CHARS
+    return _DEFAULT_SEGMENT_MAX_CHARS
+
+
+def _build_segment_json_retry_message(
+    *,
+    segment_index: int,
+    total_segments: int,
+    segment: str,
+    error_code: str,
+) -> str:
+    return (
+        "任务：修复病例片段结构化提取的 JSON 输出。\n\n"
+        f"当前为第 {segment_index}/{total_segments} 段。上一次输出错误码：{error_code}。\n"
+        "只根据下面这一段病历文本重新输出结构化事实；不要复述病历原文，不要扩写解释。\n"
+        "即使无法提取任何信息，也必须返回一个包含全部字段的 JSON object，字段值使用空数组、空字符串或 null；绝不要返回空白内容。\n\n"
+        "## 必须保留的 JSON 字段模板\n"
+        f"{_SEGMENT_JSON_RETRY_TEMPLATE}\n\n"
+        f"{_SEGMENT_JSON_OUTPUT_CONTRACT}\n\n"
+        f"{_SEGMENT_JSON_RETRY_CONTRACT}\n\n"
+        f"## 当前段落（第 {segment_index}/{total_segments} 段）\n{segment}"
+    )
+
+
 def _merge_segment_facts(all_facts: list[dict]) -> dict:
     """Merge structured facts from multiple segments into a unified patient profile."""
     merged: dict = {
@@ -759,7 +810,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
     first_hit = get_chunk(tool_hits[0]["chunk_id"], chunks) if tool_hits else None
 
     # --- Phase 1: Map-Reduce LLM extraction over full document ---
-    segments = _split_into_segments(parsed_text, max_chars=3500)
+    segments = _split_into_segments(parsed_text, max_chars=_segment_max_chars_for_state(state))
     all_segment_facts: list[dict] = []
 
     if segments:
@@ -769,13 +820,14 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             from app.core.config import get_settings
             from app.llm.prompt_loader import load_prompt
             settings = get_settings()
+            llm_segment = (_compact_text(segment) or segment) if _is_chart_qc_segment_context(state) else segment
             segment_model = resolve_task_model("extract_segment_facts", settings=settings)
             seg_context = {
                 "run_id": state.get("run_id"),
                 "llm_config_version": state.get("llm_config_version"),
                 "segment_index": i + 1,
                 "total_segments": len(segments),
-                "segment_text": segment,
+                "segment_text": llm_segment,
                 "patient_context": {"chief_complaint": ctx.get("chief_complaint", ""), "manual_notes": ctx.get("manual_notes", "")},
             }
             if getattr(settings, "model_registry_enabled", "false") == "true" or not settings.llm_enabled or settings.llm_mock_mode or not settings.llm_api_key:
@@ -794,7 +846,7 @@ def extract_patient_facts(state: GraphState) -> GraphState:
             user_message = (
                 f"{task_prompt}\n\n"
                 f"## 患者背景\n主诉：{ctx.get('chief_complaint', '未知')}\n\n"
-                f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{segment}\n\n"
+                f"## 当前段落（第 {i+1}/{len(segments)} 段）\n{llm_segment}\n\n"
                 f"{_SEGMENT_JSON_OUTPUT_CONTRACT}"
             )
             try:
@@ -865,10 +917,11 @@ def extract_patient_facts(state: GraphState) -> GraphState:
                 content = _call_segment_llm(user_message)
                 seg_facts, error_code, parse_detail, error_message = _parse_segment_content(content)
                 if error_code:
-                    retry_message = (
-                        f"{user_message}\n\n"
-                        f"{_SEGMENT_JSON_RETRY_CONTRACT}\n"
-                        f"- 上一次错误码：{error_code}"
+                    retry_message = _build_segment_json_retry_message(
+                        segment_index=i + 1,
+                        total_segments=len(segments),
+                        segment=llm_segment,
+                        error_code=error_code,
                     )
                     try:
                         retry_content = _call_segment_llm(
