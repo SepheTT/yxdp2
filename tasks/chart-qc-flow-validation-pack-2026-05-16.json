@@ -1,0 +1,127 @@
+{
+  "schema_version": "chart-qc-flow-validation-pack/v1",
+  "generated_at": "2026-05-16T04:13:30Z",
+  "scope": {
+    "max_parallel_3_or_4_enabled": false,
+    "purpose": "Validate current max_parallel=2 chart-QC flow, cancel flow, and cross-skill smoke after JSON stability hardening."
+  },
+  "environment": {
+    "branch": "codex/chart-qc-flow-validation-pack",
+    "backend_url": "http://127.0.0.1:8000",
+    "auth_mode": "AUTH_DEBUG_MODE=true with X-User-Id=flow-validator",
+    "llm_mock_mode": false,
+    "model_name": "MiniMax-M2.7"
+  },
+  "chart_qc": {
+    "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+    "version_label": "0514-complete-json-stability-shangjichafang-mp3-20260516",
+    "effective_max_parallel": 2,
+    "case_id": "04a613e9-31ad-4531-b481-e248883ed75b",
+    "full_flow_run": {
+      "run_id": "274d1da8-3f38-41d1-92f6-8c21062e6b57",
+      "status": "success",
+      "final_outcome": "normal",
+      "qc_run_status": "succeeded",
+      "execution_path": "v2_declarative",
+      "duration_ms": 778151,
+      "event_count": 208,
+      "max_event_gap_seconds": 171.321487,
+      "p95_event_gap_seconds": 19.491545,
+      "llm_audit_rows": 50,
+      "llm_audit_error_rows": 0,
+      "llm_audit_breakdown": [
+        {
+          "task_name": "extract_segment_facts",
+          "count": 9,
+          "avg_elapsed_ms": 29440.333333333333,
+          "max_elapsed_ms": 66236,
+          "error_rows": 0
+        },
+        {
+          "task_name": "run_reasoning_units",
+          "count": 41,
+          "avg_elapsed_ms": 24686.951219512195,
+          "max_elapsed_ms": 144566,
+          "error_rows": 0
+        }
+      ],
+      "analysis_result": {
+        "degraded": false,
+        "manual_review_recommended": false,
+        "finding_count": 20,
+        "aggregated_finding_count": 20,
+        "report_finding_count": 57,
+        "trace_llm_event_count": 50,
+        "runtime_diagnostic_count": 1,
+        "warning_count": 10
+      },
+      "semantic_retry_audit_rows": [
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "5",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "5",
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null
+        }
+      ],
+      "api_detail": {
+        "endpoint": "/api/v1/skill-runs/274d1da8-3f38-41d1-92f6-8c21062e6b57",
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_present": true
+      }
+    },
+    "cancel_flow_run": {
+      "run_id": "3143cec0-5987-4804-a6a2-ba222cf757a7",
+      "status": "cancelled",
+      "qc_run_status": "cancelled",
+      "qc_run_error_text": "review_cancelled",
+      "execution_path": "v2_declarative",
+      "cancel_requested_at": "2026-05-16T04:08:26.000961+00:00",
+      "started_at": "2026-05-16T04:08:11.326456+00:00",
+      "ended_at": "2026-05-16T04:08:27.635527+00:00",
+      "event_count": 7,
+      "terminal_events": [
+        "cancel_requested",
+        "cancelled",
+        "cancelled_broadcast"
+      ],
+      "api_detail": {
+        "endpoint": "/api/v1/skill-runs/3143cec0-5987-4804-a6a2-ba222cf757a7",
+        "success": true,
+        "status": "cancelled",
+        "analysis_result_present": false
+      }
+    }
+  },
+  "cross_skill_smoke": {
+    "general_skill": {
+      "skill_id": "bf1badb5-706f-4d74-b419-8dac408c7f3c",
+      "skill_name": "通讯录查询（样板）",
+      "run_id": "15bfedc3-ad59-4328-b290-21927e194c54",
+      "status": "success",
+      "duration_ms": 5524,
+      "output": "神经内科护士站电话：**021-10086**（住院楼 A，值班电话）"
+    },
+    "medication_case_skill": {
+      "skill_id": "18fe115b-9344-43f2-8d6a-63cbbbdb7c09",
+      "skill_name": "PPI点评",
+      "run_id": "26ca5ecc-2fce-40e5-bf63-c736b0370962",
+      "status": "success",
+      "duration_ms": 186435,
+      "event_count": 54,
+      "analysis_result_present": true
+    }
+  },
+  "verdict": {
+    "flow_pack_status": "pass_with_known_warning",
+    "known_warning": "chart-QC full-flow still recorded one extract_segment_facts runtime diagnostic for segment 5; retry metadata is visible in llm_call_audit, but the retry did not recover that segment.",
+    "max_parallel_decision": "Keep max_parallel=2. Do not enable max_parallel=3 or 4."
+  }
+}
