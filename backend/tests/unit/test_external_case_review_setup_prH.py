@@ -1,10 +1,20 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 from unittest.mock import ANY, MagicMock, patch
 
 
 class CaseReviewExposureSetupTests(unittest.TestCase):
+    def test_admin_setup_uses_public_kb_binding_helper(self):
+        source = (
+            Path(__file__).resolve().parents[2]
+            / "app/services/external_skill_exposure_admin_service.py"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn("from app.services.review_service import assert_kb_bindings_ready", source)
+        self.assertNotIn("import _assert_kb_bindings_ready", source)
+
     def test_setup_resolvable_blockers_registry_only_contains_kb_allowlist(self):
         from app.services.external_skill_exposure_admin_service import SETUP_RESOLVABLE_BLOCKERS
 
@@ -39,7 +49,7 @@ class CaseReviewExposureSetupTests(unittest.TestCase):
 
     @patch("app.services.external_skill_exposure_admin_service.fetch_all")
     @patch("app.services.library_access_service.resolve_readable_doc_ids")
-    @patch("app.services.review_service._assert_kb_bindings_ready")
+    @patch("app.services.review_service.assert_kb_bindings_ready")
     @patch("app.services.review_service.validate_and_prepare_graph_input")
     def test_kb_setup_validator_requires_binding_visibility_and_intersection(
         self,
@@ -75,7 +85,7 @@ class CaseReviewExposureSetupTests(unittest.TestCase):
 
     @patch("app.services.external_skill_exposure_admin_service.fetch_all")
     @patch("app.services.library_access_service.resolve_readable_doc_ids")
-    @patch("app.services.review_service._assert_kb_bindings_ready")
+    @patch("app.services.review_service.assert_kb_bindings_ready")
     @patch("app.services.review_service.validate_and_prepare_graph_input")
     def test_kb_setup_validator_fails_when_readable_bound_intersection_is_empty(
         self,
@@ -105,7 +115,7 @@ class CaseReviewExposureSetupTests(unittest.TestCase):
 
     @patch("app.services.external_skill_exposure_admin_service.fetch_all")
     @patch("app.services.library_access_service.resolve_readable_doc_ids")
-    @patch("app.services.review_service._assert_kb_bindings_ready")
+    @patch("app.services.review_service.assert_kb_bindings_ready")
     @patch("app.services.review_service.validate_and_prepare_graph_input")
     def test_kb_setup_validator_fails_when_doc_is_not_visible_to_facade_user(
         self,

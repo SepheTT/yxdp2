@@ -12,6 +12,9 @@ ALEMBIC_ENV_PATH = REPO_ROOT / "backend/alembic/env.py"
 ARTIFACT_IMPORT_LINK_MIGRATION_PATH = (
     REPO_ROOT / "backend/alembic/versions/20260516_0003_external_artifact_import_link.py"
 )
+EXTERNAL_REVERSE_LINK_MIGRATION_PATH = (
+    REPO_ROOT / "backend/alembic/versions/20260516_0004_external_run_reverse_links.py"
+)
 
 
 class ExternalFacadeSchemaPr1bTests(unittest.TestCase):
@@ -66,6 +69,20 @@ class ExternalFacadeSchemaPrHTests(unittest.TestCase):
         self.assertIn("down_revision: Union[str, None] = \"20260516_0002\"", source)
         self.assertIn("ADD COLUMN IF NOT EXISTS imported_file_id VARCHAR", source)
         self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS uq_external_artifacts_imported_file_id", source)
+
+    def test_external_run_reverse_link_alembic_revision_matches_model_indexes(self):
+        from app.core import database_pg as db
+
+        self.assertIn("external_run_id", db.general_runs.c)
+        self.assertIn("external_run_id", db.review_runs.c)
+        self.assertIn("uq_general_runs_external_run_id", {index.name for index in db.general_runs.indexes})
+        self.assertIn("uq_review_runs_external_run_id", {index.name for index in db.review_runs.indexes})
+
+        source = EXTERNAL_REVERSE_LINK_MIGRATION_PATH.read_text(encoding="utf-8")
+        self.assertIn("revision: str = \"20260516_0004\"", source)
+        self.assertIn("down_revision: Union[str, None] = \"20260516_0003\"", source)
+        self.assertIn("ADD COLUMN IF NOT EXISTS external_run_id VARCHAR", source)
+        self.assertIn("CREATE UNIQUE INDEX IF NOT EXISTS uq_{table_name}_external_run_id", source)
 
 
 if __name__ == "__main__":

@@ -612,7 +612,7 @@ def _validate_case_review_runtime_options(
 
     try:
         from app.services.library_access_service import resolve_readable_doc_ids
-        from app.services.review_service import _assert_kb_bindings_ready, validate_and_prepare_graph_input
+        from app.services.review_service import assert_kb_bindings_ready, validate_and_prepare_graph_input
 
         review_types, validated_skill_ids = validate_and_prepare_graph_input(
             conn,
@@ -620,7 +620,7 @@ def _validate_case_review_runtime_options(
             user_id=facade_user_id,
             role="member",
         )
-        _assert_kb_bindings_ready(
+        assert_kb_bindings_ready(
             conn,
             validated_skill_ids,
             review_types,
