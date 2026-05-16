@@ -123,6 +123,54 @@ DEFAULT_CONTRACTS: dict[str, dict[str, Any]] = {
         ],
         max_reasoning_chars=160,
     ),
+    "sd_unit_zhiqingtongyi": _contract(
+        observed_failure_mode=(
+            "2026-05-16 max_parallel=2 broader top-10 smoke observed repeated raw parse failures "
+            "on 知情同意书 batch 2/2 that were recovered by semantic retry."
+        ),
+        instructions=[
+            "本单元包含多类知情同意书检查点；每次只回答当前批次 id，不要补写其他同意书类型。",
+            "不要复制知情同意书全文、签字页长标题或制度说明；只引用最短签署时间/手术时间/缺失事实。",
+            "无法从 PDF 证明存在对应手术、麻醉、输血或特殊检查治疗时，返回 na；存在事项但证据不足时返回 insufficient。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短病历原文或“证据不足”。",
+            "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
+        ],
+        max_reasoning_chars=150,
+        max_recommendation_chars=50,
+        max_quote_chars=50,
+    ),
+    "sd_unit_yizhudan": _contract(
+        observed_failure_mode=(
+            "2026-05-16 max_parallel=2 broader top-10 smoke observed a raw parse failure "
+            "on 医嘱单 that was recovered by semantic retry."
+        ),
+        instructions=[
+            "本单元只检查医嘱单规范；不要复制整页医嘱列表或长期/临时医嘱明细。",
+            "每个 result 只写当前检查点最关键 1 个医嘱事实；没有直接证据时返回 insufficient。",
+            "reasoning 写成单段：结论：[标签] ...；依据：最短医嘱时间/签名/内容事实。",
+            "pass/na 的 recommendation 留空；issue 的 recommendation 只写一个最小整改动作。",
+            "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
+        ],
+        max_reasoning_chars=145,
+        max_recommendation_chars=50,
+        max_quote_chars=50,
+    ),
+    "sd_unit_section": _contract(
+        observed_failure_mode=(
+            "2026-05-16 max_parallel=2 broader top-10 smoke observed a raw parse failure "
+            "on 日常病程记录 batch 1/2 that was recovered by semantic retry."
+        ),
+        instructions=[
+            "本单元检查日常病程记录频次和时间规范；不要输出完整病程时间线或多日记录表。",
+            "每个 result 最多引用 1-2 个关键日期/时间；不要复制长段病程记录。",
+            "无法从 PDF 判断病危/病重/稳定等级或记录间隔时，返回 insufficient，不要硬判 issue/pass。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短日期时间事实或“证据不足”。",
+            "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
+        ],
+        max_reasoning_chars=150,
+        max_recommendation_chars=50,
+        max_quote_chars=50,
+    ),
 }
 
 
