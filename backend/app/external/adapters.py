@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+from app.external.projection import INTERNAL_RESULT_PROJECTION_DENYLIST
 from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
@@ -108,15 +109,7 @@ def _strip_internal_result_keys(value: Any) -> Any:
         projected: dict[str, Any] = {}
         for key, item in value.items():
             key_str = str(key)
-            if key_str.startswith("_") or key_str in {
-                "general_run_id",
-                "review_run_id",
-                "run_id",
-                "file_id",
-                "storage_key",
-                "stored_path",
-                "internal_error",
-            }:
+            if key_str.startswith("_") or key_str in INTERNAL_RESULT_PROJECTION_DENYLIST:
                 continue
             projected[key_str] = _strip_internal_result_keys(item)
         return projected

@@ -33,6 +33,8 @@ class ExternalInsuranceAppealSmokeScriptTests(unittest.TestCase):
 
     def test_internal_result_key_detector_is_recursive(self):
         self.assertTrue(contains_internal_result_key({"nested": [{"file_id": "file-1"}]}))
+        self.assertTrue(contains_internal_result_key({"nested": [{"stored_path": "/tmp/private"}]}))
+        self.assertTrue(contains_internal_result_key({"case_id": "case-1"}))
         self.assertTrue(contains_internal_result_key({"items": [{"_internal": "secret"}]}))
         self.assertFalse(
             contains_internal_result_key(
@@ -51,11 +53,38 @@ class ExternalInsuranceAppealSmokeScriptTests(unittest.TestCase):
         ):
             mock_fetch_one.return_value = {
                 "exposure_id": "exposure-1",
+                "external_skill_id": "insurance_appeal.v1",
+                "skill_id": "skill-1",
+                "skill_version_id": "version-1",
+            }
+
+            exposure, api_key = _create_or_reuse_exposure(
+                object(),
+                tenant_id="hospital-a",
+                external_skill_id="insurance_appeal.v1",
+                skill={"skill_id": "skill-1", "skill_version_id": "version-1"},
+                actor_user_id="external_facade:hospital-a",
+            )
+
+        self.assertEqual(exposure["exposure_id"], "exposure-1")
+        self.assertEqual(api_key, "")
+        mock_create.assert_not_called()
+        mock_rotate.assert_not_called()
+
+    def test_create_or_reuse_exposure_rotates_only_when_real_run_needs_plain_key(self):
+        with (
+            patch("backend.scripts.external_insurance_appeal_smoke.fetch_one") as mock_fetch_one,
+            patch("backend.scripts.external_insurance_appeal_smoke.rotate_admin_exposure_key") as mock_rotate,
+            patch("backend.scripts.external_insurance_appeal_smoke.create_admin_exposure") as mock_create,
+        ):
+            mock_fetch_one.return_value = {
+                "exposure_id": "exposure-1",
+                "external_skill_id": "insurance_appeal.v1",
                 "skill_id": "skill-1",
                 "skill_version_id": "version-1",
             }
             mock_rotate.return_value = {
-                "exposure": {"exposure_id": "exposure-1"},
+                "exposure": {"exposure_id": "exposure-1", "external_skill_id": "insurance_appeal.v1"},
                 "api_key": {"plain_key": "ext_live_test"},
             }
 
@@ -65,6 +94,7 @@ class ExternalInsuranceAppealSmokeScriptTests(unittest.TestCase):
                 external_skill_id="insurance_appeal.v1",
                 skill={"skill_id": "skill-1", "skill_version_id": "version-1"},
                 actor_user_id="external_facade:hospital-a",
+                require_plain_key=True,
             )
 
         self.assertEqual(exposure["exposure_id"], "exposure-1")

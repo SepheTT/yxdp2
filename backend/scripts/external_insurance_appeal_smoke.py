@@ -12,6 +12,7 @@ from urllib import request as urlrequest
 from urllib.error import HTTPError, URLError
 
 from app.core.database import execute, fetch_all, fetch_one, get_conn, utc_now_iso
+from app.external.projection import INTERNAL_RESULT_PROJECTION_DENYLIST
 from app.external.worker import run_once
 from app.services.external_skill_exposure_admin_service import (
     ExternalExposureAdminError,
@@ -25,14 +26,6 @@ from app.services.library_file_service import list_library_files
 
 DEFAULT_EXTERNAL_SKILL_ID = "insurance_appeal.v1"
 DEFAULT_INPUT_TEXT = "请基于上传材料生成医保申诉要点。"
-INTERNAL_RESULT_KEYS = {
-    "general_run_id",
-    "review_run_id",
-    "file_id",
-    "storage_key",
-    "case_id",
-    "run_id",
-}
 
 
 class SmokeFailure(RuntimeError):
@@ -149,6 +142,7 @@ def _create_or_reuse_exposure(
     external_skill_id: str,
     skill: dict[str, Any],
     actor_user_id: str,
+    require_plain_key: bool = False,
 ) -> tuple[dict[str, Any], str]:
     existing = _load_active_exposure(conn, tenant_id=tenant_id, external_skill_id=external_skill_id)
     if existing:
@@ -158,6 +152,8 @@ def _create_or_reuse_exposure(
             raise SmokeFailure(
                 "Active exposure exists for insurance_appeal.v1 but points at a different skill/version"
             )
+        if not require_plain_key:
+            return existing, ""
         rotated = rotate_admin_exposure_key(conn, str(existing["exposure_id"]), actor_user_id=actor_user_id)
         return rotated["exposure"], str(rotated["api_key"]["plain_key"])
 
@@ -175,13 +171,23 @@ def _create_or_reuse_exposure(
     }
     try:
         created = create_admin_exposure(conn, payload, actor_user_id=actor_user_id)
-        return created["exposure"], str(created["api_key"]["plain_key"])
+        plain_key = str((created.get("api_key") or {}).get("plain_key") or "")
+        if plain_key or not require_plain_key:
+            return created["exposure"], plain_key
+        rotated = rotate_admin_exposure_key(
+            conn,
+            str(created["exposure"]["exposure_id"]),
+            actor_user_id=actor_user_id,
+        )
+        return rotated["exposure"], str(rotated["api_key"]["plain_key"])
     except ExternalExposureAdminError as exc:
         if exc.code != "EXTERNAL_SKILL_ID_COLLISION":
             raise
     row = _load_active_exposure(conn, tenant_id=tenant_id, external_skill_id=external_skill_id)
     if not row:
         raise SmokeFailure("Exposure collision exists but no active exposure can be reused")
+    if not require_plain_key:
+        return row, ""
     rotated = rotate_admin_exposure_key(conn, str(row["exposure_id"]), actor_user_id=actor_user_id)
     return rotated["exposure"], str(rotated["api_key"]["plain_key"])
 
@@ -190,7 +196,7 @@ def _load_active_exposure(conn: Any, *, tenant_id: str, external_skill_id: str) 
     row = fetch_one(
         conn,
         """
-        SELECT exposure_id, skill_id, skill_version_id
+        SELECT exposure_id, external_skill_id, skill_id, skill_version_id
         FROM external_skill_exposures
         WHERE tenant_id = %s
           AND external_skill_id = %s
@@ -287,7 +293,7 @@ def _http_multipart_json(
 def contains_internal_result_key(value: Any) -> bool:
     if isinstance(value, dict):
         for key, nested in value.items():
-            if key in INTERNAL_RESULT_KEYS or str(key).startswith("_"):
+            if key in INTERNAL_RESULT_PROJECTION_DENYLIST or str(key).startswith("_"):
                 return True
             if contains_internal_result_key(nested):
                 return True
@@ -363,6 +369,7 @@ def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
             external_skill_id=args.external_skill_id,
             skill=skill,
             actor_user_id=facade_user_id,
+            require_plain_key=args.confirm_real_run,
         )
         conn.commit()
 
@@ -374,6 +381,9 @@ def run_smoke(args: argparse.Namespace) -> dict[str, Any]:
             "exposure_id": exposure["exposure_id"],
             "external_skill_id": exposure["external_skill_id"],
         }
+
+    if not api_key:
+        raise SmokeFailure("real smoke requires a newly displayed tenant API key; rerun with --setup")
 
     request_payload = {
         "external_skill_id": args.external_skill_id,

@@ -136,7 +136,7 @@ Because `cancel_guarantee.running_compute=none`, clients should use their own re
 
 ## Smoke Script
 
-The smoke script is intentionally gated. Without `--confirm-real-run`, it prepares/verifies setup and exits before creating a model-consuming run.
+The smoke script is intentionally gated. Without `--confirm-real-run`, it prepares/verifies setup and exits before creating a model-consuming run or rotating an existing tenant API key.
 
 Dry setup:
 
@@ -153,13 +153,15 @@ PYTHONPATH=backend python3 backend/scripts/external_insurance_appeal_smoke.py \
   --confirm-real-run
 ```
 
+When an exposure already exists, `--confirm-real-run` may rotate the tenant's shared external API key so the script can receive a plain key for the public multipart request. Any concurrent client using the old key will receive `401` after that rotation.
+
 The script checks:
 
 1. schema and metadata are present;
 2. tenant, facade user, system install, key, and exposure exist;
 3. public multipart create succeeds;
 4. facade worker reaches a terminal state;
-5. external result does not contain `general_run_id`, `review_run_id`, `file_id`, `storage_key`, `case_id`, `run_id`, or underscore keys;
+5. external result does not contain keys from the shared internal projection denylist (`general_run_id`, `review_run_id`, `file_id`, `storage_key`, `stored_path`, `internal_error`, `case_id`, `run_id`) or underscore-prefixed keys;
 6. `general_runs.external_run_id`, `runtime_origin='external_facade'`, and `input_files_json` are populated;
 7. ordinary library listing does not expose imported `external_facade` files;
 8. admin inspect returns artifact diagnostics.
