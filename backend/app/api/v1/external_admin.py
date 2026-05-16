@@ -29,6 +29,7 @@ from app.services.external_skill_facade_admin_runtime_service import (
     admin_retry_external_run,
     cleanup_external_artifact_orphans,
     inspect_external_skill_run,
+    list_external_skill_runs,
 )
 
 router = APIRouter(prefix="/admin/external", tags=["external-admin"])
@@ -304,6 +305,22 @@ def validate_external_exposure_request_endpoint(
         )
     except ExternalExposureAdminError as exc:
         raise _exposure_admin_error(exc) from exc
+
+
+@router.get("/skill-runs")
+def list_external_skill_runs_endpoint(
+    tenant_id: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=100),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    return list_external_skill_runs(
+        conn,
+        tenant_id=tenant_id,
+        status=status,
+        limit=limit,
+    )
 
 
 @router.get("/skill-runs/{external_run_id}")

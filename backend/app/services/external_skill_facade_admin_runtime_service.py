@@ -146,6 +146,75 @@ def inspect_external_skill_run(conn: Any, external_run_id: str) -> dict[str, Any
     }
 
 
+def _project_run_summary(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "external_run_id": row.get("external_run_id"),
+        "tenant_id": row.get("tenant_id"),
+        "tenant_name": row.get("tenant_name"),
+        "key_prefix": row.get("key_prefix"),
+        "exposure_id": row.get("exposure_id"),
+        "external_skill_id": row.get("external_skill_id"),
+        "adapter_kind": row.get("adapter_kind"),
+        "skill_id": row.get("skill_id"),
+        "skill_version_id": row.get("skill_version_id"),
+        "mode": row.get("mode"),
+        "status": row.get("status"),
+        "error_json": _loads_json(row.get("error_json"), None),
+        "result_present": bool(str(row.get("result_json") or "").strip()),
+        "internal_run_ref": _loads_json(row.get("internal_run_ref_json"), {}),
+        "facade_user_id": row.get("facade_user_id"),
+        "worker_id": row.get("worker_id"),
+        "worker_claimed_at": row.get("worker_claimed_at"),
+        "worker_heartbeat_at": row.get("worker_heartbeat_at"),
+        "worker_attempts": row.get("worker_attempts"),
+        "cancel_requested_at": row.get("cancel_requested_at"),
+        "cancel_reason": row.get("cancel_reason"),
+        "created_at": row.get("created_at"),
+        "started_at": row.get("started_at"),
+        "completed_at": row.get("completed_at"),
+    }
+
+
+def list_external_skill_runs(
+    conn: Any,
+    *,
+    tenant_id: str | None = None,
+    status: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    clauses = ["1 = 1"]
+    params: list[Any] = []
+    if tenant_id:
+        clauses.append("r.tenant_id = %s")
+        params.append(str(tenant_id).strip())
+    if status:
+        clauses.append("r.status = %s")
+        params.append(str(status).strip())
+    safe_limit = max(1, min(int(limit or 50), 100))
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT r.external_run_id, r.tenant_id, t.tenant_name,
+               k.key_prefix, r.exposure_id, r.external_skill_id,
+               e.adapter_kind, e.skill_id, e.skill_version_id,
+               r.mode, r.status, r.result_json, r.error_json,
+               r.internal_run_ref_json, r.worker_id, r.worker_claimed_at,
+               r.worker_heartbeat_at, r.worker_attempts,
+               r.cancel_requested_at, r.cancel_reason,
+               r.created_at, r.started_at, r.completed_at, r.facade_user_id
+        FROM external_skill_runs r
+        JOIN external_tenants t ON t.tenant_id = r.tenant_id
+        JOIN external_api_keys k ON k.api_key_id = r.api_key_id
+        JOIN external_skill_exposures e ON e.exposure_id = r.exposure_id
+        WHERE {" AND ".join(clauses)}
+        ORDER BY r.created_at DESC, r.external_run_id DESC
+        LIMIT %s
+        """,
+        tuple(params + [safe_limit]),
+    )
+    return {"runs": [_project_run_summary(dict(row)) for row in rows], "count": len(rows), "limit": safe_limit}
+
+
 def _external_reverse_exists(conn: Any, external_run_id: str) -> bool:
     row = fetch_one(
         conn,

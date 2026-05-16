@@ -2,10 +2,22 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { RefreshCcw, Search, Settings2 } from "lucide-react";
+import { KeyRound, Loader2, RefreshCcw, Search, Settings2, ShieldAlert, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import {
+  cleanupExternalArtifactOrphans,
+  failAdminExternalRun,
+  getAdminExternalExposure,
+  inspectAdminExternalRun,
+  listAdminExternalExposures,
+  listAdminExternalRuns,
   listExternalExposureReadiness,
+  retryAdminExternalRun,
+  rotateAdminExternalExposureKey,
+  updateAdminExternalExposure,
+  type AdminExternalExposure,
+  type AdminExternalRunInspection,
+  type AdminExternalRunSummary,
   type ExternalExposureReadiness,
 } from "@/lib/api";
 import { externalReadinessLabel, filePolicySummary } from "@/lib/external-facade";
@@ -18,6 +30,8 @@ import { ListToolbar } from "@/components/shared/ListToolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -42,6 +56,22 @@ const STATUS_OPTIONS = [
   { value: "unsupported", label: "Unsupported" },
 ];
 
+const EXPOSURE_STATUS_OPTIONS = [
+  { value: "__all__", label: "全部 exposure" },
+  { value: "active", label: "Active" },
+  { value: "suspended", label: "Suspended" },
+  { value: "archived", label: "Archived" },
+];
+
+const RUN_STATUS_OPTIONS = [
+  { value: "__all__", label: "全部 run" },
+  { value: "accepted", label: "Accepted" },
+  { value: "running", label: "Running" },
+  { value: "succeeded", label: "Succeeded" },
+  { value: "failed", label: "Failed" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
 function readinessBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {
   switch (status) {
     case "ready":
@@ -57,6 +87,21 @@ function readinessBadgeVariant(status: string | null | undefined): "default" | "
   }
 }
 
+function runBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {
+  switch (status) {
+    case "succeeded":
+      return "success";
+    case "failed":
+      return "destructive";
+    case "cancelled":
+      return "outline";
+    case "running":
+      return "default";
+    default:
+      return "secondary";
+  }
+}
+
 function blockerText(item: ExternalExposureReadiness): string {
   const blockers = item.blockers ?? [];
   if (!blockers.length) return "-";
@@ -66,6 +111,18 @@ function blockerText(item: ExternalExposureReadiness): string {
       return `${blocker.code}: ${blocker.message}${setup}`;
     })
     .join("\n");
+}
+
+function formatJson(value: unknown): string {
+  return JSON.stringify(value ?? {}, null, 2);
+}
+
+function parseJsonObject(value: string, label: string): Record<string, unknown> {
+  const parsed = JSON.parse(value || "{}");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`${label} must be a JSON object.`);
+  }
+  return parsed as Record<string, unknown>;
 }
 
 function formatExistingExposure(item: ExternalExposureReadiness): string {
@@ -85,6 +142,26 @@ export default function ExternalApisPage(): JSX.Element {
   const [profile, setProfile] = useState("__all__");
   const [searchDraft, setSearchDraft] = useState("");
   const [search, setSearch] = useState("");
+  const [exposures, setExposures] = useState<AdminExternalExposure[]>([]);
+  const [exposuresLoading, setExposuresLoading] = useState(false);
+  const [exposureStatus, setExposureStatus] = useState("__all__");
+  const [selectedExposure, setSelectedExposure] = useState<AdminExternalExposure | null>(null);
+  const [exposureDisplayName, setExposureDisplayName] = useState("");
+  const [exposureEditStatus, setExposureEditStatus] = useState("active");
+  const [exposureFilePolicyJson, setExposureFilePolicyJson] = useState("{}");
+  const [exposureRuntimeOptionsJson, setExposureRuntimeOptionsJson] = useState("{}");
+  const [savingExposure, setSavingExposure] = useState(false);
+  const [rotatingExposureId, setRotatingExposureId] = useState<string | null>(null);
+  const [rotatedKey, setRotatedKey] = useState<string | null>(null);
+  const [runs, setRuns] = useState<AdminExternalRunSummary[]>([]);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [runStatus, setRunStatus] = useState("__all__");
+  const [selectedRun, setSelectedRun] = useState<AdminExternalRunInspection | null>(null);
+  const [runActionLoading, setRunActionLoading] = useState<"inspect" | "fail" | "retry" | null>(null);
+  const [failReason, setFailReason] = useState("marked failed by admin");
+  const [janitorRunning, setJanitorRunning] = useState(false);
+  const [janitorDryRunDone, setJanitorDryRunDone] = useState(false);
+  const [janitorResult, setJanitorResult] = useState<Record<string, unknown> | null>(null);
 
   async function load(): Promise<void> {
     setLoading(true);
@@ -105,9 +182,175 @@ export default function ExternalApisPage(): JSX.Element {
     }
   }
 
+  async function loadExposures(): Promise<void> {
+    setExposuresLoading(true);
+    try {
+      const result = await listAdminExternalExposures({
+        tenant_id: tenantId.trim() || undefined,
+        status: exposureStatus === "__all__" ? undefined : exposureStatus,
+      });
+      setExposures(result.exposures);
+      setSelectedExposure((current) => {
+        if (!current) return current;
+        return result.exposures.find((item) => item.exposure_id === current.exposure_id) ?? null;
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载 exposures 失败");
+    } finally {
+      setExposuresLoading(false);
+    }
+  }
+
+  async function loadRuns(): Promise<void> {
+    setRunsLoading(true);
+    try {
+      const result = await listAdminExternalRuns({
+        tenant_id: tenantId.trim() || undefined,
+        status: runStatus === "__all__" ? undefined : runStatus,
+        limit: 50,
+      });
+      setRuns(result.runs);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载 external runs 失败");
+    } finally {
+      setRunsLoading(false);
+    }
+  }
+
+  async function loadAll(): Promise<void> {
+    await Promise.all([load(), loadExposures(), loadRuns()]);
+  }
+
   useEffect(() => {
     void load();
   }, [tenantId, capabilityType, status, profile, search]);
+
+  useEffect(() => {
+    void loadExposures();
+  }, [tenantId, exposureStatus]);
+
+  useEffect(() => {
+    void loadRuns();
+  }, [tenantId, runStatus]);
+
+  useEffect(() => {
+    if (!selectedExposure) return;
+    setExposureDisplayName(selectedExposure.display_name || "");
+    setExposureEditStatus(selectedExposure.status || "active");
+    setExposureFilePolicyJson(formatJson(selectedExposure.file_policy));
+    setExposureRuntimeOptionsJson(formatJson(selectedExposure.runtime_options));
+  }, [selectedExposure]);
+
+  async function handleSelectExposure(exposureId: string): Promise<void> {
+    try {
+      const result = await getAdminExternalExposure(exposureId);
+      setSelectedExposure(result.exposure);
+      setRotatedKey(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载 exposure 详情失败");
+    }
+  }
+
+  async function handleSaveExposure(): Promise<void> {
+    if (!selectedExposure) return;
+    setSavingExposure(true);
+    try {
+      const filePolicy = parseJsonObject(exposureFilePolicyJson, "File policy");
+      const runtimeOptions = parseJsonObject(exposureRuntimeOptionsJson, "Runtime options");
+      const result = await updateAdminExternalExposure(selectedExposure.exposure_id, {
+        display_name: exposureDisplayName,
+        status: exposureEditStatus,
+        file_policy: filePolicy,
+        runtime_options: runtimeOptions,
+      });
+      setSelectedExposure(result.exposure);
+      await loadExposures();
+      toast.success("Exposure 已更新");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "更新 exposure 失败");
+    } finally {
+      setSavingExposure(false);
+    }
+  }
+
+  async function handleRotateExposureKey(exposure: AdminExternalExposure): Promise<void> {
+    if (
+      !window.confirm(
+        `Rotate the API key for tenant "${exposure.tenant_id || "-"}"? This revokes the active key for ALL exposures of this tenant.`,
+      )
+    ) return;
+    setRotatingExposureId(exposure.exposure_id);
+    try {
+      const result = await rotateAdminExternalExposureKey(exposure.exposure_id);
+      setRotatedKey(result.api_key.plain_key || null);
+      await loadExposures();
+      toast.success("Tenant API key rotated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "轮换 API key 失败");
+    } finally {
+      setRotatingExposureId(null);
+    }
+  }
+
+  async function handleInspectRun(externalRunId: string): Promise<void> {
+    setRunActionLoading("inspect");
+    try {
+      setSelectedRun(await inspectAdminExternalRun(externalRunId));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "检查 external run 失败");
+    } finally {
+      setRunActionLoading(null);
+    }
+  }
+
+  async function handleFailRun(externalRunId: string): Promise<void> {
+    if (!window.confirm(`Mark external run ${externalRunId} as failed?`)) return;
+    setRunActionLoading("fail");
+    try {
+      const result = await failAdminExternalRun(externalRunId, failReason.trim() || "marked failed by admin");
+      setSelectedRun(result);
+      await loadRuns();
+      toast.success("External run marked failed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "标记 external run 失败");
+    } finally {
+      setRunActionLoading(null);
+    }
+  }
+
+  async function handleRetryRun(externalRunId: string): Promise<void> {
+    if (!window.confirm(`Retry external run ${externalRunId}?`)) return;
+    setRunActionLoading("retry");
+    try {
+      const result = await retryAdminExternalRun(externalRunId);
+      setSelectedRun(result);
+      await loadRuns();
+      toast.success("External run retried");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重试 external run 失败");
+    } finally {
+      setRunActionLoading(null);
+    }
+  }
+
+  async function handleArtifactJanitor(dryRun: boolean): Promise<void> {
+    if (!dryRun && !janitorDryRunDone) {
+      toast.error("Run dry-run first before cleanup.");
+      return;
+    }
+    if (!dryRun && !window.confirm("Delete the artifact orphan candidates from disk?")) return;
+    setJanitorRunning(true);
+    try {
+      const result = await cleanupExternalArtifactOrphans({ dry_run: dryRun });
+      setJanitorResult(result);
+      if (dryRun) setJanitorDryRunDone(true);
+      toast.success(dryRun ? "Artifact janitor dry-run completed" : "Artifact janitor cleanup completed");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "运行 artifact janitor 失败");
+    } finally {
+      setJanitorRunning(false);
+    }
+  }
 
   const profileOptions = useMemo(() => {
     const values = new Set<string>();
@@ -139,7 +382,7 @@ export default function ExternalApisPage(): JSX.Element {
             title="External APIs"
             description="集中查看可开放 skill version、推荐外部接口、阻塞原因和已有 exposure。"
             action={
-              <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}>
+              <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading || exposuresLoading || runsLoading}>
                 <RefreshCcw className="size-4" />
                 刷新
               </Button>
@@ -321,6 +564,266 @@ export default function ExternalApisPage(): JSX.Element {
                 </Table>
               </div>
             )}
+          </PageSectionCard>
+
+          <PageSectionCard title="Exposures" description="查看并维护已创建的 external exposures；key rotation 是 tenant 级操作。">
+            <ListToolbar>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">Status</div>
+                <Select value={exposureStatus} onValueChange={setExposureStatus}>
+                  <SelectTrigger className="w-48">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {EXPOSURE_STATUS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void loadExposures()} disabled={exposuresLoading}>
+                {exposuresLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
+                刷新 exposures
+              </Button>
+            </ListToolbar>
+            {rotatedKey ? (
+              <div className="mx-6 mt-4 rounded-md border border-warning-border bg-warning-bg p-3 text-xs text-warning-fg">
+                <div className="font-semibold">New tenant API key is shown once</div>
+                <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{rotatedKey}</code>
+              </div>
+            ) : null}
+            <div className="grid gap-4 px-6 py-6 xl:grid-cols-[1.2fr_0.8fr]">
+              <div className="overflow-x-auto">
+                {exposuresLoading ? (
+                  <SectionSkeleton rows={4} />
+                ) : exposures.length === 0 ? (
+                  <EmptyState title="暂无 exposures" description="创建 exposure 后会显示在这里。" />
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Exposure</TableHead>
+                        <TableHead>Skill</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Key</TableHead>
+                        <TableHead className="text-right">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {exposures.map((exposure) => (
+                        <TableRow key={exposure.exposure_id}>
+                          <TableCell className="align-top">
+                            <div className="font-medium text-foreground">{exposure.display_name}</div>
+                            <div className="mt-1 break-all text-xs text-muted-foreground">{exposure.external_skill_id}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">{exposure.tenant_id || "global"}</div>
+                          </TableCell>
+                          <TableCell className="align-top text-sm text-muted-foreground">
+                            {exposure.skill_name || exposure.skill_id}
+                            <div className="mt-1 text-xs">{exposure.version_label || exposure.skill_version_id}</div>
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <Badge variant={exposure.status === "active" ? "success" : "outline"}>{exposure.status}</Badge>
+                          </TableCell>
+                          <TableCell className="align-top text-sm text-muted-foreground">
+                            {exposure.active_key_prefix || "-"}
+                          </TableCell>
+                          <TableCell className="align-top text-right">
+                            <div className="flex justify-end gap-2">
+                              <Button variant="ghost" size="sm" onClick={() => void handleSelectExposure(exposure.exposure_id)}>
+                                <Settings2 className="size-4" />
+                                编辑
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleRotateExposureKey(exposure)}
+                                disabled={rotatingExposureId === exposure.exposure_id || !exposure.tenant_id}
+                              >
+                                {rotatingExposureId === exposure.exposure_id ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
+                                Rotate
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
+              <div className="rounded-md border border-border-faint bg-card p-4">
+                <h3 className="text-sm font-semibold text-foreground">Exposure editor</h3>
+                {selectedExposure ? (
+                  <div className="mt-4 space-y-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="exposure-display-name">Display name</Label>
+                      <Input id="exposure-display-name" value={exposureDisplayName} onChange={(event) => setExposureDisplayName(event.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label>Status</Label>
+                      <Select value={exposureEditStatus} onValueChange={setExposureEditStatus}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {EXPOSURE_STATUS_OPTIONS.filter((option) => option.value !== "__all__").map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="exposure-file-policy">File policy JSON</Label>
+                      <Textarea id="exposure-file-policy" rows={5} value={exposureFilePolicyJson} onChange={(event) => setExposureFilePolicyJson(event.target.value)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="exposure-runtime-options">Runtime options JSON</Label>
+                      <Textarea id="exposure-runtime-options" rows={5} value={exposureRuntimeOptionsJson} onChange={(event) => setExposureRuntimeOptionsJson(event.target.value)} />
+                    </div>
+                    <Button size="sm" onClick={() => void handleSaveExposure()} disabled={savingExposure}>
+                      {savingExposure ? <Loader2 className="size-4 animate-spin" /> : null}
+                      保存 exposure
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">选择一条 exposure 以编辑 status、file_policy 或 runtime_options。</p>
+                )}
+              </div>
+            </div>
+          </PageSectionCard>
+
+          <PageSectionCard title="Recent runs" description="按 tenant/status 查看最近 external runs，并执行 inspect、fail、retry 运维动作。">
+            <ListToolbar>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">Run status</div>
+                <Select value={runStatus} onValueChange={setRunStatus}>
+                  <SelectTrigger className="w-48">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {RUN_STATUS_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => void loadRuns()} disabled={runsLoading}>
+                {runsLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
+                刷新 runs
+              </Button>
+            </ListToolbar>
+            <div className="grid gap-4 px-6 py-6 xl:grid-cols-[1.2fr_0.8fr]">
+              <div className="overflow-x-auto">
+                {runsLoading ? (
+                  <SectionSkeleton rows={5} />
+                ) : runs.length === 0 ? (
+                  <EmptyState title="暂无 recent runs" description="真实外部调用或测试运行后会显示在这里。" />
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Run</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Worker</TableHead>
+                        <TableHead className="text-right">Action</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {runs.map((run) => (
+                        <TableRow key={run.external_run_id}>
+                          <TableCell className="align-top">
+                            <div className="break-all font-mono text-xs text-foreground">{run.external_run_id}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">{run.tenant_id || "-"} · {run.external_skill_id || "-"}</div>
+                            <div className="mt-1 text-xs text-muted-foreground">{run.created_at || "-"}</div>
+                          </TableCell>
+                          <TableCell className="align-top">
+                            <Badge variant={runBadgeVariant(run.status)}>{run.status}</Badge>
+                          </TableCell>
+                          <TableCell className="align-top text-xs text-muted-foreground">
+                            attempts {run.worker_attempts ?? 0}
+                            <div className="mt-1">heartbeat {run.worker_heartbeat_at || "-"}</div>
+                          </TableCell>
+                          <TableCell className="align-top text-right">
+                            <div className="flex justify-end gap-2">
+                              <Button variant="ghost" size="sm" onClick={() => void handleInspectRun(run.external_run_id)}>
+                                Inspect
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleFailRun(run.external_run_id)}
+                                disabled={["succeeded", "failed", "cancelled"].includes(run.status)}
+                              >
+                                Fail
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => void handleRetryRun(run.external_run_id)}
+                                disabled={!(run.status === "failed" || run.status === "cancelled")}
+                              >
+                                Retry
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </div>
+              <div className="rounded-md border border-border-faint bg-card p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-foreground">Run inspection</h3>
+                  {runActionLoading ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
+                </div>
+                <div className="mt-3 space-y-2">
+                  <Label htmlFor="run-fail-reason">Fail reason</Label>
+                  <Textarea id="run-fail-reason" rows={2} value={failReason} onChange={(event) => setFailReason(event.target.value)} />
+                </div>
+                {selectedRun ? (
+                  <pre className="mt-4 max-h-[420px] overflow-auto rounded-md bg-muted p-3 text-xs">
+                    {JSON.stringify(selectedRun, null, 2)}
+                  </pre>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">选择 Inspect 查看 run、artifacts 和 internal summary。</p>
+                )}
+              </div>
+            </div>
+          </PageSectionCard>
+
+          <PageSectionCard title="External facade ops" description="系统级 artifact janitor。先 dry-run，再 cleanup。">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-6">
+              <div className="flex items-start gap-3">
+                <Wrench className="mt-1 size-5 text-muted-foreground" />
+                <div>
+                  <div className="text-sm font-medium text-foreground">Artifact janitor</div>
+                  <div className="mt-1 text-xs text-muted-foreground">
+                    Scans external facade artifact storage across tenants. Cleanup is disabled until a dry-run succeeds in this session.
+                  </div>
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => void handleArtifactJanitor(true)} disabled={janitorRunning}>
+                  {janitorRunning ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
+                  Dry-run
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void handleArtifactJanitor(false)} disabled={janitorRunning || !janitorDryRunDone}>
+                  <ShieldAlert className="size-4" />
+                  Cleanup
+                </Button>
+              </div>
+            </div>
+            {janitorResult ? (
+              <pre className="mx-6 mb-6 max-h-[260px] overflow-auto rounded-md bg-muted p-3 text-xs">
+                {JSON.stringify(janitorResult, null, 2)}
+              </pre>
+            ) : null}
           </PageSectionCard>
         </div>
       </Main>

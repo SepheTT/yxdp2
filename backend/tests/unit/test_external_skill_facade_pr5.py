@@ -200,6 +200,38 @@ class ExternalSkillFacadeAdminRuntimeTests(unittest.TestCase):
             self.assertFalse(part.exists())
         self.assertEqual(live["deleted_count"], 2)
 
+    @patch("app.services.external_skill_facade_admin_runtime_service.fetch_all")
+    def test_list_external_skill_runs_filters_and_omits_raw_payloads(self, mock_fetch_all):
+        from app.services.external_skill_facade_admin_runtime_service import list_external_skill_runs
+
+        mock_fetch_all.return_value = [
+            {
+                **self._run_row(status="failed", internal_ref='{"kind":"review_run","run_id":"review-1"}'),
+                "result_json": '{"secret":"hidden"}',
+            }
+        ]
+
+        result = list_external_skill_runs(
+            MagicMock(),
+            tenant_id="tenant-1",
+            status="failed",
+            limit=25,
+        )
+
+        self.assertEqual(result["count"], 1)
+        self.assertEqual(result["limit"], 25)
+        self.assertEqual(result["runs"][0]["external_run_id"], "11111111-1111-1111-1111-111111111111")
+        self.assertTrue(result["runs"][0]["result_present"])
+        self.assertEqual(result["runs"][0]["internal_run_ref"]["kind"], "review_run")
+        self.assertNotIn("result_json", result["runs"][0])
+        self.assertNotIn("request_json", result["runs"][0])
+        sql = mock_fetch_all.call_args.args[1]
+        params = mock_fetch_all.call_args.args[2]
+        self.assertIn("FROM external_skill_runs r", sql)
+        self.assertIn("r.tenant_id = %s", sql)
+        self.assertIn("r.status = %s", sql)
+        self.assertEqual(params, ("tenant-1", "failed", 25))
+
 
 class ExternalSkillFacadeAdminApiTests(unittest.TestCase):
     def test_inspect_endpoint_rejects_non_uuid_before_lookup(self):
@@ -245,6 +277,27 @@ class ExternalSkillFacadeAdminApiTests(unittest.TestCase):
             )
 
         self.assertEqual(ctx.exception.status_code, 400)
+
+    @patch("app.api.v1.external_admin.list_external_skill_runs")
+    def test_list_runs_endpoint_uses_admin_runtime_service(self, mock_list):
+        from app.api.v1.external_admin import list_external_skill_runs_endpoint
+
+        mock_list.return_value = {"runs": [], "count": 0, "limit": 50}
+
+        result = list_external_skill_runs_endpoint(
+            tenant_id="tenant-1",
+            status="failed",
+            limit=10,
+            conn=MagicMock(),
+            _current_user=_admin_user(),
+        )
+
+        self.assertEqual(result["count"], 0)
+        mock_list.assert_called_once()
+        kwargs = mock_list.call_args.kwargs
+        self.assertEqual(kwargs["tenant_id"], "tenant-1")
+        self.assertEqual(kwargs["status"], "failed")
+        self.assertEqual(kwargs["limit"], 10)
 
 
 if __name__ == "__main__":

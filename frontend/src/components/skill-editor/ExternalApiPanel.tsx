@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   createAdminExternalExposure,
   createExternalSkillRunMultipart,
-  cleanupExternalArtifactOrphans,
+  cancelExternalSkillRun,
   failAdminExternalRun,
   getExternalExposureReadiness,
   inspectAdminExternalRun,
@@ -159,10 +159,8 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [runResult, setRunResult] = useState<Record<string, unknown> | null>(null);
   const [runInspection, setRunInspection] = useState<AdminExternalRunInspection | null>(null);
   const [inspectingRun, setInspectingRun] = useState(false);
-  const [adminRunActionLoading, setAdminRunActionLoading] = useState<"fail" | "retry" | null>(null);
+  const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
   const [failReason, setFailReason] = useState("marked failed by admin");
-  const [janitorRunning, setJanitorRunning] = useState(false);
-  const [janitorResult, setJanitorResult] = useState<Record<string, unknown> | null>(null);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -434,6 +432,22 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     }
   }
 
+  async function handleCancelRun(): Promise<void> {
+    if (!externalRunId || !apiKey) return;
+    if (!window.confirm(`Request external caller-style cancel for run ${externalRunId}?`)) return;
+    setAdminRunActionLoading("cancel");
+    try {
+      const result = await cancelExternalSkillRun(apiKey, externalRunId);
+      setRunResult((current) => ({ ...(current ?? {}), ...result }));
+      await refreshRunInspection(externalRunId);
+      toast.success("External run cancel requested");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "取消 external run 失败");
+    } finally {
+      setAdminRunActionLoading(null);
+    }
+  }
+
   async function handleRetryRun(): Promise<void> {
     if (!externalRunId) return;
     if (!window.confirm(`Retry external run ${externalRunId}? This resets the run to accepted.`)) return;
@@ -447,20 +461,6 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       toast.error(error instanceof Error ? error.message : "重试 external run 失败");
     } finally {
       setAdminRunActionLoading(null);
-    }
-  }
-
-  async function handleArtifactJanitor(dryRun: boolean): Promise<void> {
-    if (!dryRun && !window.confirm("Delete external artifact orphan candidates from disk? Run dry-run first if unsure.")) return;
-    setJanitorRunning(true);
-    try {
-      const result = await cleanupExternalArtifactOrphans({ dry_run: dryRun });
-      setJanitorResult(result);
-      toast.success(dryRun ? "Artifact janitor dry-run completed" : "Artifact janitor cleanup completed");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "运行 artifact janitor 失败");
-    } finally {
-      setJanitorRunning(false);
     }
   }
 
@@ -569,30 +569,6 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             </div>
           </div>
 
-          <div className="rounded-lg border border-border-faint bg-background p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-semibold text-foreground">Artifact janitor</h3>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Dry-run before deleting stale external facade artifact files.
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button size="sm" variant="outline" onClick={() => void handleArtifactJanitor(true)} disabled={janitorRunning}>
-                  {janitorRunning ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  Dry-run
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void handleArtifactJanitor(false)} disabled={janitorRunning}>
-                  Cleanup
-                </Button>
-              </div>
-            </div>
-            {janitorResult ? (
-              <pre className="mt-3 max-h-[220px] overflow-auto rounded-md bg-muted p-3 text-xs">
-                {JSON.stringify(janitorResult, null, 2)}
-              </pre>
-            ) : null}
-          </div>
         </TabsContent>
 
         <TabsContent value="wizard" className="mt-4 space-y-4">
@@ -857,6 +833,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                             onChange={(event) => setFailReason(event.target.value)}
                           />
                           <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleCancelRun()}
+                              disabled={adminRunActionLoading !== null || isTerminalExternalRunStatus(runStatus) || !apiKey}
+                            >
+                              {adminRunActionLoading === "cancel" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                              Cancel
+                            </Button>
                             <Button
                               size="sm"
                               variant="outline"

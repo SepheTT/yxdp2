@@ -2925,6 +2925,8 @@ export type AdminExternalRunInspection = {
   internal?: Record<string, unknown> | null;
 };
 
+export type AdminExternalRunSummary = AdminExternalRunInspection["run"];
+
 export type AdminExposureApiKey = {
   api_key_id?: string;
   key_prefix: string;
@@ -2942,6 +2944,13 @@ export type CreateAdminExternalExposurePayload = {
   display_name: string;
   file_policy?: Record<string, unknown> | null;
   runtime_options?: Record<string, unknown>;
+};
+
+export type UpdateAdminExternalExposurePayload = {
+  display_name?: string;
+  status?: string;
+  file_policy?: Record<string, unknown> | null;
+  runtime_options?: Record<string, unknown> | null;
 };
 
 export type AdminExternalExposureValidationFile = {
@@ -3024,6 +3033,22 @@ export async function listAdminExternalExposures(params?: {
   );
 }
 
+export async function getAdminExternalExposure(exposureId: string): Promise<{ exposure: AdminExternalExposure }> {
+  return requestJson<{ exposure: AdminExternalExposure }>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}`,
+  );
+}
+
+export async function updateAdminExternalExposure(
+  exposureId: string,
+  payload: UpdateAdminExternalExposurePayload,
+): Promise<{ exposure: AdminExternalExposure }> {
+  return requestJson<{ exposure: AdminExternalExposure }>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
 export async function rotateAdminExternalExposureKey(
   exposureId: string,
 ): Promise<{ api_key: AdminExposureApiKey }> {
@@ -3068,6 +3093,20 @@ export async function inspectAdminExternalRun(externalRunId: string): Promise<Ad
   );
 }
 
+export async function listAdminExternalRuns(params?: {
+  tenant_id?: string;
+  status?: string;
+  limit?: number;
+}): Promise<{ runs: AdminExternalRunSummary[]; count: number; limit: number }> {
+  return requestJson<{ runs: AdminExternalRunSummary[]; count: number; limit: number }>(
+    withQuery("/admin/external/skill-runs", {
+      tenant_id: params?.tenant_id,
+      status: params?.status,
+      limit: params?.limit,
+    }),
+  );
+}
+
 export async function failAdminExternalRun(
   externalRunId: string,
   reason = "marked failed by admin",
@@ -3100,6 +3139,35 @@ export async function cleanupExternalArtifactOrphans(payload?: {
     "/admin/external/artifacts/janitor",
     { method: "POST", body: JSON.stringify(payload ?? { dry_run: true }) },
   );
+}
+
+export async function cancelExternalSkillRun(
+  apiKey: string,
+  externalRunId: string,
+): Promise<{ external_run_id: string; external_skill_id: string; status: string; cancel_guarantee?: Record<string, unknown> }> {
+  type ExternalRunCancelResult = { external_run_id: string; external_skill_id: string; status: string; cancel_guarantee?: Record<string, unknown> };
+  const response = await fetch(`${API_BASE}/external/skill-runs/${encodeURIComponent(externalRunId)}/cancel`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}` },
+    credentials: "omit",
+  });
+  let payload: ApiEnvelope<ExternalRunCancelResult> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<ExternalRunCancelResult>;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const raw = getApiErrorInfo(payload);
+    throw new ApiRequestError(response.status, raw.detail || response.statusText || "request failed", raw.error_code, raw.detail, raw.raw_detail);
+  }
+  if (isApiEnvelope(payload)) {
+    return payload.data;
+  }
+  if (!payload) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+  return payload as unknown as ExternalRunCancelResult;
 }
 
 export async function createExternalSkillRunMultipart(

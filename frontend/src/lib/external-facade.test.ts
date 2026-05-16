@@ -112,19 +112,34 @@ test("api client exposes batch readiness endpoints", () => {
 test("api client exposes admin run operations for external facade support", () => {
   const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
   assert.match(source, /inspectAdminExternalRun/);
+  assert.match(source, /listAdminExternalRuns/);
   assert.match(source, /failAdminExternalRun/);
   assert.match(source, /retryAdminExternalRun/);
   assert.match(source, /cleanupExternalArtifactOrphans/);
   assert.match(source, /rotateAdminExternalExposureKey/);
+  assert.match(source, /getAdminExternalExposure/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /cancelExternalSkillRun/);
 });
 
-test("skill detail external api panel wires admin run repair and artifact janitor UI", () => {
+test("external api management surfaces exposures, recent runs, and ops actions", () => {
+  const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /listAdminExternalExposures/);
+  assert.match(source, /listAdminExternalRuns/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /Recent runs/);
+  assert.match(source, /External facade ops/);
+  assert.match(source, /janitorDryRunDone/);
+  assert.match(source, /ALL exposures of this tenant/);
+});
+
+test("skill detail external api panel wires current-run repair and caller cancel", () => {
   const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
   assert.match(source, /failAdminExternalRun/);
   assert.match(source, /retryAdminExternalRun/);
-  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /cancelExternalSkillRun/);
   assert.match(source, /Mark failed/);
-  assert.match(source, /Artifact janitor/);
   assert.match(source, /ALL exposures of this tenant/);
 });
 
@@ -138,6 +153,8 @@ test("sidebar exposes the external api management page", () => {
   const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
   assert.match(source, /External APIs/);
   assert.match(source, /\/external-apis/);
+  const authSource = readFileSync(new URL("./auth-context.tsx", import.meta.url), "utf8");
+  assert.match(authSource, /"\/external-apis"/);
 });
 
 test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {
