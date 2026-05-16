@@ -41,15 +41,17 @@ export function buildExternalCurlExample(params: {
   externalSkillId: string;
   adapterKind?: string | null;
   inputText: string;
+  clientReferenceId?: string;
   apiKeyPlaceholder?: string;
   idempotencyKeyPlaceholder?: string;
 }): string {
   const apiKey = params.apiKeyPlaceholder || "<external-api-key>";
   const idempotencyKey = params.idempotencyKeyPlaceholder || "case-001";
+  const clientReferenceId = params.clientReferenceId || idempotencyKey;
   const requestJson = JSON.stringify({
     external_skill_id: params.externalSkillId,
     input: { input_text: params.inputText },
-    options: { mode: "production", client_reference_id: "case-001" },
+    options: { mode: "production", client_reference_id: clientReferenceId },
   });
   if (params.adapterKind === "general_file_skill" || params.adapterKind === "case_review_pdf") {
     return [

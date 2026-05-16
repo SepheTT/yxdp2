@@ -2881,6 +2881,8 @@ export type AdminExposureApiKey = {
   key_prefix: string;
   plain_key?: string;
   display_once?: boolean;
+  reuse_existing?: boolean;
+  message?: string;
 };
 
 export type CreateAdminExternalExposurePayload = {
@@ -2959,7 +2961,7 @@ export async function createExternalSkillRunMultipart(
   idempotencyKey: string,
   requestPayload: Record<string, unknown>,
   files: File[],
-): Promise<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean }> {
+): Promise<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean; idempotency_mismatch?: boolean }> {
   const formData = new FormData();
   formData.append("request", JSON.stringify(requestPayload));
   files.forEach((file, index) => {
@@ -2971,11 +2973,13 @@ export async function createExternalSkillRunMultipart(
       Authorization: `Bearer ${apiKey}`,
       "Idempotency-Key": idempotencyKey,
     },
+    credentials: "omit",
     body: formData,
   });
-  let payload: ApiEnvelope<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean }> | null = null;
+  type ExternalRunCreateResult = { external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean; idempotency_mismatch?: boolean };
+  let payload: ApiEnvelope<ExternalRunCreateResult> | null = null;
   try {
-    payload = (await response.json()) as ApiEnvelope<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean }>;
+    payload = (await response.json()) as ApiEnvelope<ExternalRunCreateResult>;
   } catch {
     payload = null;
   }
@@ -2984,12 +2988,18 @@ export async function createExternalSkillRunMultipart(
     throw new ApiRequestError(response.status, raw.detail || response.statusText || "request failed", raw.error_code, raw.detail, raw.raw_detail);
   }
   if (isApiEnvelope(payload)) {
-    return payload.data;
+    return {
+      ...payload.data,
+      idempotency_mismatch: response.headers.get("X-Idempotency-Mismatch") === "true" || undefined,
+    };
   }
   if (!payload) {
     throw new ApiRequestError(response.status, response.statusText || "request failed");
   }
-  return payload as unknown as { external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean };
+  return {
+    ...(payload as unknown as ExternalRunCreateResult),
+    idempotency_mismatch: response.headers.get("X-Idempotency-Mismatch") === "true" || undefined,
+  };
 }
 
 export async function createSkillVersion(skillId: string, payload: CreateSkillVersionPayload): Promise<{ version_id: string }> {

@@ -35,6 +35,9 @@ type ExternalApiPanelProps = {
   selectedVersion: SkillVersion | null;
 };
 
+const READINESS_DEBOUNCE_MS = 300;
+const BYTES_PER_MB = 1024 * 1024;
+
 function statusBadgeVariant(status: string | undefined): "default" | "secondary" | "destructive" | "outline" {
   if (status === "ready") return "default";
   if (status === "setup_required") return "secondary";
@@ -42,31 +45,68 @@ function statusBadgeVariant(status: string | undefined): "default" | "secondary"
   return "outline";
 }
 
-function requestPayload(externalSkillId: string, inputText: string): Record<string, unknown> {
+function requestPayload(externalSkillId: string, inputText: string, clientReferenceId: string): Record<string, unknown> {
   return {
     external_skill_id: externalSkillId,
     input: { input_text: inputText },
-    options: { mode: "production", client_reference_id: "case-001" },
+    options: { mode: "production", client_reference_id: clientReferenceId || "case-001" },
+  };
+}
+
+function buildRequestedFilePolicy(
+  readiness: ExternalExposureReadiness | null,
+  maxFilesText: string,
+  allowedTypesText: string,
+  maxSizeMbText: string,
+): Record<string, unknown> | undefined {
+  const suggested = readiness?.suggested_file_policy;
+  if (!suggested) return undefined;
+  const maxFiles = Number.parseInt(maxFilesText, 10);
+  const maxSizeMb = Number.parseInt(maxSizeMbText, 10);
+  const allowedTypes = allowedTypesText
+    .split(",")
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+  return {
+    max_files: Number.isFinite(maxFiles) && maxFiles > 0 ? maxFiles : suggested.max_files,
+    allowed_content_types: allowedTypes.length ? allowedTypes : suggested.allowed_content_types,
+    max_file_size_bytes:
+      Number.isFinite(maxSizeMb) && maxSizeMb > 0
+        ? maxSizeMb * BYTES_PER_MB
+        : suggested.max_file_size_bytes,
   };
 }
 
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
   const [tenantId, setTenantId] = useState("hospital-a");
+  const [debouncedTenantId, setDebouncedTenantId] = useState("hospital-a");
   const [readiness, setReadiness] = useState<ExternalExposureReadiness | null>(null);
   const [loading, setLoading] = useState(false);
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [externalSkillId, setExternalSkillId] = useState("");
   const [inputText, setInputText] = useState("请基于上传材料生成医保申诉要点。");
   const [idempotencyKey, setIdempotencyKey] = useState("case-001");
+  const [clientReferenceId, setClientReferenceId] = useState("case-001");
+  const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
+  const [filePolicyAllowedTypes, setFilePolicyAllowedTypes] = useState("");
+  const [filePolicyMaxSizeMb, setFilePolicyMaxSizeMb] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [exposure, setExposure] = useState<AdminExternalExposure | null>(null);
   const [apiKey, setApiKey] = useState<string | null>(null);
+  const [apiKeyNotice, setApiKeyNotice] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState<AdminExternalExposureValidationResult | null>(null);
   const [costConfirmed, setCostConfirmed] = useState(false);
   const [running, setRunning] = useState(false);
   const [runResult, setRunResult] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedTenantId(tenantId);
+    }, READINESS_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [tenantId]);
 
   useEffect(() => {
     if (!selectedVersion?.skill_version_id) {
@@ -76,7 +116,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     let cancelled = false;
     setLoading(true);
     setReadinessError(null);
-    void getExternalExposureReadiness(skill.skill_id, selectedVersion.skill_version_id, tenantId || undefined)
+    void getExternalExposureReadiness(skill.skill_id, selectedVersion.skill_version_id, debouncedTenantId || undefined)
       .then((result) => {
         if (cancelled) return;
         setReadiness(result);
@@ -93,7 +133,24 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     return () => {
       cancelled = true;
     };
-  }, [selectedVersion?.skill_version_id, skill.skill_id, tenantId]);
+  }, [selectedVersion?.skill_version_id, skill.skill_id, debouncedTenantId]);
+
+  useEffect(() => {
+    const suggested = readiness?.suggested_file_policy;
+    if (!suggested) {
+      setFilePolicyMaxFiles("");
+      setFilePolicyAllowedTypes("");
+      setFilePolicyMaxSizeMb("");
+      return;
+    }
+    setFilePolicyMaxFiles(String(suggested.max_files ?? ""));
+    setFilePolicyAllowedTypes((suggested.allowed_content_types ?? []).join(", "));
+    setFilePolicyMaxSizeMb(
+      suggested.max_file_size_bytes
+        ? String(Math.round(suggested.max_file_size_bytes / BYTES_PER_MB))
+        : "",
+    );
+  }, [readiness]);
 
   const adapterKind = readiness?.interface?.adapter_kind ?? null;
   const curlExample = useMemo(
@@ -102,10 +159,11 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         externalSkillId: externalSkillId || readiness?.suggested_external_skill_id || "external_skill.v1",
         adapterKind,
         inputText,
+        clientReferenceId,
         apiKeyPlaceholder: apiKey ? "<shown-once-api-key>" : "<external-api-key>",
         idempotencyKeyPlaceholder: idempotencyKey || "case-001",
       }),
-    [adapterKind, apiKey, externalSkillId, idempotencyKey, inputText, readiness?.suggested_external_skill_id],
+    [adapterKind, apiKey, clientReferenceId, externalSkillId, idempotencyKey, inputText, readiness?.suggested_external_skill_id],
   );
 
   const createDisabled = !selectedVersion || !canCreateExternalExposure(readiness) || creating;
@@ -123,11 +181,23 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         skill_version_id: selectedVersion.skill_version_id,
         external_skill_id: externalSkillId,
         display_name: skill.skill_name,
-        file_policy: readiness.suggested_file_policy ?? undefined,
+        file_policy: buildRequestedFilePolicy(
+          readiness,
+          filePolicyMaxFiles,
+          filePolicyAllowedTypes,
+          filePolicyMaxSizeMb,
+        ),
       });
-      setExposure(result.exposure);
+      setExposure({
+        ...result.exposure,
+        active_key_prefix: result.exposure.active_key_prefix || result.api_key?.key_prefix || null,
+      });
       setApiKey(result.api_key?.plain_key || null);
+      setApiKeyNotice(result.api_key?.message || null);
       toast.success("External exposure 已创建");
+      if (result.api_key?.reuse_existing) {
+        toast.info("Tenant already has an active key; use rotate-key when a new plain key is needed.");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建 exposure 失败");
     } finally {
@@ -144,7 +214,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     try {
       const result = await validateAdminExternalExposureRequest(exposure.exposure_id, {
         idempotency_key: idempotencyKey,
-        request: requestPayload(externalSkillId, inputText),
+        request: requestPayload(externalSkillId, inputText, clientReferenceId),
         files: files.map((file, index) => ({
           client_file_id: `file_${index + 1}`,
           original_name: file.name,
@@ -175,11 +245,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       const result = await createExternalSkillRunMultipart(
         apiKey,
         idempotencyKey,
-        requestPayload(externalSkillId, inputText),
+        requestPayload(externalSkillId, inputText, clientReferenceId),
         files,
       );
       setRunResult(result);
-      toast.success(`External run 已创建: ${result.external_run_id}`);
+      if (result.idempotency_mismatch) {
+        toast.warning("Idempotency-Key was reused with a different body; showing the first run response.");
+      } else {
+        toast.success(`External run 已创建: ${result.external_run_id}`);
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "创建真实 run 失败");
     } finally {
@@ -283,6 +357,39 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 <Label className="text-xs" htmlFor="external-skill-id">External skill ID</Label>
                 <Input id="external-skill-id" value={externalSkillId} onChange={(event) => setExternalSkillId(event.target.value)} />
               </div>
+              {readiness?.suggested_file_policy ? (
+                <div className="grid gap-3 rounded-md border border-border-faint bg-card p-3 md:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label className="text-xs" htmlFor="external-policy-max-files">Max files</Label>
+                    <Input
+                      id="external-policy-max-files"
+                      inputMode="numeric"
+                      value={filePolicyMaxFiles}
+                      onChange={(event) => setFilePolicyMaxFiles(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2 md:col-span-2">
+                    <Label className="text-xs" htmlFor="external-policy-types">Allowed content types</Label>
+                    <Input
+                      id="external-policy-types"
+                      value={filePolicyAllowedTypes}
+                      onChange={(event) => setFilePolicyAllowedTypes(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs" htmlFor="external-policy-size">Max MB/file</Label>
+                    <Input
+                      id="external-policy-size"
+                      inputMode="numeric"
+                      value={filePolicyMaxSizeMb}
+                      onChange={(event) => setFilePolicyMaxSizeMb(event.target.value)}
+                    />
+                  </div>
+                  <div className="md:col-span-2 self-end text-xs text-muted-foreground">
+                    These values may only tighten the version contract.
+                  </div>
+                </div>
+              ) : null}
               <Button size="sm" onClick={handleCreateExposure} disabled={createDisabled}>
                 {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
                 Create exposure
@@ -296,7 +403,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{apiKey}</code>
                 </div>
               ) : exposure?.active_key_prefix ? (
-                <div className="text-xs text-muted-foreground">Active key prefix: {exposure.active_key_prefix}</div>
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  <div>Active tenant key prefix: {exposure.active_key_prefix}</div>
+                  {apiKeyNotice ? <div>{apiKeyNotice}</div> : null}
+                </div>
               ) : null}
             </div>
 
@@ -317,7 +427,23 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 </div>
                 <div className="space-y-2">
                   <Label className="text-xs" htmlFor="external-idempotency-key">Idempotency-Key</Label>
-                  <Input id="external-idempotency-key" value={idempotencyKey} onChange={(event) => setIdempotencyKey(event.target.value)} />
+                  <Input
+                    id="external-idempotency-key"
+                    value={idempotencyKey}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setIdempotencyKey(next);
+                      setClientReferenceId((current) => (current === idempotencyKey ? next : current));
+                    }}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs" htmlFor="external-client-reference-id">Client reference ID</Label>
+                  <Input
+                    id="external-client-reference-id"
+                    value={clientReferenceId}
+                    onChange={(event) => setClientReferenceId(event.target.value)}
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label className="text-xs" htmlFor="external-files">PDF files</Label>
@@ -369,9 +495,16 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   Create real test run
                 </Button>
                 {runResult ? (
-                  <pre className="max-h-[160px] overflow-auto rounded-md bg-muted p-3 text-xs">
-                    {JSON.stringify(runResult, null, 2)}
-                  </pre>
+                  <div className="space-y-2">
+                    {runResult.idempotency_mismatch ? (
+                      <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                        X-Idempotency-Mismatch: true
+                      </div>
+                    ) : null}
+                    <pre className="max-h-[160px] overflow-auto rounded-md bg-muted p-3 text-xs">
+                      {JSON.stringify(runResult, null, 2)}
+                    </pre>
+                  </div>
                 ) : null}
               </div>
             </div>

@@ -52,9 +52,11 @@ test("file task curl uses multipart and timeout guidance", () => {
     externalSkillId: "insurance_appeal.v1",
     adapterKind: "general_file_skill",
     inputText: "请生成医保申诉要点。",
+    clientReferenceId: "case-123",
   });
   assert.match(curl, /--max-time 300/);
   assert.match(curl, /-F 'request=/);
+  assert.match(curl, /case-123/);
   assert.match(curl, /application\/pdf/);
   assert.doesNotMatch(curl, /adapter_kind/);
 });
