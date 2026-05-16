@@ -18,7 +18,7 @@ Department is resolved internally from user_id — callers don't need to pass it
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import Any, Optional
 
 from app.core.database import fetch_all, fetch_one
 from app.services.visibility_policy import visibility_where_for_files
@@ -176,6 +176,60 @@ def resolve_readable_doc_ids_for_skill(
             _LIFECYCLE_SKIP_LOGGED_SKILLS.add(skill_id)
 
     return list(readable & bound)
+
+
+def resolve_readable_reference_doc_options_for_skill(
+    conn,
+    *,
+    user_id: str,
+    is_admin: bool = False,
+    skill_id: str,
+) -> list[dict[str, Any]]:
+    """Return readable reference KB docs bound to a skill, shaped for setup UIs."""
+    department = None if is_admin else _lookup_user_department(conn, user_id)
+    visibility_sql, visibility_params = _build_kb_tier_visibility(
+        user_id=user_id, is_admin=is_admin, department=department, table_alias="d"
+    )
+    clauses = [
+        "b.skill_id = %s",
+        "b.enabled = TRUE",
+        "(b.binding_role IS NULL OR b.binding_role = 'reference')",
+        _build_active_backing_file_clause(doc_alias="d", file_alias="f"),
+        "d.is_searchable = TRUE",
+        visibility_sql,
+    ]
+    params: list[Any] = [skill_id, *visibility_params]
+    rows = fetch_all(
+        conn,
+        """
+        SELECT
+            d.doc_id,
+            d.doc_title,
+            d.doc_type,
+            d.version_label,
+            COALESCE(b.binding_role, 'reference') AS binding_role,
+            COALESCE(b.priority, 0) AS priority
+        FROM skill_kb_bindings b
+        JOIN kb_documents d ON d.doc_id = b.doc_id
+        LEFT JOIN files f ON f.file_id = d.source_file_id
+        WHERE """
+        + " AND ".join(clauses)
+        + """
+        ORDER BY COALESCE(b.priority, 0) DESC, d.doc_title ASC, d.doc_id ASC
+        """,
+        tuple(params),
+    )
+    return [
+        {
+            "doc_id": row.get("doc_id"),
+            "doc_title": row.get("doc_title"),
+            "doc_type": row.get("doc_type"),
+            "version_label": row.get("version_label"),
+            "binding_role": row.get("binding_role") or "reference",
+            "priority": row.get("priority") or 0,
+        }
+        for row in rows
+    ]
 
 
 def check_user_can_read_doc(

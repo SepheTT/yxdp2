@@ -285,19 +285,36 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["interface"]["adapter_kind"], "case_review_pdf")
         self.assertEqual(result["blockers"][0]["code"], "EXECUTION_PROFILE_MISMATCH")
 
+    @patch("app.services.library_access_service.resolve_readable_reference_doc_options_for_skill")
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     @patch("app.services.external_skill_exposure_readiness_service.validate_facade_user")
-    def test_case_review_tenant_readiness_requires_kb_allowlist(self, mock_facade_user, mock_fetch_one):
+    def test_case_review_tenant_readiness_requires_kb_allowlist(
+        self,
+        mock_facade_user,
+        mock_fetch_one,
+        mock_kb_options,
+    ):
         from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 
         mock_fetch_one.side_effect = [
-            _skill_row(_case_review_contract(), execution_profile="medical_strict"),
+            _skill_row(_case_review_contract(), skill_id="skill-1", execution_profile="medical_strict"),
             None,
         ]
         mock_facade_user.return_value = {"user_id": "external_facade:hospital-a", "is_active": True}
+        mock_kb_options.return_value = [
+            {
+                "doc_id": "kb-doc-1",
+                "doc_title": "PPI 用药指南",
+                "doc_type": "guideline",
+                "version_label": "v1",
+                "binding_role": "reference",
+                "priority": 10,
+            }
+        ]
+        conn = MagicMock()
 
         result = resolve_external_exposure_readiness(
-            MagicMock(),
+            conn,
             skill_id="skill-1",
             skill_version_id="version-1",
             tenant_id="hospital-a",
@@ -305,6 +322,13 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "setup_required")
         self.assertEqual(result["blockers"][0]["code"], "CASE_REVIEW_KB_ALLOWLIST_REQUIRED")
+        self.assertEqual(result["setup_options"]["kb_doc_ids"][0]["doc_id"], "kb-doc-1")
+        mock_kb_options.assert_called_once_with(
+            conn,
+            user_id="external_facade:hospital-a",
+            is_admin=False,
+            skill_id="skill-1",
+        )
 
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     @patch("app.services.external_skill_exposure_readiness_service.validate_general_skill_install_gate")

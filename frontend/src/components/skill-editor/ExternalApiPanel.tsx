@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Play, ShieldCheck } fro
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -98,13 +99,6 @@ function buildRequestedFilePolicy(
   };
 }
 
-function parseListInput(value: string): string[] {
-  return value
-    .split(/[\n,]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 function isTerminalExternalRunStatus(status: string | null | undefined): boolean {
   return status === "succeeded" || status === "failed" || status === "cancelled";
 }
@@ -194,7 +188,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
   const [filePolicyAllowedTypes, setFilePolicyAllowedTypes] = useState("");
   const [filePolicyMaxSizeMb, setFilePolicyMaxSizeMb] = useState("");
-  const [kbDocIdsText, setKbDocIdsText] = useState("");
+  const [selectedKbDocIds, setSelectedKbDocIds] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [exposure, setExposure] = useState<AdminExternalExposure | null>(null);
   const [apiKey, setApiKey] = useState<string | null>(null);
@@ -268,6 +262,8 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const needsKbSetup = Boolean(
     readiness?.blockers?.some((blocker) => blocker.setup_fields?.includes("kb_doc_ids")),
   );
+  const kbDocOptions = readiness?.setup_options?.kb_doc_ids ?? [];
+  const selectedKbDocIdSet = useMemo(() => new Set(selectedKbDocIds), [selectedKbDocIds]);
   const curlExample = useMemo(
     () =>
       buildExternalCurlExample({
@@ -297,8 +293,20 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     ],
   );
 
+  useEffect(() => {
+    if (readiness?.interface?.adapter_kind !== "case_review_pdf" || !needsKbSetup) {
+      setSelectedKbDocIds([]);
+      return;
+    }
+    setSelectedKbDocIds(
+      (readiness.setup_options?.kb_doc_ids ?? [])
+        .map((item) => item.doc_id)
+        .filter((docId): docId is string => Boolean(docId)),
+    );
+  }, [needsKbSetup, readiness]);
+
   const creatableWithSetup =
-    adapterKind === "case_review_pdf" && needsKbSetup && parseListInput(kbDocIdsText).length > 0;
+    adapterKind === "case_review_pdf" && needsKbSetup && selectedKbDocIds.length > 0;
   const effectiveCreateDisabled =
     !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
   const maxFiles = readiness?.suggested_file_policy?.max_files ?? null;
@@ -321,6 +329,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const selectedVersionLabel = selectedVersion?.version_label ?? "-";
   const selectedVersionId = selectedVersion?.skill_version_id ?? "";
 
+  function toggleKbDocSelection(docId: string, checked: boolean): void {
+    setSelectedKbDocIds((current) => {
+      if (checked) {
+        return current.includes(docId) ? current : [...current, docId];
+      }
+      return current.filter((item) => item !== docId);
+    });
+  }
+
   async function handleCreateExposure() {
     if (!selectedVersion || !readiness) return;
     setCreating(true);
@@ -340,7 +357,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         ),
         runtime_options:
           adapterKind === "case_review_pdf"
-            ? { selected_skill_ids: [skill.skill_id], kb_doc_ids: parseListInput(kbDocIdsText) }
+            ? { selected_skill_ids: [skill.skill_id], kb_doc_ids: selectedKbDocIds }
             : undefined,
       });
       setExposure({
@@ -669,16 +686,50 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               ) : null}
               {adapterKind === "case_review_pdf" && needsKbSetup ? (
                 <div className="space-y-2 rounded-md border border-border-faint bg-card p-3">
-                  <Label className="text-xs" htmlFor="external-kb-doc-ids">KB 文档 ID</Label>
-                  <Textarea
-                    id="external-kb-doc-ids"
-                    rows={3}
-                    value={kbDocIdsText}
-                    onChange={(event) => setKbDocIdsText(event.target.value)}
-                    placeholder="每行一个 doc_id，也可以用逗号分隔"
-                  />
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <Label className="text-xs">开放 API 可用知识库文档</Label>
+                      <div className="mt-1 text-xs text-muted-foreground">
+                        默认勾选当前技能已绑定、且该租户可读的知识库文档；取消勾选只会收紧外部调用范围。
+                      </div>
+                    </div>
+                    <Badge variant="outline">{selectedKbDocIds.length}/{kbDocOptions.length}</Badge>
+                  </div>
+                  {kbDocOptions.length ? (
+                    <div className="max-h-56 space-y-2 overflow-auto rounded-md border border-border-faint bg-background p-2">
+                      {kbDocOptions.map((doc) => (
+                        <label
+                          key={doc.doc_id}
+                          className="flex cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-muted"
+                        >
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={selectedKbDocIdSet.has(doc.doc_id)}
+                            onCheckedChange={(checked) => toggleKbDocSelection(doc.doc_id, checked === true)}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-medium text-foreground">
+                              {doc.doc_title || doc.doc_id}
+                            </span>
+                            <span className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                              {doc.doc_type ? <span>{doc.doc_type}</span> : null}
+                              {doc.version_label ? <span>{doc.version_label}</span> : null}
+                              <span>优先级 {doc.priority ?? 0}</span>
+                            </span>
+                            <span className="mt-1 block break-all font-mono text-[11px] text-muted-foreground">
+                              {doc.doc_id}
+                            </span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
+                      没有找到当前技能已绑定、且该租户可读的知识库文档。请先确认技能知识库绑定和租户知识库权限。
+                    </div>
+                  )}
                   <div className="text-xs text-muted-foreground">
-                    这里会写入 case_review_pdf 的管理员 runtime_options；外部调用方不能覆盖。
+                    外部调用方只能在这里选定的知识库范围内检索，不能在请求里自行增加文档。
                   </div>
                 </div>
               ) : null}
