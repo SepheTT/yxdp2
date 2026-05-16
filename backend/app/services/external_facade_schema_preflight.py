@@ -29,6 +29,7 @@ REQUIRED_COLUMNS: dict[str, tuple[str, ...]] = {
     "general_runs": ("external_run_id", "runtime_origin"),
     "review_runs": ("external_run_id", "runtime_origin"),
     "external_idempotency_keys": ("first_request_fingerprint_json", "replay_warning_json"),
+    "external_run_artifacts": ("imported_file_id",),
 }
 
 RUNTIME_ORIGIN_REQUIRED_DEFAULT = "'internal'"
@@ -52,6 +53,7 @@ REQUIRED_INDEXES: dict[str, tuple[str, ...]] = {
         "idx_external_artifacts_run",
         "idx_external_artifacts_tenant_created",
         "uq_external_artifacts_run_client_file",
+        "uq_external_artifacts_imported_file_id",
     ),
     "skill_version_external_interfaces": (
         "idx_skill_version_external_interfaces_skill",

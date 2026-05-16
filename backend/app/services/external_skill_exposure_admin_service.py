@@ -7,6 +7,7 @@ from typing import Any
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 from app.services.external_skill_facade_admin_service import (
+    facade_user_id_for_tenant,
     generate_external_api_key,
     validate_external_skill_id,
     validate_runtime_options_no_internal_keys,
@@ -21,6 +22,7 @@ ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS = {"mode", "client_reference_id"}
 ADMIN_VALIDATE_FORBIDDEN_REQUEST_FIELDS = (
     EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST - ADMIN_VALIDATE_PUBLIC_OPTION_FIELDS
 )
+SETUP_RESOLVABLE_BLOCKERS = frozenset({"CASE_REVIEW_KB_ALLOWLIST_REQUIRED"})
 
 
 class ExternalExposureAdminError(Exception):
@@ -98,7 +100,7 @@ def create_admin_exposure(
     skill_version_id = _required_string(payload.get("skill_version_id"), "skill_version_id")
     external_skill_id = _validate_external_skill_id(payload.get("external_skill_id"))
     display_name = _required_string(payload.get("display_name"), "display_name")
-    runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
+    raw_runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
 
     readiness = resolve_external_exposure_readiness(
         conn,
@@ -106,10 +108,17 @@ def create_admin_exposure(
         skill_version_id=skill_version_id,
         tenant_id=tenant_id,
     )
-    _require_readiness_ready(readiness)
-    _reject_external_skill_collision(conn, tenant_id=tenant_id, external_skill_id=external_skill_id)
     interface = readiness.get("interface") or {}
     adapter_kind = str(interface.get("adapter_kind") or "")
+    _require_readiness_creatable(readiness, adapter_kind=adapter_kind, runtime_options=raw_runtime_options)
+    runtime_options = _validated_runtime_options_for_adapter(
+        conn,
+        adapter_kind=adapter_kind,
+        tenant_id=tenant_id,
+        skill_id=skill_id,
+        runtime_options=raw_runtime_options,
+    )
+    _reject_external_skill_collision(conn, tenant_id=tenant_id, external_skill_id=external_skill_id)
     file_policy = _tightened_file_policy(readiness, payload.get("file_policy") or None)
     now = utc_now_iso()
     exposure_id = str(uuid.uuid4())
@@ -200,12 +209,23 @@ def update_admin_exposure(
             skill_version_id=str(existing["skill_version_id"]),
             tenant_id=_optional_string(existing.get("tenant_id")),
         )
-        _require_readiness_ready(readiness)
+        _require_readiness_creatable(
+            readiness,
+            adapter_kind=str(existing.get("adapter_kind") or ""),
+            runtime_options=_loads_json(existing.get("runtime_options_json"), {}),
+        )
         file_policy = _tightened_file_policy(readiness, payload.get("file_policy") or None)
         updates.append("file_policy_json = %s")
         params.append(_dumps_json(file_policy))
     if "runtime_options" in payload:
-        runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
+        raw_runtime_options = validate_runtime_options_no_internal_keys(payload.get("runtime_options") or {})
+        runtime_options = _validated_runtime_options_for_adapter(
+            conn,
+            adapter_kind=str(existing.get("adapter_kind") or ""),
+            tenant_id=_optional_string(existing.get("tenant_id")),
+            skill_id=str(existing.get("skill_id") or ""),
+            runtime_options=raw_runtime_options,
+        )
         updates.append("runtime_options_json = %s")
         params.append(_dumps_json(runtime_options))
     if not updates:
@@ -276,7 +296,18 @@ def validate_admin_exposure_request(
         tenant_id=_optional_string(exposure.get("tenant_id")),
     )
     errors: list[dict[str, str]] = []
-    if readiness.get("status") != "ready":
+    exposure_runtime_options = _loads_json(exposure.get("runtime_options_json"), {})
+    readiness_accepted = False
+    try:
+        _require_readiness_creatable(
+            readiness,
+            adapter_kind=str(exposure.get("adapter_kind") or ""),
+            runtime_options=exposure_runtime_options if isinstance(exposure_runtime_options, dict) else {},
+        )
+        readiness_accepted = True
+    except ExternalExposureAdminError:
+        readiness_accepted = False
+    if not readiness_accepted:
         errors.append(
             {
                 "code": "EXPOSURE_NOT_READY",
@@ -501,8 +532,25 @@ def _get_active_tenant_key(conn: Any, *, tenant_id: str) -> dict[str, Any] | Non
     return dict(row) if row else None
 
 
-def _require_readiness_ready(readiness: dict[str, Any]) -> None:
+def _require_readiness_creatable(
+    readiness: dict[str, Any],
+    *,
+    adapter_kind: str,
+    runtime_options: dict[str, Any],
+) -> None:
     if readiness.get("status") == "ready":
+        return
+    blocker_codes = {
+        str(item.get("code") or "").strip()
+        for item in (readiness.get("blockers") or [])
+        if isinstance(item, dict)
+    }
+    if (
+        adapter_kind == "case_review_pdf"
+        and blocker_codes
+        and blocker_codes.issubset(SETUP_RESOLVABLE_BLOCKERS)
+        and _normalize_string_list(runtime_options.get("kb_doc_ids"))
+    ):
         return
     raise ExternalExposureAdminError(
         409,
@@ -513,6 +561,140 @@ def _require_readiness_ready(readiness: dict[str, Any]) -> None:
             "blockers": readiness.get("blockers") or [],
         },
     )
+
+
+def _validated_runtime_options_for_adapter(
+    conn: Any,
+    *,
+    adapter_kind: str,
+    tenant_id: str | None,
+    skill_id: str,
+    runtime_options: dict[str, Any],
+) -> dict[str, Any]:
+    if adapter_kind != "case_review_pdf":
+        return runtime_options
+    return _validate_case_review_runtime_options(
+        conn,
+        tenant_id=tenant_id,
+        skill_id=skill_id,
+        runtime_options=runtime_options,
+    )
+
+
+def _validate_case_review_runtime_options(
+    conn: Any,
+    *,
+    tenant_id: str | None,
+    skill_id: str,
+    runtime_options: dict[str, Any],
+) -> dict[str, Any]:
+    if not tenant_id:
+        raise ExternalExposureAdminError(
+            400,
+            "TENANT_ID_REQUIRED",
+            "case_review_pdf exposures require a tenant facade user.",
+        )
+    facade_user_id = facade_user_id_for_tenant(tenant_id)
+    selected_skill_ids = _normalize_string_list(runtime_options.get("selected_skill_ids")) or [skill_id]
+    if selected_skill_ids != [skill_id]:
+        raise ExternalExposureAdminError(
+            400,
+            "CASE_REVIEW_SKILL_PIN_INVALID",
+            "case_review_pdf selected_skill_ids must pin the exposed skill.",
+        )
+    kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
+    if not kb_doc_ids:
+        raise ExternalExposureAdminError(
+            400,
+            "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
+            "case_review_pdf requires kb_doc_ids.",
+        )
+
+    try:
+        from app.services.library_access_service import resolve_readable_doc_ids
+        from app.services.review_service import _assert_kb_bindings_ready, validate_and_prepare_graph_input
+
+        review_types, validated_skill_ids = validate_and_prepare_graph_input(
+            conn,
+            selected_skill_ids,
+            user_id=facade_user_id,
+            role="member",
+        )
+        _assert_kb_bindings_ready(
+            conn,
+            validated_skill_ids,
+            review_types,
+            strict_mode=True,
+            allow_case_only=False,
+        )
+        readable_doc_ids = {
+            str(doc_id)
+            for doc_id in resolve_readable_doc_ids(conn, user_id=facade_user_id, is_admin=False)
+        }
+    except ValueError as exc:
+        raise ExternalExposureAdminError(
+            400,
+            "CASE_REVIEW_SETUP_INVALID",
+            str(exc),
+        ) from exc
+
+    missing_readable = [doc_id for doc_id in kb_doc_ids if doc_id not in readable_doc_ids]
+    if missing_readable:
+        raise ExternalExposureAdminError(
+            400,
+            "CASE_REVIEW_KB_DOC_NOT_READABLE",
+            "case_review_pdf kb_doc_ids must be readable by the tenant facade user.",
+            details={"kb_doc_ids": missing_readable},
+        )
+
+    bound_doc_ids = _load_bound_reference_doc_ids(conn, selected_skill_ids)
+    allowed_doc_ids = [doc_id for doc_id in kb_doc_ids if doc_id in readable_doc_ids and doc_id in bound_doc_ids]
+    if not allowed_doc_ids:
+        raise ExternalExposureAdminError(
+            400,
+            "CASE_REVIEW_KB_SCOPE_EMPTY",
+            "case_review_pdf kb_doc_ids must intersect readable reference bindings for the selected skill.",
+        )
+
+    sanitized = dict(runtime_options)
+    sanitized["selected_skill_ids"] = selected_skill_ids
+    sanitized["kb_doc_ids"] = kb_doc_ids
+    return sanitized
+
+
+def _load_bound_reference_doc_ids(conn: Any, skill_ids: list[str]) -> set[str]:
+    normalized = [str(skill_id or "").strip() for skill_id in skill_ids if str(skill_id or "").strip()]
+    if not normalized:
+        return set()
+    placeholders = ",".join("%s" for _ in normalized)
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT DISTINCT doc_id
+        FROM skill_kb_bindings
+        WHERE skill_id IN ({placeholders})
+          AND enabled IS TRUE
+          AND (binding_role IS NULL OR binding_role = 'reference')
+        """,
+        tuple(normalized),
+    )
+    return {str(row.get("doc_id") or "").strip() for row in rows if str(row.get("doc_id") or "").strip()}
+
+
+def _normalize_string_list(value: Any) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        return []
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        text = str(item or "").strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        normalized.append(text)
+    return normalized
 
 
 def _tightened_file_policy(readiness: dict[str, Any], requested: Any) -> dict[str, Any]:

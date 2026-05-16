@@ -312,9 +312,13 @@ def _import_external_artifact_as_file(conn: Any, run_row: dict[str, Any], artifa
     from app.services.external_skill_facade_service import _external_artifact_root, _resolve_artifact_path
     from app.services.upload_service import register_copied_file
 
+    reused = _reusable_imported_artifact_file(conn, run_row, artifact)
+    if reused:
+        return reused
+
     storage_key = str(artifact.get("storage_key") or "").strip()
     source_path = _resolve_artifact_path(_external_artifact_root(), storage_key)
-    return register_copied_file(
+    imported = register_copied_file(
         conn,
         source_path=source_path,
         original_name=str(artifact.get("original_name") or f"{artifact.get('artifact_id')}.pdf"),
@@ -323,6 +327,75 @@ def _import_external_artifact_as_file(conn: Any, run_row: dict[str, Any], artifa
         source_channel="external_facade",
         visibility_scope="user",
     )
+    linked = fetch_one(
+        conn,
+        """
+        UPDATE external_run_artifacts
+        SET imported_file_id = %s
+        WHERE artifact_id = %s
+          AND external_run_id = %s
+          AND (imported_file_id IS NULL OR imported_file_id = %s)
+        RETURNING artifact_id
+        """,
+        (
+            imported.get("file_id"),
+            artifact.get("artifact_id"),
+            run_row.get("external_run_id"),
+            imported.get("file_id"),
+        ),
+    )
+    if not linked:
+        execute(
+            conn,
+            """
+            UPDATE files
+            SET lifecycle_status = 'deleted'
+            WHERE file_id = %s
+              AND source_channel = 'external_facade'
+            """,
+            (imported.get("file_id"),),
+        )
+        try:
+            Path(str(imported.get("stored_path") or "")).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Failed to unlink unlinked imported external file", exc_info=True)
+        raise ValueError("external artifact import link could not be recorded")
+    return imported
+
+
+def _reusable_imported_artifact_file(conn: Any, run_row: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any] | None:
+    imported_file_id = str(artifact.get("imported_file_id") or "").strip()
+    if not imported_file_id:
+        return None
+    row = fetch_one(
+        conn,
+        """
+        SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend, f.storage_key,
+               f.storage_status, f.storage_last_checked_at, f.file_sha256, f.file_size_bytes,
+               f.visibility_scope, f.owner_user_id, f.folder_id, f.source_channel, f.lifecycle_status
+        FROM files f
+        JOIN external_run_artifacts a ON a.imported_file_id = f.file_id
+        WHERE f.file_id = %s
+          AND a.artifact_id = %s
+          AND a.external_run_id = %s
+          AND f.owner_user_id = %s
+          AND f.source_channel = 'external_facade'
+          AND f.lifecycle_status = 'active'
+        LIMIT 1
+        """,
+        (
+            imported_file_id,
+            artifact.get("artifact_id"),
+            run_row.get("external_run_id"),
+            run_row.get("facade_user_id"),
+        ),
+    )
+    if not row:
+        raise ValueError("external artifact imported file is not reusable")
+    stored_path = str(row.get("stored_path") or "").strip()
+    if not stored_path or not Path(stored_path).is_file():
+        raise ValueError("external artifact imported file is missing on disk")
+    return dict(row)
 
 
 def _project_external_evidence(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:

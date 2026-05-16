@@ -336,12 +336,12 @@ def _tenant_setup_blockers(
             )
 
     if adapter_kind == "case_review_pdf":
-        blockers.append(
-            _blocker(
-                "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
-                "Configure a tenant KB allowlist before creating this case review exposure.",
-            )
+        blocker = _blocker(
+            "CASE_REVIEW_KB_ALLOWLIST_REQUIRED",
+            "Configure a tenant KB allowlist before creating this case review exposure.",
         )
+        blocker["setup_fields"] = ["kb_doc_ids"]
+        blockers.append(blocker)
 
     if suggested_external_skill_id:
         collision = fetch_one(

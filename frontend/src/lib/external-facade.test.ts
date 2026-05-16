@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import {
   buildExternalCurlExample,
   canCreateExternalExposure,
@@ -59,6 +60,26 @@ test("file task curl uses multipart and timeout guidance", () => {
   assert.match(curl, /case-123/);
   assert.match(curl, /application\/pdf/);
   assert.doesNotMatch(curl, /adapter_kind/);
+});
+
+test("case review curl uses structured case fields instead of input_text", () => {
+  const curl = buildExternalCurlExample({
+    externalSkillId: "chart_qc.v1",
+    adapterKind: "case_review_pdf",
+    inputText: "ignored free text",
+    clientReferenceId: "case-456",
+  });
+  assert.match(curl, /case_name/);
+  assert.match(curl, /patient_id_masked/);
+  assert.doesNotMatch(curl, /input_text/);
+  assert.match(curl, /application\/pdf/);
+});
+
+test("case review setup controls collect kb_doc_ids into admin runtime_options", () => {
+  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /setup_fields/);
+  assert.match(source, /kb_doc_ids: parseListInput\(kbDocIdsText\)/);
+  assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
 });
 
 test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {

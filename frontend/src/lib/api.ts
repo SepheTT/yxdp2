@@ -2847,7 +2847,7 @@ export type ExternalExposureReadiness = {
     materialization_status?: "missing" | "present" | "drift" | string;
     setup_requirements?: string[];
   } | null;
-  blockers?: Array<{ code: string; message: string }>;
+  blockers?: Array<{ code: string; message: string; setup_fields?: string[] }>;
   suggested_external_skill_id?: string | null;
   suggested_file_policy?: {
     max_files?: number | null;
