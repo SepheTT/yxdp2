@@ -13,6 +13,8 @@ from app.services.external_interface_profile_service import (
 
 PROFILE_BACKFILL_CREATED_BY = "external_facade_profile_backfill"
 PROFILE_BACKFILL_SOURCE_PREFIX = "profile_backfill_script"
+PROFILE_PUBLISH_CREATED_BY = "external_facade_profile_publish_hook"
+PROFILE_PUBLISH_SOURCE_PREFIX = "profile_publish_hook"
 
 
 class ExternalInterfaceProfileMaterializationError(ValueError):
@@ -21,6 +23,10 @@ class ExternalInterfaceProfileMaterializationError(ValueError):
 
 def source_for_profile_backfill(profile_id: str) -> str:
     return f"{PROFILE_BACKFILL_SOURCE_PREFIX}:{profile_id}"
+
+
+def source_for_profile_publish(profile_id: str) -> str:
+    return f"{PROFILE_PUBLISH_SOURCE_PREFIX}:{profile_id}"
 
 
 def materialize_external_interface_profile(
@@ -57,7 +63,13 @@ def materialize_external_interface_profile(
         if dry_run:
             inserted.append({**item, "dry_run": True})
             continue
-        materialized = _insert_interface_row(conn, row, profile)
+        materialized = _insert_interface_row(
+            conn,
+            row,
+            profile,
+            source=source_for_profile_backfill(profile.profile_id),
+            created_by=PROFILE_BACKFILL_CREATED_BY,
+        )
         if materialized:
             inserted.append({**item, "dry_run": False})
         else:
@@ -78,6 +90,72 @@ def materialize_external_interface_profile(
         "existing": existing,
         "skipped": skipped,
     }
+
+
+def materialize_matching_external_interface_profile_for_version(
+    conn: Any,
+    *,
+    skill_id: str,
+    skill_version_id: str,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    rows = _load_candidate_rows(conn, skill_id=skill_id, skill_version_id=skill_version_id)
+    if not rows:
+        return {
+            "schema_version": EXTERNAL_INTERFACE_SCHEMA_VERSION,
+            "source": None,
+            "dry_run": dry_run,
+            "candidate_count": 0,
+            "inserted": [],
+            "existing": [],
+            "skipped": [{"skill_id": skill_id, "skill_version_id": skill_version_id, "reason": "version_not_found"}],
+        }
+    row = rows[0]
+    matched = match_external_interface_profile(row)
+    if matched is None:
+        return {
+            "schema_version": EXTERNAL_INTERFACE_SCHEMA_VERSION,
+            "source": None,
+            "dry_run": dry_run,
+            "candidate_count": 1,
+            "inserted": [],
+            "existing": [],
+            "skipped": [{**_candidate_item(row), "reason": "profile_not_matched"}],
+        }
+    report = {
+        "schema_version": EXTERNAL_INTERFACE_SCHEMA_VERSION,
+        "profile_id": matched.profile_id,
+        "source": source_for_profile_publish(matched.profile_id),
+        "dry_run": dry_run,
+        "scope": {"skill_id": skill_id, "skill_version_id": skill_version_id, "all": False},
+        "candidate_count": 1,
+        "inserted": [],
+        "existing": [],
+        "skipped": [],
+    }
+    skip_reason = _skip_reason(row, matched)
+    if skip_reason:
+        report["skipped"].append({**_candidate_item(row), "reason": skip_reason})
+        return report
+    item = _candidate_item(row)
+    if row.get("has_external_interface"):
+        report["existing"].append(item)
+        return report
+    if dry_run:
+        report["inserted"].append({**item, "dry_run": True})
+        return report
+    materialized = _insert_interface_row(
+        conn,
+        row,
+        matched,
+        source=source_for_profile_publish(matched.profile_id),
+        created_by=PROFILE_PUBLISH_CREATED_BY,
+    )
+    if materialized:
+        report["inserted"].append({**item, "dry_run": False})
+    else:
+        report["existing"].append(item)
+    return report
 
 
 def _load_candidate_rows(conn: Any, *, skill_id: str | None, skill_version_id: str | None) -> list[dict[str, Any]]:
@@ -107,13 +185,17 @@ def _load_candidate_rows(conn: Any, *, skill_id: str | None, skill_version_id: s
             sv.runtime_status,
             sv.bundle_status,
             sv.created_at,
+            ei.source AS external_interface_source,
+            ei.interface_json AS external_interface_json,
             EXISTS (
                 SELECT 1
-                FROM skill_version_external_interfaces ei
-                WHERE ei.skill_version_id = sv.skill_version_id
+                FROM skill_version_external_interfaces eix
+                WHERE eix.skill_version_id = sv.skill_version_id
             ) AS has_external_interface
         FROM skills s
         JOIN skill_versions sv ON sv.skill_id = s.skill_id
+        LEFT JOIN skill_version_external_interfaces ei
+          ON ei.skill_version_id = sv.skill_version_id
         WHERE {" AND ".join(clauses)}
         ORDER BY s.capability_type, s.skill_id, sv.is_published DESC, sv.created_at DESC, sv.skill_version_id DESC
         """,
@@ -140,7 +222,14 @@ def _skip_reason(row: dict[str, Any], profile: ExternalInterfaceProfile) -> str 
     return None
 
 
-def _insert_interface_row(conn: Any, row: dict[str, Any], profile: ExternalInterfaceProfile) -> bool:
+def _insert_interface_row(
+    conn: Any,
+    row: dict[str, Any],
+    profile: ExternalInterfaceProfile,
+    *,
+    source: str,
+    created_by: str,
+) -> bool:
     payload = profile.contract().public_contract()
     now = utc_now_iso()
     inserted = fetch_one(
@@ -165,8 +254,8 @@ def _insert_interface_row(conn: Any, row: dict[str, Any], profile: ExternalInter
             row["skill_id"],
             EXTERNAL_INTERFACE_SCHEMA_VERSION,
             dumps_json(payload),
-            source_for_profile_backfill(profile.profile_id),
-            PROFILE_BACKFILL_CREATED_BY,
+            source,
+            created_by,
             now,
             now,
         ),
