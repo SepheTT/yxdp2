@@ -9,6 +9,9 @@ from app.services.portable_method_package_contract import validate_portable_pack
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "chart_qc_0516_v1"
 REPORT_PATH = Path(__file__).resolve().parents[3] / "tasks" / "chart-qc-0516-package-equivalence-2026-05-16.json"
+DETERMINISTIC_REPORT_PATH = (
+    Path(__file__).resolve().parents[3] / "tasks" / "chart-qc-0516-deterministic-formal-qc-2026-05-16.json"
+)
 
 
 def _package_files() -> dict[str, bytes]:
@@ -76,6 +79,43 @@ class ChartQc0516PackageTests(unittest.TestCase):
         self.assertIn("sd_unit_binganshouye", contracts)
         self.assertIn("sd_unit_ruyuanjilu", contracts)
 
+    def test_formal_qc_subset_is_marked_in_all_reasoning_schema_copies(self) -> None:
+        source_reasoning = _package_json("source/reasoning_schema.json")
+        runtime_bundle = _package_json("compiled/runtime_bundle.json")
+        authoring_bundle = _package_json("compiled/authoring_bundle.json")
+        schemas = [
+            source_reasoning,
+            runtime_bundle["reasoning_schema"],
+            authoring_bundle["reasoning_schema"],
+        ]
+
+        for schema in schemas:
+            subset = schema["formal_qc_deterministic_subset"]
+            self.assertEqual(subset["subset_id"], "chart_qc_0516_formal_qc_pr2_v1")
+            self.assertEqual(subset["execution_point"], "run_reasoning_units.deterministic_hint_short_circuit")
+            self.assertEqual(subset["checkpoint_count"], 67)
+            self.assertEqual(subset["unit_count"], 28)
+            self.assertEqual(schema["max_parallel"], 2)
+            marked = [
+                checkpoint
+                for unit in schema["reasoning_units"]
+                for checkpoint in unit.get("checkpoints", [])
+                if checkpoint.get("deterministic_formal_qc")
+            ]
+            self.assertEqual(len(marked), 67)
+            self.assertEqual(
+                {checkpoint["deterministic_formal_qc"]["engine"] for checkpoint in marked},
+                {"document_field_hints_v1"},
+            )
+            self.assertEqual(
+                {checkpoint["deterministic_formal_qc"]["unresolved_action"] for checkpoint in marked},
+                {"fallback_to_llm"},
+            )
+            self.assertEqual(
+                {checkpoint["deterministic_formal_qc"]["clinical_meaning_inference_allowed"] for checkpoint in marked},
+                {False},
+            )
+
     def test_compiled_rules_are_preserved_but_source_rule_pack_is_not_engine(self) -> None:
         compiled = _package_json("compiled/compiled_dsl.json")
         rule_pack = _package_json("source/rule_pack.json")
@@ -88,6 +128,10 @@ class ChartQc0516PackageTests(unittest.TestCase):
         )
         self.assertTrue(all(rule["runtime_enabled"] is False for rule in rule_pack["rules"]))
         self.assertIn("not a deterministic execution engine", " ".join(rule_pack["notes"]))
+        self.assertEqual(
+            rule_pack["formal_qc_deterministic_subset"]["runtime_source_of_truth"],
+            "source/reasoning_schema.json checkpoint deterministic_formal_qc markers",
+        )
 
     def test_equivalence_report_passes_core_snapshot_gates(self) -> None:
         report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
@@ -101,6 +145,15 @@ class ChartQc0516PackageTests(unittest.TestCase):
         self.assertTrue(checks["json_stability_contracts"]["payloads_match"])
         self.assertTrue(checks["compiled_rule_signatures"]["matches"])
         self.assertEqual(checks["db_package_registration"]["package_id"], "canonical-chart-qc-0516-package")
+
+    def test_deterministic_formal_qc_report_passes_marker_gates(self) -> None:
+        report = json.loads(DETERMINISTIC_REPORT_PATH.read_text(encoding="utf-8"))
+
+        self.assertEqual(report["verdict"], {"status": "pass", "blocking": []})
+        self.assertEqual(report["subset"]["checkpoint_count"], 67)
+        self.assertEqual(report["subset"]["unit_count"], 28)
+        self.assertTrue(report["safety"]["max_parallel_unchanged"])
+        self.assertIs(report["safety"]["clinical_meaning_inference_allowed"], False)
 
 
 if __name__ == "__main__":
