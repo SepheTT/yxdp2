@@ -126,7 +126,7 @@ class TestLocalSkillPackageService(unittest.TestCase):
             uploads_dir = Path(tmp) / "uploads"
             mock_get_package.return_value = {
                 "package_id": "pkg-1",
-                "bundle_root_path": str(uploads_dir / "skill_packages" / "pkg-1" / "bundle"),
+                "bundle_root_path": None,
                 "pack_format": "prompt_md",
                 "compatibility_status": "compatible",
             }
@@ -147,6 +147,14 @@ class TestLocalSkillPackageService(unittest.TestCase):
         self.assertEqual(mock_create_package.call_args.kwargs["source_type"], "local_upload")
         self.assertEqual(mock_create_package.call_args.kwargs["import_status"], "staged")
         mock_update_package.assert_called_once()
+        mock_get_package.assert_called_once_with(
+            unittest.mock.ANY,
+            "pkg-1",
+            owner_user_id="user-1",
+            is_admin=True,
+            expose_bundle_root_path=False,
+        )
+        self.assertIsNone(result["package"].get("bundle_root_path"))
 
     @patch("app.services.local_skill_package_service.get_skill_package")
     @patch("app.services.local_skill_package_service.update_skill_package_materialization")
