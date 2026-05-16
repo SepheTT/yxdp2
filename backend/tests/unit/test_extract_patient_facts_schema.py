@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from app.graph.cancellation import ReviewRunCancelled
-from app.graph.nodes.extract_patient_facts import extract_patient_facts
+from app.graph.nodes.extract_patient_facts import extract_patient_facts, _segment_max_chars_for_state
 from app.skills_runtime.rule_engine import run_rules
 
 
@@ -258,6 +258,20 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertGreaterEqual(checks["count"], 2)
         mock_segment_llm.assert_not_called()
 
+    def test_chart_qc_uses_smaller_segment_size(self) -> None:
+        self.assertEqual(
+            _segment_max_chars_for_state({"current_capability_type": "chart_qc"}),
+            2500,
+        )
+        self.assertEqual(
+            _segment_max_chars_for_state({"review_types": ["chart_qc_case_review"]}),
+            2500,
+        )
+        self.assertEqual(
+            _segment_max_chars_for_state({"current_capability_type": "medication_review"}),
+            3500,
+        )
+
     def test_direct_segment_extraction_uses_chart_qc_json_parser_repairs(self) -> None:
         state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
         response_content = (
@@ -321,7 +335,10 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertEqual(mock_post.call_count, 2)
 
     def test_direct_segment_json_parse_failure_retries_and_recovers(self) -> None:
-        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+        state = self._build_state(
+            parsed_text='<div align="center">病程记录</div>患者诊断高血压，给予氨氯地平。\n'
+        )
+        state["current_capability_type"] = "chart_qc"
         recovered_content = '{"diagnoses":["高血压"],"medications":[{"name":"氨氯地平"}]}'
 
         with (
@@ -352,7 +369,14 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
         self.assertEqual(result.get("runtime_diagnostics"), None)
         self.assertFalse(result.get("flags", {}).get("llm_runtime_degraded"))
         self.assertEqual(mock_post.call_count, 2)
-        self.assertIn("JSON 修复重试要求", mock_post.call_args_list[1].kwargs["messages"][0]["content"])
+        initial_message = mock_post.call_args_list[0].kwargs["messages"][0]["content"]
+        self.assertNotIn("<div", initial_message)
+        retry_message = mock_post.call_args_list[1].kwargs["messages"][0]["content"]
+        self.assertIn("JSON 修复重试要求", retry_message)
+        self.assertIn("必须保留的 JSON 字段模板", retry_message)
+        self.assertIn("绝不要返回空白内容", retry_message)
+        self.assertNotIn("患者背景", retry_message)
+        self.assertNotIn("<div", retry_message)
         self.assertNotIn("retry_attempt", mock_post.call_args_list[0].kwargs["source_context"])
         retry_context = mock_post.call_args_list[1].kwargs["source_context"]
         self.assertEqual(retry_context["retry_attempt"], 1)

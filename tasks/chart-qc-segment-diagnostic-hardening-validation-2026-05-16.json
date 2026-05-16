@@ -1,0 +1,86 @@
+{
+  "schema_version": "chart-qc-segment-diagnostic-hardening-validation/v1",
+  "generated_at": "2026-05-16T04:43:30Z",
+  "scope": {
+    "purpose": "Validate the Chart-QC segment extraction JSON hardening on the same full-flow case used by the flow validation pack.",
+    "max_parallel_3_or_4_enabled": false,
+    "effective_max_parallel": 2
+  },
+  "code_change_summary": {
+    "chart_qc_segment_max_chars": 2500,
+    "default_segment_max_chars": 3500,
+    "retry_prompt": "Use a shorter JSON-repair prompt with an explicit field template instead of repeating the full original task prompt.",
+    "segment_prompt_cleanup": "Use compacted segment text for direct LLM segment extraction prompts."
+  },
+  "validation_case": {
+    "case_id": "04a613e9-31ad-4531-b481-e248883ed75b",
+    "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+    "model_name": "MiniMax-M2.7"
+  },
+  "first_attempt_after_short_retry_and_smaller_segments": {
+    "run_id": "78b1edb9-aa32-4b9b-a578-289834f6e0ca",
+    "status": "success",
+    "duration_ms": 632215,
+    "segment_diagnostic_count": 1,
+    "note": "This attempt used the shorter retry prompt and smaller Chart-QC segments, but the worker had not yet loaded the compacted segment prompt change. The run still had one empty-response segment diagnostic."
+  },
+  "final_attempt_after_compacted_segment_prompt": {
+    "run_id": "5ac30231-3cc0-40ba-9775-208b780ad2c4",
+    "status": "success",
+    "final_outcome": "normal",
+    "duration_ms": 559915,
+    "event_count": 208,
+    "max_event_gap_seconds": 155.918709,
+    "p95_event_gap_seconds": 14.038323,
+    "runtime_diagnostic_count": 0,
+    "segment_diagnostic_count": 0,
+    "trace_llm_event_count": 51,
+    "trace_warning_count": 3,
+    "analysis_degraded": false,
+    "manual_review_recommended": false,
+    "finding_count": 17,
+    "report_finding_count": 53,
+    "api_detail": {
+      "success": true,
+      "status": "success",
+      "analysis_result_present": true,
+      "events_count": 205,
+      "warnings_count": 3
+    },
+    "llm_audit_breakdown": [
+      {
+        "task_name": "extract_segment_facts",
+        "count": 10,
+        "avg_elapsed_ms": 28269.9,
+        "max_elapsed_ms": 62115,
+        "error_rows": 0
+      },
+      {
+        "task_name": "run_reasoning_units",
+        "count": 41,
+        "avg_elapsed_ms": 17355.682926829268,
+        "max_elapsed_ms": 55965,
+        "error_rows": 0
+      }
+    ],
+    "semantic_retry_rows": [
+      {
+        "task_name": "extract_segment_facts",
+        "segment_index": "7",
+        "retry_attempt": "1",
+        "retry_reason": "json_parse_failure",
+        "retry_of_segment_index": "7",
+        "retry_index": 0,
+        "status_code": 200,
+        "error_kind": null,
+        "error_text": null
+      }
+    ]
+  },
+  "verdict": {
+    "status": "pass",
+    "summary": "The same full-flow case completed with zero runtime diagnostics and zero segment diagnostics after using smaller Chart-QC segments, shorter retry prompt, and compacted segment prompt text.",
+    "max_parallel_decision": "Keep max_parallel=2. This validation does not enable or recommend max_parallel=3/4."
+  }
+}
