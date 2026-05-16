@@ -11,15 +11,19 @@
   "files": [
     {
       "path": "SKILL.md",
-      "sha256": "sha256:b8f52f6cc769aa6318e5960512d41d66ed46c175db08f2e7002a3e3f1bf2efe9"
+      "sha256": "sha256:2a360cdb8a64de396f9f4d81119ce9ee2eac7bf1b68de8879605c728cc3266bb"
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:95e430f26973c27668f1ec49b1fdcd8a52d25cdf6eb0328fc3e5e2cfab34843e"
+      "sha256": "sha256:121493c44edebf301351f7bbed29c5c4320f42324734d87b8de0a8f23eeb39a0"
     },
     {
       "path": "compiled/compiled_dsl.json",
       "sha256": "sha256:c62aaacd614c74d00931ec1cf2f3f6315d3bcbabd912bdf3a59e8ec3515ab8cb"
+    },
+    {
+      "path": "compiled/formal_rules.json",
+      "sha256": "sha256:d960167896b487e4d7c38d829090a2627881d0ee1f915a13512be81effac30e0"
     },
     {
       "path": "compiled/launch_contract.json",
@@ -27,7 +31,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:7ae176583bc4d46f0ffd6af6646711eaa91f1b3a7e0d64c561ce17ad25ce4647"
+      "sha256": "sha256:9808013f8f8adc41298e26be29bd98ca04bfd7e5bf2e5536f17f25fbba638981"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -66,6 +70,10 @@
       "sha256": "sha256:047b19f5d243d1017a10a276d6ba942e5bb4143d55cf8eb0255205831f095218"
     },
     {
+      "path": "source/formal_rules.json",
+      "sha256": "sha256:1e0e9909995c09adf460bf8b1de9603d05ef91ce1bb2e98ae28d4c1c9b78222d"
+    },
+    {
       "path": "source/input_contract.json",
       "sha256": "sha256:37337e551239e26470d931c788f905bd6f4f453b1ae460768a050e3473d1e694"
     },
@@ -79,7 +87,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:5059257ee4b728029e1cfd955cf61aa7626e6fad76214454c343828e75606835"
+      "sha256": "sha256:c81142467a54be901c4ef3ed3b66e8d6ea6181e8251f1533cdb5d4e48db46453"
     },
     {
       "path": "source/report_template.json",
@@ -87,7 +95,7 @@
     },
     {
       "path": "source/rule_pack.json",
-      "sha256": "sha256:3d266c419293483e42ec7d8c1f832053603108049bd0d9aa7bfeabf72f66f4a0"
+      "sha256": "sha256:a7b62fb8d40f4aed719fd8bb89a4a4dccc1d329667662b303f7b5b1bd9ad8f85"
     },
     {
       "path": "source/section_schema.json",
@@ -106,7 +114,7 @@
     "runtime_adapter": "clinical_case"
   },
   "pack_format": "clinical_method_bundle",
-  "package_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
+  "package_hash": "sha256:03160355bef474d8fb37fdb91939c667646db65ff73925a5f6156977fcfa9d1b",
   "pr1_equivalence": {
     "behavior_change_intent": "none",
     "source_skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
@@ -116,6 +124,12 @@
     "behavior_change_intent": "formal checkpoints may short-circuit LLM only when high-confidence field hints provide evidence; otherwise they fall back to LLM.",
     "marker_version": "2026-05-16-v1",
     "subset_id": "chart_qc_0516_formal_qc_pr2_v1"
+  },
+  "pr3_formal_rules_engine": {
+    "behavior_change_intent": "formal QC checkpoints are stored as package formal rules and expanded only for deterministic execution or LLM fallback.",
+    "compiled_file": "compiled/formal_rules.json",
+    "rule_set_id": "chart_qc_0516_formal_rules_v1",
+    "source_file": "source/formal_rules.json"
   },
   "schema_version": "portable-skill-package/v2",
   "source_environment": {

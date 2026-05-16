@@ -1,0 +1,39 @@
+{
+  "formal_rule_count": 67,
+  "formal_unit_count": 28,
+  "generated_at": "2026-05-16T17:31:56Z",
+  "package": {
+    "file_count": 26,
+    "package_hash": "sha256:03160355bef474d8fb37fdb91939c667646db65ff73925a5f6156977fcfa9d1b",
+    "validation_issues": []
+  },
+  "package_id": "canonical-chart-qc-0516-package",
+  "path_stats": {
+    "compiled/authoring_bundle.json": {
+      "formal_rule_count": 67,
+      "stubbed_checkpoint_count": 67,
+      "stubbed_unit_count": 28
+    },
+    "compiled/runtime_bundle.json": {
+      "formal_rule_count": 67,
+      "stubbed_checkpoint_count": 67,
+      "stubbed_unit_count": 28
+    },
+    "source/reasoning_schema.json": {
+      "formal_rule_count": 67,
+      "stubbed_checkpoint_count": 67,
+      "stubbed_unit_count": 28
+    }
+  },
+  "rule_set_id": "chart_qc_0516_formal_rules_v1",
+  "runtime_behavior": {
+    "benefit_scope": "explicit deterministic_formal_qc markers; current package beneficiary is Chart-QC 0516",
+    "llm_prompt_effect": "formal rule stubs are expanded only for unresolved fallback, not for deterministic resolved checkpoints",
+    "other_skills": "unchanged unless they add formal_rules plus explicit formal-rule checkpoint stubs"
+  },
+  "schema_version": "chart-qc-0516-formal-rules-engine/v1",
+  "verdict": {
+    "blocking": [],
+    "status": "pass"
+  }
+}

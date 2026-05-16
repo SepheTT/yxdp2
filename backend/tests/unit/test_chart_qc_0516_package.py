@@ -92,10 +92,11 @@ class ChartQc0516PackageTests(unittest.TestCase):
         for schema in schemas:
             subset = schema["formal_qc_deterministic_subset"]
             self.assertEqual(subset["subset_id"], "chart_qc_0516_formal_qc_pr2_v1")
-            self.assertEqual(subset["execution_point"], "run_reasoning_units.deterministic_hint_short_circuit")
+            self.assertEqual(subset["execution_point"], "run_reasoning_units.formal_rules_engine")
             self.assertEqual(subset["checkpoint_count"], 67)
             self.assertEqual(subset["unit_count"], 28)
             self.assertEqual(schema["max_parallel"], 2)
+            self.assertEqual(len(schema["formal_rules"]["rules"]), 67)
             marked = [
                 checkpoint
                 for unit in schema["reasoning_units"]
@@ -103,20 +104,36 @@ class ChartQc0516PackageTests(unittest.TestCase):
                 if checkpoint.get("deterministic_formal_qc")
             ]
             self.assertEqual(len(marked), 67)
+            self.assertEqual({checkpoint["source"] for checkpoint in marked}, {"formal_rules"})
+            self.assertTrue(all(checkpoint.get("formal_rule_id") for checkpoint in marked))
+            self.assertTrue(all("reference" not in checkpoint for checkpoint in marked))
+            self.assertTrue(all("suggestion" not in checkpoint for checkpoint in marked))
             self.assertEqual(
                 {checkpoint["deterministic_formal_qc"]["engine"] for checkpoint in marked},
                 {"document_field_hints_v1"},
             )
-            self.assertEqual(
-                {checkpoint["deterministic_formal_qc"]["unresolved_action"] for checkpoint in marked},
-                {"fallback_to_llm"},
-            )
-            self.assertEqual(
-                {checkpoint["deterministic_formal_qc"]["clinical_meaning_inference_allowed"] for checkpoint in marked},
-                {False},
+            self.assertTrue(
+                all(checkpoint["deterministic_formal_qc"].get("formal_rule_id") for checkpoint in marked)
             )
 
-    def test_compiled_rules_are_preserved_but_source_rule_pack_is_not_engine(self) -> None:
+    def test_formal_rules_hold_full_checkpoint_text_outside_reasoning_units(self) -> None:
+        source_reasoning = _package_json("source/reasoning_schema.json")
+        source_formal_rules = _package_json("source/formal_rules.json")
+        compiled_formal_rules = _package_json("compiled/formal_rules.json")
+
+        self.assertEqual(source_reasoning["formal_rules"]["rule_set_id"], "chart_qc_0516_formal_rules_v1")
+        self.assertEqual(source_formal_rules["rule_set_id"], source_reasoning["formal_rules"]["rule_set_id"])
+        self.assertEqual(compiled_formal_rules["compiled_from"], "source/formal_rules.json")
+        self.assertEqual(len(source_formal_rules["rules"]), 67)
+        first_rule = source_formal_rules["rules"][0]
+        self.assertIn("checkpoint", first_rule)
+        self.assertIn("reference", first_rule["checkpoint"])
+        self.assertIn("suggestion", first_rule["checkpoint"])
+        self.assertIs(first_rule["checkpoint"]["deterministic_formal_qc"]["clinical_meaning_inference_allowed"], False)
+        self.assertEqual(first_rule["execution"]["engine"], "document_field_hints_v1")
+        self.assertEqual(first_rule["execution"]["unresolved_action"], "fallback_to_llm")
+
+    def test_compiled_rules_are_preserved_and_formal_rule_pack_is_runtime_source(self) -> None:
         compiled = _package_json("compiled/compiled_dsl.json")
         rule_pack = _package_json("source/rule_pack.json")
 
@@ -127,11 +144,12 @@ class ChartQc0516PackageTests(unittest.TestCase):
             [rule["rule_id"] for rule in compiled["rules"]],
         )
         self.assertTrue(all(rule["runtime_enabled"] is False for rule in rule_pack["rules"]))
-        self.assertIn("not a deterministic execution engine", " ".join(rule_pack["notes"]))
+        self.assertIn("formal_rules.json", " ".join(rule_pack["notes"]))
         self.assertEqual(
             rule_pack["formal_qc_deterministic_subset"]["runtime_source_of_truth"],
-            "source/reasoning_schema.json checkpoint deterministic_formal_qc markers",
+            "source/formal_rules.json",
         )
+        self.assertTrue(rule_pack["formal_qc_deterministic_subset"]["rule_pack_runtime_enabled"])
 
     def test_equivalence_report_passes_core_snapshot_gates(self) -> None:
         report = json.loads(REPORT_PATH.read_text(encoding="utf-8"))
