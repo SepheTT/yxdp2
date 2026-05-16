@@ -92,6 +92,7 @@ class ExternalBatchReadinessServiceTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["status"], "ready")
         first_sql = mock_fetch_all.call_args_list[0].args[1]
         self.assertIn("WITH latest_published AS", first_sql)
+        self.assertIn("s.status IN ('published', 'active')", first_sql)
         self.assertIn("s.capability_type = %s", first_sql)
         combined_sql = "\n".join(call.args[1] for call in mock_fetch_all.call_args_list)
         self.assertIn("installed_skill_id = ANY(%s)", combined_sql)

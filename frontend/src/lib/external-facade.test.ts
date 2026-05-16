@@ -80,12 +80,15 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /setup_fields/);
   assert.match(source, /kb_doc_ids: parseListInput\(kbDocIdsText\)/);
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
+  assert.match(source, /external-case-name/);
+  assert.match(source, /external-patient-context/);
 });
 
 test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
   const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
   assert.match(source, /listExternalExposureReadiness/);
   assert.doesNotMatch(source, /getExternalExposureReadiness\(/);
+  assert.match(source, /tab=external-api/);
   assert.match(source, /External APIs/);
 });
 
@@ -94,6 +97,15 @@ test("api client exposes batch readiness endpoints", () => {
   assert.match(source, /getExternalExposureReadinessBatch/);
   assert.match(source, /\/admin\/external\/skills\/exposure-readiness:batch/);
   assert.match(source, /\/admin\/external\/skills\/exposure-readiness-list/);
+});
+
+test("api client exposes admin run operations for external facade support", () => {
+  const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.match(source, /inspectAdminExternalRun/);
+  assert.match(source, /failAdminExternalRun/);
+  assert.match(source, /retryAdminExternalRun/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /rotateAdminExternalExposureKey/);
 });
 
 test("sidebar exposes the external api management page", () => {

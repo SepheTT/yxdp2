@@ -2893,6 +2893,36 @@ export type AdminExternalExposure = {
   updated_at?: string | null;
 };
 
+export type AdminExternalRunInspection = {
+  run: {
+    external_run_id: string;
+    tenant_id?: string | null;
+    tenant_name?: string | null;
+    key_prefix?: string | null;
+    exposure_id?: string | null;
+    external_skill_id?: string | null;
+    adapter_kind?: string | null;
+    skill_id?: string | null;
+    skill_version_id?: string | null;
+    mode?: string | null;
+    status: string;
+    error_json?: Record<string, unknown> | null;
+    result_present?: boolean;
+    internal_run_ref?: Record<string, unknown>;
+    worker_id?: string | null;
+    worker_claimed_at?: string | null;
+    worker_heartbeat_at?: string | null;
+    worker_attempts?: number | null;
+    cancel_requested_at?: string | null;
+    cancel_reason?: string | null;
+    created_at?: string | null;
+    started_at?: string | null;
+    completed_at?: string | null;
+  };
+  artifacts: Array<Record<string, unknown>>;
+  internal?: Record<string, unknown> | null;
+};
+
 export type AdminExposureApiKey = {
   api_key_id?: string;
   key_prefix: string;
@@ -2992,6 +3022,15 @@ export async function listAdminExternalExposures(params?: {
   );
 }
 
+export async function rotateAdminExternalExposureKey(
+  exposureId: string,
+): Promise<{ api_key: AdminExposureApiKey }> {
+  return requestJson<{ api_key: AdminExposureApiKey }>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}/rotate-key`,
+    { method: "POST" },
+  );
+}
+
 export async function createAdminExternalExposure(
   payload: CreateAdminExternalExposurePayload,
 ): Promise<{ exposure: AdminExternalExposure; api_key?: AdminExposureApiKey }> {
@@ -3018,6 +3057,46 @@ export async function validateAdminExternalExposureRequest(
       method: "POST",
       body: JSON.stringify(payload),
     },
+  );
+}
+
+export async function inspectAdminExternalRun(externalRunId: string): Promise<AdminExternalRunInspection> {
+  return requestJson<AdminExternalRunInspection>(
+    `/admin/external/skill-runs/${encodeURIComponent(externalRunId)}`,
+  );
+}
+
+export async function failAdminExternalRun(
+  externalRunId: string,
+  reason = "marked failed by admin",
+): Promise<AdminExternalRunInspection> {
+  return requestJson<AdminExternalRunInspection>(
+    `/admin/external/skill-runs/${encodeURIComponent(externalRunId)}/fail`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
+export async function retryAdminExternalRun(externalRunId: string): Promise<AdminExternalRunInspection> {
+  return requestJson<AdminExternalRunInspection>(
+    `/admin/external/skill-runs/${encodeURIComponent(externalRunId)}/retry`,
+    { method: "POST", body: JSON.stringify({ confirm: true }) },
+  );
+}
+
+export async function cleanupExternalArtifactOrphans(payload?: {
+  dry_run?: boolean;
+  part_max_age_seconds?: number;
+  orphan_max_age_seconds?: number;
+}): Promise<{
+  dry_run: boolean;
+  candidate_count: number;
+  deleted_count: number;
+  candidates: Array<Record<string, unknown>>;
+  deleted: string[];
+}> {
+  return requestJson(
+    "/admin/external/artifacts/janitor",
+    { method: "POST", body: JSON.stringify(payload ?? { dry_run: true }) },
   );
 }
 

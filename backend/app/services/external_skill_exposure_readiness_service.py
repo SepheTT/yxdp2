@@ -273,7 +273,19 @@ def _resolve_external_exposure_readiness_from_row(
     base["contract_source"] = "explicit"
     base["contract"] = contract.public_contract()
     base["suggested_file_policy"] = _suggested_file_policy(contract)
-    base["profile"] = None
+    profile = match_external_interface_profile(row)
+    profile_blocker_from_drift: dict[str, str] | None = None
+    if profile:
+        materialization_status = "present"
+        if _profile_contract_drifted(row, contract, profile):
+            materialization_status = "drift"
+            profile_blocker_from_drift = _blocker(
+                "EXTERNAL_INTERFACE_PROFILE_DRIFT",
+                "This materialized external interface no longer matches its certified profile. Run the profile drift report before changing exposure configuration.",
+            )
+        base["profile"] = profile.readiness_payload(materialization_status=materialization_status)
+    else:
+        base["profile"] = None
 
     if interface is None:
         base.update(
@@ -310,6 +322,9 @@ def _resolve_external_exposure_readiness_from_row(
     if profile_blocker:
         status = UNSUPPORTED_STATUS
         blockers.append(profile_blocker)
+    if profile_blocker_from_drift:
+        status = BLOCKED_STATUS
+        blockers.append(profile_blocker_from_drift)
 
     if tenant_id and implemented and not profile_blocker:
         tenant_blockers = _tenant_setup_blockers(
@@ -417,7 +432,7 @@ def _load_published_skill_version_interfaces(
     search: str | None,
     limit: int,
 ) -> list[dict[str, Any]]:
-    clauses = ["latest.rn = 1"]
+    clauses = ["latest.rn = 1", "s.status IN ('published', 'active')"]
     params: list[Any] = []
     capability = str(capability_type or "").strip()
     if capability:
@@ -504,6 +519,25 @@ def _lifecycle_blocker(row: dict[str, Any]) -> dict[str, str] | None:
     if bundle_status and bundle_status != "ready":
         return _blocker("BUNDLE_NOT_READY", "This skill version bundle is not ready.")
     return None
+
+
+def _profile_contract_drifted(row: dict[str, Any], contract: ExternalInterfaceV1, profile: Any) -> bool:
+    if _canonical_contract(contract.public_contract()) != _canonical_contract(profile.contract().public_contract()):
+        return True
+    source_profile_id = _profile_id_from_source(row.get("external_interface_source"))
+    return bool(source_profile_id and source_profile_id != profile.profile_id)
+
+
+def _canonical_contract(value: dict[str, Any]) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _profile_id_from_source(source: Any) -> str | None:
+    value = str(source or "").strip()
+    if ":" not in value:
+        return None
+    _, profile_id = value.split(":", 1)
+    return profile_id.strip() or None
 
 
 def _derive_interface(contract: ExternalInterfaceV1) -> dict[str, Any] | None:

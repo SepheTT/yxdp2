@@ -60,7 +60,12 @@ function readinessBadgeVariant(status: string | null | undefined): "default" | "
 function blockerText(item: ExternalExposureReadiness): string {
   const blockers = item.blockers ?? [];
   if (!blockers.length) return "-";
-  return blockers.map((blocker) => blocker.code).join(", ");
+  return blockers
+    .map((blocker) => {
+      const setup = blocker.setup_fields?.length ? ` Setup: ${blocker.setup_fields.join(", ")}.` : "";
+      return `${blocker.code}: ${blocker.message}${setup}`;
+    })
+    .join("\n");
 }
 
 function formatExistingExposure(item: ExternalExposureReadiness): string {
@@ -282,6 +287,11 @@ export default function ExternalApisPage(): JSX.Element {
                           <div className="mt-1 text-xs text-muted-foreground">
                             {item.profile?.profile_id || item.contract_source || "-"}
                           </div>
+                          {item.profile?.materialization_status ? (
+                            <Badge className="mt-2" variant={item.profile.materialization_status === "drift" ? "danger" : "outline"}>
+                              {item.profile.materialization_status}
+                            </Badge>
+                          ) : null}
                         </TableCell>
                         <TableCell className="align-top">
                           <Badge variant={readinessBadgeVariant(item.status)}>
@@ -295,11 +305,11 @@ export default function ExternalApisPage(): JSX.Element {
                           {formatExistingExposure(item)}
                         </TableCell>
                         <TableCell className="max-w-[260px] align-top text-xs text-muted-foreground">
-                          {blockerText(item)}
+                          <pre className="whitespace-pre-wrap font-sans text-xs leading-5">{blockerText(item)}</pre>
                         </TableCell>
                         <TableCell className="align-top text-right">
                           <Button variant="ghost" size="sm" asChild>
-                            <Link href={`/skills/${item.skill_id}/edit`}>
+                            <Link href={`/skills/${item.skill_id}/edit?tab=external-api`}>
                               <Settings2 className="size-4" />
                               配置
                             </Link>

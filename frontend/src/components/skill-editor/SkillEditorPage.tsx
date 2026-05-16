@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -112,6 +113,8 @@ function formatStructuredDraftSummary(
 // ─── Component ───────────────────────────────────────────────────────
 
 export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
+  const searchParams = useSearchParams();
+  const requestedTab = searchParams.get("tab");
   const leaveIntentRef = useRef<"back" | "history" | null>(null);
   const suppressNextPopStateRef = useRef(false);
   const allowHistoryLeaveRef = useRef(false);
@@ -137,6 +140,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageError, setPackageError] = useState<string | null>(null);
   const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
+  const [activeEditorTab, setActiveEditorTab] = useState(requestedTab || "prompt");
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -145,6 +149,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   useEffect(() => {
     selectedVersionIdRef.current = selectedVersionId;
   }, [selectedVersionId]);
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveEditorTab(requestedTab);
+    }
+  }, [requestedTab]);
 
   const showToast = useCallback(
     (type: "success" | "error", text: string) => {
@@ -764,7 +774,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="w-[55%] overflow-y-auto border-r border-border">
               <div className="p-4">
-                <Tabs defaultValue="prompt" className="w-full">
+                <Tabs value={activeEditorTab} onValueChange={setActiveEditorTab} className="w-full">
                   <TabsList className="w-full justify-start">
                     <TabsTrigger value="prompt">提示词</TabsTrigger>
                     {isDecisionTree && (
