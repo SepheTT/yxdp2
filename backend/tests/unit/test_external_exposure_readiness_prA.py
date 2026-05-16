@@ -203,6 +203,35 @@ class ExternalExposureReadinessResolverTests(unittest.TestCase):
         self.assertEqual(result["profile"]["materialization_status"], "drift")
         self.assertEqual(result["blockers"][0]["code"], "EXTERNAL_INTERFACE_PROFILE_DRIFT")
 
+    @patch("app.services.external_skill_exposure_readiness_service._tenant_setup_blockers")
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
+    def test_profile_drift_is_not_downgraded_to_setup_required(self, mock_fetch_one, mock_tenant_blockers):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        payload = _chart_qc_profile_contract()
+        payload["file_policy"] = {"allowed_content_types": ["application/pdf"], "max_file_size_bytes": 12345}
+        mock_fetch_one.return_value = _skill_row(
+            payload,
+            capability_type="chart_qc",
+            execution_profile="medical_strict",
+            runtime_adapter="clinical_case",
+            external_interface_source="profile_backfill_script:chart_qc.clinical_case.single_pdf.v1",
+        )
+        mock_tenant_blockers.return_value = [
+            {"code": "CASE_REVIEW_KB_ALLOWLIST_REQUIRED", "message": "KB setup required."}
+        ]
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="6be6d766-3256-4128-9749-39808aaddf08",
+            skill_version_id="7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+            tenant_id="hospital-a",
+        )
+
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual([blocker["code"] for blocker in result["blockers"]], ["EXTERNAL_INTERFACE_PROFILE_DRIFT"])
+        mock_tenant_blockers.assert_not_called()
+
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     def test_future_result_shape_is_explicitly_unsupported(self, mock_fetch_one):
         from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness

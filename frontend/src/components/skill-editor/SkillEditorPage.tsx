@@ -88,6 +88,23 @@ type SkillEditorPageProps = {
   backHref?: string;
 };
 
+const VALID_EDITOR_TABS = new Set([
+  "prompt",
+  "decision-tree",
+  "weighted-scoring",
+  "authoring",
+  "fields",
+  "model",
+  "external-api",
+  "resources",
+  "runtime",
+  "rules",
+]);
+
+function normalizeEditorTab(tab: string | null): string {
+  return tab && VALID_EDITOR_TABS.has(tab) ? tab : "prompt";
+}
+
 function formatStructuredDraftSummary(
   value: Record<string, unknown> | null | undefined,
   preferredArrayKeys: string[],
@@ -114,7 +131,7 @@ function formatStructuredDraftSummary(
 
 export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
   const searchParams = useSearchParams();
-  const requestedTab = searchParams.get("tab");
+  const requestedTab = normalizeEditorTab(searchParams.get("tab"));
   const leaveIntentRef = useRef<"back" | "history" | null>(null);
   const suppressNextPopStateRef = useRef(false);
   const allowHistoryLeaveRef = useRef(false);
@@ -140,7 +157,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageError, setPackageError] = useState<string | null>(null);
   const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
-  const [activeEditorTab, setActiveEditorTab] = useState(requestedTab || "prompt");
+  const [activeEditorTab, setActiveEditorTab] = useState(requestedTab);
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -151,9 +168,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [selectedVersionId]);
 
   useEffect(() => {
-    if (requestedTab) {
-      setActiveEditorTab(requestedTab);
-    }
+    setActiveEditorTab(requestedTab);
   }, [requestedTab]);
 
   const showToast = useCallback(

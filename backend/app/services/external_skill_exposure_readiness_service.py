@@ -326,7 +326,7 @@ def _resolve_external_exposure_readiness_from_row(
         status = BLOCKED_STATUS
         blockers.append(profile_blocker_from_drift)
 
-    if tenant_id and implemented and not profile_blocker:
+    if tenant_id and implemented and not profile_blocker and not profile_blocker_from_drift:
         tenant_blockers = _tenant_setup_blockers(
             conn,
             tenant_id=tenant_id,

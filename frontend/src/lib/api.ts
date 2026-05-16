@@ -2898,6 +2898,7 @@ export type AdminExternalRunInspection = {
     external_run_id: string;
     tenant_id?: string | null;
     tenant_name?: string | null;
+    api_key_id?: string | null;
     key_prefix?: string | null;
     exposure_id?: string | null;
     external_skill_id?: string | null;
@@ -2909,6 +2910,7 @@ export type AdminExternalRunInspection = {
     error_json?: Record<string, unknown> | null;
     result_present?: boolean;
     internal_run_ref?: Record<string, unknown>;
+    facade_user_id?: string | null;
     worker_id?: string | null;
     worker_claimed_at?: string | null;
     worker_heartbeat_at?: string | null;

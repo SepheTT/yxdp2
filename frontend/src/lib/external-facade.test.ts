@@ -67,9 +67,17 @@ test("case review curl uses structured case fields instead of input_text", () =>
     externalSkillId: "chart_qc.v1",
     adapterKind: "case_review_pdf",
     inputText: "ignored free text",
+    caseReviewInput: {
+      caseName: "PPI medication QC",
+      patientIdMasked: "masked-ppi-001",
+      patientContext: { department: "消化科" },
+    },
     clientReferenceId: "case-456",
   });
   assert.match(curl, /case_name/);
+  assert.match(curl, /PPI medication QC/);
+  assert.match(curl, /masked-ppi-001/);
+  assert.match(curl, /department/);
   assert.match(curl, /patient_id_masked/);
   assert.doesNotMatch(curl, /input_text/);
   assert.match(curl, /application\/pdf/);
@@ -82,6 +90,8 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
   assert.match(source, /external-case-name/);
   assert.match(source, /external-patient-context/);
+  assert.match(source, /parsePatientContextJson/);
+  assert.match(source, /hasFileContractError/);
 });
 
 test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
@@ -106,6 +116,22 @@ test("api client exposes admin run operations for external facade support", () =
   assert.match(source, /retryAdminExternalRun/);
   assert.match(source, /cleanupExternalArtifactOrphans/);
   assert.match(source, /rotateAdminExternalExposureKey/);
+});
+
+test("skill detail external api panel wires admin run repair and artifact janitor UI", () => {
+  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /failAdminExternalRun/);
+  assert.match(source, /retryAdminExternalRun/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /Mark failed/);
+  assert.match(source, /Artifact janitor/);
+  assert.match(source, /ALL exposures of this tenant/);
+});
+
+test("skill editor invalid tab query falls back to prompt", () => {
+  const source = readFileSync(new URL("../components/skill-editor/SkillEditorPage.tsx", import.meta.url), "utf8");
+  assert.match(source, /VALID_EDITOR_TABS/);
+  assert.match(source, /normalizeEditorTab/);
 });
 
 test("sidebar exposes the external api management page", () => {
