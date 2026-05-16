@@ -109,6 +109,20 @@ def update_skill_package_materialization(
 
 def _hydrate_package(row: dict[str, Any]) -> dict[str, Any]:
     item = dict(row)
+    inferred_skill_id = item.get("inferred_materialized_skill_id")
+    explicit_skill_id = item.get("materialized_skill_id")
+    inferred_matches = bool(inferred_skill_id) and (
+        not explicit_skill_id or explicit_skill_id == inferred_skill_id
+    )
+    if not explicit_skill_id and inferred_skill_id:
+        item["materialized_skill_id"] = inferred_skill_id
+    if inferred_matches and not item.get("materialized_version_id") and item.get("inferred_materialized_version_id"):
+        item["materialized_version_id"] = item.get("inferred_materialized_version_id")
+    if inferred_matches and not item.get("materialized_skill_name") and item.get("inferred_materialized_skill_name"):
+        item["materialized_skill_name"] = item.get("inferred_materialized_skill_name")
+    item.pop("inferred_materialized_skill_id", None)
+    item.pop("inferred_materialized_version_id", None)
+    item.pop("inferred_materialized_skill_name", None)
     item["manifest"] = loads_json(item.get("manifest_json"), {})
     item["file_manifest"] = loads_json(item.get("file_manifest_json"), [])
     item["compatibility_report"] = loads_json(item.get("compatibility_report_json"), None)
@@ -126,9 +140,20 @@ def list_skill_packages(
     include_system: bool = True,
 ) -> list[dict[str, Any]]:
     query = """
-        SELECT p.*, s.skill_name AS materialized_skill_name
+        SELECT p.*, s.skill_name AS materialized_skill_name,
+               inferred.skill_id AS inferred_materialized_skill_id,
+               inferred.skill_version_id AS inferred_materialized_version_id,
+               inferred.skill_name AS inferred_materialized_skill_name
         FROM skill_packages p
         LEFT JOIN skills s ON s.skill_id = p.materialized_skill_id
+        LEFT JOIN LATERAL (
+            SELECT sv.skill_id, sv.skill_version_id, skill.skill_name
+            FROM skill_versions sv
+            JOIN skills skill ON skill.skill_id = sv.skill_id
+            WHERE sv.package_id = p.package_id
+            ORDER BY sv.is_published DESC, sv.created_at DESC
+            LIMIT 1
+        ) inferred ON TRUE
         WHERE 1=1
     """
     params: list[Any] = []
@@ -147,8 +172,8 @@ def list_skill_packages(
         query += " AND p.import_status = %s"
         params.append(import_status)
     if materialized_skill_id:
-        query += " AND p.materialized_skill_id = %s"
-        params.append(materialized_skill_id)
+        query += " AND (p.materialized_skill_id = %s OR inferred.skill_id = %s)"
+        params.extend([materialized_skill_id, materialized_skill_id])
 
     query += " ORDER BY p.updated_at DESC, p.created_at DESC"
     rows = fetch_all(conn, query, tuple(params))
@@ -166,9 +191,20 @@ def get_skill_package(
     row = fetch_one(
         conn,
         """
-        SELECT p.*, s.skill_name AS materialized_skill_name
+        SELECT p.*, s.skill_name AS materialized_skill_name,
+               inferred.skill_id AS inferred_materialized_skill_id,
+               inferred.skill_version_id AS inferred_materialized_version_id,
+               inferred.skill_name AS inferred_materialized_skill_name
         FROM skill_packages p
         LEFT JOIN skills s ON s.skill_id = p.materialized_skill_id
+        LEFT JOIN LATERAL (
+            SELECT sv.skill_id, sv.skill_version_id, skill.skill_name
+            FROM skill_versions sv
+            JOIN skills skill ON skill.skill_id = sv.skill_id
+            WHERE sv.package_id = p.package_id
+            ORDER BY sv.is_published DESC, sv.created_at DESC
+            LIMIT 1
+        ) inferred ON TRUE
         WHERE p.package_id = %s
         """,
         (package_id,),

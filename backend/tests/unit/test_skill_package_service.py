@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from app.core.config import get_settings
 from app.services.skill_package_service import (
+    get_skill_package,
     list_skill_package_files,
     read_skill_package_file,
 )
@@ -109,6 +110,36 @@ class SkillPackageServiceTests(unittest.TestCase):
                     owner_user_id="doctor-1",
                     is_admin=False,
                 )
+
+    def test_get_skill_package_infers_materialized_skill_from_version_usage(self) -> None:
+        with patch(
+            "app.services.skill_package_service.fetch_one",
+            return_value={
+                "package_id": "pkg-test",
+                "owner_user_id": "system",
+                "manifest_json": "{}",
+                "file_manifest_json": "[]",
+                "compatibility_report_json": None,
+                "materialized_skill_id": None,
+                "materialized_version_id": None,
+                "materialized_skill_name": None,
+                "inferred_materialized_skill_id": "skill-from-version",
+                "inferred_materialized_version_id": "version-from-package",
+                "inferred_materialized_skill_name": "PPI 表格批量点评",
+            },
+        ):
+            result = get_skill_package(
+                object(),
+                "pkg-test",
+                owner_user_id="doctor-1",
+                is_admin=False,
+            )
+
+        assert result is not None
+        self.assertEqual(result["materialized_skill_id"], "skill-from-version")
+        self.assertEqual(result["materialized_version_id"], "version-from-package")
+        self.assertEqual(result["materialized_skill_name"], "PPI 表格批量点评")
+        self.assertNotIn("inferred_materialized_skill_id", result)
 
 
 if __name__ == "__main__":
