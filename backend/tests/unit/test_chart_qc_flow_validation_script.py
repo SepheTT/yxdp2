@@ -39,6 +39,74 @@ class ChartQcFlowValidationVerdictTest(unittest.TestCase):
         self.assertEqual(verdict["flow_pack_status"], "pass")
         self.assertNotIn(flow_validation.LONG_EVENT_GAP_WARNING_CODE, verdict["warnings"])
 
+    def test_missing_event_gap_does_not_add_warning(self) -> None:
+        chart_qc = self._base_chart_qc(max_event_gap_seconds=0)
+        chart_qc["full_flow_run"].pop("max_event_gap_seconds")
+
+        verdict = flow_validation._verdict(chart_qc=chart_qc, cross_skill=self._base_cross_skill())
+
+        self.assertEqual(verdict["flow_pack_status"], "pass")
+        self.assertNotIn(flow_validation.LONG_EVENT_GAP_WARNING_CODE, verdict["warnings"])
+
+    def test_long_event_gap_coexists_with_diagnostic_warnings(self) -> None:
+        chart_qc = self._base_chart_qc(max_event_gap_seconds=300.0)
+        chart_qc["full_flow_run"]["segment_diagnostic_count"] = 1
+        chart_qc["full_flow_run"]["runtime_diagnostic_count"] = 1
+
+        verdict = flow_validation._verdict(chart_qc=chart_qc, cross_skill=self._base_cross_skill())
+
+        self.assertEqual(verdict["flow_pack_status"], "pass_with_known_warning")
+        self.assertEqual(
+            verdict["warnings"],
+            [
+                "chart_qc_segment_diagnostics_present",
+                "chart_qc_runtime_diagnostics_present",
+                flow_validation.LONG_EVENT_GAP_WARNING_CODE,
+            ],
+        )
+
+    def test_event_gap_summary_includes_top_gap_context(self) -> None:
+        summary = flow_validation._event_gap_summary(
+            [
+                {"seq": 1, "status": "start", "label": "parse", "created_at": "2026-05-16T00:00:00+00:00"},
+                {"seq": 2, "status": "done", "label": "parse", "created_at": "2026-05-16T00:00:05+00:00"},
+                {"seq": 3, "status": "done", "label": "reason", "created_at": "2026-05-16T00:05:05+00:00"},
+            ]
+        )
+
+        self.assertEqual(summary["max_event_gap_seconds"], 300.0)
+        self.assertEqual(summary["top_event_gaps"][0]["gap_seconds"], 300.0)
+        self.assertEqual(summary["top_event_gaps"][0]["from_event"]["seq"], 2)
+        self.assertEqual(summary["top_event_gaps"][0]["to_event"]["seq"], 3)
+
+    def test_trace_retry_recovery_map_converts_segment_index_to_one_based(self) -> None:
+        recovery = flow_validation._trace_retry_recovery_map(
+            {
+                "llm_events": [
+                    {
+                        "task": "extract_segment_facts",
+                        "segment_index": 5,
+                        "parse_retry_attempted": True,
+                        "parse_retry_recovered": False,
+                        "parse_detail": {
+                            "initial_error_code": "json_parse_truncated",
+                            "retry_error_code": "json_parse_failed",
+                        },
+                    }
+                ]
+            }
+        )
+
+        self.assertEqual(
+            recovery[("extract_segment_facts", "6")],
+            {
+                "parse_retry_attempted": True,
+                "parse_retry_recovered": False,
+                "initial_error_code": "json_parse_truncated",
+                "retry_error_code": "json_parse_failed",
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

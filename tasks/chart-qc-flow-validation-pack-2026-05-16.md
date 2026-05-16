@@ -1,6 +1,6 @@
 # Chart-QC Flow Validation Pack
 
-Generated at: `2026-05-16T08:07:07Z`
+Generated at: `2026-05-16T10:28:00Z`
 
 ## Scope
 
@@ -15,6 +15,8 @@ This validation intentionally keeps `max_parallel=3/4` out of scope.
 - Source case: `0e437fb2-309a-4bc0-8312-7b6196a81740`
 - Case input source: `uploaded_file`
 - Case upload filename: `chart-qc-validation.pdf`
+- Git SHA at pack build: `b04a444af71d6922b1fbf0f257d6bb9e0fb07ad7`
+- Git SHA at execute: `8fc5e7704c93df79ede362debed11e7caf478b40`
 
 ## Operator Notes
 
@@ -24,6 +26,7 @@ This validation intentionally keeps `max_parallel=3/4` out of scope.
 ## 1. Chart-QC Full Flow
 
 - Run id: `25c59135-5335-41b1-867f-30ad14bc7efe`
+- Case id: `0e437fb2-309a-4bc0-8312-7b6196a81740`
 - Status: `success`
 - Final outcome: `normal`
 - `qc_run.status`: `succeeded`
@@ -37,6 +40,16 @@ This validation intentionally keeps `max_parallel=3/4` out of scope.
 - Trace `llm_events`: `71`
 - Trace warnings: `6`
 
+Top event gaps:
+
+| gap | from seq | from status | from label | to seq | to status | to label |
+| ---: | ---: | --- | --- | ---: | --- | --- |
+| 327.932s | 7 | `start` | `提取患者信息` | 8 | `done` | `提取患者信息` |
+| 58.225s | 179 | `start` | `检索证据` | 180 | `done` | `检索证据` |
+| 45.173s | 3 | `start` | `解析 PDF 文档` | 4 | `done` | `解析 PDF 文档` |
+| 30.505s | 165 | `start` | `0508核心·全局复核·复核知情同意链条 批次 1/1` | 166 | `done` | `0508核心·全局复核·复核知情同意链条 批次 1/1` |
+| 23.096s | 139 | `start` | `0508核心·医嘱单 批次 1/1` | 140 | `done` | `0508核心·医嘱单 批次 1/1` |
+
 LLM audit breakdown:
 
 | task | calls | avg elapsed | max elapsed | error rows |
@@ -46,15 +59,16 @@ LLM audit breakdown:
 
 Semantic retry rows:
 
-| task | segment | retry_attempt | retry_reason | retry_index | status_code | provider error |
-| --- | --- | --- | --- | ---: | ---: | --- |
-| `extract_segment_facts` | `6` | `1` | `json_parse_failure` | 0 | 200 | none |
-| `extract_segment_facts` | `3` | `1` | `json_parse_failure` | 0 | 200 | none |
-| `extract_segment_facts` | `17` | `1` | `json_parse_failure` | 0 | 200 | none |
+| task | segment | retry_attempt | recovered | initial_error | retry_error | retry_reason | retry_index | status_code | provider error |
+| --- | --- | --- | --- | --- | --- | --- | ---: | ---: | --- |
+| `extract_segment_facts` | `6` | `1` | `False` | `json_parse_truncated` | `json_parse_failed` | `json_parse_failure` | 0 | 200 | none |
+| `extract_segment_facts` | `3` | `1` | `False` | `json_parse_failed` | `json_parse_failed` | `json_parse_failure` | 0 | 200 | none |
+| `extract_segment_facts` | `17` | `1` | `False` | `json_parse_failed` | `json_parse_failed` | `json_parse_failure` | 0 | 200 | none |
 
 ## 2. Chart-QC Cancel Flow
 
 - Run id: `030455d0-a92c-4746-b454-4f92f13cae79`
+- Case id: `f4fd2b19-52af-418b-9698-f034b8a9533b`
 - Final `review_runs.status`: `cancelled`
 - Final `qc_run.status`: `cancelled`
 - `qc_run.error_text`: `review_cancelled`
@@ -79,6 +93,7 @@ Semantic retry rows:
 
 - Skill id: `0b87c2d0-8688-428b-9754-72faddb2ae45`
 - Run id: `1fb5a6db-d08b-4aaf-a797-cc7a7c0107b0`
+- Case id: `d1971260-8ff5-43fc-b15e-8653bfebfe0f`
 - Status: `success`
 - Duration: `488703 ms`
 - Persisted events: `54`

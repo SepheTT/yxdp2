@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import mimetypes
+import subprocess
 import sys
 import time
 import urllib.error
@@ -252,24 +253,49 @@ def _poll_terminal(
     raise TimeoutError(f"run did not reach terminal state within {timeout_seconds}s: {run_id}")
 
 
-def _event_gaps(events: list[dict[str, Any]]) -> dict[str, float]:
-    stamps: list[datetime] = []
+def _parse_event_timestamp(event: dict[str, Any]) -> datetime | None:
+    raw = str(event.get("created_at") or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _event_ref(event: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "seq": event.get("seq"),
+        "event_type": event.get("event_type"),
+        "status": event.get("status"),
+        "label": event.get("label"),
+        "created_at": _json_default(event.get("created_at")) if event.get("created_at") is not None else None,
+    }
+
+
+def _event_gap_summary(events: list[dict[str, Any]], *, limit: int = 5) -> dict[str, Any]:
+    stamped_events: list[tuple[dict[str, Any], datetime]] = []
     for event in events:
-        raw = str(event.get("created_at") or "").strip()
-        if not raw:
-            continue
-        try:
-            stamps.append(datetime.fromisoformat(raw.replace("Z", "+00:00")))
-        except ValueError:
-            continue
-    gaps = [(right - left).total_seconds() for left, right in zip(stamps, stamps[1:])]
+        stamp = _parse_event_timestamp(event)
+        if stamp is not None:
+            stamped_events.append((event, stamp))
+    gaps = [
+        {
+            "gap_seconds": (right_stamp - left_stamp).total_seconds(),
+            "from_event": _event_ref(left_event),
+            "to_event": _event_ref(right_event),
+        }
+        for (left_event, left_stamp), (right_event, right_stamp) in zip(stamped_events, stamped_events[1:])
+    ]
     if not gaps:
-        return {"max_event_gap_seconds": 0.0, "p95_event_gap_seconds": 0.0}
-    sorted_gaps = sorted(gaps)
+        return {"max_event_gap_seconds": 0.0, "p95_event_gap_seconds": 0.0, "top_event_gaps": []}
+    gap_seconds = [float(item["gap_seconds"]) for item in gaps]
+    sorted_gaps = sorted(gap_seconds)
     p95_index = min(len(sorted_gaps) - 1, int(round(0.95 * (len(sorted_gaps) - 1))))
     return {
-        "max_event_gap_seconds": max(gaps),
+        "max_event_gap_seconds": max(gap_seconds),
         "p95_event_gap_seconds": sorted_gaps[p95_index],
+        "top_event_gaps": sorted(gaps, key=lambda item: float(item["gap_seconds"]), reverse=True)[:limit],
     }
 
 
@@ -312,6 +338,22 @@ def _general_row(conn: Any, run_id: str) -> dict[str, Any]:
         (run_id,),
     )
     return dict(row or {})
+
+
+def _run_case_id(conn: Any, run_id: str) -> str:
+    row = fetch_one(conn, "SELECT case_id FROM review_runs WHERE run_id = %s", (run_id,))
+    return str((row or {}).get("case_id") or "").strip()
+
+
+def _wait_for_run_case_id(run_id: str, *, timeout_seconds: int = 30) -> str:
+    deadline = time.time() + timeout_seconds
+    while time.time() < deadline:
+        with get_conn() as conn:
+            case_id = _run_case_id(conn, run_id)
+        if case_id:
+            return case_id
+        time.sleep(0.5)
+    return ""
 
 
 def _review_events(conn: Any, run_id: str) -> list[dict[str, Any]]:
@@ -375,7 +417,34 @@ def _llm_audit_breakdown(conn: Any, run_id: str) -> list[dict[str, Any]]:
     return out
 
 
-def _semantic_retry_rows(conn: Any, run_id: str) -> list[dict[str, Any]]:
+def _trace_retry_recovery_map(trace: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
+    llm_events = trace.get("llm_events") if isinstance(trace, dict) else []
+    recovery: dict[tuple[str, str], dict[str, Any]] = {}
+    for event in llm_events or []:
+        if not isinstance(event, dict) or not event.get("parse_retry_attempted"):
+            continue
+        task_name = str(event.get("task") or "").strip()
+        if task_name == "extract_segment_facts" and event.get("segment_index") is not None:
+            try:
+                segment_key = str(int(event.get("segment_index")) + 1)
+            except (TypeError, ValueError):
+                segment_key = str(event.get("segment_index"))
+            detail = event.get("parse_detail") if isinstance(event.get("parse_detail"), dict) else {}
+            recovery[(task_name, segment_key)] = {
+                "parse_retry_attempted": bool(event.get("parse_retry_attempted")),
+                "parse_retry_recovered": bool(event.get("parse_retry_recovered")),
+                "initial_error_code": event.get("initial_error_code") or detail.get("initial_error_code"),
+                "retry_error_code": event.get("retry_error_code") or detail.get("retry_error_code"),
+            }
+    return recovery
+
+
+def _semantic_retry_rows(
+    conn: Any,
+    run_id: str,
+    *,
+    retry_recovery: dict[tuple[str, str], dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     rows = fetch_all(
         conn,
         """
@@ -396,7 +465,22 @@ def _semantic_retry_rows(conn: Any, run_id: str) -> list[dict[str, Any]]:
         """,
         (run_id,),
     )
-    return [dict(row) for row in rows]
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        key = None
+        if item.get("task_name") == "extract_segment_facts":
+            segment_key = str(item.get("retry_of_segment_index") or item.get("segment_index") or "").strip()
+            key = ("extract_segment_facts", segment_key)
+        if key and retry_recovery and key in retry_recovery:
+            item.update(retry_recovery[key])
+        else:
+            item.setdefault("parse_retry_attempted", None)
+            item.setdefault("parse_retry_recovered", None)
+            item.setdefault("initial_error_code", None)
+            item.setdefault("retry_error_code", None)
+        enriched.append(item)
+    return enriched
 
 
 def _chart_qc_version(conn: Any, skill_id: str) -> dict[str, Any]:
@@ -446,9 +530,22 @@ def _trace_counts(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _git_sha() -> str | None:
+    try:
+        return (
+            subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True)
+            .strip()
+            or None
+        )
+    except Exception:
+        return None
+
+
 def _case_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: str) -> dict[str, Any]:
     row = _review_row(conn, run_id)
     events = _review_events(conn, run_id)
+    trace = loads_json(row.get("trace_json"), {})
+    retry_recovery = _trace_retry_recovery_map(trace if isinstance(trace, dict) else {})
     detail: dict[str, Any] = {}
     try:
         api_detail = _skill_run_detail(backend_url=backend_url, user_id=user_id, run_id=run_id)
@@ -475,10 +572,10 @@ def _case_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: str)
         "execution_path": row.get("execution_path"),
         "model_name": row.get("qc_model_name"),
         "event_count": len(events),
-        **_event_gaps(events),
+        **_event_gap_summary(events),
         **_trace_counts(row),
         "llm_audit_breakdown": _llm_audit_breakdown(conn, run_id),
-        "semantic_retry_rows": _semantic_retry_rows(conn, run_id),
+        "semantic_retry_rows": _semantic_retry_rows(conn, run_id, retry_recovery=retry_recovery),
         "api_detail": detail,
     }
     return summary
@@ -508,7 +605,7 @@ def _general_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: s
         "error_text": row.get("error_text"),
         "output": row.get("output"),
         "event_count": len(events),
-        **_event_gaps(events),
+        **_event_gap_summary(events),
         "api_detail": detail,
     }
 
@@ -516,6 +613,7 @@ def _general_run_summary(conn: Any, run_id: str, *, backend_url: str, user_id: s
 def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
     run_ids: dict[str, str] = {}
     uploaded_file_ids: list[str] = []
+    shared_uploaded_case_id = ""
     case_options: dict[str, Any] = {}
     if args.case_input_file:
         uploaded_file_ids = _http_upload_file(
@@ -541,17 +639,21 @@ def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
             case_options=case_options,
             debug_source="chart-qc-flow-validation-script/full-flow",
         )
+        if uploaded_file_ids:
+            shared_uploaded_case_id = _wait_for_run_case_id(run_ids["full_flow"])
     if not args.skip_cancel and not args.cancel_run_id:
         cancel_run_id = _create_skill_run(
             backend_url=args.backend_url,
             user_id=args.user_id,
             skill_id=args.chart_qc_skill_id,
-            case_id=None if uploaded_file_ids else args.case_id,
-            input_files=uploaded_file_ids or None,
+            case_id=shared_uploaded_case_id or (None if uploaded_file_ids else args.case_id),
+            input_files=(uploaded_file_ids if uploaded_file_ids and not shared_uploaded_case_id else None),
             case_options=case_options,
             debug_source="chart-qc-flow-validation-script/cancel",
         )
         run_ids["cancel"] = cancel_run_id
+        if uploaded_file_ids and not shared_uploaded_case_id:
+            shared_uploaded_case_id = _wait_for_run_case_id(cancel_run_id)
         time.sleep(max(1, args.cancel_after_seconds))
         _cancel_skill_run(backend_url=args.backend_url, user_id=args.user_id, run_id=cancel_run_id)
     if not args.skip_general and not args.general_run_id:
@@ -568,8 +670,8 @@ def _execute_runs(args: argparse.Namespace) -> dict[str, str]:
             backend_url=args.backend_url,
             user_id=args.user_id,
             skill_id=args.medication_skill_id,
-            case_id=None if uploaded_file_ids else args.case_id,
-            input_files=uploaded_file_ids or None,
+            case_id=shared_uploaded_case_id or (None if uploaded_file_ids else args.case_id),
+            input_files=(uploaded_file_ids if uploaded_file_ids and not shared_uploaded_case_id else None),
             case_options=case_options,
             debug_source="chart-qc-flow-validation-script/medication",
         )
@@ -638,7 +740,7 @@ def build_snapshot(args: argparse.Namespace) -> dict[str, Any]:
 
     verdict = _verdict(chart_qc=chart_qc, cross_skill=cross_skill)
     return {
-        "schema_version": "chart-qc-flow-validation-pack/v2",
+        "schema_version": "chart-qc-flow-validation-pack/v3",
         "generated_at": datetime.utcnow().replace(microsecond=0).isoformat() + "Z",
         "scope": {
             "max_parallel_3_or_4_enabled": False,
@@ -649,6 +751,8 @@ def build_snapshot(args: argparse.Namespace) -> dict[str, Any]:
             "backend_url": args.backend_url,
             "auth_mode": f"AUTH_DEBUG_MODE with X-User-Id={args.user_id}",
             "llm_mock_mode": False,
+            "git_sha_at_pack_build": _git_sha(),
+            "git_sha_at_execute": args.git_sha_at_execute or (_git_sha() if args.execute else None),
             "case_input_source": (
                 args.case_input_source
                 or ("uploaded_file" if args.case_input_file else "existing_case_id")
@@ -736,6 +840,8 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
         f"- Source case: `{full_flow.get('case_id') or chart_qc.get('case_id')}`",
         f"- Case input source: `{environment.get('case_input_source')}`",
         f"- Case upload filename: `{environment.get('case_upload_filename') or 'n/a'}`",
+        f"- Git SHA at pack build: `{environment.get('git_sha_at_pack_build') or 'unknown'}`",
+        f"- Git SHA at execute: `{environment.get('git_sha_at_execute') or 'n/a'}`",
         "",
     ]
 
@@ -752,6 +858,7 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 "## 1. Chart-QC Full Flow",
                 "",
                 f"- Run id: `{full_flow.get('run_id')}`",
+                f"- Case id: `{full_flow.get('case_id')}`",
                 f"- Status: `{full_flow.get('status')}`",
                 f"- Final outcome: `{full_flow.get('final_outcome')}`",
                 f"- `qc_run.status`: `{full_flow.get('qc_run_status')}`",
@@ -764,6 +871,23 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 f"- Segment diagnostics: `{full_flow.get('segment_diagnostic_count')}`",
                 f"- Trace `llm_events`: `{full_flow.get('trace_llm_event_count')}`",
                 f"- Trace warnings: `{full_flow.get('warning_count')}`",
+                "",
+                "Top event gaps:",
+                "",
+                "| gap | from seq | from status | from label | to seq | to status | to label |",
+                "| ---: | ---: | --- | --- | ---: | --- | --- |",
+            ]
+        )
+        for gap in full_flow.get("top_event_gaps") or []:
+            from_event = gap.get("from_event") if isinstance(gap.get("from_event"), dict) else {}
+            to_event = gap.get("to_event") if isinstance(gap.get("to_event"), dict) else {}
+            lines.append(
+                f"| {float(gap.get('gap_seconds') or 0):.3f}s | "
+                f"{from_event.get('seq')} | `{from_event.get('status')}` | `{from_event.get('label')}` | "
+                f"{to_event.get('seq')} | `{to_event.get('status')}` | `{to_event.get('label')}` |"
+            )
+        lines.extend(
+            [
                 "",
                 "LLM audit breakdown:",
                 "",
@@ -783,15 +907,17 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 [
                     "Semantic retry rows:",
                     "",
-                    "| task | segment | retry_attempt | retry_reason | retry_index | status_code | provider error |",
-                    "| --- | --- | --- | --- | ---: | ---: | --- |",
+                    "| task | segment | retry_attempt | recovered | initial_error | retry_error | retry_reason | retry_index | status_code | provider error |",
+                    "| --- | --- | --- | --- | --- | --- | --- | ---: | ---: | --- |",
                 ]
             )
             for row in full_flow.get("semantic_retry_rows") or []:
                 lines.append(
                     f"| `{row.get('task_name')}` | `{row.get('segment_index') or row.get('retry_of_batch_id')}` | "
-                    f"`{row.get('retry_attempt')}` | `{row.get('retry_reason')}` | {row.get('retry_index')} | "
-                    f"{row.get('status_code')} | {row.get('error_kind') or row.get('error_text') or 'none'} |"
+                    f"`{row.get('retry_attempt')}` | `{row.get('parse_retry_recovered')}` | "
+                    f"`{row.get('initial_error_code')}` | `{row.get('retry_error_code')}` | "
+                    f"`{row.get('retry_reason')}` | {row.get('retry_index')} | {row.get('status_code')} | "
+                    f"{row.get('error_kind') or row.get('error_text') or 'none'} |"
                 )
             lines.append("")
 
@@ -801,6 +927,7 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 "## 2. Chart-QC Cancel Flow",
                 "",
                 f"- Run id: `{cancel.get('run_id')}`",
+                f"- Case id: `{cancel.get('case_id')}`",
                 f"- Final `review_runs.status`: `{cancel.get('status')}`",
                 f"- Final `qc_run.status`: `{cancel.get('qc_run_status')}`",
                 f"- `qc_run.error_text`: `{cancel.get('qc_run_error_text')}`",
@@ -831,6 +958,7 @@ def render_markdown(snapshot: dict[str, Any]) -> str:
                 "",
                 f"- Skill id: `{medication.get('skill_id')}`",
                 f"- Run id: `{medication.get('run_id')}`",
+                f"- Case id: `{medication.get('case_id')}`",
                 f"- Status: `{medication.get('status')}`",
                 f"- Duration: `{medication.get('duration_ms')} ms`",
                 f"- Persisted events: `{medication.get('event_count')}`",
@@ -890,6 +1018,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cancel-run-id", default="")
     parser.add_argument("--general-run-id", default="")
     parser.add_argument("--medication-run-id", default="")
+    parser.add_argument(
+        "--git-sha-at-execute",
+        default="",
+        help="Record the git SHA used when the summarized runs were originally executed.",
+    )
     parser.add_argument("--skip-full-flow", action="store_true")
     parser.add_argument("--skip-cancel", action="store_true")
     parser.add_argument("--skip-general", action="store_true")
