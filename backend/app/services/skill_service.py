@@ -2595,7 +2595,7 @@ def _run_external_interface_profile_publish_hook(conn, skill_id: str, version_id
             str(version_id)[:8],
             exc,
         )
-        return f"external interface profile publish hook failed: {exc}"
+        return "external interface profile publish hook failed (see server log)"
     return None
 
 

@@ -80,7 +80,8 @@ class ExternalProfilePublishHookTests(unittest.TestCase):
 
         warning = _run_external_interface_profile_publish_hook(conn, "skill-1", "version-1")
 
-        self.assertIn("external interface profile publish hook failed", warning or "")
+        self.assertEqual(warning, "external interface profile publish hook failed (see server log)")
+        self.assertNotIn("profile registry unavailable", warning or "")
         sql_text = "\n".join(call.args[0] for call in conn.execute.call_args_list)
         self.assertIn("ROLLBACK TO SAVEPOINT external_interface_profile_publish_hook", sql_text)
         self.assertIn("RELEASE SAVEPOINT external_interface_profile_publish_hook", sql_text)
