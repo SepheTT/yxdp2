@@ -884,14 +884,16 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
               External API
             </Button>
           </DialogTrigger>
-          <DialogContent className="max-h-[90vh] max-w-5xl overflow-y-auto">
-            <DialogHeader>
+          <DialogContent className="flex h-[100dvh] w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[min(90vh,900px)] sm:w-[92vw] sm:max-w-[1180px] sm:rounded-lg">
+            <DialogHeader className="border-b border-border-faint px-4 py-4 text-left sm:px-6">
               <DialogTitle>External API</DialogTitle>
               <DialogDescription>
                 Configure and test the external facade for this published chart QC version.
               </DialogDescription>
             </DialogHeader>
-            <ExternalApiPanel skill={externalApiSkill} selectedVersion={externalApiVersion} />
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+              <ExternalApiPanel skill={externalApiSkill} selectedVersion={externalApiVersion} />
+            </div>
           </DialogContent>
         </Dialog>
         <div className="min-w-[180px] flex-1">
