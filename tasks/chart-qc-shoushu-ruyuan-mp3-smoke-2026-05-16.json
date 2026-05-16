@@ -1,0 +1,121 @@
+{
+  "aggregate": {
+    "parallel3": {
+      "attempt_count": 3,
+      "elapsed_s_max": 152.422,
+      "elapsed_s_min": 98.923,
+      "elapsed_s_p50": 108.101,
+      "fatal_error_count": 0,
+      "llm_call_count_total": 49,
+      "llm_error_event_count_total": 1,
+      "parse_failure_count_total": 1,
+      "parse_retry_recovered_count_total": 1,
+      "transport_error_count_total": 0,
+      "unrecovered_parse_failure_count_total": 0
+    }
+  },
+  "attempts": [
+    {
+      "elapsed_s": 152.422,
+      "error_codes": [
+        "json_parse_failed"
+      ],
+      "finding_count": 29,
+      "latency_ms": {
+        "max": 84287.0,
+        "p50": 20586.0,
+        "p95": 51938.99999999997,
+        "sum": 423550.0
+      },
+      "llm_call_count": 17,
+      "llm_error_event_count": 1,
+      "max_parallel": 3,
+      "mode": "parallel3",
+      "parse_failure_count": 1,
+      "parse_retry_recovered_count": 1,
+      "repeat_idx": 1,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-parallel3-1-6ab0b03f",
+      "transport_error_count": 0,
+      "unit_outcome_count": 42,
+      "unrecovered_parse_failure_count": 0,
+      "warning_count": 1
+    },
+    {
+      "elapsed_s": 108.101,
+      "error_codes": [],
+      "finding_count": 32,
+      "latency_ms": {
+        "max": 39126.0,
+        "p50": 15066.5,
+        "p95": 31257.75,
+        "sum": 284164.0
+      },
+      "llm_call_count": 16,
+      "llm_error_event_count": 0,
+      "max_parallel": 3,
+      "mode": "parallel3",
+      "parse_failure_count": 0,
+      "parse_retry_recovered_count": 0,
+      "repeat_idx": 2,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-parallel3-2-ad3dc410",
+      "transport_error_count": 0,
+      "unit_outcome_count": 42,
+      "unrecovered_parse_failure_count": 0,
+      "warning_count": 1
+    },
+    {
+      "elapsed_s": 98.923,
+      "error_codes": [],
+      "finding_count": 29,
+      "latency_ms": {
+        "max": 44056.0,
+        "p50": 14778.0,
+        "p95": 35227.75,
+        "sum": 282424.0
+      },
+      "llm_call_count": 16,
+      "llm_error_event_count": 0,
+      "max_parallel": 3,
+      "mode": "parallel3",
+      "parse_failure_count": 0,
+      "parse_retry_recovered_count": 0,
+      "repeat_idx": 3,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-parallel3-3-0723a001",
+      "transport_error_count": 0,
+      "unit_outcome_count": 42,
+      "unrecovered_parse_failure_count": 0,
+      "warning_count": 1
+    }
+  ],
+  "generated_at_unix": 1778902089.968541,
+  "notes": [
+    "This is a smoke measurement, not full Accel-1 acceptance.",
+    "Finding drift is logged by count only; clinical gold-set review is not included.",
+    "The run uses real provider behavior when LLM_MOCK_MODE=false."
+  ],
+  "schema_version": "chart-qc-accel1-smoke/v1",
+  "section_cache": {
+    "section_file_count": 28,
+    "section_schema_hash": "98a3689c119c6aa9",
+    "source_run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c"
+  },
+  "selected_unit_ids": [
+    "sd_unit_ruyuanjilu",
+    "sd_unit_zhiqingtongyi",
+    "sd_unit_section",
+    "bz0508_system_data_boundary",
+    "sd_unit_yizhudan",
+    "sd_unit_huizhenjilu",
+    "bz0508_semantic_core_quality",
+    "sd_global_unit_1",
+    "sd_unit_shoushujilu",
+    "sd_unit_shangjichafang"
+  ],
+  "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+  "skill_version_id": "26769c5a-b2e0-426a-b8eb-f63b671eaa42",
+  "source_run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+  "version_label": "0514-complete-json-stability-shoushu-ruyuan-mp3-20260516"
+}

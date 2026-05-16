@@ -114,30 +114,54 @@ DEFAULT_CONTRACTS: dict[str, dict[str, Any]] = {
         max_reasoning_chars=180,
     ),
     "sd_unit_ruyuanjilu": _contract(
-        observed_failure_mode="Earlier focused smoke showed recurring raw parse failures that were recovered by retry.",
+        observed_failure_mode=(
+            "Earlier focused smoke showed recurring raw parse failures; the 2026-05-16 "
+            "max_parallel=3 probe still observed a recovered truncation on 入院记录 batch 2/5."
+        ),
         instructions=[
             "本单元检查点较多；每个 result 只回应当前批次检查点，不要复述其他检查点。",
-            "reasoning 只保留结论、最短依据和缺失信息；不要逐项复制入院记录原文。",
-            "没有直接原文依据时返回 insufficient，不要用“未提及”扩写成长缺陷说明。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短入院记录事实或“证据不足”。",
+            "不要复制入院记录模板、病史长段、体格检查长段或鉴别诊断；必要时只引用 1 个关键时间/字段。",
+            "没有直接原文依据时返回 insufficient；不要用“未提及”扩写成长缺陷说明或补写整改背景。",
             "输出前确认顶层只有一个 JSON 对象，且 results 只包含本批次 id。",
         ],
-        max_reasoning_chars=160,
+        max_reasoning_chars=145,
+        max_recommendation_chars=50,
+        max_quote_chars=50,
+    ),
+    "sd_unit_shoushujilu": _contract(
+        observed_failure_mode=(
+            "2026-05-16 max_parallel=3 probe observed a raw parse failure on 手术记录 "
+            "batch 1/1 that was recovered by semantic retry."
+        ),
+        instructions=[
+            "本单元只有手术记录相关检查点；每个 result 只回应当前批次 id，不要补写术后病程或医嘱单内容。",
+            "若 PDF 无法证明存在手术/介入/植入器械情形，返回 na；存在情形但手术记录或条形码证据不足时返回 insufficient。",
+            "不要复制手术记录全文、手术经过长段、器械清单或条形码列表；每条最多引用 1 个关键时间/名称/签名事实。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短手术记录事实或“证据不足”。",
+            "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
+        ],
+        max_reasoning_chars=145,
+        max_recommendation_chars=50,
+        max_quote_chars=50,
     ),
     "sd_unit_zhiqingtongyi": _contract(
         observed_failure_mode=(
             "2026-05-16 max_parallel=2 broader top-10 smoke observed repeated raw parse failures "
-            "on 知情同意书 batch 2/2 that were recovered by semantic retry."
+            "on 知情同意书 batch 2/2 that were recovered by semantic retry; the first "
+            "max_parallel=3 probe after 手术/入院收紧 still observed one recovered batch 2/2 parse failure."
         ),
         instructions=[
             "本单元包含多类知情同意书检查点；每次只回答当前批次 id，不要补写其他同意书类型。",
             "不要复制知情同意书全文、签字页长标题或制度说明；只引用最短签署时间/手术时间/缺失事实。",
             "无法从 PDF 证明存在对应手术、麻醉、输血或特殊检查治疗时，返回 na；存在事项但证据不足时返回 insufficient。",
-            "reasoning 只写一段短句：结论：[标签] ...；依据：最短病历原文或“证据不足”。",
+            "reasoning 只写一段短句：结论：[标签] ...；依据：最短病历原文或“证据不足”；不要列举全部同意书清单。",
+            "pass/na 的 recommendation 留空；issue 的 recommendation 只写一个最小补签/补查动作。",
             "输出前确认顶层只有一个 JSON 对象，results 只包含本批次 id。",
         ],
-        max_reasoning_chars=150,
-        max_recommendation_chars=50,
-        max_quote_chars=50,
+        max_reasoning_chars=135,
+        max_recommendation_chars=45,
+        max_quote_chars=45,
     ),
     "sd_unit_yizhudan": _contract(
         observed_failure_mode=(
