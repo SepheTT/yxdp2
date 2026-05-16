@@ -922,6 +922,20 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertIn("engine=document_field_hints_v1", outcomes[0]["rationale"])
 
     def test_formal_qc_marker_compiles_review_empty_value_to_issue(self):
+        full_checkpoint = {
+            "id": "FORMAL-EMPTY",
+            "check": "出院时间是否完整",
+            "severity": "严重缺陷",
+            "source": "chart_qc_0516_formal_qc",
+            "field": "出院时间",
+            "suggestion": "补录完整的出院时间。",
+            "deterministic_formal_qc": {
+                "enabled": True,
+                "engine": "document_field_hints_v1",
+                "checker_type": "formal_qc",
+                "unresolved_action": "fallback_to_llm",
+            },
+        }
         unit = {
             "unit_id": "formal_marker",
             "unit_name": "显式形式质控",
@@ -934,11 +948,10 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             "checkpoints": [
                 {
                     "id": "FORMAL-EMPTY",
-                    "check": "出院时间是否完整",
+                    "check": "形式质控代码规则：出院时间是否完整",
                     "severity": "严重缺陷",
-                    "source": "chart_qc_0516_formal_qc",
-                    "field": "出院时间",
-                    "suggestion": "补录完整的出院时间。",
+                    "source": "formal_rules",
+                    "formal_rule_id": "formal_rule_empty",
                     "deterministic_formal_qc": {
                         "enabled": True,
                         "engine": "document_field_hints_v1",
@@ -986,6 +999,18 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
                 settings=object(),
                 total_units=1,
                 hybrid_deterministic_first=True,
+                formal_rules_by_checkpoint={
+                    "formal_rule_empty": {
+                        "formal_rule_id": "formal_rule_empty",
+                        "checkpoint_id": "FORMAL-EMPTY",
+                        "checkpoint": full_checkpoint,
+                    },
+                    "FORMAL-EMPTY": {
+                        "formal_rule_id": "formal_rule_empty",
+                        "checkpoint_id": "FORMAL-EMPTY",
+                        "checkpoint": full_checkpoint,
+                    },
+                },
             )
 
         mock_llm.assert_not_called()
@@ -997,6 +1022,19 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(outcomes[0]["raw_result"], "fail")
 
     def test_formal_qc_marker_does_not_compile_low_confidence_value_present_pass(self):
+        full_checkpoint = {
+            "id": "FORMAL-PRESENT",
+            "check": "出院记录诊断字段是否可判定",
+            "severity": "一般缺陷",
+            "source": "chart_qc_0516_formal_qc",
+            "field": "诊断",
+            "deterministic_formal_qc": {
+                "enabled": True,
+                "engine": "document_field_hints_v1",
+                "checker_type": "formal_qc",
+                "unresolved_action": "fallback_to_llm",
+            },
+        }
         unit = {
             "unit_id": "formal_marker",
             "unit_name": "显式形式质控",
@@ -1009,10 +1047,10 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             "checkpoints": [
                 {
                     "id": "FORMAL-PRESENT",
-                    "check": "出院记录诊断字段是否可判定",
+                    "check": "形式质控代码规则：出院记录诊断字段是否可判定",
                     "severity": "一般缺陷",
-                    "source": "chart_qc_0516_formal_qc",
-                    "field": "诊断",
+                    "source": "formal_rules",
+                    "formal_rule_id": "formal_rule_present",
                     "deterministic_formal_qc": {
                         "enabled": True,
                         "engine": "document_field_hints_v1",
@@ -1062,9 +1100,24 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
                 settings=object(),
                 total_units=1,
                 hybrid_deterministic_first=True,
+                formal_rules_by_checkpoint={
+                    "formal_rule_present": {
+                        "formal_rule_id": "formal_rule_present",
+                        "checkpoint_id": "FORMAL-PRESENT",
+                        "checkpoint": full_checkpoint,
+                    },
+                    "FORMAL-PRESENT": {
+                        "formal_rule_id": "formal_rule_present",
+                        "checkpoint_id": "FORMAL-PRESENT",
+                        "checkpoint": full_checkpoint,
+                    },
+                },
             )
 
         mock_llm.assert_called_once()
+        batch_unit = mock_llm.call_args.args[1]
+        self.assertEqual(batch_unit["checkpoints"][0]["check"], "出院记录诊断字段是否可判定")
+        self.assertEqual(batch_unit["checkpoints"][0]["source"], "chart_qc_0516_formal_qc")
         self.assertEqual(findings, [])
         self.assertEqual(outcomes[0]["source"], "llm")
 

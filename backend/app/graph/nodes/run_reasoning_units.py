@@ -515,6 +515,93 @@ def _formal_qc_hint_allows_pass(hint: dict[str, Any]) -> bool:
     return reason not in _FORMAL_QC_UNSAFE_PASS_REASONS
 
 
+def _formal_rule_id_for_checkpoint(checkpoint: dict[str, Any]) -> str:
+    return str(checkpoint.get("formal_rule_id") or "").strip()
+
+
+def _formal_rule_for_checkpoint(
+    checkpoint: dict[str, Any],
+    formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(formal_rules_by_checkpoint, dict):
+        return None
+    candidates = [
+        _formal_rule_id_for_checkpoint(checkpoint),
+        str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip(),
+    ]
+    for key in candidates:
+        if not key:
+            continue
+        rule = formal_rules_by_checkpoint.get(key)
+        if isinstance(rule, dict):
+            return rule
+    return None
+
+
+def _checkpoint_from_formal_rule(rule: dict[str, Any]) -> dict[str, Any]:
+    checkpoint = rule.get("checkpoint")
+    if isinstance(checkpoint, dict):
+        expanded = dict(checkpoint)
+    else:
+        expanded = {}
+    checkpoint_id = str(rule.get("checkpoint_id") or expanded.get("id") or "").strip()
+    if checkpoint_id:
+        expanded["id"] = checkpoint_id
+    expanded.setdefault("check", str(rule.get("check") or ""))
+    expanded.setdefault("field", str(rule.get("field") or ""))
+    expanded.setdefault("severity", str(rule.get("severity") or ""))
+    expanded.setdefault("source", str(rule.get("source") or "formal_rules"))
+    if str(rule.get("formal_rule_id") or "").strip():
+        expanded["formal_rule_id"] = str(rule.get("formal_rule_id") or "").strip()
+    formal_qc = expanded.get("deterministic_formal_qc")
+    if not isinstance(formal_qc, dict):
+        execution = rule.get("execution") if isinstance(rule.get("execution"), dict) else {}
+        expanded["deterministic_formal_qc"] = {
+            "enabled": True,
+            "version": str(rule.get("marker_version") or "2026-05-16-v1"),
+            "checker_type": "formal_qc",
+            "engine": str(execution.get("engine") or "document_field_hints_v1"),
+            "hint_source": str(execution.get("hint_source") or "document_field_hints"),
+            "unresolved_action": str(execution.get("unresolved_action") or "fallback_to_llm"),
+            "evidence_required": True,
+            "clinical_meaning_inference_allowed": False,
+        }
+    return expanded
+
+
+def _expand_formal_checkpoint(
+    checkpoint: dict[str, Any],
+    formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None,
+) -> dict[str, Any]:
+    rule = _formal_rule_for_checkpoint(checkpoint, formal_rules_by_checkpoint)
+    if rule is None:
+        return checkpoint
+    expanded = _checkpoint_from_formal_rule(rule)
+    if not expanded.get("id"):
+        return checkpoint
+    return expanded
+
+
+def _formal_rules_by_checkpoint(reasoning_schema: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not isinstance(reasoning_schema, dict):
+        return {}
+    formal_rules = reasoning_schema.get("formal_rules")
+    rules = formal_rules.get("rules") if isinstance(formal_rules, dict) else None
+    if not isinstance(rules, list):
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        rule_id = str(rule.get("formal_rule_id") or rule.get("rule_id") or "").strip()
+        checkpoint_id = str(rule.get("checkpoint_id") or "").strip()
+        if rule_id:
+            result[rule_id] = rule
+        if checkpoint_id:
+            result[checkpoint_id] = rule
+    return result
+
+
 def _pick_deterministic_hint_for_checkpoint(
     *,
     checkpoint: dict[str, Any],
@@ -973,6 +1060,7 @@ def execute_review_unit_standalone(
     total_units: int = 1,
     hybrid_deterministic_first: bool = False,
     deterministic_hint_policy: dict[str, Any] | None = None,
+    formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
 
@@ -981,6 +1069,11 @@ def execute_review_unit_standalone(
     """
     unit_name = unit.get("unit_name", f"unit_{unit_idx}")
     checkpoints = unit.get("checkpoints") or []
+    all_cp = [
+        _expand_formal_checkpoint(cp, formal_rules_by_checkpoint)
+        for cp in checkpoints
+        if isinstance(cp, dict)
+    ]
     unit_llm_events: list[dict] = []
     _raise_if_cancel_requested(state)
     deterministic_policy = _resolve_standalone_deterministic_policy(
@@ -990,14 +1083,14 @@ def execute_review_unit_standalone(
     )
 
     logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
-                unit_idx + 1, total_units, unit_name, len(checkpoints))
+                unit_idx + 1, total_units, unit_name, len(all_cp))
     unit_t0 = time.monotonic()
     unit_label = _unit_progress_label(unit_idx, total_units, str(unit_name))
     _emit_reasoning_progress(
         state,
         status="start",
         label=unit_label,
-        detail=f"开始检查 {len(checkpoints)} 个质控点",
+        detail=f"开始检查 {len(all_cp)} 个质控点",
         node="run_reasoning_units.unit",
         unit_idx=unit_idx,
         total_units=total_units,
@@ -1039,7 +1132,7 @@ def execute_review_unit_standalone(
             f"section:{m['semantic_role']}:{m['display_name']}"
             for m in missing_required_roles
         ]
-        for cp in (checkpoints or [{"id": "", "check": ""}]):
+        for cp in (all_cp or [{"id": "", "check": ""}]):
             insufficient_outcomes.append(emit_outcome(
                 unit=unit, checkpoint=cp,
                 raw_result="insufficient",
@@ -1069,7 +1162,6 @@ def execute_review_unit_standalone(
     unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
     _MAX_CPS_PER_BATCH = 3
-    all_cp = list(checkpoints)
     merged_results: list[dict] = []
     merged_findings: list[dict] = []
     checkpoint_outcomes: list[dict] = []
@@ -1378,6 +1470,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
         reasoning_schema = meta.get("reasoning_schema") or {}
         units = reasoning_schema.get("reasoning_units") or []
+        formal_rules_by_checkpoint = _formal_rules_by_checkpoint(reasoning_schema)
         deterministic_hint_policy = resolve_deterministic_hint_policy(reasoning_schema)
         log_deterministic_hint_policy_diagnostics(
             deterministic_hint_policy,
@@ -1424,6 +1517,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     total_units=len(units),
                     hybrid_deterministic_first=hybrid_deterministic_first,
                     deterministic_hint_policy=deterministic_hint_policy,
+                    formal_rules_by_checkpoint=formal_rules_by_checkpoint,
                 )
 
                 # Note: High-severity pass gate for non-platform units is not applicable

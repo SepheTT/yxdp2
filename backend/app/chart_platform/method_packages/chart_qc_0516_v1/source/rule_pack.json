@@ -1,19 +1,20 @@
 {
-  "coverage_status": "compiled_snapshot_plus_formal_qc_marker_pr2",
+  "coverage_status": "compiled_snapshot_plus_formal_rules_engine",
   "dimensions": [
     "decision"
   ],
   "formal_qc_deterministic_subset": {
-    "execution_point": "run_reasoning_units.deterministic_hint_short_circuit",
-    "note": "This rule_pack remains metadata. Runtime short-circuiting is driven by checkpoint markers in reasoning_schema and field_hints.",
-    "rule_pack_runtime_enabled": false,
-    "runtime_source_of_truth": "source/reasoning_schema.json checkpoint deterministic_formal_qc markers",
+    "execution_point": "run_reasoning_units.formal_rules_engine",
+    "note": "Formal checkpoints are stored in source/formal_rules.json; reasoning units keep lightweight stubs and expand only when runtime fallback needs LLM context.",
+    "rule_pack_runtime_enabled": true,
+    "rule_set_id": "chart_qc_0516_formal_rules_v1",
+    "runtime_source_of_truth": "source/formal_rules.json",
     "subset_id": "chart_qc_0516_formal_qc_pr2_v1"
   },
   "notes": [
     "PR1 is an equivalence snapshot. These source rules are not a deterministic execution engine.",
     "Runtime behavior is preserved by compiled/compiled_dsl.json and the copied runtime bundle.",
-    "PR2 adds explicit formal-QC checkpoint markers; this rule pack documents ownership but is not the execution engine."
+    "PR3 extracts formal-QC checkpoints into source/formal_rules.json and enables the runtime formal_rules_engine path."
   ],
   "product_id": "chart_qc_case_review",
   "review_type": "chart_qc_case_review",
