@@ -195,7 +195,12 @@ test("external api management surfaces exposures, recent runs, and ops actions",
   assert.match(source, /listAdminExternalRuns/);
   assert.match(source, /updateAdminExternalExposure/);
   assert.match(source, /cleanupExternalArtifactOrphans/);
-  assert.match(source, /Recent runs/);
+  assert.match(source, /TabsTrigger value="readiness"/);
+  assert.match(source, /TabsTrigger value="exposures"/);
+  assert.match(source, /TabsTrigger value="runs"/);
+  assert.match(source, /候选与阻断/);
+  assert.match(source, /已开放配置/);
+  assert.match(source, /调用历史/);
   assert.match(source, /External facade ops/);
   assert.match(source, /janitorDryRunDone/);
   assert.match(source, /ALL exposures of this tenant/);
