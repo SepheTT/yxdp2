@@ -109,6 +109,7 @@ def create_admin_exposure(
         skill_version_id=skill_version_id,
         tenant_id=tenant_id,
     )
+    readiness = _readiness_for_requested_external_skill_id(readiness, external_skill_id)
     interface = readiness.get("interface") or {}
     adapter_kind = str(interface.get("adapter_kind") or "")
     _require_readiness_creatable(readiness, adapter_kind=adapter_kind, runtime_options=raw_runtime_options)
@@ -434,6 +435,34 @@ def _require_active_tenant(conn: Any, tenant_id: str) -> dict[str, Any]:
     if str(row.get("status") or "") != "active":
         raise ExternalExposureAdminError(409, "TENANT_NOT_ACTIVE", "external tenant is not active")
     return dict(row)
+
+
+def _readiness_for_requested_external_skill_id(readiness: dict[str, Any], external_skill_id: str) -> dict[str, Any]:
+    suggested_external_skill_id = str(readiness.get("suggested_external_skill_id") or "").strip()
+    if not suggested_external_skill_id or external_skill_id == suggested_external_skill_id:
+        return readiness
+
+    blockers = [
+        blocker
+        for blocker in (readiness.get("blockers") or [])
+        if str((blocker or {}).get("code") or "").strip() != "EXTERNAL_SKILL_ID_ALREADY_EXPOSED"
+    ]
+    if len(blockers) == len(readiness.get("blockers") or []):
+        return readiness
+
+    normalized = dict(readiness)
+    normalized["blockers"] = blockers
+    blocker_codes = {
+        str((blocker or {}).get("code") or "").strip()
+        for blocker in blockers
+        if isinstance(blocker, dict)
+    }
+    # The creatability gate uses status as a fast path when all blockers have been cleared.
+    if not blockers:
+        normalized["status"] = "ready"
+    elif blocker_codes.issubset(SETUP_RESOLVABLE_BLOCKERS):
+        normalized["status"] = "setup_required"
+    return normalized
 
 
 def _reject_external_skill_collision(conn: Any, *, tenant_id: str | None, external_skill_id: str) -> None:

@@ -49,7 +49,10 @@ def resolve_external_exposure_readiness(
             "SKILL_VERSION_NOT_FOUND",
             "skill version not found for this skill",
         )
-    return _resolve_external_exposure_readiness_from_row(conn, row, tenant_id=tenant_id)
+    response = _resolve_external_exposure_readiness_from_row(conn, row, tenant_id=tenant_id)
+    if tenant_id:
+        _attach_existing_exposures(conn, tenant_id=tenant_id, responses=[response])
+    return response
 
 
 def resolve_external_exposure_readiness_batch(
@@ -126,6 +129,12 @@ def resolve_external_exposure_readiness_batch(
             if blockers:
                 responses[index]["status"] = SETUP_REQUIRED_STATUS
                 responses[index]["blockers"] = list(responses[index].get("blockers") or []) + blockers
+    if tenant_id:
+        _attach_existing_exposures(
+            conn,
+            tenant_id=tenant_id,
+            responses=[response for response in responses if response.get("contract_source") != "not_found"],
+        )
     return {"items": responses, "count": len(responses)}
 
 
@@ -820,7 +829,9 @@ def _attach_existing_exposures(
         FROM external_skill_exposures e
         WHERE e.tenant_id = %s
           AND e.skill_version_id = ANY(%s)
-        ORDER BY e.updated_at DESC
+          AND e.status IN ('active', 'suspended')
+        ORDER BY CASE e.status WHEN 'active' THEN 0 WHEN 'suspended' THEN 1 ELSE 2 END,
+                 e.updated_at DESC
         """,
         (tenant_id, version_ids),
     )

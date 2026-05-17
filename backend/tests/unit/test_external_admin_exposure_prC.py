@@ -62,6 +62,19 @@ def _setup_required_case_review() -> dict:
     }
 
 
+def _setup_required_case_review_with_suggested_id_collision() -> dict:
+    readiness = _setup_required_case_review()
+    readiness["suggested_external_skill_id"] = "chart_qc.v1"
+    readiness["blockers"] = [
+        *readiness["blockers"],
+        {
+            "code": "EXTERNAL_SKILL_ID_ALREADY_EXPOSED",
+            "message": "An active exposure already uses the suggested external skill id for this tenant.",
+        },
+    ]
+    return readiness
+
+
 def _exposure_row(**overrides) -> dict:
     row = {
         "exposure_id": "exposure-1",
@@ -256,6 +269,107 @@ class AdminExposureApiServiceTests(unittest.TestCase):
             skill_id="skill-chart-qc",
             runtime_options=sanitized_options,
         )
+
+    @patch("app.services.external_skill_exposure_admin_service._validated_runtime_options_for_adapter")
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_allows_custom_external_skill_id_when_suggested_id_is_taken(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        mock_validate_runtime_options,
+    ):
+        from app.services.external_skill_exposure_admin_service import create_admin_exposure
+
+        sanitized_options = {"selected_skill_ids": ["skill-chart-qc"], "kb_doc_ids": ["doc-1"]}
+        mock_validate_runtime_options.return_value = sanitized_options
+        mock_readiness.return_value = _setup_required_case_review_with_suggested_id_collision()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "hospital-a", "status": "active"},
+            None,
+            _exposure_row(
+                tenant_id="hospital-a",
+                external_skill_id="chart_qc_0516.v1",
+                display_name="病历质控0516",
+                skill_id="skill-chart-qc",
+                skill_version_id="version-chart-qc",
+                adapter_kind="case_review_pdf",
+                runtime_options_json=json.dumps(sanitized_options),
+            ),
+            {"api_key_id": "key-existing", "key_prefix": "esk_existing"},
+        ]
+
+        result = create_admin_exposure(
+            MagicMock(),
+            {
+                "tenant_id": "hospital-a",
+                "skill_id": "skill-chart-qc",
+                "skill_version_id": "version-chart-qc",
+                "external_skill_id": "chart_qc_0516.v1",
+                "display_name": "病历质控0516",
+                "runtime_options": sanitized_options,
+            },
+            actor_user_id="admin-1",
+        )
+
+        self.assertEqual(result["exposure"]["external_skill_id"], "chart_qc_0516.v1")
+        self.assertEqual(result["exposure"]["runtime_options"], sanitized_options)
+
+    def test_requested_external_skill_id_normalizes_suggested_id_collision_blocker(self):
+        from app.services.external_skill_exposure_admin_service import (
+            _readiness_for_requested_external_skill_id,
+        )
+
+        readiness = _setup_required_case_review_with_suggested_id_collision()
+        normalized = _readiness_for_requested_external_skill_id(readiness, "chart_qc_0516.v1")
+
+        self.assertEqual(normalized["status"], "setup_required")
+        self.assertEqual(
+            [blocker["code"] for blocker in normalized["blockers"]],
+            ["CASE_REVIEW_KB_ALLOWLIST_REQUIRED"],
+        )
+
+        unchanged = _readiness_for_requested_external_skill_id(readiness, "chart_qc.v1")
+        self.assertIs(unchanged, readiness)
+
+    @patch("app.services.external_skill_exposure_admin_service._validated_runtime_options_for_adapter")
+    @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
+    @patch("app.services.external_skill_exposure_admin_service.fetch_one")
+    def test_create_rejects_custom_external_skill_id_when_already_taken(
+        self,
+        mock_fetch_one,
+        mock_readiness,
+        mock_validate_runtime_options,
+    ):
+        from app.services.external_skill_exposure_admin_service import (
+            ExternalExposureAdminError,
+            create_admin_exposure,
+        )
+
+        sanitized_options = {"selected_skill_ids": ["skill-chart-qc"], "kb_doc_ids": ["doc-1"]}
+        mock_validate_runtime_options.return_value = sanitized_options
+        mock_readiness.return_value = _setup_required_case_review_with_suggested_id_collision()
+        mock_fetch_one.side_effect = [
+            {"tenant_id": "hospital-a", "status": "active"},
+            {"exposure_id": "existing-custom-exposure"},
+        ]
+
+        with self.assertRaises(ExternalExposureAdminError) as ctx:
+            create_admin_exposure(
+                MagicMock(),
+                {
+                    "tenant_id": "hospital-a",
+                    "skill_id": "skill-chart-qc",
+                    "skill_version_id": "version-chart-qc",
+                    "external_skill_id": "chart_qc_0516.v1",
+                    "display_name": "病历质控0516",
+                    "runtime_options": sanitized_options,
+                },
+                actor_user_id="admin-1",
+            )
+
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(ctx.exception.code, "EXTERNAL_SKILL_ID_COLLISION")
 
     @patch("app.services.external_skill_exposure_admin_service.resolve_external_exposure_readiness")
     @patch("app.services.external_skill_exposure_admin_service.fetch_one")

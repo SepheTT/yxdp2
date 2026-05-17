@@ -16,9 +16,11 @@ import {
   cancelExternalSkillRun,
   failAdminExternalRun,
   getExternalExposureReadiness,
+  getAdminExternalExposure,
   inspectAdminExternalRun,
   retryAdminExternalRun,
   rotateAdminExternalExposureKey,
+  updateAdminExternalExposure,
   validateAdminExternalExposureRequest,
 } from "@/lib/api";
 import type {
@@ -50,6 +52,13 @@ function statusBadgeVariant(status: string | undefined): "default" | "secondary"
   if (status === "setup_required") return "secondary";
   if (status === "blocked") return "destructive";
   return "outline";
+}
+
+function exposureStatusLabel(status: string | null | undefined): string {
+  if (status === "active") return "已开放";
+  if (status === "suspended") return "已停用";
+  if (status === "archived") return "已归档";
+  return status || "-";
 }
 
 function requestPayload(
@@ -249,6 +258,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [runInspection, setRunInspection] = useState<AdminExternalRunInspection | null>(null);
   const [inspectingRun, setInspectingRun] = useState(false);
   const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
+  const [exposureStatusLoading, setExposureStatusLoading] = useState<"active" | "suspended" | "archived" | null>(null);
   const [failReason, setFailReason] = useState("管理员手动标记失败");
 
   useEffect(() => {
@@ -309,6 +319,32 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     );
   }, [readiness]);
 
+  const existingExposureId = readiness?.existing_exposure?.exposure_id || "";
+
+  useEffect(() => {
+    if (!existingExposureId) {
+      setExposure(null);
+      return;
+    }
+    let cancelled = false;
+    void getAdminExternalExposure(existingExposureId)
+      .then((result) => {
+        if (cancelled) return;
+        setExposure(result.exposure);
+        if (result.exposure.status !== "archived") {
+          setExternalSkillId(result.exposure.external_skill_id);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          toast.error(error instanceof Error ? error.message : "加载已开放配置失败");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [existingExposureId]);
+
   const adapterKind = readiness?.interface?.adapter_kind ?? null;
   const caseReviewInput = { caseName, patientIdMasked, patientContextJson };
   const parsedPatientContext = useMemo(() => parsePatientContextJson(patientContextJson), [patientContextJson]);
@@ -319,6 +355,21 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const kbDocOptions = readiness?.setup_options?.kb_doc_ids ?? [];
   const kbDocOptionIdsKey = kbDocOptions.map((item) => item.doc_id).filter(Boolean).join("\u001f");
   const selectedKbDocIdSet = useMemo(() => new Set(selectedKbDocIds), [selectedKbDocIds]);
+  const currentExposureStatus = exposure?.status || readiness?.existing_exposure?.status || null;
+  const hasCurrentExposure = Boolean(
+    (exposure?.exposure_id || readiness?.existing_exposure?.exposure_id) && currentExposureStatus !== "archived",
+  );
+  const effectiveStatusLabel = hasCurrentExposure
+    ? exposureStatusLabel(currentExposureStatus)
+    : externalReadinessLabel(readiness?.status);
+  const effectiveStatusVariant = hasCurrentExposure
+    ? currentExposureStatus === "active" ? "default" : "secondary"
+    : statusBadgeVariant(readiness?.status);
+  const usesCustomExternalSkillId = Boolean(
+    externalSkillId
+      && readiness?.suggested_external_skill_id
+      && externalSkillId !== readiness.suggested_external_skill_id,
+  );
   const curlExample = useMemo(
     () =>
       buildExternalCurlExample({
@@ -373,10 +424,12 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     adapterKind === "case_review_pdf" && needsKbSetup && selectedKbDocIds.length > 0;
   const kbSetupSatisfiedInForm = creatableWithSetup;
   const visibleBlockers = (readiness?.blockers ?? []).filter(
-    (blocker) => !(kbSetupSatisfiedInForm && blocker.code === "CASE_REVIEW_KB_ALLOWLIST_REQUIRED"),
+    (blocker) =>
+      !(kbSetupSatisfiedInForm && blocker.code === "CASE_REVIEW_KB_ALLOWLIST_REQUIRED")
+      && !((hasCurrentExposure || usesCustomExternalSkillId) && blocker.code === "EXTERNAL_SKILL_ID_ALREADY_EXPOSED"),
   );
   const effectiveCreateDisabled =
-    !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
+    hasCurrentExposure || !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
   const maxFiles = readiness?.suggested_file_policy?.max_files ?? null;
   const maxFileSizeBytes = readiness?.suggested_file_policy?.max_file_size_bytes ?? null;
   const allowedContentTypes = readiness?.suggested_file_policy?.allowed_content_types ?? [];
@@ -565,6 +618,39 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     }
   }
 
+  async function handleUpdateExposureStatus(status: "active" | "suspended" | "archived"): Promise<void> {
+    if (!exposure) return;
+    const actionLabel = status === "active" ? "恢复开放" : status === "suspended" ? "停用开放" : "归档开放配置";
+    if (!window.confirm(`确定要${actionLabel} ${exposure.external_skill_id}？`)) return;
+    setExposureStatusLoading(status);
+    try {
+      const result = await updateAdminExternalExposure(exposure.exposure_id, { status });
+      setExposure(result.exposure);
+      setReadiness((current) =>
+        current
+          ? {
+              ...current,
+              existing_exposure: {
+                ...(current.existing_exposure ?? {}),
+                exposure_id: result.exposure.exposure_id,
+                external_skill_id: result.exposure.external_skill_id,
+                display_name: result.exposure.display_name,
+                adapter_kind: result.exposure.adapter_kind,
+                status: result.exposure.status,
+                active_key_prefix: result.exposure.active_key_prefix ?? null,
+                updated_at: result.exposure.updated_at,
+              },
+            }
+          : current,
+      );
+      toast.success(`${actionLabel}已完成`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : `${actionLabel}失败`);
+    } finally {
+      setExposureStatusLoading(null);
+    }
+  }
+
   async function handleFailRun(): Promise<void> {
     if (!externalRunId) return;
     if (!window.confirm(`确定把外部 run ${externalRunId} 标记为失败？`)) return;
@@ -650,8 +736,8 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                   系统根据当前发布版本判断适配器、开放条件和阻断项。
                 </p>
               </div>
-              <Badge variant={statusBadgeVariant(readiness?.status)}>
-                {loading ? "加载中" : externalReadinessLabel(readiness?.status)}
+              <Badge variant={effectiveStatusVariant}>
+                {loading ? "加载中" : effectiveStatusLabel}
               </Badge>
             </div>
             {readinessError ? (
@@ -690,6 +776,72 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             </div>
           </div>
 
+          {exposure || readiness?.existing_exposure ? (
+            <div className="rounded-lg border border-border-faint bg-background p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">已开放配置</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    这是当前租户和当前发布版本已经创建的开放 API 配置。
+                  </p>
+                </div>
+                <Badge variant={(exposure?.status || readiness?.existing_exposure?.status) === "active" ? "default" : "outline"}>
+                  {exposureStatusLabel(exposure?.status || readiness?.existing_exposure?.status)}
+                </Badge>
+              </div>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
+                <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                  <div className="text-xs text-muted-foreground">外部技能 ID</div>
+                  <div className="mt-1 break-all font-mono text-sm">
+                    {exposure?.external_skill_id || readiness?.existing_exposure?.external_skill_id || "-"}
+                  </div>
+                </div>
+                <div className="rounded-md border border-border-faint bg-card px-3 py-3">
+                  <div className="text-xs text-muted-foreground">当前租户 key 前缀</div>
+                  <div className="mt-1 break-all font-mono text-sm">
+                    {exposure?.active_key_prefix || readiness?.existing_exposure?.active_key_prefix || "-"}
+                  </div>
+                </div>
+              </div>
+              {exposure ? (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {exposure.status === "active" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleUpdateExposureStatus("suspended")}
+                      disabled={exposureStatusLoading !== null}
+                    >
+                      {exposureStatusLoading === "suspended" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      停用开放
+                    </Button>
+                  ) : exposure.status === "suspended" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleUpdateExposureStatus("active")}
+                      disabled={exposureStatusLoading !== null}
+                    >
+                      {exposureStatusLoading === "active" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      恢复开放
+                    </Button>
+                  ) : null}
+                  {exposure.status !== "archived" ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => void handleUpdateExposureStatus("archived")}
+                      disabled={exposureStatusLoading !== null}
+                    >
+                      {exposureStatusLoading === "archived" ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      归档并释放 ID
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="rounded-lg border border-border-faint bg-background p-4">
             <h3 className="text-sm font-semibold text-foreground">待处理项</h3>
             <div className="mt-3 space-y-2">
@@ -710,6 +862,16 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                     </div>
                   </div>
                 ))
+              ) : hasCurrentExposure ? (
+                <div className="flex gap-2 rounded-md border border-success-border bg-success-bg px-3 py-2 text-xs text-success-fg">
+                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <div>
+                    <div className="font-semibold">当前开放配置已生效</div>
+                    <div>
+                      调用方可以使用上方外部技能 ID 和该租户 API key 调用；需要停止时点击“停用开放”。
+                    </div>
+                  </div>
+                </div>
               ) : kbSetupSatisfiedInForm ? (
                 <div className="flex gap-2 rounded-md border border-success-border bg-success-bg px-3 py-2 text-xs text-success-fg">
                   <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -828,7 +990,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               ) : null}
               <Button size="sm" onClick={handleCreateExposure} disabled={effectiveCreateDisabled}>
                 {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <KeyRound className="mr-2 h-4 w-4" />}
-                创建开放配置
+                {hasCurrentExposure ? "已创建开放配置" : "创建开放配置"}
               </Button>
               {!canCreateExternalExposure(readiness) && !creatableWithSetup ? (
                 <p className="text-xs text-muted-foreground">当前状态为阻断或不支持时，不能创建开放配置。</p>
