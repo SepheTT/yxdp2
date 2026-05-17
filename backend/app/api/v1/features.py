@@ -20,6 +20,8 @@ def get_features(conn=Depends(get_db)) -> dict:
         "skill_studio": s.feature_skill_studio,
         "studio_max_files": s.studio_max_files,
         "scheduler": s.feature_scheduler,
+        "skill_market": s.feature_skill_market,
+        "general_engine": s.feature_general_engine,
         "system_kb_tab": s.feature_system_kb_tab,
         "product_registry_v1": s.feature_product_registry_v1,
         "product_registry_llm_intent": s.feature_product_registry_llm_intent,

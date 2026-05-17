@@ -46,6 +46,7 @@ export function AppSidebar() {
           buildSidebarData({
             chatEnabled: flags.chat,
             studioEnabled: flags.skill_studio,
+            marketEnabled: flags.skill_market,
             schedulerEnabled: flags.scheduler,
             productRegistryEnabled: flags.product_registry_v1,
             role,

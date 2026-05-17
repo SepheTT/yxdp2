@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   MarketListing,
   SkillInstall,
+  getFeatureFlags,
   installMarketSkill,
   listMarketListings,
   listMyInstalls,
@@ -232,12 +233,27 @@ export default function MarketPage(): JSX.Element {
   const [keyword, setKeyword] = useState("");
   const [tag, setTag] = useState("");
   const [installedIds, setInstalledIds] = useState<Set<string>>(new Set());
+  const [marketEnabled, setMarketEnabled] = useState<boolean | null>(null);
   const lastLoadedListingsKeyRef = useRef<string | null>(null);
   const hasLoadedListingsRef = useRef(false);
 
   useEffect(() => {
-    void loadListings();
-    void loadInstalls();
+    let cancelled = false;
+    void getFeatureFlags()
+      .then((flags) => {
+        if (cancelled) return;
+        setMarketEnabled(Boolean(flags.skill_market));
+        if (flags.skill_market) {
+          void loadListings();
+          void loadInstalls();
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setMarketEnabled(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   async function loadListings(options?: { skipIfUnchanged?: boolean }): Promise<void> {
@@ -297,6 +313,36 @@ export default function MarketPage(): JSX.Element {
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "卸载失败");
     }
+  }
+
+  if (marketEnabled === null) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "技能市场" }]} />
+        <Main>
+          <EmptyState
+            icon={<Loader2 className="animate-spin" />}
+            title="正在检查技能市场能力"
+            description="正在读取后端功能开关，确认该入口是否可用。"
+          />
+        </Main>
+      </>
+    );
+  }
+
+  if (!marketEnabled) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "技能市场" }]} />
+        <Main>
+          <EmptyState
+            icon={<Store className="h-10 w-10" />}
+            title="Skills 广场未启用"
+            description="后端 FEATURE_SKILL_MARKET 当前关闭，因此该入口不会加载或安装市场技能。"
+          />
+        </Main>
+      </>
+    );
   }
 
   return (

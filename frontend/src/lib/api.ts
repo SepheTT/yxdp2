@@ -4515,6 +4515,8 @@ export type FeatureFlags = {
   skill_studio: boolean;
   studio_max_files: number;
   scheduler: boolean;
+  skill_market: boolean;
+  general_engine: boolean;
   system_kb_tab: boolean;
   product_registry_v1: boolean;
   product_registry_llm_intent: boolean;
@@ -4523,6 +4525,7 @@ export type FeatureFlags = {
   launch_contract_v2_infer: boolean;
   selected_skill_snapshot_v1: boolean;
   retry_inherit_snapshot: boolean;
+  model_registry_enabled: "false" | "shadow" | "true";
 };
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -4532,6 +4535,8 @@ const DEFAULT_FLAGS: FeatureFlags = {
   skill_studio: false,
   studio_max_files: 8,
   scheduler: false,
+  skill_market: false,
+  general_engine: false,
   system_kb_tab: false,
   product_registry_v1: true,
   product_registry_llm_intent: false,
@@ -4540,6 +4545,7 @@ const DEFAULT_FLAGS: FeatureFlags = {
   launch_contract_v2_infer: false,
   selected_skill_snapshot_v1: false,
   retry_inherit_snapshot: false,
+  model_registry_enabled: "false",
 };
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;

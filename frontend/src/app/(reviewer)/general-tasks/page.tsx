@@ -7,6 +7,7 @@ import {
   GeneralTaskDetail,
   SkillInstall,
   createGeneralTask,
+  getFeatureFlags,
   getGeneralTask,
   listMyInstalls,
 } from "@/lib/api";
@@ -66,11 +67,22 @@ export default function GeneralTasksPage(): JSX.Element {
   const [inputText, setInputText] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [taskDetail, setTaskDetail] = useState<GeneralTaskDetail | null>(null);
+  const [generalEngineEnabled, setGeneralEngineEnabled] = useState<boolean | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    void loadInstalls();
+    let cancelled = false;
+    void getFeatureFlags()
+      .then((flags) => {
+        if (cancelled) return;
+        setGeneralEngineEnabled(Boolean(flags.general_engine));
+        if (flags.general_engine) void loadInstalls();
+      })
+      .catch(() => {
+        if (!cancelled) setGeneralEngineEnabled(false);
+      });
     return () => {
+      cancelled = true;
       if (pollRef.current) clearInterval(pollRef.current);
     };
   }, []);
@@ -147,6 +159,36 @@ export default function GeneralTasksPage(): JSX.Element {
         // ignore poll errors
       }
     }, 3000);
+  }
+
+  if (generalEngineEnabled === null) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "通用任务" }]} />
+        <Main>
+          <EmptyState
+            icon={<Loader2 className="animate-spin" />}
+            title="正在检查通用任务能力"
+            description="正在读取后端功能开关，确认该入口是否可用。"
+          />
+        </Main>
+      </>
+    );
+  }
+
+  if (!generalEngineEnabled) {
+    return (
+      <>
+        <Header breadcrumbs={[{ label: "通用任务" }]} />
+        <Main>
+          <EmptyState
+            icon={<Orbit />}
+            title="通用任务未启用"
+            description="后端 FEATURE_GENERAL_ENGINE 当前关闭，因此该入口不会发起运行。请先在环境配置中启用后再使用。"
+          />
+        </Main>
+      </>
+    );
   }
 
   return (
