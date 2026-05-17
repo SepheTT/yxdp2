@@ -214,6 +214,7 @@ test("skill detail external api panel wires current-run repair and caller cancel
   assert.match(source, /cancelExternalSkillRun/);
   assert.match(source, /listAdminExternalRuns/);
   assert.match(source, /ExternalRunResultView/);
+  assert.match(source, /TabsTrigger value="runs"/);
   assert.match(source, /最近外部调用/);
   assert.match(source, /\/external-apis\?skill_id=/);
   assert.match(source, /标记失败/);

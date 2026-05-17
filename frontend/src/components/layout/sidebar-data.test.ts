@@ -53,5 +53,25 @@ test("market item is shown when skill market flag is on", () => {
   assert(titles(data).includes("Skills 广场"));
 });
 
+test("external APIs item is shown for admins in platform config group", () => {
+  const data = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    role: "admin",
+  });
+  const platformConfig = data.navGroups.find((group) => group.title === "平台配置");
+  assert(Boolean(platformConfig), "expected platform config group");
+  assert(platformConfig?.items.some((item) => item.title === "External APIs" && item.url === "/external-apis"));
+});
+
+test("external APIs item is hidden for members", () => {
+  const data = buildSidebarData({
+    chatEnabled: true,
+    studioEnabled: true,
+    role: "member",
+  });
+  assert(!titles(data).includes("External APIs"));
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

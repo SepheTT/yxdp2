@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Play, ShieldCheck } from "lucide-react";
+import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Play, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -768,6 +768,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
         <TabsList className="w-full justify-start">
           <TabsTrigger value="status">状态与配置</TabsTrigger>
           <TabsTrigger value="wizard">创建与测试</TabsTrigger>
+          <TabsTrigger value="runs">最近外部调用</TabsTrigger>
         </TabsList>
 
         <TabsContent value="status" className="mt-4 space-y-4">
@@ -931,6 +932,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
             </div>
           </div>
 
+        </TabsContent>
+
+        <TabsContent value="runs" className="mt-4 space-y-4">
           <div className="rounded-lg border border-border-faint bg-background p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -950,57 +954,90 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
               </div>
             </div>
 
-            {recentRuns.length ? (
-              <div className="mt-3 space-y-2">
-                {recentRuns.map((run) => (
-                  <div key={run.external_run_id} className="rounded-md border border-border-faint bg-card p-3">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="break-all font-mono text-xs text-foreground">{run.external_run_id}</div>
-                        <div className="mt-1 text-xs text-muted-foreground">
-                          {run.created_at || "-"} · {run.external_skill_id || "-"}
+            <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.95fr)_minmax(360px,1.05fr)]">
+              <div className="min-w-0">
+                {recentRuns.length ? (
+                  <div className="max-h-[560px] space-y-2 overflow-y-auto pr-1">
+                    {recentRuns.map((run) => {
+                      const selected = recentRunInspection?.run.external_run_id === run.external_run_id;
+                      return (
+                        <div
+                          key={run.external_run_id}
+                          className={`rounded-md border p-3 ${
+                            selected
+                              ? "border-primary bg-primary/5"
+                              : "border-border-faint bg-card"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="break-all font-mono text-xs text-foreground">{run.external_run_id}</div>
+                              <div className="mt-1 text-xs text-muted-foreground">
+                                {run.created_at || "-"} · {run.external_skill_id || "-"}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Badge variant={runBadgeVariant(run.status)}>{run.status}</Badge>
+                              <Button
+                                size="sm"
+                                variant={selected ? "default" : "outline"}
+                                onClick={() => void inspectRecentRun(run.external_run_id)}
+                                disabled={recentRunInspectingId === run.external_run_id}
+                              >
+                                {recentRunInspectingId === run.external_run_id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                Inspect
+                              </Button>
+                            </div>
+                          </div>
                         </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-border-faint bg-muted p-4 text-sm text-muted-foreground">
+                    {recentRunsLoading ? "正在加载最近外部调用..." : "暂无最近外部调用。"}
+                  </div>
+                )}
+              </div>
+
+              <div className="min-w-0 rounded-md border border-border-faint bg-background p-3">
+                {recentRunInspection ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Inspect result</div>
+                        <div className="mt-1 break-all font-mono text-xs">{recentRunInspection.run.external_run_id}</div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Badge variant={runBadgeVariant(run.status)}>{run.status}</Badge>
+                        <Badge variant={runBadgeVariant(recentRunInspection.run.status)}>{recentRunInspection.run.status}</Badge>
                         <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void inspectRecentRun(run.external_run_id)}
-                          disabled={recentRunInspectingId === run.external_run_id}
+                          size="icon"
+                          variant="ghost"
+                          className="h-7 w-7"
+                          onClick={() => setRecentRunInspection(null)}
+                          aria-label="关闭 inspect 详情"
+                          title="关闭详情"
                         >
-                          {recentRunInspectingId === run.external_run_id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                          Inspect
+                          <X className="h-4 w-4" />
                         </Button>
                       </div>
                     </div>
+                    <div className="grid gap-2 text-xs md:grid-cols-2">
+                      <div><span className="text-muted-foreground">request files: </span>{recentRunInspection.request_summary?.file_count ?? 0}</div>
+                      <div><span className="text-muted-foreground">has patient context: </span>{String(Boolean(recentRunInspection.request_summary?.has_patient_context))}</div>
+                    </div>
+                    <div className="max-h-[480px] overflow-y-auto pr-1">
+                      <ExternalRunResultView result={recentRunInspection.result} />
+                    </div>
                   </div>
-                ))}
-              </div>
-            ) : (
-              <div className="mt-3 rounded-md border border-border-faint bg-muted p-4 text-sm text-muted-foreground">
-                {recentRunsLoading ? "正在加载最近外部调用..." : "暂无最近外部调用。"}
-              </div>
-            )}
-
-            {recentRunInspection ? (
-              <div className="mt-4 space-y-3 rounded-md border border-border-faint bg-background p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Inspect result</div>
-                    <div className="mt-1 break-all font-mono text-xs">{recentRunInspection.run.external_run_id}</div>
+                ) : (
+                  <div className="flex min-h-[220px] items-center justify-center rounded-md border border-dashed border-border-faint bg-muted/40 p-6 text-center text-sm text-muted-foreground">
+                    选择左侧任一 run 的 Inspect，在这里查看该次外部调用的安全投影结果。
                   </div>
-                  <Badge variant={runBadgeVariant(recentRunInspection.run.status)}>{recentRunInspection.run.status}</Badge>
-                </div>
-                <div className="grid gap-2 text-xs md:grid-cols-2">
-                  <div><span className="text-muted-foreground">request files: </span>{recentRunInspection.request_summary?.file_count ?? 0}</div>
-                  <div><span className="text-muted-foreground">has patient context: </span>{String(Boolean(recentRunInspection.request_summary?.has_patient_context))}</div>
-                </div>
-                <ExternalRunResultView result={recentRunInspection.result} />
+                )}
               </div>
-            ) : null}
+            </div>
           </div>
-
         </TabsContent>
 
         <TabsContent value="wizard" className="mt-4 space-y-4">
