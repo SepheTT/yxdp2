@@ -1,0 +1,71 @@
+{
+  "schema_version": "product_registry_real_demand_v1",
+  "cases": [
+    {
+      "id": "ppi_excel_batch",
+      "intent": "批量点评 PPI 处方，输入 Excel",
+      "expected_outcome": "resolved",
+      "mock_resolution": {
+        "product_id": "clinical_table_batch_review",
+        "confidence": 0.91,
+        "rationale": "matched PPI table batch product",
+        "unsupported_segments": []
+      },
+      "expected_product_id": "clinical_table_batch_review",
+      "expected_runtime_adapter": "clinical_table_batch",
+      "min_confidence": 0.85,
+      "expected_confirmation_question_ids": ["table_sheet_name", "table_column_mapping"]
+    },
+    {
+      "id": "anticoag_chart_review",
+      "intent": "做病历审核，找抗凝用药问题",
+      "expected_outcome": "resolved",
+      "mock_resolution": {
+        "product_id": "chart_qc_case_review",
+        "confidence": 0.88,
+        "rationale": "matched chart review product",
+        "unsupported_segments": []
+      },
+      "expected_product_id": "chart_qc_case_review",
+      "expected_review_type": "chart_qc_case_review",
+      "expected_runtime_adapter": "clinical_case",
+      "min_confidence": 0.85
+    },
+    {
+      "id": "summary_assistant",
+      "intent": "写一个总结助手",
+      "expected_outcome": "unresolved",
+      "mock_resolution": {
+        "product_id": null,
+        "confidence": 0.0,
+        "rationale": "outside current product catalog",
+        "unsupported_segments": ["prompt_tool 在当前范围外", "可改写为病历质控或用药点评类需求"]
+      },
+      "expected_unsupported_segments": ["prompt_tool 在当前范围外", "可改写为病历质控或用药点评类需求"]
+    },
+    {
+      "id": "discharge_summary_artifact",
+      "intent": "把出院小结自动生成",
+      "expected_outcome": "unresolved",
+      "mock_resolution": {
+        "product_id": null,
+        "confidence": 0.0,
+        "rationale": "outside current product catalog",
+        "unsupported_segments": ["clinical_artifact_generator 支持状态 planned", "当前不可创建"]
+      },
+      "expected_unsupported_segments": ["clinical_artifact_generator 支持状态 planned", "当前不可创建"]
+    },
+    {
+      "id": "external_oa_form_agent",
+      "intent": "调用外部 OA 系统填表",
+      "expected_outcome": "unresolved",
+      "mock_resolution": {
+        "product_id": null,
+        "confidence": 0.0,
+        "rationale": "outside current product catalog",
+        "unsupported_segments": ["external_agent_tool 支持状态 missing", "当前不可创建"]
+      },
+      "expected_unsupported_segments": ["external_agent_tool 支持状态 missing", "当前不可创建"]
+    }
+  ]
+}

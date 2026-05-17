@@ -61,6 +61,7 @@ def build_review_run_trace_payload(
     error_stage: str | None = None,
     unit_outcomes: list[dict[str, Any]] | None = None,
     outcome_summary: dict[str, Any] | None = None,
+    runtime_diagnostics: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any] | None:
     payload: dict[str, Any] = {
         "trace_version": PHASE1_TRACE_VERSION,
@@ -84,6 +85,8 @@ def build_review_run_trace_payload(
         payload["unit_outcomes"] = unit_outcomes
     if outcome_summary:
         payload["outcome_summary"] = outcome_summary
+    if runtime_diagnostics:
+        payload["runtime_diagnostics"] = runtime_diagnostics
     if len(payload) <= 2:
         return None
     return payload

@@ -4,7 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from app.graph.nodes.extract_patient_facts import extract_patient_facts
+from app.graph.cancellation import ReviewRunCancelled
+from app.graph.nodes.extract_patient_facts import extract_patient_facts, _segment_max_chars_for_state
 from app.skills_runtime.rule_engine import run_rules
 
 
@@ -40,6 +41,18 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
             llm_api_key="",
             llm_api_base="http://127.0.0.1:8000",
             llm_task_model_overrides={},
+        )
+
+    @staticmethod
+    def _direct_llm_settings() -> SimpleNamespace:
+        return SimpleNamespace(
+            llm_enabled=True,
+            llm_mock_mode=False,
+            llm_api_key="test-key",
+            llm_api_base="http://127.0.0.1:8000",
+            llm_task_model_overrides={},
+            llm_timeout_seconds=90,
+            model_registry_enabled="false",
         )
 
     def _build_state(self, *, parsed_text: str, manual_notes: str = "") -> dict:
@@ -214,6 +227,227 @@ class TestExtractPatientFactsSchema(unittest.TestCase):
             result = extract_patient_facts(state)
 
         self.assertEqual(result["patient_facts"]["diagnoses"], ["急性脑梗死"])
+
+    def test_cancel_check_stops_before_segment_llm_call(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者入院后完善检查，继续观察。\n")
+        checks = {"count": 0}
+
+        def _cancel_on_segment_boundary() -> None:
+            checks["count"] += 1
+            if checks["count"] >= 2:
+                raise ReviewRunCancelled("rr-1")
+
+        state["_cancel_check"] = _cancel_on_segment_boundary
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._mock_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_segment_facts",
+            ) as mock_segment_llm,
+        ):
+            with self.assertRaises(ReviewRunCancelled):
+                extract_patient_facts(state)
+
+        self.assertGreaterEqual(checks["count"], 2)
+        mock_segment_llm.assert_not_called()
+
+    def test_chart_qc_uses_smaller_segment_size(self) -> None:
+        self.assertEqual(
+            _segment_max_chars_for_state({"current_capability_type": "chart_qc"}),
+            2500,
+        )
+        self.assertEqual(
+            _segment_max_chars_for_state({"review_types": ["chart_qc_case_review"]}),
+            2500,
+        )
+        self.assertEqual(
+            _segment_max_chars_for_state({"current_capability_type": "medication_review"}),
+            3500,
+        )
+
+    def test_direct_segment_extraction_uses_chart_qc_json_parser_repairs(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+        response_content = (
+            "模型输出如下：```json\n"
+            '{"diagnoses":["高血压"],"medications":[{"name":"氨氯地平"}]}\n'
+            "``` 以上为结构化结果。"
+        )
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                return_value={"choices": [{"message": {"content": response_content}}]},
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        self.assertIn("高血压", result["patient_facts"]["diagnoses"])
+        medication_names = [item["name"] for item in result["patient_facts"]["medications"]]
+        self.assertIn("氨氯地平", medication_names)
+        self.assertEqual(result.get("runtime_diagnostics"), None)
+
+    def test_direct_segment_json_parse_failure_records_runtime_diagnostic(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                return_value={"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+            ) as mock_post,
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
+                return_value=({"diagnoses": ["高血压"], "medications": []}, {"task": "extract_patient_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        diagnostics = result.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["node"], "extract_patient_facts")
+        self.assertEqual(diagnostics[0]["task"], "extract_segment_facts")
+        self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
+        self.assertTrue(result.get("flags", {}).get("llm_runtime_degraded"))
+        self.assertEqual(result["llm_events"][0]["error_code"], "json_parse_truncated")
+        self.assertTrue(result["llm_events"][0]["parse_retry_attempted"])
+        self.assertFalse(result["llm_events"][0]["parse_retry_recovered"])
+        self.assertEqual(mock_post.call_count, 2)
+
+    def test_direct_segment_json_parse_failure_retries_and_recovers(self) -> None:
+        state = self._build_state(
+            parsed_text='<div align="center">病程记录</div>患者诊断高血压，给予氨氯地平。\n'
+        )
+        state["current_capability_type"] = "chart_qc"
+        recovered_content = '{"diagnoses":["高血压"],"medications":[{"name":"氨氯地平"}]}'
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                side_effect=[
+                    {"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+                    {"choices": [{"message": {"content": recovered_content}}]},
+                ],
+            ) as mock_post,
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
+            ) as mock_fallback,
+        ):
+            result = extract_patient_facts(state)
+
+        self.assertIn("高血压", result["patient_facts"]["diagnoses"])
+        medication_names = [item["name"] for item in result["patient_facts"]["medications"]]
+        self.assertIn("氨氯地平", medication_names)
+        self.assertEqual(result.get("runtime_diagnostics"), None)
+        self.assertFalse(result.get("flags", {}).get("llm_runtime_degraded"))
+        self.assertEqual(mock_post.call_count, 2)
+        initial_message = mock_post.call_args_list[0].kwargs["messages"][0]["content"]
+        self.assertNotIn("<div", initial_message)
+        retry_message = mock_post.call_args_list[1].kwargs["messages"][0]["content"]
+        self.assertIn("JSON 修复重试要求", retry_message)
+        self.assertIn("必须保留的 JSON 字段模板", retry_message)
+        self.assertIn("绝不要返回空白内容", retry_message)
+        self.assertNotIn("患者背景", retry_message)
+        self.assertNotIn("<div", retry_message)
+        self.assertNotIn("retry_attempt", mock_post.call_args_list[0].kwargs["source_context"])
+        retry_context = mock_post.call_args_list[1].kwargs["source_context"]
+        self.assertEqual(retry_context["retry_attempt"], 1)
+        self.assertEqual(retry_context["retry_reason"], "json_parse_failure")
+        self.assertEqual(retry_context["retry_of_segment_index"], 1)
+        mock_fallback.assert_not_called()
+        self.assertTrue(result["llm_events"][0]["parse_retry_attempted"])
+        self.assertTrue(result["llm_events"][0]["parse_retry_recovered"])
+        self.assertEqual(result["llm_events"][0]["initial_error_code"], "json_parse_truncated")
+
+    def test_direct_segment_json_retry_exception_records_single_diagnostic(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                side_effect=[
+                    {"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+                    RuntimeError("retry transport failed"),
+                ],
+            ) as mock_post,
+            patch(
+                "app.graph.nodes.extract_patient_facts.llm_extract_patient_facts",
+                return_value=({"diagnoses": ["高血压"], "medications": []}, {"task": "extract_patient_facts"}),
+            ),
+        ):
+            result = extract_patient_facts(state)
+
+        diagnostics = result.get("runtime_diagnostics") or []
+        self.assertEqual(len(diagnostics), 1)
+        self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
+        detail = diagnostics[0]["detail"]
+        self.assertTrue(detail["parse_retry_attempted"])
+        self.assertFalse(detail["parse_retry_recovered"])
+        self.assertEqual(detail["initial_error_code"], "json_parse_truncated")
+        self.assertIn("retry transport failed", detail["retry_exception"])
+        self.assertEqual(mock_post.call_count, 2)
+
+    def test_direct_segment_json_retry_cancel_propagates(self) -> None:
+        state = self._build_state(parsed_text="病程记录：患者诊断高血压，给予氨氯地平。\n")
+
+        with (
+            patch(
+                "app.core.config.get_settings",
+                return_value=self._direct_llm_settings(),
+            ),
+            patch(
+                "app.graph.nodes.extract_patient_facts.search_chunks",
+                return_value=[],
+            ),
+            patch(
+                "app.llm.registry_runtime.post_chat_completion",
+                side_effect=[
+                    {"choices": [{"message": {"content": '{"diagnoses":["高血压"'}}]},
+                    ReviewRunCancelled("run-1"),
+                ],
+            ) as mock_post,
+        ):
+            with self.assertRaises(ReviewRunCancelled):
+                extract_patient_facts(state)
+
+        self.assertEqual(mock_post.call_count, 2)
+        self.assertEqual(state.get("runtime_diagnostics"), None)
 
 
 class TestRuleEngineTopLevelViews(unittest.TestCase):

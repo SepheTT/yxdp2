@@ -1,0 +1,201 @@
+{
+  "aggregate": {
+    "parallel2": {
+      "attempt_count": 3,
+      "elapsed_s_max": 147.071,
+      "elapsed_s_min": 118.037,
+      "elapsed_s_p50": 123.04,
+      "fatal_error_count": 0,
+      "llm_call_count_total": 15,
+      "llm_error_event_count_total": 1,
+      "parse_failure_count_total": 1,
+      "transport_error_count_total": 0
+    },
+    "parallel2_vs_serial": {
+      "elapsed_s_delta": 17.114,
+      "improvement_pct": 12.21
+    },
+    "serial": {
+      "attempt_count": 3,
+      "elapsed_s_max": 164.929,
+      "elapsed_s_min": 133.3,
+      "elapsed_s_p50": 140.154,
+      "fatal_error_count": 0,
+      "llm_call_count_total": 15,
+      "llm_error_event_count_total": 1,
+      "parse_failure_count_total": 1,
+      "transport_error_count_total": 0
+    }
+  },
+  "attempts": [
+    {
+      "elapsed_s": 140.154,
+      "error_codes": [],
+      "finding_count": 8,
+      "latency_ms": {
+        "max": 35717.0,
+        "p50": 30879.0,
+        "p95": 35493.0,
+        "sum": 140065.0
+      },
+      "llm_call_count": 5,
+      "llm_error_event_count": 0,
+      "max_parallel": 1,
+      "mode": "serial",
+      "parse_failure_count": 0,
+      "repeat_idx": 1,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-serial-1-1a1cd7b1",
+      "transport_error_count": 0,
+      "unit_outcome_count": 15,
+      "warning_count": 1
+    },
+    {
+      "elapsed_s": 133.3,
+      "error_codes": [],
+      "finding_count": 12,
+      "latency_ms": {
+        "max": 33344.0,
+        "p50": 29334.0,
+        "p95": 32665.199999999997,
+        "sum": 133293.0
+      },
+      "llm_call_count": 5,
+      "llm_error_event_count": 0,
+      "max_parallel": 1,
+      "mode": "serial",
+      "parse_failure_count": 0,
+      "repeat_idx": 2,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-serial-2-4e5893e9",
+      "transport_error_count": 0,
+      "unit_outcome_count": 15,
+      "warning_count": 1
+    },
+    {
+      "elapsed_s": 164.929,
+      "error_codes": [
+        "json_parse_failed"
+      ],
+      "finding_count": 9,
+      "latency_ms": {
+        "max": 66927.0,
+        "p50": 26838.0,
+        "p95": 59058.0,
+        "sum": 164920.0
+      },
+      "llm_call_count": 5,
+      "llm_error_event_count": 1,
+      "max_parallel": 1,
+      "mode": "serial",
+      "parse_failure_count": 1,
+      "repeat_idx": 3,
+      "runtime_diagnostic_count": 1,
+      "smoke_run_id": "accel1-smoke-serial-3-a69a3a2e",
+      "transport_error_count": 0,
+      "unit_outcome_count": 15,
+      "warning_count": 2
+    },
+    {
+      "elapsed_s": 123.04,
+      "error_codes": [],
+      "finding_count": 9,
+      "latency_ms": {
+        "max": 32728.0,
+        "p50": 24528.0,
+        "p95": 31255.6,
+        "sum": 123031.0
+      },
+      "llm_call_count": 5,
+      "llm_error_event_count": 0,
+      "max_parallel": 2,
+      "mode": "parallel2",
+      "parse_failure_count": 0,
+      "repeat_idx": 1,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-parallel2-1-8a051753",
+      "transport_error_count": 0,
+      "unit_outcome_count": 15,
+      "warning_count": 1
+    },
+    {
+      "elapsed_s": 147.071,
+      "error_codes": [
+        "json_parse_failed"
+      ],
+      "finding_count": 7,
+      "latency_ms": {
+        "max": 40008.0,
+        "p50": 28576.0,
+        "p95": 39459.0,
+        "sum": 147063.0
+      },
+      "llm_call_count": 5,
+      "llm_error_event_count": 1,
+      "max_parallel": 2,
+      "mode": "parallel2",
+      "parse_failure_count": 1,
+      "repeat_idx": 2,
+      "runtime_diagnostic_count": 1,
+      "smoke_run_id": "accel1-smoke-parallel2-2-8fff3343",
+      "transport_error_count": 0,
+      "unit_outcome_count": 15,
+      "warning_count": 2
+    },
+    {
+      "elapsed_s": 118.037,
+      "error_codes": [],
+      "finding_count": 10,
+      "latency_ms": {
+        "max": 28788.0,
+        "p50": 23536.0,
+        "p95": 27743.8,
+        "sum": 118028.0
+      },
+      "llm_call_count": 5,
+      "llm_error_event_count": 0,
+      "max_parallel": 2,
+      "mode": "parallel2",
+      "parse_failure_count": 0,
+      "repeat_idx": 3,
+      "runtime_diagnostic_count": 0,
+      "smoke_run_id": "accel1-smoke-parallel2-3-9a8cbab2",
+      "transport_error_count": 0,
+      "unit_outcome_count": 15,
+      "warning_count": 1
+    }
+  ],
+  "audit_verification": {
+    "http_or_provider_error_rows": 0,
+    "llm_call_audit_rows": 30,
+    "status_code_counts": {
+      "200": 30
+    }
+  },
+  "generated_at_unix": 1778819748.900683,
+  "go_no_go": {
+    "latency_gate": "not_material_for_single_unit",
+    "parser_stability_gate": "serial_and_parallel_both_observed_parse_failures",
+    "provider_transport_gate": "pass",
+    "recommendation": "treat sd_unit_ruyuanjilu as intrinsically parser-fragile; do not attribute the earlier parse failures solely to concurrency"
+  },
+  "notes": [
+    "This is a smoke measurement, not full Accel-1 acceptance.",
+    "Finding drift is logged by count only; clinical gold-set review is not included.",
+    "The run uses real provider behavior when LLM_MOCK_MODE=false.",
+    "Transport errors are zero; parser failures appear in both serial and parallel attempts."
+  ],
+  "schema_version": "chart-qc-accel1-smoke/v2",
+  "section_cache": {
+    "section_file_count": 28,
+    "section_schema_hash": "98a3689c119c6aa9",
+    "source_run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c"
+  },
+  "selected_unit_ids": [
+    "sd_unit_ruyuanjilu"
+  ],
+  "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+  "skill_version_id": "2a94ca3f-a4cf-44d5-b414-d4dcec22f633",
+  "source_run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+  "version_label": "0514-complete-20260514015215"
+}

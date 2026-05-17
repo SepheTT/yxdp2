@@ -12,11 +12,15 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
+from app.graph.cancellation import ReviewRunCancelled
 from app.graph.nodes.run_reasoning_units import (
+    _assemble_prompt,
+    _resolve_reasoning_max_parallel,
     _resolve_standalone_deterministic_policy,
     _select_sections,
     execute_review_unit_standalone,
     log_deterministic_hint_policy_diagnostics,
+    run_reasoning_units,
 )
 
 
@@ -35,6 +39,210 @@ def _role_map() -> dict[str, list[str]]:
         "护理记录": ["nursing_note"],
         "检查检验报告": ["diagnostic_report"],
     }
+
+
+class ReasoningMaxParallelResolutionTests(unittest.TestCase):
+    def test_defaults_to_serial_without_explicit_chart_qc_opt_in(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"reasoning_units": []},
+                {"current_capability_type": "chart_qc"},
+                "chart_qc_case_review",
+            ),
+            1,
+        )
+
+    def test_allows_chart_qc_schema_opt_in(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"max_parallel": 2, "reasoning_units": []},
+                {"current_capability_type": "chart_qc"},
+                "chart_qc_case_review",
+            ),
+            2,
+        )
+
+    def test_ignores_non_chart_qc_schema_opt_in(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"max_parallel": 4, "reasoning_units": []},
+                {"current_capability_type": "medication_review"},
+                "ppi_medication_review",
+            ),
+            1,
+        )
+
+    def test_clamps_chart_qc_opt_in_to_safe_cap(self):
+        self.assertEqual(
+            _resolve_reasoning_max_parallel(
+                {"max_parallel": 99, "reasoning_units": []},
+                {"current_capability_type": "chart_qc"},
+                "chart_qc_case_review",
+            ),
+            4,
+        )
+
+    def test_invalid_chart_qc_opt_in_stays_serial(self):
+        for raw in ("", "fast", 0, -2, None):
+            with self.subTest(raw=raw):
+                self.assertEqual(
+                    _resolve_reasoning_max_parallel(
+                        {"max_parallel": raw, "reasoning_units": []},
+                        {"current_capability_type": "chart_qc"},
+                        "chart_qc_case_review",
+                    ),
+                    1,
+                )
+
+
+class RunReasoningUnitsMaxParallelIntegrationTests(unittest.TestCase):
+    def _unit(self, unit_id: str) -> dict:
+        return {
+            "unit_id": unit_id,
+            "unit_name": unit_id,
+            "unit_type": "review",
+            "task_template": "判断一个检查点",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {"id": f"{unit_id}-CP", "check": "是否合理", "severity": "需关注"},
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+
+    def test_chart_qc_schema_opt_in_reaches_parallel_branch(self):
+        review_type = "chart_qc_case_review"
+        state = {
+            "current_capability_type": "chart_qc",
+            "review_types": [review_type],
+            "skill_meta_bundle": {
+                review_type: {
+                    "reasoning_mode": "platform_prompt",
+                    "reasoning_schema": {
+                        "max_parallel": 2,
+                        "reasoning_units": [self._unit("u1"), self._unit("u2")],
+                    },
+                    "clinical_intent": "山东病历质控",
+                    "logic_notes": "",
+                }
+            },
+            "skill_authoring_bundle": {
+                review_type: {"section_schema": {"sections": [{"section_type": "医嘱单", "semantic_roles": ["orders"]}]}}
+            },
+            "document_sections_bundle": {
+                review_type: {"section_files": [{"section_type": "医嘱单", "text": "长期医嘱"}]}
+            },
+            "patient_facts": {},
+            "clinical_decision_facts": {},
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm, patch(
+            "app.graph.nodes.run_reasoning_units.logger.info"
+        ) as mock_info:
+            mock_llm.return_value = (
+                '{"results":[{"id":"u1-CP","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["u1-CP"], "batch_id": "1/1"},
+            )
+            result = run_reasoning_units(state)
+
+        self.assertTrue(result.get("platform_reasoning_executed"))
+        self.assertEqual(mock_llm.call_count, 2)
+        self.assertTrue(
+            any(
+                call.args and call.args[0] == "Executing %d units in parallel (max %d)" and call.args[2] == 2
+                for call in mock_info.call_args_list
+            ),
+            f"expected parallel branch log, got {mock_info.call_args_list}",
+        )
+
+
+class AssemblePromptJsonStabilityContractTests(unittest.TestCase):
+    def test_ignores_missing_json_stability_contract(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "plain-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="病历内容",
+            fact_data="",
+        )
+
+        self.assertNotIn("## 本单元 JSON 稳定性约束", prompt)
+
+    def test_appends_string_json_stability_contract(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "fragile-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+                "json_stability_contract": "只输出短 JSON。",
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="病历内容",
+            fact_data="",
+        )
+
+        self.assertIn("## 本单元 JSON 稳定性约束", prompt)
+        self.assertIn("只输出短 JSON。", prompt)
+
+    def test_ignores_unsupported_json_stability_contract_type(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "fragile-unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+                "json_stability_contract": ["bad"],
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="病历内容",
+            fact_data="",
+        )
+
+        self.assertNotIn("## 本单元 JSON 稳定性约束", prompt)
+
+    def test_appends_per_unit_json_stability_contract_after_default_output_rules(self):
+        prompt = _assemble_prompt(
+            unit={
+                "unit_id": "fragile-unit",
+                "unit_name": "Fragile Unit",
+                "unit_type": "review",
+                "task_template": "判断一个检查点",
+                "checkpoints": [{"id": "CP-1", "check": "是否完整", "severity": "severe"}],
+                "json_stability_contract": {
+                    "observed_failure_mode": "偶发 truncated JSON",
+                    "instructions": ["只输出一个短 JSON 对象", "每个 reasoning 不超过 180 字"],
+                    "max_reasoning_chars": 180,
+                    "max_recommendation_chars": 60,
+                    "max_quote_chars": 60,
+                    "max_kb_query_hints": 1,
+                },
+            },
+            clinical_intent="病历质控",
+            logic_notes="",
+            section_texts="入院记录：患者情况稳定。",
+            fact_data="",
+        )
+
+        self.assertIn("## 输出要求", prompt)
+        self.assertIn("## 本单元 JSON 稳定性约束", prompt)
+        self.assertIn("触发原因：偶发 truncated JSON", prompt)
+        self.assertIn("reasoning 最大字数: 180", prompt)
+        self.assertIn("以本节更短、更保守的要求为准", prompt)
+        self.assertLess(prompt.index("## 输出要求"), prompt.index("## 本单元 JSON 稳定性约束"))
 
 
 class SelectSectionsMissingRolesTests(unittest.TestCase):
@@ -143,6 +351,36 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
             f"missing_required_inputs should flag the unmet role, got {o.get('missing_required_inputs')}",
         )
 
+    def test_missing_required_role_emits_unit_progress_without_calling_llm(self):
+        unit = self._unit()
+        events = []
+        state = {"_progress_callback": events.append}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            _findings, outcomes, _llm_events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=_orders_only_sections(),
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="卒中住院药学点评",
+                logic_notes="",
+                review_type="clinical_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(outcomes[0]["status"], "insufficient")
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [("run_reasoning_units.unit", "start"), ("run_reasoning_units.unit", "skip")],
+        )
+        self.assertIn("质控单元 1/1", events[0].label)
+        self.assertIn("缺少必看病历类别", events[1].detail)
+
     def test_all_required_roles_present_still_runs_llm(self):
         """所有必看 role 都命中时，不应被这个短路挡住。"""
         unit = self._unit()
@@ -171,6 +409,212 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
                 total_units=1,
             )
             mock_llm.assert_called()
+
+    def test_llm_batch_emits_progress_events(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        events = []
+        state = {"_progress_callback": events.append}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"CL-01","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1"},
+            )
+            _findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="",
+                logic_notes="",
+                review_type="clinical_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [
+                ("run_reasoning_units.unit", "start"),
+                ("run_reasoning_units.batch", "start"),
+                ("run_reasoning_units.batch", "done"),
+                ("run_reasoning_units.unit", "done"),
+            ],
+        )
+        self.assertIn("批次 1/1", events[1].label)
+        self.assertIn("CL-01", events[1].detail)
+
+    def test_cancel_check_stops_before_llm_batch(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        checks = {"count": 0}
+
+        def _cancel_on_batch_boundary() -> None:
+            checks["count"] += 1
+            if checks["count"] >= 2:
+                raise ReviewRunCancelled("rr-1")
+
+        state = {"_cancel_check": _cancel_on_batch_boundary}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            with self.assertRaises(ReviewRunCancelled):
+                execute_review_unit_standalone(
+                    unit_idx=0,
+                    unit=unit,
+                    section_files=sections,
+                    role_map=_role_map(),
+                    patient_facts={},
+                    clinical_facts={},
+                    clinical_intent="",
+                    logic_notes="",
+                    review_type="clinical_review",
+                    state=state,
+                    settings=object(),
+                    total_units=1,
+                )
+
+        mock_llm.assert_not_called()
+
+    def test_llm_cancel_emits_cancelled_unit_progress_not_error(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        events = []
+        state = {"_progress_callback": events.append}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.side_effect = ReviewRunCancelled("rr-1")
+            with self.assertRaises(ReviewRunCancelled):
+                execute_review_unit_standalone(
+                    unit_idx=0,
+                    unit=unit,
+                    section_files=sections,
+                    role_map=_role_map(),
+                    patient_facts={},
+                    clinical_facts={},
+                    clinical_intent="",
+                    logic_notes="",
+                    review_type="clinical_review",
+                    state=state,
+                    settings=object(),
+                    total_units=1,
+                )
+
+        self.assertEqual(
+            [(event.node, event.status) for event in events],
+            [
+                ("run_reasoning_units.unit", "start"),
+                ("run_reasoning_units.batch", "start"),
+                ("run_reasoning_units.batch", "cancelled"),
+            ],
+        )
+
+    def test_invalid_json_degrades_unit_and_records_diagnostics(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        state = {}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"CL-01","reasoning":"unterminated}]}',
+                {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1", "model_name": "test-model"},
+            )
+            findings, outcomes, events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="",
+                logic_notes="",
+                review_type="clinical_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["source"], "parser")
+        self.assertEqual(outcomes[0]["status"], "error")
+        self.assertEqual(outcomes[0]["raw_result"], "json_parse_truncated")
+        self.assertEqual(events[0]["parse_ok"], False)
+        self.assertEqual(events[0]["error_code"], "json_parse_truncated")
+        self.assertEqual(events[0]["parse_detail"]["unit_id"], unit["unit_id"])
+        self.assertEqual(events[0]["parse_detail"]["model_name"], "test-model")
+        diagnostics = state.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["code"], "json_parse_truncated")
+        self.assertEqual(diagnostics[0]["detail"]["raw_digest"], events[0]["parse_detail"]["raw_digest"])
+
+    def test_chart_qc_parse_failure_retries_current_batch_once(self):
+        unit = self._unit()
+        sections = [
+            {"section_type": "医嘱单", "text": "阿司匹林 100mg qd"},
+            {"section_type": "病程记录", "text": "患者生命体征稳定"},
+        ]
+        state = {"current_capability_type": "chart_qc"}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.side_effect = [
+                (
+                    '{"results":[{"id":"CL-01","reasoning":"unterminated}]}',
+                    {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1", "model_name": "test-model"},
+                ),
+                (
+                    '{"results":[{"id":"CL-01","result":"pass","reasoning":"ok","recommendation":""}]}',
+                    {"parse_ok": True, "checkpoint_ids": ["CL-01"], "batch_id": "1/1", "model_name": "test-model"},
+                ),
+            ]
+            findings, outcomes, events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+            )
+
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["status"], "pass")
+        self.assertEqual(mock_llm.call_count, 2)
+        self.assertIn("JSON 输出重试硬约束", mock_llm.call_args_list[1].args[0])
+        initial_source_context = mock_llm.call_args_list[0].kwargs["source_context"]
+        self.assertNotIn("retry_attempt", initial_source_context)
+        self.assertNotIn("retry_reason", initial_source_context)
+        self.assertNotIn("retry_of_batch_id", initial_source_context)
+        retry_source_context = mock_llm.call_args_list[1].kwargs["source_context"]
+        self.assertEqual(retry_source_context["retry_attempt"], 1)
+        self.assertEqual(retry_source_context["retry_reason"], "json_parse_failure")
+        self.assertEqual(retry_source_context["retry_of_batch_id"], "1/1")
+        self.assertEqual(events[0]["parse_ok"], False)
+        self.assertEqual(events[0]["error_code"], "json_parse_truncated")
+        self.assertTrue(events[0]["parse_retry_attempted"])
+        self.assertTrue(events[0]["parse_retry_superseded"])
+        self.assertTrue(events[0]["parse_retry_recovered"])
+        self.assertTrue(events[1]["parse_retry_success"])
+        self.assertEqual(state.get("runtime_diagnostics") or [], [])
 
     def test_hybrid_mode_resolves_high_confidence_fail_without_llm(self):
         unit = {
@@ -392,6 +836,533 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         mock_llm.assert_called_once()
         self.assertEqual(findings, [])
         self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_explicit_formal_qc_marker_short_circuits_non_shandong_checkpoint(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-001",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "出院时间",
+                    "suggestion": "补录完整的出院时间。",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-001",
+                        "suggested_result": "fail",
+                        "confidence": "high",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                    }
+                ],
+            }
+        ]
+        policy = {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "fail_confidence_min": "high",
+            "pass_confidence_min": "medium",
+            "unresolved_action": "fallback_to_llm",
+            "policy_source": "policy",
+            "warnings": [],
+            "audit_events": [],
+        }
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                deterministic_hint_policy=policy,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["_checkpoint_id"], "FORMAL-001")
+        self.assertIn("形式质控规则引擎", findings[0]["reasoning_path"])
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc")
+        self.assertEqual(outcomes[0]["status"], "issue")
+        self.assertIn("engine=document_field_hints_v1", outcomes[0]["rationale"])
+
+    def test_formal_qc_marker_compiles_review_empty_value_to_issue(self):
+        full_checkpoint = {
+            "id": "FORMAL-EMPTY",
+            "check": "出院时间是否完整",
+            "severity": "严重缺陷",
+            "source": "chart_qc_0516_formal_qc",
+            "field": "出院时间",
+            "suggestion": "补录完整的出院时间。",
+            "deterministic_formal_qc": {
+                "enabled": True,
+                "engine": "document_field_hints_v1",
+                "checker_type": "formal_qc",
+                "unresolved_action": "fallback_to_llm",
+            },
+        }
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-EMPTY",
+                    "check": "形式质控代码规则：出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "formal_rules",
+                    "formal_rule_id": "formal_rule_empty",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-EMPTY",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                        "notes": ["字段已出现但值为空。"],
+                        "observed_labels": ["出院时间"],
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                formal_rules_by_checkpoint={
+                    "formal_rule_empty": {
+                        "formal_rule_id": "formal_rule_empty",
+                        "checkpoint_id": "FORMAL-EMPTY",
+                        "checkpoint": full_checkpoint,
+                    },
+                    "FORMAL-EMPTY": {
+                        "formal_rule_id": "formal_rule_empty",
+                        "checkpoint_id": "FORMAL-EMPTY",
+                        "checkpoint": full_checkpoint,
+                    },
+                },
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0]["_checkpoint_id"], "FORMAL-EMPTY")
+        self.assertIn("原始提示结果=review", findings[0]["reasoning_path"])
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc")
+        self.assertEqual(outcomes[0]["status"], "issue")
+        self.assertEqual(outcomes[0]["raw_result"], "fail")
+
+    def test_formal_qc_marker_does_not_compile_low_confidence_value_present_pass(self):
+        full_checkpoint = {
+            "id": "FORMAL-PRESENT",
+            "check": "出院记录诊断字段是否可判定",
+            "severity": "一般缺陷",
+            "source": "chart_qc_0516_formal_qc",
+            "field": "诊断",
+            "deterministic_formal_qc": {
+                "enabled": True,
+                "engine": "document_field_hints_v1",
+                "checker_type": "formal_qc",
+                "unresolved_action": "fallback_to_llm",
+            },
+        }
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["discharge_summary"], "required": True, "display_name": "出院记录"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-PRESENT",
+                    "check": "形式质控代码规则：出院记录诊断字段是否可判定",
+                    "severity": "一般缺陷",
+                    "source": "formal_rules",
+                    "formal_rule_id": "formal_rule_present",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "出院记录",
+                "text": "出院诊断：冠心病",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-PRESENT",
+                        "suggested_result": "pass",
+                        "confidence": "low",
+                        "reason": "value_present",
+                        "evidence": "出院诊断：冠心病",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"FORMAL-PRESENT","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["FORMAL-PRESENT"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                formal_rules_by_checkpoint={
+                    "formal_rule_present": {
+                        "formal_rule_id": "formal_rule_present",
+                        "checkpoint_id": "FORMAL-PRESENT",
+                        "checkpoint": full_checkpoint,
+                    },
+                    "FORMAL-PRESENT": {
+                        "formal_rule_id": "formal_rule_present",
+                        "checkpoint_id": "FORMAL-PRESENT",
+                        "checkpoint": full_checkpoint,
+                    },
+                },
+            )
+
+        mock_llm.assert_called_once()
+        batch_unit = mock_llm.call_args.args[1]
+        self.assertEqual(batch_unit["checkpoints"][0]["check"], "出院记录诊断字段是否可判定")
+        self.assertEqual(batch_unit["checkpoints"][0]["source"], "chart_qc_0516_formal_qc")
+        self.assertEqual(findings, [])
+        self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_formal_qc_marker_requires_case_evidence_before_compiling_issue(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-NO-EVIDENCE",
+                    "check": "出院时间是否完整",
+                    "severity": "严重缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "出院时间",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "医嘱单正文",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-NO-EVIDENCE",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "empty_value",
+                        "evidence": "",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"FORMAL-NO-EVIDENCE","result":"insufficient_info","reasoning":"need evidence","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["FORMAL-NO-EVIDENCE"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_called_once()
+        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
+        self.assertEqual(outcomes[0]["source"], "llm")
+
+    def test_formal_rule_lookup_missing_fails_closed_without_llm(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-MISSING",
+                    "check": "形式质控代码规则：SD-0010",
+                    "severity": "严重缺陷",
+                    "source": "formal_rules",
+                    "formal_rule_id": "formal_rule_missing",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        state: dict = {}
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm, patch(
+            "app.graph.nodes.run_reasoning_units.audit_logger.warning"
+        ) as mock_audit:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=[{"section_type": "医嘱单", "text": "出院时间："}],
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                formal_rules_by_checkpoint={},
+            )
+
+        mock_llm.assert_not_called()
+        mock_audit.assert_called_once()
+        self.assertEqual(findings, [])
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["checkpoint_id"], "FORMAL-MISSING")
+        self.assertEqual(outcomes[0]["status"], "insufficient")
+        self.assertEqual(outcomes[0]["source"], "formal_rules")
+        self.assertEqual(outcomes[0]["raw_result"], "formal_rule_lookup_missing")
+        self.assertEqual(state["runtime_diagnostics"][0]["code"], "formal_rule_lookup_missing")
+        self.assertIn("formal_rule_missing", state["runtime_diagnostics"][0]["detail"]["formal_rule_id"])
+
+    def test_formal_qc_progress_marks_transition_to_llm_semantic_work(self):
+        full_checkpoint = {
+            "id": "FORMAL-EMPTY",
+            "check": "出院时间是否完整",
+            "severity": "严重缺陷",
+            "source": "chart_qc_0516_formal_qc",
+            "field": "出院时间",
+            "deterministic_formal_qc": {
+                "enabled": True,
+                "engine": "document_field_hints_v1",
+                "checker_type": "formal_qc",
+                "unresolved_action": "fallback_to_llm",
+            },
+        }
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-EMPTY",
+                    "check": "形式质控代码规则：SD-0010",
+                    "severity": "严重缺陷",
+                    "source": "formal_rules",
+                    "formal_rule_id": "formal_rule_empty",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "fallback_to_llm",
+                    },
+                },
+                {
+                    "id": "SEMANTIC-001",
+                    "check": "诊疗叙事是否一致",
+                    "severity": "一般缺陷",
+                    "source": "semantic_review",
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        state = {"_progress_callback": list().append}
+        events: list = []
+        state["_progress_callback"] = events.append
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "出院时间：",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-EMPTY",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "empty_value",
+                        "evidence": "出院时间：",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            mock_llm.return_value = (
+                '{"results":[{"id":"SEMANTIC-001","result":"pass","reasoning":"ok","recommendation":""}]}',
+                {"parse_ok": True, "checkpoint_ids": ["SEMANTIC-001"], "batch_id": "1/1"},
+            )
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state=state,
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+                formal_rules_by_checkpoint={
+                    "formal_rule_empty": {
+                        "formal_rule_id": "formal_rule_empty",
+                        "checkpoint_id": "FORMAL-EMPTY",
+                        "checkpoint": full_checkpoint,
+                    },
+                },
+            )
+
+        mock_llm.assert_called_once()
+        self.assertEqual(len(findings), 1)
+        self.assertEqual({outcome["checkpoint_id"] for outcome in outcomes}, {"FORMAL-EMPTY", "SEMANTIC-001"})
+        self.assertTrue(
+            any(
+                event.status == "progress" and "进入 LLM 语义判断" in event.detail
+                for event in events
+            )
+        )
 
     def test_policy_diagnostics_are_logged_once_per_resolver_call(self):
         policy = {

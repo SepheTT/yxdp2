@@ -101,6 +101,12 @@ function nextBatchId() {
   return `batch-${++_batchCounter}-${Date.now()}`;
 }
 
+const CHAT_AUTO_SCROLL_BOTTOM_THRESHOLD_PX = 96;
+
+function isNearScrollBottom(el: HTMLDivElement, slack = CHAT_AUTO_SCROLL_BOTTOM_THRESHOLD_PX): boolean {
+  return el.scrollTop + el.clientHeight + slack >= el.scrollHeight;
+}
+
 // ─── ChatView ───────────────────────────────────────────────────────
 
 export interface ChatViewHandle {
@@ -146,6 +152,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
   onFilesPanelOpenChange,
 }, ref) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shouldFollowScrollRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
@@ -377,11 +384,26 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     }
   }, [dataLen]);
 
-  // Auto-scroll on new messages
-  useEffect(() => {
+  const scrollToBottom = useCallback(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages]);
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    shouldFollowScrollRef.current = true;
+  }, []);
+
+  const handleMessageScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    shouldFollowScrollRef.current = isNearScrollBottom(el);
+  }, []);
+
+  // Auto-scroll only while the user is following the latest message. Polling a
+  // running run_skill message refreshes `messages`; do not steal scroll when the
+  // user has intentionally moved upward.
+  useEffect(() => {
+    if (!shouldFollowScrollRef.current) return;
+    scrollToBottom();
+  }, [messages, scrollToBottom]);
 
   const referencedFileIds = useMemo(
     () => new Set(referencedFiles.map((f) => f.file_id)),
@@ -577,6 +599,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
       }
       setStreamError(null);
       userStoppedRef.current = false;
+      shouldFollowScrollRef.current = true;
       // Drop any leftover Stop intent — a new submit should NEVER inherit
       // a pending cancel from a prior run that we couldn't reach in time.
       updatePendingCancel({ kind: "none" });
@@ -726,6 +749,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
     try {
       await clearChatMessages(sessionId);
       setMessages([]);
+      shouldFollowScrollRef.current = true;
       closeArtifact();
     } catch {
       // silently ignore
@@ -797,7 +821,7 @@ export const ChatView = forwardRef<ChatViewHandle, ChatViewProps>(function ChatV
               </div>
             </div>
           </div>
-          <div ref={scrollRef} className="flex-1 overflow-auto px-4 py-6 md:px-6">
+          <div ref={scrollRef} onScroll={handleMessageScroll} className="flex-1 overflow-auto px-4 py-6 md:px-6">
             <div className="mx-auto max-w-3xl">
               {messages.length === 0 ? (
                 <div className="rounded-[12px] border border-dashed border-border bg-secondary px-6 py-12 text-center">

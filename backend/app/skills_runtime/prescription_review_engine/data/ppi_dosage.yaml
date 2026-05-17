@@ -1,0 +1,64 @@
+asset_schema_version: ppi_rule_assets_v1
+rules:
+  - rule_id: ppi_dose_route_frequency_required_v1
+    rule_code: PPI-DOSE-001
+    rule_name: PPI route, dose, and frequency must be reviewable
+    capability_type: medication_analysis
+    scope: case
+    severity: medium
+    dimension: dose_route_frequency
+    applies_to:
+      product_id: clinical_table_batch_review
+      review_types:
+        - ppi_medication_review
+      domain_variant: ppi_medication_review
+    runtime_enabled: true
+    emits_finding: true
+    rule_group: dose_out_of_range
+    finding_suffix: dose_route_frequency
+    focus_terms:
+      - PPI
+      - dose
+      - route
+      - frequency
+    evidence_fields:
+      - medications.raw_name
+      - medications.dose
+      - medications.frequency
+      - medications.route
+    evaluation:
+      logic: any
+      conditions:
+        - op: dose_outside_range
+          args:
+            drug_class: PPI
+            missing_is_outside: true
+        - op: route_not_allowed
+          args:
+            drug_class: PPI
+            allowed:
+              - oral
+              - iv
+              - iv_drip
+        - op: frequency_not_allowed
+          args:
+            drug_class: PPI
+            allowed:
+              - qd
+              - qn
+              - bid
+              - tid
+              - q12h
+              - prn
+    evidence_requirements:
+      case_fields:
+        - medication_name
+        - single_dose
+        - frequency
+        - route
+      kb_doc_keys:
+        - ppi_drug_label_dose
+    recommendation:
+      action: complete_prescription_fields
+      text: Supplement route, single dose, and frequency before judging dose rationality against drug labels and guideline dosing recommendations.
+    source_text: PPI dose-route-frequency completeness rule for table prescription review.

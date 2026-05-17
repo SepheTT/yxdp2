@@ -16,6 +16,34 @@ if str(_BACKEND_DIR) not in sys.path:
 
 
 class TestRegistryRuntimeAuditGuard(unittest.TestCase):
+    def _chat_target(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget
+        from app.services.llm_registry_service import ResolvedProvider
+
+        return ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={"source_kind": "review_run", "run_id": "run-1"},
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="true",
+            resolved=ResolvedProvider(
+                provider_id="p1",
+                provider_name="test",
+                api_base="https://example.test/v1",
+                api_key="sk-test",
+                api_base_fingerprint="fp",
+                model_id="m1",
+                model_alias="MiniMax-M2.7",
+                model_name="MiniMax-M2.7",
+                capability="chat",
+                task_name="run_reasoning_units",
+                config_version=7,
+            ),
+        )
+
     def test_true_mode_clinical_resolution_failure_does_not_fallback_to_settings(self):
         from app.llm.registry_runtime import resolve_chat_completion_target
         from app.services.llm_registry_service import ProviderResolverNotInitialized
@@ -175,6 +203,251 @@ class TestRegistryRuntimeAuditGuard(unittest.TestCase):
                 )
 
         self.assertEqual(fake_client.post_count, 1)
+
+    def test_provider_insufficient_balance_response_raises_typed_error(self):
+        from app.llm.registry_runtime import LLMProviderResponseError, post_chat_completion_to_target
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": None,
+                    "base_resp": {"status_code": 1008, "status_msg": "insufficient balance"},
+                }
+
+        class FakeClient:
+            post_count = 0
+
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                self.post_count += 1
+                return FakeResponse()
+
+        fake_client = FakeClient()
+        captured_errors: list[Exception | None] = []
+
+        def capture_audit(*args, **kwargs):
+            captured_errors.append(kwargs.get("error"))
+
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=fake_client), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            side_effect=capture_audit,
+        ):
+            with self.assertRaises(LLMProviderResponseError) as raised:
+                post_chat_completion_to_target(
+                    self._chat_target(),
+                    messages=[{"role": "user", "content": "hello"}],
+                    max_tokens=8,
+                )
+
+        self.assertEqual(fake_client.post_count, 1)
+        self.assertEqual(raised.exception.code, "llm_provider_insufficient_balance")
+        self.assertEqual(raised.exception.provider_status_code, 1008)
+        self.assertEqual(getattr(captured_errors[0], "code", None), "llm_provider_insufficient_balance")
+
+    def test_provider_response_without_choices_raises_typed_error(self):
+        from app.llm.registry_runtime import LLMProviderResponseError, post_chat_completion_to_target
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {"base_resp": {"status_code": 0, "status_msg": "ok"}}
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        with patch("app.llm.registry_runtime.httpx.Client", return_value=FakeClient()), patch(
+            "app.llm.registry_runtime.record_chat_completion_attempt",
+            return_value=None,
+        ):
+            with self.assertRaises(LLMProviderResponseError) as raised:
+                post_chat_completion_to_target(
+                    self._chat_target(),
+                    messages=[{"role": "user", "content": "hello"}],
+                    max_tokens=8,
+                )
+
+        self.assertEqual(raised.exception.code, "llm_provider_missing_choices")
+
+    def test_legacy_chart_qc_attempt_records_audit_without_registry(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+
+        captured: list[dict] = []
+
+        @contextmanager
+        def fake_conn():
+            yield SimpleNamespace(commit=lambda: None)
+
+        def capture_record(_conn, **kwargs):
+            captured.append(kwargs)
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={
+                "source_kind": "review_run",
+                "run_id": "run-1",
+                "review_type": "chart_qc_case_review",
+                "unit_id": "unit-a",
+                "batch_id": "1/1",
+                "checkpoint_ids": ["A"],
+                "segment_index": 7,
+                "retry_attempt": 1,
+                "retry_reason": "json_parse_failure",
+                "retry_of_segment_index": 7,
+                "retry_of_batch_id": "2/5",
+            },
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.record_llm_call_with_policy",
+            side_effect=capture_record,
+        ):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=200,
+                elapsed_ms=123,
+                usage={"prompt_tokens": 10, "completion_tokens": 3},
+                error=None,
+                generation_params={"temperature": 0.0},
+                llm_seed_support="not_requested",
+            )
+
+        self.assertEqual(len(captured), 1)
+        audit = captured[0]
+        self.assertEqual(audit["source_kind"], "review_run")
+        self.assertEqual(audit["source_id"], "run-1")
+        self.assertEqual(audit["task_name"], "run_reasoning_units")
+        self.assertEqual(audit["model_name"], "MiniMax-M2.7")
+        self.assertEqual(audit["elapsed_ms"], 123)
+        self.assertEqual(audit["prompt_tokens"], 10)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["unit_id"], "unit-a")
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["batch_id"], "1/1")
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["segment_index"], 7)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_attempt"], 1)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_reason"], "json_parse_failure")
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_of_segment_index"], 7)
+        self.assertEqual(audit["generation_params"]["audit_metadata"]["retry_of_batch_id"], "2/5")
+
+    def test_legacy_chart_qc_audit_omits_absent_retry_metadata(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+
+        captured: list[dict] = []
+
+        @contextmanager
+        def fake_conn():
+            yield SimpleNamespace(commit=lambda: None)
+
+        def capture_record(_conn, **kwargs):
+            captured.append(kwargs)
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={
+                "source_kind": "review_run",
+                "run_id": "run-1",
+                "review_type": "chart_qc_case_review",
+                "unit_id": "unit-a",
+                "batch_id": "1/1",
+            },
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn), patch(
+            "app.llm.registry_runtime.record_llm_call_with_policy",
+            side_effect=capture_record,
+        ):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=200,
+                elapsed_ms=123,
+                usage={},
+                error=None,
+                generation_params={},
+                llm_seed_support="not_requested",
+            )
+
+        metadata = captured[0]["generation_params"].get("audit_metadata", {})
+        self.assertNotIn("retry_attempt", metadata)
+        self.assertNotIn("retry_reason", metadata)
+        self.assertNotIn("retry_of_segment_index", metadata)
+        self.assertNotIn("retry_of_batch_id", metadata)
+
+    def test_legacy_non_chart_qc_attempt_does_not_record_audit(self):
+        from app.core.config import get_settings
+        from app.llm.registry_runtime import ChatCompletionTarget, record_chat_completion_attempt
+
+        @contextmanager
+        def fake_conn():
+            raise AssertionError("get_conn should not be called")
+            yield object()
+
+        target = ChatCompletionTarget(
+            settings=get_settings(),
+            task_name="run_reasoning_units",
+            source_context={"source_kind": "review_run", "run_id": "run-1", "review_type": "medication_review"},
+            model_name="MiniMax-M2.7",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.llm.registry_runtime.get_conn", fake_conn):
+            record_chat_completion_attempt(
+                target,
+                logical_call_id="logical-1",
+                retry_index=0,
+                request_hash_value="hash",
+                status_code=200,
+                elapsed_ms=123,
+                usage={},
+                error=None,
+            )
 
     def test_deterministic_chat_completion_sets_seed_top_p_and_audits_controls(self):
         from app.core.config import get_settings

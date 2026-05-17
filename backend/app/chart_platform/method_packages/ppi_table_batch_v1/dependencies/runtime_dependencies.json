@@ -1,0 +1,8 @@
+{
+  "execution_profile": "medical_strict",
+  "execution_protocol": "code_block_v1",
+  "pack_format": "clinical_method_bundle",
+  "runtime_adapter": "clinical_table_batch",
+  "runtime_mode": "default",
+  "schema_version": "runtime-dependencies/v1"
+}

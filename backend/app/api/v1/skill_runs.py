@@ -512,7 +512,7 @@ def get_case_skill_run_kb_evidence_chunk_preview_endpoint(
 @router.get("/{run_id}/document-sources/{source_kind}/{source_id}/meta")
 def get_case_skill_run_document_source_meta_endpoint(
     run_id: str,
-    source_kind: Literal["kb", "case"],
+    source_kind: Literal["kb", "case", "table_cell"],
     source_id: str,
     request: Request,
     if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
@@ -547,7 +547,7 @@ def get_case_skill_run_document_source_meta_endpoint(
         source_kind=source_kind,
         source_id=source_id,
         requested_page_no=page_no,
-        access_type="meta",
+        access_type="table_cell_preview" if source_kind == "table_cell" else "meta",
     )
     if etag_matches(if_none_match, str(resolved["etag"])):
         return Response(status_code=304, headers=headers)
@@ -561,13 +561,23 @@ def get_case_skill_run_document_source_meta_endpoint(
         "etag": resolved["etag"],
         "content_length": resolved["content_length"],
     }
+    if source_kind == "table_cell":
+        payload.update(
+            {
+                "file_id": resolved.get("file_id"),
+                "evidence_id": resolved.get("evidence_id"),
+                "cell": resolved.get("cell"),
+                "provenance": resolved.get("provenance"),
+                "preview_window": resolved.get("preview_window"),
+            }
+        )
     return JSONResponse(content=ok(payload), headers=headers)
 
 
 @router.get("/{run_id}/document-sources/{source_kind}/{source_id}/download")
 def download_case_skill_run_document_source_endpoint(
     run_id: str,
-    source_kind: Literal["kb", "case"],
+    source_kind: Literal["kb", "case", "table_cell"],
     source_id: str,
     request: Request,
     if_none_match: Optional[str] = Header(default=None, alias="If-None-Match"),
@@ -575,6 +585,8 @@ def download_case_skill_run_document_source_endpoint(
     conn=Depends(get_db),
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
+    if source_kind == "table_cell":
+        raise HTTPException(status_code=405, detail="table_cell_download_not_available")
     try:
         resolved = resolve_review_document_source(
             conn,
@@ -623,7 +635,7 @@ def export_case_skill_run_endpoint(
     current_user: CurrentUser = Depends(require_role("viewer")),
 ):
     try:
-        text, content_type = export_case_skill_run_report(
+        body, content_type = export_case_skill_run_report(
             conn,
             run_id,
             fmt=format,
@@ -634,7 +646,10 @@ def export_case_skill_run_endpoint(
         )
     except SkillRunRouteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return Response(content=text.encode("utf-8"), media_type=content_type)
+    content = bytes(body) if isinstance(body, bytearray) else body
+    if isinstance(content, str):
+        content = content.encode("utf-8")
+    return Response(content=content, media_type=content_type)
 
 
 @router.post("/{run_id}/approve")

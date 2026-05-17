@@ -25,7 +25,7 @@ from app.services.skill_package_service import (
 )
 from app.services.portable_method_package_contract import (
     PORTABLE_PACKAGE_EXPORT_KIND,
-    PORTABLE_PACKAGE_SCHEMA_VERSION,
+    is_portable_package_schema_version,
     validate_portable_package_files,
 )
 from app.services.skill_service import create_skill_from_markdown
@@ -127,7 +127,7 @@ def _load_optional_manifest(file_map: dict[str, bytes]) -> dict[str, Any]:
 
 def _is_portable_method_manifest(manifest: dict[str, Any]) -> bool:
     return (
-        manifest.get("schema_version") == PORTABLE_PACKAGE_SCHEMA_VERSION
+        is_portable_package_schema_version(manifest.get("schema_version"))
         and manifest.get("export_kind") == PORTABLE_PACKAGE_EXPORT_KIND
     )
 
@@ -282,6 +282,7 @@ def import_local_skill_package(
         package_id,
         owner_user_id=owner_user_id,
         is_admin=True,
+        expose_bundle_root_path=False,
     )
     assert item is not None
     return {
@@ -401,6 +402,7 @@ def materialize_local_skill_package(
         owner_user_id=owner_user_id,
         is_admin=is_admin,
         include_system=False,
+        expose_bundle_root_path=True,
     )
     if not item:
         raise ValueError("skill package not found")

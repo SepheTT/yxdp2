@@ -136,6 +136,13 @@ const FINDING_RESULT_COLOR: Record<string, string> = {
 const RETRYABLE_CASE_SKILL_RUN_STATUSES = new Set(["failed", "cancelled"]);
 const AUTO_REFRESH_REVIEW_STATUSES = new Set(["queued", "enqueueing", "running", "cancel_requested"]);
 const AUTO_REFRESH_CASE_SKILL_RUN_STATUSES = new Set(["pending", "running"]);
+const LLM_RUNTIME_FAILURE_CODES = new Set([
+  "llm_call_failed",
+  "llm_provider_insufficient_balance",
+  "llm_provider_invalid_response",
+  "llm_provider_missing_choices",
+  "llm_output_parse_failed",
+]);
 
 function formatFindingTypeLabel(value: string): string {
   return FINDING_TYPE_LABEL[value] ?? value ?? "-";
@@ -213,15 +220,21 @@ function sourceScopeLabel(value?: string | null): string {
   if (raw === "case") {
     return "文档";
   }
+  if (raw === "table_cell") {
+    return "表格单元格";
+  }
   return "未标注";
 }
 
 function stableEvidenceSourceKind(
   evidence: FindingItem["evidence"][number],
-): "kb" | "case" | null {
+): "kb" | "case" | "table_cell" | null {
   const raw = String(evidence.source_kind || evidence.source_scope || "").toLowerCase();
   if (raw === "kb" || raw === "kb_chunk" || raw === "kb_doc") {
     return "kb";
+  }
+  if (raw === "table_cell") {
+    return "table_cell";
   }
   if (raw === "case" || raw === "chart" || raw === "chart_document" || raw === "chart_section") {
     return "case";
@@ -229,13 +242,19 @@ function stableEvidenceSourceKind(
   return null;
 }
 
+function isInternalSeedPpiEvidence(evidence: FindingItem["evidence"][number]): boolean {
+  const needle = "seed-ppi-prescription-review-reference-kb";
+  return [evidence.source_id, evidence.source_chunk_id, evidence.paragraph_id, evidence.evidence_id]
+    .some((value) => String(value || "").includes(needle));
+}
+
 function evidenceSourceBadgeVariant(
-  sourceKind: "kb" | "case" | null,
+  sourceKind: "kb" | "case" | "table_cell" | null,
 ): "info" | "success" | "secondary" {
   if (sourceKind === "kb") {
     return "info";
   }
-  if (sourceKind === "case") {
+  if (sourceKind === "case" || sourceKind === "table_cell") {
     return "success";
   }
   return "secondary";
@@ -245,9 +264,11 @@ function evidenceActionCopy(
   evidence: FindingItem["evidence"][number],
 ): { label: string; helper: string; disabled: boolean } {
   const sourceKind = stableEvidenceSourceKind(evidence);
-  const canOpenKbChunk = sourceKind === "kb" && !!evidence.source_id && !!evidence.source_chunk_id;
-  const canOpenKbSource = sourceKind === "kb" && !!evidence.source_id;
+  const internalSeedPpiEvidence = isInternalSeedPpiEvidence(evidence);
+  const canOpenKbChunk = sourceKind === "kb" && !internalSeedPpiEvidence && !!evidence.source_id && !!evidence.source_chunk_id;
+  const canOpenKbSource = sourceKind === "kb" && !internalSeedPpiEvidence && !!evidence.source_id;
   const canOpenCaseSource = sourceKind === "case" && !!evidence.source_id;
+  const canOpenTableCell = sourceKind === "table_cell" && !!evidence.source_id;
 
   if (canOpenKbChunk) {
     return {
@@ -274,10 +295,17 @@ function evidenceActionCopy(
       disabled: false,
     };
   }
+  if (canOpenTableCell) {
+    return {
+      label: "查看单元格",
+      helper: "可查看表格单元格及附近行列。",
+      disabled: false,
+    };
+  }
 
   return {
     label: "暂不可预览",
-    helper: "历史记录未保留可预览定位信息。",
+    helper: internalSeedPpiEvidence ? "这是系统内置 PPI 规则依据占位，不是用户上传文件。" : "历史记录未保留可预览定位信息。",
     disabled: true,
   };
 }
@@ -533,6 +561,311 @@ function MetaGrid({ items }: { items: Array<{ label: string; value: string }> })
   );
 }
 
+function objectRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function recordArray(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => (
+        typeof item === "object" && item !== null && !Array.isArray(item)
+      ))
+    : [];
+}
+
+function getLlmRuntimeFailure(detail?: ReviewDetail | null): { code: string; message: string } | null {
+  if (!detail) return null;
+  if (detail.llm_runtime_failure === true) {
+    return {
+      code: "llm_call_failed",
+      message: "模型调用失败，未完成内涵质控。",
+    };
+  }
+  const candidates = [
+    ...recordArray(detail.warnings),
+    ...recordArray(objectRecord(detail.trace).runtime_diagnostics),
+  ];
+  for (const item of candidates) {
+    const code = String(item.code || "");
+    if (LLM_RUNTIME_FAILURE_CODES.has(code)) {
+      return {
+        code,
+        message: String(item.message || "模型调用失败，未完成内涵质控。"),
+      };
+    }
+  }
+
+  const llmEvents = recordArray(objectRecord(detail.trace).llm_events);
+  for (const event of llmEvents) {
+    const code = String(event.error_code || "");
+    const validationError = String(event.validation_error || "");
+    if (
+      LLM_RUNTIME_FAILURE_CODES.has(code)
+      || (!code && /NoneType|insufficient balance|llm_provider/i.test(validationError))
+    ) {
+      return {
+        code: code || "llm_call_failed",
+        message: "模型调用失败，未完成内涵质控。",
+      };
+    }
+  }
+  return null;
+}
+
+function tableText(row: Record<string, unknown>, key: string): string {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return "-";
+  }
+  const text = String(value).trim();
+  return text || "-";
+}
+
+function rowIssueDetails(row: Record<string, unknown>): string[] {
+  const raw = row.issue_details;
+  if (Array.isArray(raw)) {
+    const items = raw.map((item) => String(item || "").trim()).filter(Boolean);
+    if (items.length > 0) {
+      return items;
+    }
+  }
+  const fallback = tableText(row, "issue_summary");
+  return fallback === "-" ? [] : fallback.split("；").map((item) => item.trim()).filter(Boolean);
+}
+
+function metricText(value: unknown): string {
+  if (value === null || value === undefined || value === "") {
+    return "-";
+  }
+  return String(value);
+}
+
+function TableBatchRowsTable({
+  rows,
+  issueOnly,
+}: {
+  rows: Array<Record<string, unknown>>;
+  issueOnly?: boolean;
+}) {
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-border-faint bg-secondary px-6 py-8 text-center text-sm text-muted-foreground">
+        无记录
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {rows.map((row, index) => {
+        const status = issueOnly ? "规则命中，需药师复核" : tableText(row, "screening_status");
+        const isHit = status.includes("规则命中");
+        const issueDetails = rowIssueDetails(row);
+        const serialNo = tableText(row, "serial_no");
+        const prescriptionNo = tableText(row, "prescription_no");
+        const patientId = tableText(row, "patient_id");
+        const department = tableText(row, "department");
+        const diagnoses = tableText(row, "diagnoses");
+        const ppiMedications = tableText(row, "ppi_medications");
+
+        return (
+          <article
+            key={`${serialNo}::${prescriptionNo}::${index}`}
+            className={cn(
+              "rounded-lg border bg-card px-4 py-4 shadow-sm",
+              isHit ? "border-warning-border/80" : "border-border-faint",
+            )}
+          >
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="rounded-md bg-secondary px-2.5 py-1 text-xs font-semibold text-foreground">
+                  序号 {serialNo}
+                </span>
+                <span className="rounded-md border border-border-faint px-2.5 py-1 text-xs text-muted-foreground">
+                  处方号 {prescriptionNo}
+                </span>
+                <span className="rounded-md border border-border-faint px-2.5 py-1 text-xs text-muted-foreground">
+                  患者ID {patientId}
+                </span>
+                <span className="rounded-md border border-border-faint px-2.5 py-1 text-xs text-muted-foreground">
+                  科室 {department}
+                </span>
+              </div>
+              <Badge variant={isHit ? "warning" : "success"} className="w-fit shrink-0">
+                {status}
+              </Badge>
+            </div>
+
+            <div className="mt-4 grid gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)]">
+              <div className="rounded-md bg-secondary px-3 py-3">
+                <div className="text-badge text-muted-foreground">诊断</div>
+                <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                  {diagnoses}
+                </div>
+              </div>
+              <div className="rounded-md bg-secondary px-3 py-3">
+                <div className="text-badge text-muted-foreground">PPI药品及用法用量</div>
+                <div className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                  {ppiMedications}
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={cn(
+                "mt-3 rounded-md border px-3 py-3",
+                isHit
+                  ? "border-warning-border bg-warning-bg/40"
+                  : "border-border-faint bg-secondary/70",
+              )}
+            >
+              <div className="text-badge font-medium text-foreground">
+                {isHit ? "具体复核点" : "筛查结果"}
+              </div>
+              {issueDetails.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-6 text-foreground">
+                  {issueDetails.map((item, itemIndex) => (
+                    <li key={`${itemIndex}-${item}`} className="break-words">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">未命中需复核规则。</p>
+              )}
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function TableBatchBusinessReport({ report }: { report: Record<string, unknown> }) {
+  const humanViews = objectRecord(report.human_facing_views);
+  const summary = objectRecord(humanViews.business_summary);
+  const screeningRows = recordArray(humanViews.prescription_screening_table);
+  const hitRows = recordArray(humanViews.rule_hit_detail_table);
+  const reasonRows = recordArray(humanViews.reason_analysis);
+  const managementActions = Array.isArray(humanViews.management_actions)
+    ? humanViews.management_actions.map((item) => String(item || "").trim()).filter(Boolean)
+    : [];
+
+  if (
+    Object.keys(summary).length === 0 &&
+    screeningRows.length === 0 &&
+    hitRows.length === 0 &&
+    reasonRows.length === 0 &&
+    managementActions.length === 0
+  ) {
+    return null;
+  }
+
+  return (
+    <Card className="gap-0" data-testid="table-batch-business-report">
+      <CardHeader className="border-b border-border-faint">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="space-y-2">
+            <CardTitle className="text-base">PPI 表格处方点评报告</CardTitle>
+            <CardDescription>
+              逐处方展示 deterministic 规则筛查结果；规则命中表示需要药师复核，不代表最终临床结论。
+            </CardDescription>
+          </div>
+          <Badge variant="outline">table_batch_report_v2</Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-6 px-6 py-5">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+          <SummaryMetric label="审核患者数" value={metricText(summary.reviewed_patient_count)} />
+          <SummaryMetric label="审核处方数" value={metricText(summary.reviewed_prescription_count)} />
+          <SummaryMetric label="命中患者数" value={metricText(summary.rule_hit_patient_count)} />
+          <SummaryMetric label="命中处方数" value={metricText(summary.rule_hit_prescription_count)} />
+          <SummaryMetric
+            label="命中率"
+            value={summary.rule_hit_rate_percent == null ? "-" : `${metricText(summary.rule_hit_rate_percent)}%`}
+          />
+        </div>
+
+        <Alert className="border-info-border bg-info-bg text-info-fg">
+          <Info className="h-4 w-4" />
+          <AlertTitle>阅读口径</AlertTitle>
+          <AlertDescription>
+            “处方筛查明细表”保留全部处方；“规则命中处方明细表”只列需要药师复核的处方，便于优先处理。
+          </AlertDescription>
+        </Alert>
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">处方筛查明细表</h3>
+              <p className="mt-1 text-xs text-muted-foreground">全部处方逐条展示，包含未命中与命中规则的记录。</p>
+            </div>
+            <Badge variant="secondary">{screeningRows.length} 行</Badge>
+          </div>
+          <TableBatchRowsTable rows={screeningRows} />
+        </section>
+
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">规则命中处方明细表</h3>
+              <p className="mt-1 text-xs text-muted-foreground">仅展示命中规则、需要药师复核的处方。</p>
+            </div>
+            <Badge variant="warning">{hitRows.length} 行</Badge>
+          </div>
+          <TableBatchRowsTable rows={hitRows} issueOnly />
+        </section>
+
+        {reasonRows.length > 0 ? (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">主要命中原因分析</h3>
+            <div className="overflow-x-auto rounded-lg border border-border-faint">
+              <Table className="min-w-[760px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>点评维度</TableHead>
+                    <TableHead>命中患者数</TableHead>
+                    <TableHead>命中项数</TableHead>
+                    <TableHead>复核要点</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {reasonRows.map((row, index) => (
+                    <TableRow key={`${tableText(row, "rule_group")}::${index}`}>
+                      <TableCell className="font-medium">{tableText(row, "dimension")}</TableCell>
+                      <TableCell>{tableText(row, "patient_count")}</TableCell>
+                      <TableCell>{tableText(row, "finding_count")}</TableCell>
+                      <TableCell className="text-muted-foreground">{tableText(row, "review_point")}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </section>
+        ) : null}
+
+        {managementActions.length > 0 ? (
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-foreground">药师复核与管理动作</h3>
+            <div className="rounded-lg border border-border-faint bg-secondary px-4 py-4">
+              <ol className="space-y-2 text-sm leading-6 text-muted-foreground">
+                {managementActions.map((item, index) => (
+                  <li key={`${item}::${index}`} className="flex gap-2">
+                    <span className="text-foreground">{index + 1}.</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 function caseSkillStatusMeta(status: string): {
   label: string;
   variant: "secondary" | "info" | "success" | "danger" | "warning";
@@ -687,7 +1020,7 @@ function EvidenceTableBlock({
     docTitle?: string | null;
   } | null>(null);
   const [selectedSourcePreview, setSelectedSourcePreview] = useState<{
-    sourceKind: "kb" | "case";
+    sourceKind: "kb" | "case" | "table_cell";
     sourceId: string;
     initialPage?: number | null;
     docTitle?: string | null;
@@ -703,8 +1036,9 @@ function EvidenceTableBlock({
         ) : (
           evidence.map((ev) => {
             const sourceKind = stableEvidenceSourceKind(ev);
-            const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
-            const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
+            const internalSeedPpiEvidence = isInternalSeedPpiEvidence(ev);
+            const canOpenKbChunk = sourceKind === "kb" && !internalSeedPpiEvidence && !!ev.source_id && !!ev.source_chunk_id;
+            const canOpenSourcePreview = !internalSeedPpiEvidence && !!ev.source_id && (sourceKind === "kb" || sourceKind === "case" || sourceKind === "table_cell");
             const action = evidenceActionCopy(ev);
 
             return (
@@ -806,8 +1140,9 @@ function EvidenceTableBlock({
             ) : (
               evidence.map((ev) => {
                 const sourceKind = stableEvidenceSourceKind(ev);
-                const canOpenKbChunk = sourceKind === "kb" && !!ev.source_id && !!ev.source_chunk_id;
-                const canOpenSourcePreview = !!ev.source_id && (sourceKind === "kb" || sourceKind === "case");
+                const internalSeedPpiEvidence = isInternalSeedPpiEvidence(ev);
+                const canOpenKbChunk = sourceKind === "kb" && !internalSeedPpiEvidence && !!ev.source_id && !!ev.source_chunk_id;
+                const canOpenSourcePreview = !internalSeedPpiEvidence && !!ev.source_id && (sourceKind === "kb" || sourceKind === "case" || sourceKind === "table_cell");
                 const action = evidenceActionCopy(ev);
 
                 return (
@@ -820,7 +1155,7 @@ function EvidenceTableBlock({
                     <TableCell>
                       <div className="space-y-1">
                         <div className="font-medium text-foreground">{ev.doc_title || "-"}</div>
-                        {ev.source_id ? (
+                        {ev.source_id && !internalSeedPpiEvidence ? (
                           <div className="text-badge text-muted-foreground">ID: {ev.source_id}</div>
                         ) : null}
                       </div>
@@ -1025,12 +1360,14 @@ function artifactKindLabel(value?: string | null): string {
   if (value === "medication_review_report") return "用药点评审查报告";
   if (value === "treatment_plan_assessment") return "治疗方案综合评估";
   if (value === "medication_reconciliation") return "用药重整";
+  if (value === "clinical_decision_tree_report") return "PPI/SUP 决策树报告";
   if (value === "care_monitoring_plan") return "个性化监护计划";
   return value || "Artifact";
 }
 
 function artifactStatusLabel(value?: string | null): string {
   if (value === "completed" || value === "succeeded" || value === "ready") return "已生成";
+  if (value === "degraded") return "需复核";
   if (value === "confirmed" || value === "approved") return "已确认";
   if (value === "blocked") return "已阻断";
   if (value === "failed") return "失败";
@@ -1548,17 +1885,25 @@ export function ReviewDetailPageView({
         { label: "耗时", value: formatDuration(detail.duration_ms) }
       ]
     : [];
-  const findings = useMemo(
+  const llmRuntimeFailure = useMemo(
+    () => getLlmRuntimeFailure(detail),
+    [detail],
+  );
+  const rawFindings = useMemo(
     () => (Array.isArray(detail?.findings) ? detail.findings : []),
     [detail?.findings],
+  );
+  const findings = useMemo(
+    () => (llmRuntimeFailure ? [] : rawFindings),
+    [llmRuntimeFailure, rawFindings],
   );
   const reviewArtifacts = useMemo(
     () => (Array.isArray(detail?.artifacts) ? detail.artifacts : []),
     [detail?.artifacts],
   );
   const doctorItems = useMemo(
-    () => detail?.doctor_report?.items || [],
-    [detail?.doctor_report?.items],
+    () => (llmRuntimeFailure ? [] : detail?.doctor_report?.items || []),
+    [llmRuntimeFailure, detail?.doctor_report?.items],
   );
   const issueItems = useMemo(
     () => doctorItems.filter(isIssueFinding),
@@ -1577,6 +1922,15 @@ export function ReviewDetailPageView({
     }),
     [findings],
   );
+  const tableBatchReport = useMemo(
+    () => objectRecord(detail?.table_batch_report),
+    [detail?.table_batch_report],
+  );
+  const hasTableBatchReport = Object.keys(tableBatchReport).length > 0
+    && (
+      detail?.result_schema_version === "table_batch_report_v2"
+      || objectRecord(tableBatchReport.human_facing_views).prescription_screening_table !== undefined
+    );
   const detailStatusMeta = getReviewDetailStatusMeta(detail?.status);
 
   return (
@@ -1724,7 +2078,16 @@ export function ReviewDetailPageView({
                 </TabsList>
 
                 <TabsContent value="results" className="space-y-6">
-                  {detail.status === "failed" ? (
+                  {llmRuntimeFailure ? (
+                    <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+                      <AlertTriangle className="h-4 w-4" />
+                      <AlertTitle>模型调用失败，未完成内涵质控</AlertTitle>
+                      <AlertDescription>
+                        本次没有把模型调用失败或漏答检查点展示为质控问题。请处理模型服务后重跑。
+                        {llmRuntimeFailure.code ? ` 错误码：${llmRuntimeFailure.code}` : ""}
+                      </AlertDescription>
+                    </Alert>
+                  ) : detail.status === "failed" ? (
                     <Alert variant="destructive">
                       <AlertCircle className="h-4 w-4" />
                       <AlertTitle>本次分析执行异常</AlertTitle>
@@ -1885,7 +2248,11 @@ export function ReviewDetailPageView({
                     </Card>
                   )}
 
-                  {detail.doctor_report ? (
+                  {hasTableBatchReport ? (
+                    <TableBatchBusinessReport report={tableBatchReport} />
+                  ) : null}
+
+                  {detail.doctor_report && !llmRuntimeFailure ? (
                     <Card className="gap-0">
                       <CardHeader className="border-b border-border-faint">
                         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">

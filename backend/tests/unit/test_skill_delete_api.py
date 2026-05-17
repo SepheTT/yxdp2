@@ -25,17 +25,18 @@ class _SkillDeleteTestBase(unittest.TestCase):
 
 
 class TestSkillDeleteApi(_SkillDeleteTestBase):
-    @patch("app.api.v1.skills.delete_skill")
-    def test_delete_skill_route_returns_ok_envelope(self, mock_delete):
+    @patch("app.services.skill_lifecycle_service.guarded_delete_skill", return_value={"deleted": True, "force": False})
+    @patch("app.api.v1.skills.fetch_one", return_value={"skill_id": "skill-1", "status": "archived"})
+    def test_delete_skill_route_returns_ok_envelope(self, _mock_fetch_one, mock_guarded_delete):
         resp = self.client.delete("/api/v1/skills/skill-1")
 
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.json()["success"])
         self.assertEqual(resp.json()["data"]["skill_id"], "skill-1")
-        mock_delete.assert_called_once()
+        mock_guarded_delete.assert_called_once_with(self.mock_conn, "skill-1", force=False)
 
-    @patch("app.api.v1.skills.delete_skill", side_effect=ValueError("skill not found"))
-    def test_delete_skill_route_maps_missing_skill_to_404(self, _mock_delete):
+    @patch("app.api.v1.skills.fetch_one", return_value=None)
+    def test_delete_skill_route_maps_missing_skill_to_404(self, _mock_fetch_one):
         resp = self.client.delete("/api/v1/skills/missing-skill")
 
         self.assertEqual(resp.status_code, 404)
@@ -65,7 +66,10 @@ class TestSkillDeleteService(unittest.TestCase):
         self.assertIn("DELETE FROM skill_eval_cases", statements[4])
         # Then original tables
         self.assertIn("DELETE FROM sandbox_runs", statements[5])
-        self.assertIn("DELETE FROM general_runs", statements[6])
+        self.assertIn("UPDATE general_runs", statements[6])
+        self.assertIn("DELETE FROM library_saved_artifacts", statements[7])
+        self.assertIn("DELETE FROM general_run_events", statements[8])
+        self.assertIn("DELETE FROM general_runs", statements[9])
         self.assertIn("DELETE FROM skill_versions", statements[-2])
         self.assertIn("DELETE FROM skills", statements[-1])
         mock_delete_tables.assert_called_once()

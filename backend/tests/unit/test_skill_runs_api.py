@@ -312,6 +312,39 @@ class TestCreateSkillRuns(_SkillRunsApiBase):
             ["table-1"],
         )
 
+    @patch("app.services.launch_input_validator.get_settings")
+    @patch("app.services.launch_input_validator.fetch_all")
+    @patch("app.services.skill_run_router_service.create_review_queued", new_callable=AsyncMock)
+    @patch("app.services.skill_run_router_service.fetch_one")
+    def test_post_skill_runs_table_batch_rejects_pdf_upload(
+        self,
+        mock_fetch_one,
+        mock_create_review_queued,
+        mock_validator_fetch_all,
+        mock_validator_settings,
+    ):
+        mock_fetch_one.return_value = {
+            "skill_id": "sk-table",
+            "skill_scope": "case",
+            "capability_type": "medication_analysis",
+            "execution_profile": "medical_strict",
+            "runtime_adapter": "clinical_table_batch",
+        }
+        mock_validator_settings.return_value.feature_launch_input_validator = True
+        mock_validator_fetch_all.side_effect = [
+            [{"skill_id": "sk-table", "runtime_adapter": "clinical_table_batch"}],
+            [{"file_id": "file-1", "original_name": "case.pdf", "file_size_bytes": 100}],
+        ]
+
+        resp = self.client.post(
+            "/api/v1/skill-runs",
+            json={"skill_id": "sk-table", "input_files": ["file-1"]},
+        )
+
+        self.assertEqual(resp.status_code, 422)
+        self.assertEqual(resp.json()["detail"]["error"], "invalid_file_type")
+        mock_create_review_queued.assert_not_called()
+
     @patch("app.services.skill_run_router_service.fetch_one")
     @patch("app.services.skill_run_router_service.get_settings")
     def test_post_skill_runs_general_rejects_case_id(self, mock_settings, mock_fetch_one):
@@ -523,6 +556,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
                     "patient_id_masked": "P-1",
                     "review_types": ["chart_qc_case_review"],
                     "status": "success",
+                    "result_schema_version": "table_batch_report_v2",
                     "final_outcome": "normal",
                     "created_at": "2026-04-01T00:00:00Z",
                     "duration_ms": 1234,
@@ -540,6 +574,7 @@ class TestGetSkillRuns(_SkillRunsApiBase):
         body = resp.json()["data"]
         self.assertEqual(body["total"], 1)
         self.assertEqual(body["items"][0]["run_id"], "run-1")
+        self.assertEqual(body["items"][0]["result_schema_version"], "table_batch_report_v2")
         kwargs = mock_list_skill_runs.call_args.kwargs
         self.assertEqual(kwargs["status"], "success")
         self.assertEqual(kwargs["keyword"], "病例A")

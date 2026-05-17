@@ -1,0 +1,25 @@
+schema_version: skill-platform/missing-capability-human-reasons/v1
+owner: clinical-platform
+status: phase-0c-input
+source:
+  product_registry: backend/app/services/skill_normalizer/product_registry_v1.py
+  plan: tasks/skill-platform-unified-entry-resource-readiness-plan-2026-05-11.md
+
+reasons:
+  runtime_not_productized:
+    label_zh: "运行能力尚未产品化"
+    doctor_message_zh: "该产品的运行链路尚未开放，暂不能创建。"
+    admin_hint_zh: "补齐 runtime adapter、创建入口、运行/报告路径后再升级状态。"
+  creator_template_missing:
+    label_zh: "创建模板缺失"
+    doctor_message_zh: "该产品的创建模板尚未配置，暂不能创建。"
+    admin_hint_zh: "补齐 ProductRegistry canonical_creation_url 或模板/包配置后再开放。"
+  "feature_flag_disabled:*":
+    label_zh: "功能开关未启用"
+    doctor_message_zh: "该功能当前未在本环境启用，请联系管理员确认开关状态。"
+    admin_hint_zh: "检查对应 FEATURE_* 环境变量和 /features payload。"
+
+fallback:
+  label_zh: "能力未就绪"
+  doctor_message_zh: "该产品还有未就绪依赖，暂不能创建。"
+  admin_hint_zh: "查看 missing_capabilities 原始枚举并补充本映射。"

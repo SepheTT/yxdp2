@@ -1,0 +1,53 @@
+{
+  "checkpoint_source_filter": "shandong_checklist",
+  "execution_point": "run_reasoning_units.deterministic_hint_short_circuit",
+  "generated_at": "2026-05-16T15:48:04Z",
+  "marker_version": "2026-05-16-v1",
+  "package": {
+    "file_count": 24,
+    "package_hash": "sha256:efe3bd2d9a053fb5a3fa35e11a74af2661727828fdb2fd0344fa27b835220c3c",
+    "validation_issues": []
+  },
+  "package_id": "canonical-chart-qc-0516-package",
+  "path_stats": {
+    "compiled/authoring_bundle.json": {
+      "marked_checkpoint_count": 67,
+      "marked_unit_count": 28
+    },
+    "compiled/runtime_bundle.json": {
+      "marked_checkpoint_count": 67,
+      "marked_unit_count": 28
+    },
+    "source/reasoning_schema.json": {
+      "marked_checkpoint_count": 67,
+      "marked_unit_count": 28
+    }
+  },
+  "rule_pack": {
+    "rule_count": 8
+  },
+  "safety": {
+    "clinical_meaning_inference_allowed": false,
+    "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved or unsupported checkpoints remain in the LLM batch.",
+    "max_parallel_unchanged": true,
+    "unresolved_action": "fallback_to_llm"
+  },
+  "schema_version": "chart-qc-0516-deterministic-formal-qc/v1",
+  "subset": {
+    "checkpoint_count": 67,
+    "owned_compiled_rule_ids": [
+      "chart_qc_0514_sd_required_sections_gate",
+      "chart_qc_0514_sd_homepage_priority_rules",
+      "chart_qc_0514_sd_timeliness_chain",
+      "chart_qc_0514_sd_surgery_anesthesia_chain",
+      "chart_qc_0514_sd_consent_chain",
+      "chart_qc_0514_sd_orders_reports_nursing"
+    ],
+    "unit_count": 28
+  },
+  "subset_id": "chart_qc_0516_formal_qc_pr2_v1",
+  "verdict": {
+    "blocking": [],
+    "status": "pass"
+  }
+}

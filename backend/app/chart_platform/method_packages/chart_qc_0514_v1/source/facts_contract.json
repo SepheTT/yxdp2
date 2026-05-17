@@ -1,0 +1,228 @@
+{
+  "checklist_files": [
+    {
+      "checklist_category": "病案首页",
+      "filename": "病案首页.json",
+      "result_file_key": "binganshouye",
+      "section_type": "病案首页"
+    },
+    {
+      "checklist_category": "入院记录",
+      "filename": "入院记录.json",
+      "result_file_key": "ruyuanjilu",
+      "section_type": "入院记录"
+    },
+    {
+      "checklist_category": "首次病程记录",
+      "filename": "首次病程记录.json",
+      "result_file_key": "shoucibingcheng",
+      "section_type": "首次病程记录"
+    },
+    {
+      "checklist_category": "术后首次病程记录",
+      "filename": "术后首次病程记录.json",
+      "result_file_key": "shuhoushouci",
+      "section_type": "术后首次病程记录"
+    },
+    {
+      "checklist_category": "上级医师查房记录",
+      "filename": "上级医师查房记录.json",
+      "result_file_key": "shangjichafang",
+      "section_type": "上级医师查房记录"
+    },
+    {
+      "checklist_category": "疑难病例讨论记录",
+      "filename": "疑难病例讨论记录.json",
+      "result_file_key": "yinantao_lun",
+      "section_type": "疑难病例讨论记录"
+    },
+    {
+      "checklist_category": "会诊记录",
+      "filename": "会诊记录.json",
+      "result_file_key": "huizhenjilu",
+      "section_type": "会诊记录"
+    },
+    {
+      "checklist_category": "抢救记录",
+      "filename": "抢救记录.json",
+      "result_file_key": "qiangjiujilu",
+      "section_type": "抢救记录"
+    },
+    {
+      "checklist_category": "有创诊疗操作记录",
+      "filename": "有创诊疗操作记录.json",
+      "result_file_key": "youchuangcaozuo",
+      "section_type": "有创诊疗操作记录"
+    },
+    {
+      "checklist_category": "术前讨论及小结记录",
+      "filename": "术前讨论及小结记录.json",
+      "result_file_key": "shuqiantao_lun",
+      "section_type": "术前讨论及小结记录"
+    },
+    {
+      "checklist_category": "麻醉术前访视记录",
+      "filename": "麻醉术前访视记录.json",
+      "result_file_key": "mazuiqianfangshi",
+      "section_type": "麻醉术前访视记录"
+    },
+    {
+      "checklist_category": "麻醉记录",
+      "filename": "麻醉记录.json",
+      "result_file_key": "mazuijilu",
+      "section_type": "麻醉记录"
+    },
+    {
+      "checklist_category": "麻醉术后访视记录",
+      "filename": "麻醉术后访视记录.json",
+      "result_file_key": "mazuihoufangshi",
+      "section_type": "麻醉术后访视记录"
+    },
+    {
+      "checklist_category": "手术安全核查表",
+      "filename": "手术安全核查表.json",
+      "result_file_key": "shoushuanquanhecha",
+      "section_type": "手术安全核查表"
+    },
+    {
+      "checklist_category": "手术物品清点记录",
+      "filename": "手术物品清点记录.json",
+      "result_file_key": "shoushuqingdian",
+      "section_type": "手术物品清点记录"
+    },
+    {
+      "checklist_category": "手术记录",
+      "filename": "手术记录.json",
+      "result_file_key": "shoushujilu",
+      "section_type": "手术记录"
+    },
+    {
+      "checklist_category": "死亡病例讨论记录",
+      "filename": "死亡病例讨论记录.json",
+      "result_file_key": "siwangtaolun",
+      "section_type": "死亡病例讨论记录"
+    },
+    {
+      "checklist_category": "死亡记录",
+      "filename": "死亡记录.json",
+      "result_file_key": "siwangjilu",
+      "section_type": "死亡记录"
+    },
+    {
+      "checklist_category": "出院记录",
+      "filename": "出院记录.json",
+      "result_file_key": "chuyuanjilu",
+      "section_type": "出院记录"
+    },
+    {
+      "checklist_category": "知情同意书",
+      "filename": "知情同意书.json",
+      "result_file_key": "zhiqingtongyi",
+      "section_type": "知情同意书"
+    },
+    {
+      "checklist_category": "体温单",
+      "filename": "体温单.json",
+      "result_file_key": "tiwendan",
+      "section_type": "体温单"
+    },
+    {
+      "checklist_category": "病重（病危）患者护理记录",
+      "filename": "病重（病危）患者护理记录.json",
+      "result_file_key": "weizhonghulijilu",
+      "section_type": "病重（病危）患者护理记录"
+    },
+    {
+      "checklist_category": "输血护理记录",
+      "filename": "输血护理记录.json",
+      "result_file_key": "shuxuehuli",
+      "section_type": "输血护理记录"
+    },
+    {
+      "checklist_category": "血糖测量记录单",
+      "filename": "血糖测量记录单.json",
+      "result_file_key": "xuetangjilu",
+      "section_type": "血糖测量记录单"
+    },
+    {
+      "checklist_category": "交接班/转科/阶段小结",
+      "filename": "交接班_转科_阶段小结.json",
+      "result_file_key": "jiaojieban",
+      "section_type": "交接班/转科/阶段小结"
+    },
+    {
+      "checklist_category": "日常病程记录",
+      "filename": "日常病程记录.json",
+      "result_file_key": "section",
+      "section_type": "日常病程记录"
+    },
+    {
+      "checklist_category": "医嘱单",
+      "filename": "医嘱单.json",
+      "result_file_key": "yizhudan",
+      "section_type": "医嘱单"
+    },
+    {
+      "checklist_category": "检查检验报告",
+      "filename": "检查检验报告.json",
+      "result_file_key": "jianchabaogao",
+      "section_type": "检查检验报告"
+    }
+  ],
+  "contract_id": "shandong_chart_qc_v1",
+  "contract_name": "山东省住院病历形式质控事实契约 V1",
+  "enabled_extensions": [
+    "document_structure_facts_v1"
+  ],
+  "fact_groups": [
+    {
+      "key": "document_structure",
+      "label": "文书结构识别",
+      "required_outputs": [
+        "scan_summary",
+        "not_identified_in_file"
+      ]
+    },
+    {
+      "key": "section_checklists",
+      "label": "分段质控结果",
+      "required_outputs": [
+        "section_batches",
+        "section_level_results"
+      ]
+    },
+    {
+      "key": "report_quality",
+      "label": "报告完整性校验",
+      "required_outputs": [
+        "completeness_warnings"
+      ]
+    }
+  ],
+  "required_facts": [
+    "scan_summary",
+    "section_batches",
+    "section_level_results",
+    "not_identified_in_file",
+    "completeness_warnings"
+  ],
+  "section_result_contract": {
+    "detail_max_chars": 30,
+    "evidence_max_chars": 20,
+    "fail_item_keys": [
+      "id",
+      "evidence",
+      "detail"
+    ],
+    "mode": "batch_section_results",
+    "required_keys": [
+      "section_index",
+      "instance_name",
+      "total",
+      "pass_ids",
+      "na_ids",
+      "fails"
+    ]
+  },
+  "source_schema_id": "shandong_inpatient_cn_v1"
+}

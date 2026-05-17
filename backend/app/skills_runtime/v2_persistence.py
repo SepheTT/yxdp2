@@ -585,6 +585,13 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
         # also throw off A/B evidence-key counts).
         evidence_rows = _valid_evidence_rows(item)
         for evidence_idx, evidence in enumerate(evidence_rows, start=1):
+            provenance = evidence.get("provenance")
+            if str(evidence.get("source_kind") or "").strip().lower() == "table_cell":
+                if str(evidence.get("source_scope") or "").strip().lower() != "case":
+                    continue
+                if not isinstance(provenance, dict):
+                    continue
+            provenance_json = json.dumps(provenance, ensure_ascii=False) if isinstance(provenance, dict) else None
             evidence_id = f"{finding_id}::{evidence_idx}"
             execute(
                 conn,
@@ -594,8 +601,8 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                   page_no, paragraph_id, quote_text, source_scope,
                   source_kind, source_id, source_chunk_id, retrieval_score,
                   is_cross_domain, source_subkind, chart_document_id, chart_section_id,
-                  kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                  kb_chunk_id, provenance_json, anchor_owner_kind, anchor_owner_id, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     evidence_id,
@@ -615,6 +622,7 @@ def persist_v2_findings(conn: Any, state: dict[str, Any]) -> int:
                     evidence.get("chart_document_id"),
                     evidence.get("chart_section_id"),
                     evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                    provenance_json,
                     "finding",
                     finding_id,
                     utc_now_iso(),

@@ -22,6 +22,16 @@ function formatCardDateTime(value?: string | null): string {
   return date.toLocaleString("zh-CN", { hour12: false });
 }
 
+function runtimeBadgeLabel(skill: SkillItem): string {
+  if (skill.runtime_adapter === "clinical_table_batch") return "表格批量";
+  if (skill.runtime_adapter === "clinical_event") return "事件";
+  return "病例";
+}
+
+function runtimeBadgeVariant(skill: SkillItem): "secondary" | "outline" {
+  return skill.runtime_adapter === "clinical_event" ? "secondary" : "outline";
+}
+
 export default function ChartSkillListPage() {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -115,8 +125,8 @@ export default function ChartSkillListPage() {
                       </CardTitle>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
-                      <Badge variant={skill.runtime_adapter === "clinical_event" ? "secondary" : "outline"}>
-                        {skill.runtime_adapter === "clinical_event" ? "事件" : "病例"}
+                      <Badge variant={runtimeBadgeVariant(skill)}>
+                        {runtimeBadgeLabel(skill)}
                       </Badge>
                       <Badge
                         variant={

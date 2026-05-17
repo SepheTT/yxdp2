@@ -40,13 +40,15 @@ export class ApiRequestError extends Error {
   status: number;
   error_code?: string;
   detail?: string;
+  raw_detail?: unknown;
 
-  constructor(status: number, message: string, error_code?: string, detail?: string) {
+  constructor(status: number, message: string, error_code?: string, detail?: string, raw_detail?: unknown) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.error_code = error_code;
     this.detail = detail;
+    this.raw_detail = raw_detail;
   }
 }
 
@@ -68,20 +70,73 @@ function isApiEnvelope<T>(value: unknown): value is ApiEnvelope<T> {
   );
 }
 
-function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string } {
+function formatApiDetail(detail: Record<string, unknown>): string | undefined {
+  if (typeof detail.message === "string" && detail.message.trim()) {
+    return detail.message;
+  }
+  const code = typeof detail.code === "string" ? detail.code : undefined;
+  const fields = Array.isArray(detail.fields)
+    ? detail.fields.map((item) => String(item ?? "").trim()).filter(Boolean)
+    : [];
+  if (code && fields.length > 0) {
+    return `${code}: ${fields.join(", ")}`;
+  }
+  const errors = Array.isArray(detail.errors) ? detail.errors : [];
+  if (code && errors.length > 0) {
+    return `${code}: ${errors.length} validation error(s)`;
+  }
+  return code;
+}
+
+function getApiErrorInfo(value: unknown): { detail?: string; error_code?: string; raw_detail?: unknown } {
   if (!isObjectRecord(value)) {
     return {};
   }
   if (isObjectRecord(value.detail)) {
     return {
-      detail: typeof value.detail.message === "string" ? value.detail.message : undefined,
+      detail: formatApiDetail(value.detail),
       error_code: typeof value.detail.code === "string" ? value.detail.code : undefined,
+      raw_detail: value.detail,
     };
   }
 
   return {
     detail: typeof value.detail === "string" ? value.detail : undefined,
     error_code: typeof value.error_code === "string" ? value.error_code : undefined,
+    raw_detail: value.detail,
+  };
+}
+
+export type PublishGateReadiness = {
+  code: string;
+  params: Record<string, unknown>;
+  legacy_message: string;
+  severity: "info" | "warning" | "error" | string;
+  message_zh: string;
+  fix_hint_zh: string;
+};
+
+export function getPublishGateReadinessFromError(error: unknown): PublishGateReadiness | null {
+  if (!(error instanceof ApiRequestError) || !isObjectRecord(error.raw_detail)) {
+    return null;
+  }
+  const readiness = error.raw_detail.publish_gate_readiness;
+  if (!isObjectRecord(readiness)) {
+    return null;
+  }
+  const code = typeof readiness.code === "string" ? readiness.code : "";
+  const message = typeof readiness.message_zh === "string" ? readiness.message_zh : "";
+  const fixHint = typeof readiness.fix_hint_zh === "string" ? readiness.fix_hint_zh : "";
+  if (!code || !message) {
+    return null;
+  }
+  return {
+    code,
+    params: isObjectRecord(readiness.params) ? readiness.params : {},
+    legacy_message: typeof readiness.legacy_message === "string" ? readiness.legacy_message : code,
+    severity: typeof readiness.severity === "string" ? readiness.severity : "error",
+    message_zh: message,
+    fix_hint_zh: fixHint,
   };
 }
 
@@ -94,6 +149,7 @@ export type ReviewListItem = {
   patient_id_masked: string;
   review_types: ReviewType[];
   status: RunStatus;
+  result_schema_version?: string | null;
   final_outcome: FinalOutcome | "";
   created_at: string;
   duration_ms?: number | null;
@@ -132,11 +188,14 @@ export type EvidenceItem = {
   paragraph_id?: string | null;
   quote_text: string;
   source_scope?: "kb" | "case" | string | null;
-  source_kind?: "kb" | "case" | string | null;
+  source_kind?: ReviewDocumentSourceKind | string | null;
   source_id?: string | null;
   source_chunk_id?: string | null;
   retrieval_score?: number | null;
+  provenance?: Record<string, unknown> | null;
 };
+
+export type ReviewDocumentSourceKind = "kb" | "case" | "table_cell";
 
 export type FindingItem = {
   finding_id: string;
@@ -200,6 +259,7 @@ export type ReviewDetail = {
   visibility_scope?: string | null;
   review_types?: ReviewType[];
   status: RunStatus;
+  result_schema_version?: string | null;
   final_outcome: FinalOutcome;
   overall_risk_level?: "high" | "medium" | "low" | null;
   overall_summary?: string | null;
@@ -227,7 +287,9 @@ export type ReviewDetail = {
   case_skill_runs?: CaseSkillRun[];
   artifacts?: CaseReviewArtifact[];
   findings: FindingItem[];
+  table_batch_report?: Record<string, unknown> | null;
   doctor_report?: DoctorReport | null;
+  llm_runtime_failure?: boolean;
   // Phase 1: approval fields
   approval_status?: string | null;
   approved_by?: string | null;
@@ -297,6 +359,319 @@ export type CreateSkillFromBlueprintPayload = {
   target_artifact_kind: string;
   name: string;
   description?: string;
+  template_parameters?: {
+    specialty_focus?: string;
+    attention_points?: string[];
+    allow_section_toggle?: boolean;
+  };
+};
+
+export type CreateSkillFromChatDraftPayload = {
+  target_artifact_kind?: string;
+  conversation_text: string;
+  name?: string;
+  description?: string;
+  template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
+};
+
+export type CreateSkillFromDecisionTreeTemplatePayload = {
+  template_id?: string;
+  name?: string;
+  description?: string;
+};
+
+export type CreateSkillFromWeightedScoringTemplatePayload = {
+  template_id?: string;
+  name?: string;
+  description?: string;
+};
+
+export type DecisionTreeCriterionEditPayload = {
+  id: string;
+  label?: string;
+  keywords?: string[];
+};
+
+export type DecisionTreeActionEditPayload = {
+  id: string;
+  label?: string;
+  text?: string;
+};
+
+export type SaveDecisionTreeVersionPayload = {
+  base_version_id: string;
+  criteria?: DecisionTreeCriterionEditPayload[];
+  actions?: DecisionTreeActionEditPayload[];
+  reassessment?: {
+    instruction?: string;
+  };
+  release_note?: string;
+  publish?: boolean;
+  regression_suite_id?: string;
+};
+
+export type SaveDecisionTreeVersionResult = {
+  skill_id: string;
+  skill_version_id: string;
+  version_id: string;
+  status: string;
+  archetype: "decision_tree" | string;
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type DecisionTreePreviewPayload = {
+  base_version_id: string;
+  parsed_text: string;
+  patient_facts?: Record<string, unknown>;
+  criteria?: DecisionTreeCriterionEditPayload[];
+  actions?: DecisionTreeActionEditPayload[];
+  reassessment?: {
+    instruction?: string;
+  };
+};
+
+export type DecisionTreePreviewExpected = {
+  matched_branch?: string;
+  outcome?: string;
+  risk_level?: string;
+  degraded_reason?: string;
+  matched_groups_contains?: string;
+  criteria?: Record<string, string | boolean>;
+};
+
+export type DecisionTreePreviewBatchCase = {
+  name: string;
+  parsed_text: string;
+  patient_facts?: Record<string, unknown>;
+  expected?: DecisionTreePreviewExpected;
+};
+
+export type DecisionTreePreviewBatchPayload = {
+  base_version_id: string;
+  cases: DecisionTreePreviewBatchCase[];
+  criteria?: DecisionTreeCriterionEditPayload[];
+  actions?: DecisionTreeActionEditPayload[];
+  reassessment?: {
+    instruction?: string;
+  };
+};
+
+export type DecisionTreePreviewResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  content?: Record<string, unknown>;
+  report?: Record<string, unknown>;
+  degraded?: boolean;
+  degraded_reason?: string;
+  warnings?: Array<Record<string, unknown>>;
+  summary?: Record<string, unknown>;
+  criteria_results?: Array<Record<string, unknown>>;
+  risk_groups?: Array<Record<string, unknown>>;
+  recommended_actions?: string[];
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type DecisionTreePreviewBatchResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped?: number;
+  results: Array<{
+    index: number;
+    name: string;
+    status?: "passed" | "failed" | "skipped" | string;
+    passed: boolean;
+    failures?: Array<Record<string, unknown>>;
+    expected?: DecisionTreePreviewExpected;
+    summary?: Record<string, unknown>;
+    criteria_results?: Array<Record<string, unknown>>;
+    risk_groups?: Array<Record<string, unknown>>;
+    recommended_actions?: string[];
+    degraded?: boolean;
+    degraded_reason?: string;
+    warnings?: Array<Record<string, unknown>>;
+  }>;
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type DecisionTreeDraftFromTextPayload = {
+  base_version_id: string;
+  draft_text: string;
+};
+
+export type DecisionTreeDraftFromTextResult = {
+  skill_id: string;
+  base_version_id: string;
+  requires_doctor_confirmation?: boolean;
+  draft: {
+    criteria?: DecisionTreeCriterionEditPayload[];
+    actions?: DecisionTreeActionEditPayload[];
+    reassessment?: {
+      instruction?: string;
+    } | null;
+    draft_meta?: Record<string, unknown>;
+  };
+  edited?: {
+    criteria?: number;
+    actions?: number;
+    reassessment?: number;
+  };
+};
+
+export type WeightedScoringPreviewPayload = {
+  base_version_id: string;
+  values?: Record<string, unknown>;
+  patient_facts?: Record<string, unknown>;
+  parsed_text?: string;
+  value_sources?: Array<{ source_id: string; label?: string }>;
+  indicators?: Array<{ id: string; label?: string; weight?: number }>;
+  rules?: Array<{
+    indicator_id: string;
+    levels?: Array<{ label: string; new_label?: string; points?: number }>;
+    rules?: Array<{ index: number; points?: number }>;
+    default_points?: number;
+  }>;
+  normalization?: {
+    grade_rules?: Array<{ index: number; gte?: number; lt?: number; grade?: string }>;
+  } | null;
+};
+
+export type WeightedScoringPreviewResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  content?: Record<string, unknown>;
+  degraded?: boolean;
+  degraded_reason?: string;
+  warnings?: Array<Record<string, unknown>>;
+  summary?: Record<string, unknown>;
+  indicator_scores?: Array<Record<string, unknown>>;
+  value_sources?: Array<Record<string, unknown>>;
+  recommended_actions?: string[];
+  edited?: Record<string, number>;
+};
+
+export type SaveWeightedScoringVersionPayload = Omit<
+  WeightedScoringPreviewPayload,
+  "values" | "patient_facts" | "parsed_text"
+> & {
+  release_note?: string;
+  publish?: boolean;
+  regression_suite_id?: string;
+};
+
+export type SkillRegressionArchetype = "decision_tree" | "weighted_scoring";
+
+export type SkillRegressionSuite = {
+  suite_id: string;
+  skill_id: string;
+  archetype: SkillRegressionArchetype;
+  suite_name: string;
+  cases: Array<Record<string, unknown>>;
+  is_default: boolean;
+  created_by?: string;
+  updated_by?: string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type CreateSkillRegressionSuitePayload = {
+  suite_name: string;
+  archetype: SkillRegressionArchetype;
+  cases: Array<Record<string, unknown>>;
+  is_default?: boolean;
+};
+
+export type UpdateSkillRegressionSuitePayload = {
+  suite_name?: string;
+  cases?: Array<Record<string, unknown>>;
+  is_default?: boolean;
+};
+
+export type ArchetypeVersionDiff = {
+  skill_id: string;
+  base_version_id: string;
+  target_version_id: string;
+  archetype: SkillRegressionArchetype;
+  total_changes: number;
+  summary: Record<string, number>;
+  changes: Array<{
+    path: string;
+    label: string;
+    before?: unknown;
+    after?: unknown;
+    kind: "added" | "removed" | "changed";
+  }>;
+};
+
+export type SaveWeightedScoringVersionResult = {
+  skill_id: string;
+  skill_version_id: string;
+  version_id: string;
+  status: string;
+  archetype: "weighted_scoring";
+  edited?: Record<string, number>;
+};
+
+export type WeightedScoringPreviewBatchCase = {
+  name: string;
+  values?: Record<string, unknown>;
+  patient_facts?: Record<string, unknown>;
+  parsed_text?: string;
+  expected?: Record<string, unknown>;
+};
+
+export type WeightedScoringPreviewBatchPayload = Omit<
+  SaveWeightedScoringVersionPayload,
+  "release_note" | "publish"
+> & {
+  cases: WeightedScoringPreviewBatchCase[];
+};
+
+export type WeightedScoringPreviewBatchResult = {
+  skill_id: string;
+  base_version_id: string;
+  artifact_kind?: string;
+  title?: string;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped?: number;
+  results: Array<{
+    index: number;
+    name: string;
+    status: "passed" | "failed" | "skipped";
+    passed: boolean;
+    failures?: Array<Record<string, unknown>>;
+    expected?: Record<string, unknown>;
+    summary?: Record<string, unknown>;
+    indicator_scores?: Array<Record<string, unknown>>;
+    value_sources?: Array<Record<string, unknown>>;
+    recommended_actions?: string[];
+    degraded?: boolean;
+    degraded_reason?: string;
+    warnings?: Array<Record<string, unknown>>;
+  }>;
+  edited?: Record<string, number>;
 };
 
 export type CreateSkillFromBlueprintResult = {
@@ -304,7 +679,14 @@ export type CreateSkillFromBlueprintResult = {
   skill_version_id: string;
   skill_code: string;
   artifact_kind: string;
+  archetype?: string;
   status: string;
+  template_id?: string;
+  derived?: {
+    name?: string;
+    description?: string;
+    template_parameters?: CreateSkillFromBlueprintPayload["template_parameters"];
+  };
 };
 
 export type ReviewKbEvidenceChunkPreview = {
@@ -322,13 +704,39 @@ export type ReviewKbEvidenceChunkPreview = {
 };
 
 export type ReviewDocumentSourceMeta = {
-  source_kind: "kb" | "case";
+  source_kind: string;
   source_id: string;
+  file_id?: string | null;
+  evidence_id?: string | null;
   original_name: string;
   content_type: string;
-  preview_supported: "pdf" | "download";
+  preview_supported: "pdf" | "download" | "table_cell";
   etag: string;
   content_length?: number | null;
+  cell?: {
+    sheet_name?: string | null;
+    cell_coord?: string | null;
+    row_idx?: number | null;
+    col_letter?: string | null;
+    col_name?: string | null;
+    raw_value?: string | null;
+    evidence_subtype?: string | null;
+  } | null;
+  provenance?: Record<string, unknown> | null;
+  preview_window?: {
+    sheet_name?: string | null;
+    target_cell?: string | null;
+    rows?: Array<{
+      row_idx?: number | null;
+      cells?: Array<{
+        coord?: string | null;
+        row_idx?: number | null;
+        col_letter?: string | null;
+        value?: string | null;
+        is_target?: boolean | null;
+      }>;
+    }>;
+  } | null;
 };
 
 export type PlatformDocumentOutput = {
@@ -353,11 +761,25 @@ export type PlatformDocumentOutput = {
   error?: string;
 };
 
-export type LaunchContract =
+export type LaunchContractV2Fields = {
+  contract_schema_version?: "v2" | string;
+  runner_scope?: "case" | "general" | string;
+  accepts_file_types?: string[];
+  requires_upload?: boolean;
+  max_files_per_run?: number;
+  max_file_size_mb?: number;
+  needs_kb_docs?: boolean;
+  needs_rule_assets?: boolean;
+  generates_rule_assets?: boolean;
+  uses_legacy_rule_reasoner?: boolean;
+  needs_case_pdf?: boolean;
+};
+
+export type LaunchContract = LaunchContractV2Fields & (
   | {
       mode: "job";
       entry_label: string;
-      result_surface: "review_detail" | "artifact_preview";
+      result_surface: "review_detail" | "artifact_preview" | "table_batch_report";
       supports_inline_edit: boolean;
       export_formats: string[];
       history_mode: "runs";
@@ -377,7 +799,8 @@ export type LaunchContract =
       supports_inline_edit: true;
       export_formats: string[];
       history_mode: "session";
-    };
+    }
+);
 
 export type PlatformContext = {
   section_schemas?: Record<string, {
@@ -435,6 +858,9 @@ export type SkillItem = {
   archived_at?: string | null;
   archived_by?: string | null;
   archived_reason?: string | null;
+  replaced_by_skill_id?: string | null;
+  replaced_at?: string | null;
+  replacement_reason?: string | null;
   created_at: string;
   updated_at: string;
   current_version?: string | null;
@@ -667,6 +1093,7 @@ export type SkillVersion = {
   skill_config?: Record<string, unknown> | null;
   runtime_bundle?: Record<string, unknown> | null;
   authoring_bundle?: Record<string, unknown> | null;
+  authoring_bundle_json?: string | Record<string, unknown> | null;
   entry_shell_policy?: EntryShellPolicy | null;
   preferred_entry_shell?: PreferredEntryShell | null;
   launch_contract?: LaunchContract | null;
@@ -694,6 +1121,49 @@ export type SkillPackage = {
   materialized_version_id?: string | null;
   created_at?: string | null;
   updated_at?: string | null;
+};
+
+export type SkillPackageFile = {
+  path: string;
+  filename: string;
+  directory: string;
+  size_bytes: number;
+  extension: string;
+};
+
+export type SkillResourceActionState = "ready" | "empty" | "disabled" | "blocked" | string;
+
+export type SkillResourceAction = {
+  state: SkillResourceActionState;
+  reason_code?: string | null;
+  message?: string | null;
+};
+
+export type SkillResourceItem = {
+  resource_id?: string | null;
+  actions?: Record<string, SkillResourceAction>;
+  [key: string]: unknown;
+};
+
+export type SkillResourceGroup = {
+  kind: "kb_document" | "package_file" | "rule_asset" | string;
+  state: SkillResourceActionState;
+  count: number;
+  actions: Record<string, SkillResourceAction>;
+  items: SkillResourceItem[];
+  reason_code?: string | null;
+  message?: string | null;
+};
+
+export type SkillResourcesResponse = {
+  schema_version: string;
+  skill_id: string;
+  version: {
+    skill_version_id?: string | null;
+    version_label?: string | null;
+    is_published: boolean;
+  };
+  groups: SkillResourceGroup[];
 };
 
 export type LocalSkillPackageImportResult = {
@@ -879,11 +1349,11 @@ export type DocumentAccessAuditItem = {
   client_ip?: string | null;
   user_agent?: string | null;
   evidence_id?: string | null;
-  source_kind: "kb" | "case";
+  source_kind: string;
   source_id: string;
   source_chunk_id?: string | null;
   requested_page_no?: number | null;
-  access_type: "kb_chunk" | "meta" | "download";
+  access_type: DocumentAccessAuditAccessType;
   created_at: string;
   run_status?: string | null;
   case_id?: string | null;
@@ -891,22 +1361,28 @@ export type DocumentAccessAuditItem = {
   source_file_size_bytes?: number | null;
 };
 
+export type DocumentAccessAuditAccessType =
+  | "kb_chunk"
+  | "table_cell_preview"
+  | "meta"
+  | "download"
+  | "case_processing_summary"
+  | "page_text"
+  | "page_text_compare"
+  | "section_inspect"
+  | "structured_facts_full"
+  | "case_chunk_inspect"
+  | "audit_trace_download"
+  | "finding_evidence_anchor"
+  | "finding_span_view"
+  | "finding_cache_hit";
+
 export type DocumentAccessAuditQuery = {
   run_id?: string;
   user_id?: string;
-  source_kind?: "kb" | "case";
+  source_kind?: string;
   source_id?: string;
-  access_type?:
-    | "kb_chunk"
-    | "meta"
-    | "download"
-    | "case_processing_summary"
-    | "page_text"
-    | "page_text_compare"
-    | "section_inspect"
-    | "structured_facts_full"
-    | "case_chunk_inspect"
-    | "audit_trace_download";
+  access_type?: DocumentAccessAuditAccessType;
   date_from?: string;
   date_to?: string;
   page?: number;
@@ -1142,6 +1618,95 @@ export function reviewTypeLabel(value: string): string {
   return REVIEW_TYPE_LABELS[value as ReviewType] ?? value;
 }
 
+export type SkillProductSupportStatus = "supported" | "pilot" | "planned" | "missing";
+
+export type SkillPlatformProduct = {
+  product_id: string;
+  title: string;
+  description: string;
+  review_type: string;
+  method_type: string;
+  domain_variant?: string | null;
+  runtime_adapter: string;
+  skill_scope: "case" | "general" | string;
+  execution_profile: string;
+  facts_contract_preset?: string | null;
+  section_schema_preset?: string | null;
+  report_template_preset?: string | null;
+  accepts_file_types: string[];
+  needs_kb_docs: boolean;
+  needs_rule_assets: boolean;
+  generates_rule_assets: boolean;
+  uses_legacy_rule_reasoner: boolean;
+  needs_case_pdf: boolean;
+  support_status: SkillProductSupportStatus;
+  pilot_signoff_required: boolean;
+  canonical_creation_url: string;
+  missing_capabilities: string[];
+  available: boolean;
+  coming_soon: boolean;
+  capability_bundle: Record<string, unknown>;
+};
+
+export type SkillPlatformProductsResponse = {
+  items: SkillPlatformProduct[];
+  total: number;
+};
+
+export type SkillPlanDryRunRequest = {
+  intent?: string;
+  hint?: {
+    product_id: string;
+  };
+};
+
+export type SkillPlanConfirmationAnswers = Record<string, unknown>;
+
+export type SkillPlanConfirmationQuestion = {
+  id: string;
+  required: boolean;
+  answer_type: string;
+  question: string;
+};
+
+export type SkillCreationPlan = {
+  user_intent: string;
+  recommendation: {
+    product_id: string;
+    review_type: string;
+    method_type: string;
+    domain_variant?: string | null;
+    runtime_adapter: string;
+    confidence: number;
+    rationale: string;
+    suggested_capability_bundle: Record<string, unknown>;
+  };
+  confirmation_questions: SkillPlanConfirmationQuestion[];
+  unsupported_segments: Array<Record<string, unknown>>;
+  risk_level: "low" | "medium" | "high";
+  missing_capabilities: string[];
+  fallback_plan?: Record<string, unknown> | null;
+  plan_schema_version: string;
+};
+
+export type SkillPlanDryRunResponse = {
+  plan: SkillCreationPlan;
+};
+
+export type SkillPlatformCreateDraftRequest = {
+  intent?: string;
+  hint: {
+    product_id: string;
+  };
+  confirmation_answers?: SkillPlanConfirmationAnswers;
+};
+
+export type SkillPlatformCreateDraftResponse = {
+  skill_id: string;
+  skill_version_id: string;
+  plan: SkillCreationPlan;
+};
+
 function withQuery(path: string, query?: Record<string, string | number | undefined | null>): string {
   if (!query) {
     return path;
@@ -1254,7 +1819,8 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
       message,
       raw.error_code ?? (isApiEnvelope<T>(payload) ? payload.error?.code : undefined),
-      raw.detail
+      raw.detail,
+      raw.raw_detail,
     );
   }
 
@@ -1263,7 +1829,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
       const fallback = response.statusText || "request failed";
       const raw = getApiErrorInfo(payload);
       const message = payload.error?.message || raw.detail || fallback;
-      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail, raw.raw_detail);
     }
     return payload.data;
   }
@@ -1299,7 +1865,8 @@ async function requestFormData<T>(path: string, formData: FormData, extraHeaders
       response.status,
       message,
       raw.error_code ?? (isApiEnvelope<T>(payload) ? payload.error?.code : undefined),
-      raw.detail
+      raw.detail,
+      raw.raw_detail,
     );
   }
 
@@ -1308,7 +1875,7 @@ async function requestFormData<T>(path: string, formData: FormData, extraHeaders
       const fallback = response.statusText || "request failed";
       const raw = getApiErrorInfo(payload);
       const message = payload.error?.message || raw.detail || fallback;
-      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+      throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail, raw.raw_detail);
     }
     return payload.data;
   }
@@ -1496,6 +2063,154 @@ export async function createSkillFromBlueprint(
   });
 }
 
+export async function createSkillFromChatDraft(
+  payload: CreateSkillFromChatDraftPayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-chat-draft", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSkillFromDecisionTreeTemplate(
+  payload: CreateSkillFromDecisionTreeTemplatePayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-decision-tree-template", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSkillFromWeightedScoringTemplate(
+  payload: CreateSkillFromWeightedScoringTemplatePayload,
+): Promise<CreateSkillFromBlueprintResult> {
+  return requestJson<CreateSkillFromBlueprintResult>("/skills/from-weighted-scoring-template", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function saveDecisionTreeVersion(
+  skillId: string,
+  payload: SaveDecisionTreeVersionPayload,
+): Promise<SaveDecisionTreeVersionResult> {
+  return requestJson<SaveDecisionTreeVersionResult>(`/skills/${skillId}/decision-tree-version`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewDecisionTree(
+  skillId: string,
+  payload: DecisionTreePreviewPayload,
+): Promise<DecisionTreePreviewResult> {
+  return requestJson<DecisionTreePreviewResult>(`/skills/${skillId}/decision-tree-preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewDecisionTreeBatch(
+  skillId: string,
+  payload: DecisionTreePreviewBatchPayload,
+): Promise<DecisionTreePreviewBatchResult> {
+  return requestJson<DecisionTreePreviewBatchResult>(`/skills/${skillId}/decision-tree-preview-batch`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function listSkillRegressionSuites(
+  skillId: string,
+  archetype?: "decision_tree" | "weighted_scoring",
+): Promise<SkillRegressionSuite[]> {
+  return requestJson<SkillRegressionSuite[]>(
+    withQuery(`/skills/${skillId}/regression-suites`, {
+      archetype,
+    }),
+  );
+}
+
+export async function createSkillRegressionSuite(
+  skillId: string,
+  payload: CreateSkillRegressionSuitePayload,
+): Promise<SkillRegressionSuite> {
+  return requestJson<SkillRegressionSuite>(`/skills/${skillId}/regression-suites`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateSkillRegressionSuite(
+  skillId: string,
+  suiteId: string,
+  payload: UpdateSkillRegressionSuitePayload,
+): Promise<SkillRegressionSuite> {
+  return requestJson<SkillRegressionSuite>(`/skills/${skillId}/regression-suites/${suiteId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteSkillRegressionSuite(skillId: string, suiteId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(`/skills/${skillId}/regression-suites/${suiteId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function getArchetypeVersionDiff(
+  skillId: string,
+  baseVersionId: string,
+  targetVersionId: string,
+): Promise<ArchetypeVersionDiff> {
+  return requestJson<ArchetypeVersionDiff>(
+    withQuery(`/skills/${skillId}/archetype-version-diff`, {
+      base_version_id: baseVersionId,
+      target_version_id: targetVersionId,
+    }),
+  );
+}
+
+export async function draftDecisionTreeFromText(
+  skillId: string,
+  payload: DecisionTreeDraftFromTextPayload,
+): Promise<DecisionTreeDraftFromTextResult> {
+  return requestJson<DecisionTreeDraftFromTextResult>(`/skills/${skillId}/decision-tree-draft-from-text`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewWeightedScoring(
+  skillId: string,
+  payload: WeightedScoringPreviewPayload,
+): Promise<WeightedScoringPreviewResult> {
+  return requestJson<WeightedScoringPreviewResult>(`/skills/${skillId}/weighted-scoring-preview`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function previewWeightedScoringBatch(
+  skillId: string,
+  payload: WeightedScoringPreviewBatchPayload,
+): Promise<WeightedScoringPreviewBatchResult> {
+  return requestJson<WeightedScoringPreviewBatchResult>(`/skills/${skillId}/weighted-scoring-preview-batch`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function saveWeightedScoringVersion(
+  skillId: string,
+  payload: SaveWeightedScoringVersionPayload,
+): Promise<SaveWeightedScoringVersionResult> {
+  return requestJson<SaveWeightedScoringVersionResult>(`/skills/${skillId}/weighted-scoring-version`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getReviewArtifact(artifactId: string): Promise<CaseReviewArtifact> {
   return requestJson<CaseReviewArtifact>(`/review-artifacts/${encodeURIComponent(artifactId)}`);
 }
@@ -1633,7 +2348,7 @@ export function clearReviewDocumentSourceMetaCache(): void {
 
 function buildReviewDocumentSourceMetaCacheKey(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
 ): string {
   return [getUserId() || "anonymous", runId, sourceKind, sourceId].join("::");
@@ -1670,19 +2385,19 @@ function setCachedReviewDocumentSourceMeta(
 
 function buildReviewDocumentSourceMetaPath(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): string {
   return withQuery(
-    `/skill-runs/${runId}/document-sources/${sourceKind}/${sourceId}/meta`,
+    `/skill-runs/${runId}/document-sources/${sourceKind}/${encodeURIComponent(sourceId)}/meta`,
     pageNo ? { page_no: pageNo } : {},
   );
 }
 
 export async function getReviewDocumentSourceMeta(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): Promise<ReviewDocumentSourceMeta> {
@@ -1725,7 +2440,7 @@ export async function getReviewDocumentSourceMeta(
       const fallback = retryResponse.statusText || "request failed";
       const raw = getApiErrorInfo(retryPayload);
       const message = retryPayload.error?.message || raw.detail || fallback;
-      throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail);
+      throw new ApiRequestError(retryResponse.status, message, raw.error_code ?? retryPayload.error?.code, raw.detail, raw.raw_detail);
     }
     if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
       setCachedReviewDocumentSourceMeta(cacheKey, retryPayload.data);
@@ -1743,7 +2458,7 @@ export async function getReviewDocumentSourceMeta(
     const fallback = response.statusText || "request failed";
     const raw = getApiErrorInfo(payload);
     const message = payload.error?.message || raw.detail || fallback;
-    throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail);
+    throw new ApiRequestError(response.status, message, raw.error_code ?? payload.error?.code, raw.detail, raw.raw_detail);
   }
 
   if (cacheGeneration === reviewDocumentSourceMetaCacheGeneration) {
@@ -1754,19 +2469,19 @@ export async function getReviewDocumentSourceMeta(
 
 export function getReviewDocumentSourceDownloadUrl(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): string {
   return `${API_BASE}${withQuery(
-    `/skill-runs/${runId}/document-sources/${sourceKind}/${sourceId}/download`,
+    `/skill-runs/${runId}/document-sources/${sourceKind}/${encodeURIComponent(sourceId)}/download`,
     pageNo ? { page_no: pageNo } : {},
   )}`;
 }
 
 export async function downloadReviewDocumentSource(
   runId: string,
-  sourceKind: "kb" | "case",
+  sourceKind: ReviewDocumentSourceKind,
   sourceId: string,
   pageNo?: number | null,
 ): Promise<void> {
@@ -1851,7 +2566,7 @@ export async function downloadReviewReport(runId: string, format: "pdf" | "markd
   return response.blob();
 }
 
-export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean; active_published?: boolean; lifecycle_state?: "drift" }): Promise<SkillItem[]> {
+export async function listSkills(filters?: { category?: string; status?: string; keyword?: string; include_run_summary?: boolean; active_published?: boolean; lifecycle_state?: "drift" | "replaced" }): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>(
     withQuery("/skills", {
       category: filters?.category,
@@ -1869,12 +2584,16 @@ export async function listSkills(filters?: { category?: string; status?: string;
 export interface SkillLifecycleImpact {
   skill_id: string;
   status: string;
+  replaced_by_skill_id?: string | null;
+  replaced_at?: string | null;
+  replacement_reason?: string | null;
   active_install_count: number;
   archived_install_count: number;
   historical_run_count: number;
   pinned_session_count: number;
   scheduled_task_count: number;
   listing_count: number;
+  replacement_of_count: number;
   can_archive: boolean;
   can_restore: boolean;
   can_delete: boolean;
@@ -1885,11 +2604,19 @@ export async function getSkillLifecycleImpact(skillId: string): Promise<SkillLif
   return requestJson<SkillLifecycleImpact>(`/skills/${skillId}/lifecycle-impact`);
 }
 
-export async function archiveSkill(skillId: string, reason?: string): Promise<unknown> {
+export async function archiveSkill(
+  skillId: string,
+  reason?: string,
+  options?: { replaced_by_skill_id?: string; replacement_reason?: string },
+): Promise<unknown> {
   return requestJson(`/skills/${skillId}/archive`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", ...userHeaders() },
-    body: JSON.stringify({ reason: reason || "" }),
+    body: JSON.stringify({
+      reason: reason || "",
+      replaced_by_skill_id: options?.replaced_by_skill_id,
+      replacement_reason: options?.replacement_reason,
+    }),
   });
 }
 
@@ -1914,6 +2641,28 @@ export async function deleteSkill(
 /** List analysis-only skills (published, for creating analysis tasks). */
 export async function listAnalysisSkills(): Promise<SkillItem[]> {
   return requestJson<SkillItem[]>("/skills?analysis_only=true");
+}
+
+export async function listSkillPlatformProducts(): Promise<SkillPlatformProductsResponse> {
+  return requestJson<SkillPlatformProductsResponse>("/skill-platform/products");
+}
+
+export async function dryRunSkillPlatformPlan(
+  payload: SkillPlanDryRunRequest,
+): Promise<SkillPlanDryRunResponse> {
+  return requestJson<SkillPlanDryRunResponse>("/skill-platform/dry-run", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createSkillPlatformDraft(
+  payload: SkillPlatformCreateDraftRequest,
+): Promise<SkillPlatformCreateDraftResponse> {
+  return requestJson<SkillPlatformCreateDraftResponse>("/skill-platform/drafts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function createSkill(payload: CreateSkillPayload): Promise<{ skill_id: string }> {
@@ -1985,6 +2734,10 @@ export async function getSkillDetail(skillId: string): Promise<SkillItem> {
   return requestJson<SkillItem>(`/skills/${skillId}`);
 }
 
+export async function getSkillResources(skillId: string): Promise<SkillResourcesResponse> {
+  return requestJson<SkillResourcesResponse>(`/skills/${encodeURIComponent(skillId)}/resources`);
+}
+
 export async function listSkillPackages(params?: {
   source_type?: string;
   import_status?: string;
@@ -2008,6 +2761,32 @@ export async function getSkillPackage(
 ): Promise<SkillPackage> {
   return requestJson<SkillPackage>(
     withQuery(`/skills/packages/${packageId}`, {
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function listSkillPackageFiles(
+  packageId: string,
+  params?: { include_system?: boolean },
+): Promise<{ package_id: string; bundle_root_path: string; files: SkillPackageFile[]; total: number }> {
+  return requestJson(
+    withQuery(`/skills/packages/${packageId}/files`, {
+      include_system:
+        typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
+    }),
+  );
+}
+
+export async function readSkillPackageFile(
+  packageId: string,
+  path: string,
+  params?: { include_system?: boolean },
+): Promise<SkillPackageFile & { content: string }> {
+  return requestJson(
+    withQuery(`/skills/packages/${packageId}/files/content`, {
+      path,
       include_system:
         typeof params?.include_system === "boolean" ? String(params.include_system) : undefined,
     }),
@@ -2045,6 +2824,406 @@ export async function materializeSkillPackage(
 
 export async function listSkillVersions(skillId: string): Promise<SkillVersion[]> {
   return requestJson<SkillVersion[]>(`/skills/${skillId}/versions`);
+}
+
+export type ExternalExposureReadiness = {
+  skill_id: string;
+  skill_version_id: string;
+  skill_name?: string | null;
+  skill_code?: string | null;
+  capability_type?: string | null;
+  version_label?: string | null;
+  status: "ready" | "setup_required" | "blocked" | "unsupported" | string;
+  interface?: {
+    label?: string;
+    adapter_kind?: string;
+    implemented?: boolean;
+  } | null;
+  contract_source?: string | null;
+  contract?: Record<string, unknown> | null;
+  profile?: {
+    profile_id?: string;
+    label?: string;
+    adapter_kind?: string;
+    materialization_status?: "missing" | "present" | "drift" | string;
+    setup_requirements?: string[];
+  } | null;
+  blockers?: Array<{ code: string; message: string; setup_fields?: string[] }>;
+  suggested_external_skill_id?: string | null;
+  suggested_file_policy?: {
+    max_files?: number | null;
+    allowed_content_types?: string[];
+    max_file_size_bytes?: number | null;
+  } | null;
+  setup_options?: {
+    kb_doc_ids?: Array<{
+      doc_id: string;
+      doc_title?: string | null;
+      doc_type?: string | null;
+      version_label?: string | null;
+      binding_role?: string | null;
+      priority?: number | null;
+    }>;
+  } | null;
+  cancel_guarantee?: {
+    accepted?: string;
+    running_db_state?: string;
+    running_compute?: string;
+  } | null;
+  existing_exposure?: {
+    exposure_id?: string | null;
+    external_skill_id?: string | null;
+    display_name?: string | null;
+    adapter_kind?: string | null;
+    status?: string | null;
+    active_key_prefix?: string | null;
+    updated_at?: string | null;
+  } | null;
+};
+
+export type AdminExternalExposure = {
+  exposure_id: string;
+  tenant_id?: string | null;
+  tenant_name?: string | null;
+  external_skill_id: string;
+  display_name: string;
+  skill_id: string;
+  skill_name?: string | null;
+  skill_version_id?: string | null;
+  version_label?: string | null;
+  adapter_kind: string;
+  status: string;
+  input_schema?: Record<string, unknown>;
+  output_schema?: Record<string, unknown>;
+  file_policy?: Record<string, unknown>;
+  runtime_options?: Record<string, unknown>;
+  active_key_prefix?: string | null;
+  created_by?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+export type AdminExternalRunInspection = {
+  run: {
+    external_run_id: string;
+    tenant_id?: string | null;
+    tenant_name?: string | null;
+    api_key_id?: string | null;
+    key_prefix?: string | null;
+    exposure_id?: string | null;
+    external_skill_id?: string | null;
+    adapter_kind?: string | null;
+    skill_id?: string | null;
+    skill_version_id?: string | null;
+    mode?: string | null;
+    status: string;
+    error_json?: Record<string, unknown> | null;
+    result_present?: boolean;
+    internal_run_ref?: Record<string, unknown>;
+    facade_user_id?: string | null;
+    worker_id?: string | null;
+    worker_claimed_at?: string | null;
+    worker_heartbeat_at?: string | null;
+    worker_attempts?: number | null;
+    cancel_requested_at?: string | null;
+    cancel_reason?: string | null;
+    created_at?: string | null;
+    started_at?: string | null;
+    completed_at?: string | null;
+  };
+  artifacts: Array<Record<string, unknown>>;
+  internal?: Record<string, unknown> | null;
+};
+
+export type AdminExternalRunSummary = AdminExternalRunInspection["run"];
+
+export type AdminExposureApiKey = {
+  api_key_id?: string;
+  key_prefix: string;
+  plain_key?: string;
+  display_once?: boolean;
+  reuse_existing?: boolean;
+  message?: string;
+};
+
+export type CreateAdminExternalExposurePayload = {
+  tenant_id?: string | null;
+  skill_id: string;
+  skill_version_id: string;
+  external_skill_id: string;
+  display_name: string;
+  file_policy?: Record<string, unknown> | null;
+  runtime_options?: Record<string, unknown>;
+};
+
+export type UpdateAdminExternalExposurePayload = {
+  display_name?: string;
+  status?: string;
+  file_policy?: Record<string, unknown> | null;
+  runtime_options?: Record<string, unknown> | null;
+};
+
+export type AdminExternalExposureValidationFile = {
+  client_file_id: string;
+  original_name?: string | null;
+  content_type: string;
+  size_bytes: number;
+};
+
+export type AdminExternalExposureValidationResult = {
+  valid: boolean;
+  errors: Array<{ code: string; message: string }>;
+  exposure_id: string;
+  external_skill_id: string;
+  checks: {
+    idempotency_key?: boolean;
+    file_count?: number;
+    readiness_status?: string;
+  };
+};
+
+export async function getExternalExposureReadiness(
+  skillId: string,
+  skillVersionId: string,
+  tenantId?: string,
+): Promise<ExternalExposureReadiness> {
+  return requestJson<ExternalExposureReadiness>(
+    withQuery(`/admin/external/skills/${encodeURIComponent(skillId)}/exposure-readiness`, {
+      skill_version_id: skillVersionId,
+      tenant_id: tenantId,
+    }),
+  );
+}
+
+export async function getExternalExposureReadinessBatch(
+  items: Array<{ skill_id: string; skill_version_id: string }>,
+  tenantId?: string,
+): Promise<{ items: ExternalExposureReadiness[]; count: number }> {
+  return requestJson<{ items: ExternalExposureReadiness[]; count: number }>(
+    "/admin/external/skills/exposure-readiness:batch",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        tenant_id: tenantId || undefined,
+        items,
+      }),
+    },
+  );
+}
+
+export async function listExternalExposureReadiness(params?: {
+  tenant_id?: string;
+  capability_type?: string;
+  status?: string;
+  profile?: string;
+  search?: string;
+  limit?: number;
+}): Promise<{ items: ExternalExposureReadiness[]; count: number; limit?: number }> {
+  return requestJson<{ items: ExternalExposureReadiness[]; count: number; limit?: number }>(
+    withQuery("/admin/external/skills/exposure-readiness-list", {
+      tenant_id: params?.tenant_id,
+      capability_type: params?.capability_type,
+      status: params?.status,
+      profile: params?.profile,
+      search: params?.search,
+      limit: params?.limit,
+    }),
+  );
+}
+
+export async function listAdminExternalExposures(params?: {
+  tenant_id?: string;
+  status?: string;
+}): Promise<{ exposures: AdminExternalExposure[] }> {
+  return requestJson<{ exposures: AdminExternalExposure[] }>(
+    withQuery("/admin/external/exposures", {
+      tenant_id: params?.tenant_id,
+      status: params?.status,
+    }),
+  );
+}
+
+export async function getAdminExternalExposure(exposureId: string): Promise<{ exposure: AdminExternalExposure }> {
+  return requestJson<{ exposure: AdminExternalExposure }>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}`,
+  );
+}
+
+export async function updateAdminExternalExposure(
+  exposureId: string,
+  payload: UpdateAdminExternalExposurePayload,
+): Promise<{ exposure: AdminExternalExposure }> {
+  return requestJson<{ exposure: AdminExternalExposure }>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+  );
+}
+
+export async function rotateAdminExternalExposureKey(
+  exposureId: string,
+): Promise<{ api_key: AdminExposureApiKey }> {
+  return requestJson<{ api_key: AdminExposureApiKey }>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}/rotate-key`,
+    { method: "POST" },
+  );
+}
+
+export async function createAdminExternalExposure(
+  payload: CreateAdminExternalExposurePayload,
+): Promise<{ exposure: AdminExternalExposure; api_key?: AdminExposureApiKey }> {
+  return requestJson<{ exposure: AdminExternalExposure; api_key?: AdminExposureApiKey }>(
+    "/admin/external/exposures",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function validateAdminExternalExposureRequest(
+  exposureId: string,
+  payload: {
+    idempotency_key: string;
+    request: Record<string, unknown>;
+    files: AdminExternalExposureValidationFile[];
+  },
+): Promise<AdminExternalExposureValidationResult> {
+  return requestJson<AdminExternalExposureValidationResult>(
+    `/admin/external/exposures/${encodeURIComponent(exposureId)}/validate-request`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
+  );
+}
+
+export async function inspectAdminExternalRun(externalRunId: string): Promise<AdminExternalRunInspection> {
+  return requestJson<AdminExternalRunInspection>(
+    `/admin/external/skill-runs/${encodeURIComponent(externalRunId)}`,
+  );
+}
+
+export async function listAdminExternalRuns(params?: {
+  tenant_id?: string;
+  status?: string;
+  limit?: number;
+}): Promise<{ runs: AdminExternalRunSummary[]; count: number; limit: number }> {
+  return requestJson<{ runs: AdminExternalRunSummary[]; count: number; limit: number }>(
+    withQuery("/admin/external/skill-runs", {
+      tenant_id: params?.tenant_id,
+      status: params?.status,
+      limit: params?.limit,
+    }),
+  );
+}
+
+export async function failAdminExternalRun(
+  externalRunId: string,
+  reason = "marked failed by admin",
+): Promise<AdminExternalRunInspection> {
+  return requestJson<AdminExternalRunInspection>(
+    `/admin/external/skill-runs/${encodeURIComponent(externalRunId)}/fail`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
+export async function retryAdminExternalRun(externalRunId: string): Promise<AdminExternalRunInspection> {
+  return requestJson<AdminExternalRunInspection>(
+    `/admin/external/skill-runs/${encodeURIComponent(externalRunId)}/retry`,
+    { method: "POST", body: JSON.stringify({ confirm: true }) },
+  );
+}
+
+export async function cleanupExternalArtifactOrphans(payload?: {
+  dry_run?: boolean;
+  part_max_age_seconds?: number;
+  orphan_max_age_seconds?: number;
+}): Promise<{
+  dry_run: boolean;
+  candidate_count: number;
+  deleted_count: number;
+  candidates: Array<Record<string, unknown>>;
+  deleted: string[];
+}> {
+  return requestJson(
+    "/admin/external/artifacts/janitor",
+    { method: "POST", body: JSON.stringify(payload ?? { dry_run: true }) },
+  );
+}
+
+export async function cancelExternalSkillRun(
+  apiKey: string,
+  externalRunId: string,
+): Promise<{ external_run_id: string; external_skill_id: string; status: string; cancel_guarantee?: Record<string, unknown> }> {
+  type ExternalRunCancelResult = { external_run_id: string; external_skill_id: string; status: string; cancel_guarantee?: Record<string, unknown> };
+  const response = await fetch(`${API_BASE}/external/skill-runs/${encodeURIComponent(externalRunId)}/cancel`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}` },
+    credentials: "omit",
+  });
+  let payload: ApiEnvelope<ExternalRunCancelResult> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<ExternalRunCancelResult>;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const raw = getApiErrorInfo(payload);
+    throw new ApiRequestError(response.status, raw.detail || response.statusText || "request failed", raw.error_code, raw.detail, raw.raw_detail);
+  }
+  if (isApiEnvelope(payload)) {
+    return payload.data;
+  }
+  if (!payload) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+  return payload as unknown as ExternalRunCancelResult;
+}
+
+export async function createExternalSkillRunMultipart(
+  apiKey: string,
+  idempotencyKey: string,
+  requestPayload: Record<string, unknown>,
+  files: File[],
+): Promise<{ external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean; idempotency_mismatch?: boolean }> {
+  const formData = new FormData();
+  formData.append("request", JSON.stringify(requestPayload));
+  files.forEach((file, index) => {
+    formData.append(`file_${index + 1}`, file, file.name);
+  });
+  const response = await fetch(`${API_BASE}/external/skill-runs`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Idempotency-Key": idempotencyKey,
+    },
+    credentials: "omit",
+    body: formData,
+  });
+  type ExternalRunCreateResult = { external_run_id: string; external_skill_id: string; status: string; idempotent_replay?: boolean; idempotency_mismatch?: boolean };
+  let payload: ApiEnvelope<ExternalRunCreateResult> | null = null;
+  try {
+    payload = (await response.json()) as ApiEnvelope<ExternalRunCreateResult>;
+  } catch {
+    payload = null;
+  }
+  if (!response.ok) {
+    const raw = getApiErrorInfo(payload);
+    throw new ApiRequestError(response.status, raw.detail || response.statusText || "request failed", raw.error_code, raw.detail, raw.raw_detail);
+  }
+  if (isApiEnvelope(payload)) {
+    return {
+      ...payload.data,
+      idempotency_mismatch: response.headers.get("X-Idempotency-Mismatch") === "true" || undefined,
+    };
+  }
+  if (!payload) {
+    throw new ApiRequestError(response.status, response.statusText || "request failed");
+  }
+  return {
+    ...(payload as unknown as ExternalRunCreateResult),
+    idempotency_mismatch: response.headers.get("X-Idempotency-Mismatch") === "true" || undefined,
+  };
 }
 
 export async function createSkillVersion(skillId: string, payload: CreateSkillVersionPayload): Promise<{ version_id: string }> {
@@ -3337,6 +4516,13 @@ export type FeatureFlags = {
   studio_max_files: number;
   scheduler: boolean;
   system_kb_tab: boolean;
+  product_registry_v1: boolean;
+  product_registry_llm_intent: boolean;
+  clinical_table_batch: boolean;
+  launch_input_validator: boolean;
+  launch_contract_v2_infer: boolean;
+  selected_skill_snapshot_v1: boolean;
+  retry_inherit_snapshot: boolean;
 };
 
 const DEFAULT_FLAGS: FeatureFlags = {
@@ -3347,6 +4533,13 @@ const DEFAULT_FLAGS: FeatureFlags = {
   studio_max_files: 8,
   scheduler: false,
   system_kb_tab: false,
+  product_registry_v1: true,
+  product_registry_llm_intent: false,
+  clinical_table_batch: true,
+  launch_input_validator: false,
+  launch_contract_v2_infer: false,
+  selected_skill_snapshot_v1: false,
+  retry_inherit_snapshot: false,
 };
 const FEATURE_FLAGS_STALE_MS = 5 * 60 * 1000;
 let featureFlagsCache: { flags: FeatureFlags; expiresAt: number } | null = null;
@@ -3863,6 +5056,7 @@ async function buildApiError(response: Response): Promise<ApiRequestError> {
     message,
     info.error_code ?? (isApiEnvelope(raw) ? raw.error?.code : undefined),
     info.detail,
+    info.raw_detail,
   );
 }
 
@@ -4399,7 +5593,15 @@ export type SkillScript = {
 
 export async function listSkillScripts(
   skillId: string
-): Promise<{ scripts: SkillScript[]; total: number; published_version_id: string }> {
+): Promise<{
+  scripts: SkillScript[];
+  total: number;
+  published_version_id: string;
+  bundle_root_path?: string | null;
+  bundle_status?: "ready" | "missing" | "empty" | string;
+  reason_code?: string | null;
+  message?: string | null;
+}> {
   return requestJson(`/library/skills/${skillId}/scripts`, {
     headers: libraryHeaders(),
   });
@@ -4444,7 +5646,15 @@ export type SkillBundleFile = {
 
 export async function listSkillBundleFiles(
   skillId: string
-): Promise<{ files: SkillBundleFile[]; total: number; published_version_id: string }> {
+): Promise<{
+  files: SkillBundleFile[];
+  total: number;
+  published_version_id: string;
+  bundle_root_path?: string | null;
+  bundle_status?: "ready" | "missing" | "empty" | string;
+  reason_code?: string | null;
+  message?: string | null;
+}> {
   return requestJson(`/library/skills/${skillId}/bundle-files`, {
     headers: libraryHeaders(),
   });
@@ -5479,6 +6689,10 @@ export type ChartAuthoringVersion = {
   version_id: string;
   version_label: string;
   is_published: boolean;
+  package_id?: string | null;
+  package_hash?: string | null;
+  package_schema_version?: string | null;
+  method_version?: string | null;
   clinical_intent: string;
   logic_notes: string;
   validation_result: string;
@@ -5491,6 +6705,9 @@ export type ChartAuthoringVersion = {
   catalog_hash?: string | null;
   report_template_id?: string | null;
   method_compile_hash?: string | null;
+  support_status?: string | null;
+  last_dryrun_run_id?: string | null;
+  dryrun_approved_at?: string | null;
   chart_qc_catalog?: Record<string, unknown> | null;
 };
 
@@ -5530,6 +6747,8 @@ export type ChartAuthoringResponse = {
   reasoning_schema: Record<string, unknown> | null;
   input_schema: Record<string, unknown> | null;
   event_trigger: Record<string, unknown> | null;
+  compiled_dsl?: Record<string, unknown> | null;
+  table_batch_readiness?: Record<string, unknown> | null;
 };
 
 export type ChartValidationResult = {
@@ -5645,6 +6864,38 @@ export async function chartStudioPublish(
     method: "POST",
     body: "{}",
   });
+}
+
+export async function chartStudioRunTableBatchDryRun(
+  skillId: string,
+  payload: { file_id: string },
+): Promise<Record<string, unknown>> {
+  return requestJson(`/chart-studio/${skillId}/table-batch-dryrun`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export type ChartTableBatchDryRunReport = {
+  run_id: string;
+  status: string;
+  error_text?: string;
+  result_schema_version: string;
+  created_at?: string | null;
+  ended_at?: string | null;
+  dryrun_status?: string;
+  approved_at?: string | null;
+  fixture_set_hash?: string;
+  summary: Record<string, unknown>;
+  human_facing_views: Record<string, unknown>;
+  report: Record<string, unknown>;
+};
+
+export async function chartStudioGetTableBatchDryRunReport(
+  skillId: string,
+  runId: string,
+): Promise<ChartTableBatchDryRunReport> {
+  return requestJson(`/chart-studio/${skillId}/table-batch-dryrun/${encodeURIComponent(runId)}`);
 }
 
 // ── Import checkpoints ──

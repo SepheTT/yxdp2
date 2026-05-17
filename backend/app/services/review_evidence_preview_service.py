@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import mimetypes
@@ -7,7 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Literal, Mapping, Optional
 
-from app.core.database import execute, fetch_one, utc_now_iso
+from app.core.database import execute, fetch_one, loads_json, utc_now_iso
 from app.core.storage import StorageKeyError, require_local_path
 from app.services.review_access_policy import check_review_read_access
 
@@ -218,11 +219,160 @@ def _resolve_case_source_file(
     return resolved
 
 
+def _decode_base64url_no_padding(value: str) -> str:
+    token = str(value or "").strip()
+    if not token:
+        raise ReviewEvidencePreviewNotFound("invalid_table_cell_source_id")
+    try:
+        padded = token + "=" * ((4 - len(token) % 4) % 4)
+        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except Exception as exc:
+        raise ReviewEvidencePreviewNotFound("invalid_table_cell_source_id") from exc
+
+
+def _parse_table_cell_source_id(source_id: str) -> tuple[str, str, str]:
+    parts = str(source_id or "").split(":")
+    if len(parts) != 3 or not all(parts):
+        raise ReviewEvidencePreviewNotFound("invalid_table_cell_source_id")
+    file_id, sheet_token, cell_coord = parts
+    return file_id, _decode_base64url_no_padding(sheet_token), cell_coord.upper()
+
+
+def _load_table_cell_preview_window(
+    *,
+    file_path: Path,
+    sheet_name: str,
+    cell_coord: str,
+    row_radius: int = 5,
+    col_radius: int = 2,
+) -> dict[str, Any]:
+    try:
+        from openpyxl import load_workbook
+        from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter
+    except ImportError as exc:
+        raise ReviewEvidencePreviewNotFound("table_cell_preview_dependency_missing") from exc
+
+    try:
+        workbook = load_workbook(file_path, read_only=True, data_only=True)
+    except Exception as exc:
+        raise ReviewEvidencePreviewNotFound("table_cell_workbook_unreadable") from exc
+    try:
+        if sheet_name not in workbook.sheetnames:
+            raise ReviewEvidencePreviewNotFound("table_cell_sheet_not_found")
+        try:
+            row_idx, col_idx = coordinate_to_tuple(cell_coord)
+        except Exception as exc:
+            raise ReviewEvidencePreviewNotFound("invalid_table_cell_source_id") from exc
+        sheet = workbook[sheet_name]
+        min_row = max(1, row_idx - row_radius)
+        max_row = row_idx + row_radius
+        min_col = max(1, col_idx - col_radius)
+        max_col = col_idx + col_radius
+        rows: list[dict[str, Any]] = []
+        for row_number, cells in enumerate(
+            sheet.iter_rows(min_row=min_row, max_row=max_row, min_col=min_col, max_col=max_col),
+            start=min_row,
+        ):
+            row_cells: list[dict[str, Any]] = []
+            for col_number, cell in enumerate(cells, start=min_col):
+                value = getattr(cell, "value", None)
+                coord = f"{get_column_letter(col_number)}{row_number}"
+                row_cells.append(
+                    {
+                        "coord": coord,
+                        "row_idx": row_number,
+                        "col_letter": get_column_letter(col_number),
+                        "value": "" if value is None else str(value),
+                        "is_target": coord.upper() == cell_coord.upper(),
+                    }
+                )
+            rows.append({"row_idx": row_number, "cells": row_cells})
+        return {
+            "sheet_name": sheet_name,
+            "target_cell": cell_coord.upper(),
+            "row_radius": row_radius,
+            "col_radius": col_radius,
+            "rows": rows,
+        }
+    finally:
+        workbook.close()
+
+
+def _resolve_table_cell_source_meta(
+    conn: Any,
+    *,
+    run_id: str,
+    source_id: str,
+) -> dict[str, Any]:
+    evidence = fetch_one(
+        conn,
+        """
+        SELECT ev.evidence_id, ev.source_id, ev.provenance_json, ev.quote_text
+        FROM evidence_links ev
+        JOIN findings f ON f.finding_id = ev.finding_id
+        WHERE f.run_id = %s
+          AND ev.source_kind = 'table_cell'
+          AND ev.source_id = %s
+        LIMIT 1
+        """,
+        (run_id, source_id),
+    )
+    if not evidence:
+        raise ReviewEvidencePreviewNotFound("source_not_in_run")
+
+    file_id, sheet_name, cell_coord = _parse_table_cell_source_id(source_id)
+    provenance = loads_json(evidence.get("provenance_json"), {})
+    if not isinstance(provenance, dict) or not provenance:
+        raise ReviewEvidencePreviewNotFound("table_cell_provenance_missing")
+
+    file_row = _resolve_case_source_file(conn, run_id=run_id, source_id=file_id)
+    original_name = _file_name_for_preview(file_row)
+    resolved_path = str(file_row["resolved_path"])
+    content_type = _guess_content_type(original_name)
+    content_length = int(file_row.get("file_size_bytes") or Path(resolved_path).stat().st_size)
+    etag = _compute_etag(
+        source_kind="table_cell",
+        source_id=source_id,
+        resolved_path=resolved_path,
+        file_sha256=file_row.get("file_sha256"),
+    )
+    preview_window = _load_table_cell_preview_window(
+        file_path=Path(resolved_path),
+        sheet_name=sheet_name,
+        cell_coord=cell_coord,
+    )
+
+    return {
+        "source_kind": "table_cell",
+        "source_id": source_id,
+        "file_id": file_id,
+        "original_name": original_name,
+        "resolved_path": resolved_path,
+        "content_type": content_type,
+        "preview_supported": "table_cell",
+        "etag": etag,
+        "content_length": content_length,
+        "file_sha256": file_row.get("file_sha256"),
+        "evidence_id": evidence.get("evidence_id"),
+        "cell": {
+            "sheet_name": sheet_name,
+            "cell_coord": cell_coord,
+            "row_idx": provenance.get("row_idx"),
+            "col_letter": provenance.get("col_letter"),
+            "col_name": provenance.get("col_name"),
+            "raw_value": provenance.get("raw_value"),
+            "evidence_subtype": provenance.get("evidence_subtype"),
+        },
+        "provenance": provenance,
+        "preview_window": preview_window,
+    }
+
+
 def resolve_review_document_source(
     conn: Any,
     *,
     run_id: str,
-    source_kind: Literal["kb", "case"],
+    source_kind: Literal["kb", "case", "table_cell"],
     source_id: str,
     user_id: str,
     role: str,
@@ -240,6 +390,8 @@ def resolve_review_document_source(
         im_subject=im_subject,
     )
 
+    if source_kind == "table_cell":
+        return _resolve_table_cell_source_meta(conn, run_id=run_id, source_id=source_id)
     if source_kind == "kb":
         file_row = _resolve_kb_source_file(conn, run_id=run_id, source_id=source_id)
     else:
@@ -374,6 +526,7 @@ def record_review_document_access(
     source_id: str,
     access_type: Literal[
         "kb_chunk",
+        "table_cell_preview",
         "meta",
         "download",
         "case_processing_summary",

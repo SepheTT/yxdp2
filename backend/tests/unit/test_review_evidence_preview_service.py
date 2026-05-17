@@ -297,6 +297,61 @@ class TestReviewEvidencePreviewService(unittest.TestCase):
         self.assertEqual(result["preview_supported"], "pdf")
         self.assertEqual(result["original_name"], "file-case-2.pdf")
 
+    @patch("app.services.review_evidence_preview_service.check_review_read_access", return_value=None)
+    @patch("app.services.review_evidence_preview_service.fetch_one")
+    def test_resolve_review_document_source_for_table_cell_returns_preview_window(
+        self,
+        mock_fetch_one,
+        _mock_acl,
+    ) -> None:
+        from openpyxl import Workbook
+        from app.services.review_evidence_preview_service import resolve_review_document_source
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            xlsx_path = Path(tmp_dir) / "ppi.xlsx"
+            workbook = Workbook()
+            sheet = workbook.active
+            sheet.title = "Sheet1"
+            sheet["C2"] = "奥美拉唑"
+            workbook.save(xlsx_path)
+            workbook.close()
+
+            mock_fetch_one.side_effect = [
+                {
+                    "evidence_id": "ev-cell-1",
+                    "source_id": "file-case-1:U2hlZXQx:C2",
+                    "provenance_json": (
+                        '{"row_idx":2,"sheet_name":"Sheet1","col_letter":"C",'
+                        '"raw_value":"奥美拉唑","evidence_subtype":"primary"}'
+                    ),
+                    "quote_text": "奥美拉唑",
+                },
+                {
+                    "file_id": "file-case-1",
+                    "stored_path": str(xlsx_path),
+                    "original_name": "ppi.xlsx",
+                    "file_sha256": "e" * 64,
+                    "file_size_bytes": xlsx_path.stat().st_size,
+                },
+            ]
+
+            result = resolve_review_document_source(
+                MagicMock(),
+                run_id="run-1",
+                source_kind="table_cell",
+                source_id="file-case-1:U2hlZXQx:C2",
+                user_id="viewer-1",
+                role="viewer",
+                department=None,
+                is_department_head=False,
+            )
+
+        self.assertEqual(result["source_kind"], "table_cell")
+        self.assertEqual(result["preview_supported"], "table_cell")
+        self.assertEqual(result["cell"]["raw_value"], "奥美拉唑")
+        self.assertEqual(result["preview_window"]["target_cell"], "C2")
+        self.assertTrue(any(cell["is_target"] for row in result["preview_window"]["rows"] for cell in row["cells"]))
+
     def test_etag_matches_accepts_exact_and_weak_tokens(self) -> None:
         from app.services.review_evidence_preview_service import etag_matches
 

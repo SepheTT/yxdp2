@@ -39,10 +39,17 @@ from app.services.review_service import (
     get_review_detail,
     retry_review_queued,
 )
+from app.services.launch_input_validator import (
+    LaunchInputValidationError,
+    validate_launch_input_files,
+    validate_retry_launch_input_files,
+)
 from app.services.clinical_method_bundle_service import (
     CLINICAL_CASE_RUNTIME_ADAPTER,
     CLINICAL_EVENT_RUNTIME_ADAPTER,
+    CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER,
 )
+from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_service import _normalize_runtime_adapter
 from app.services.skill_run_service import resolve_public_run_target, stream_skill_run, validate_inputs
 from app.services.trace_view_service import parse_review_run_trace_view
@@ -97,11 +104,18 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
                s.capability_type,
                s.execution_profile,
                s.domain_engine,
+               s.default_launch_contract_json,
+               latest.skill_version_id,
                latest.runtime_adapter,
-               latest.runtime_mode
+               latest.runtime_mode,
+               latest.launch_contract_json,
+               latest.reasoning_schema_json,
+               latest.skill_config_json,
+               latest.authoring_bundle_json
         FROM skills s
         LEFT JOIN LATERAL (
-            SELECT runtime_adapter, runtime_mode
+            SELECT skill_version_id, runtime_adapter, runtime_mode, launch_contract_json,
+                   reasoning_schema_json, skill_config_json, authoring_bundle_json
             FROM skill_versions
             WHERE skill_id = s.skill_id
               AND is_published = 1
@@ -128,16 +142,42 @@ def _load_skill_route_meta(conn: Any, skill_id: str) -> dict[str, Any] | None:
             execution_profile=str(row.get("execution_profile") or ""),
             runtime_mode=runtime_mode,
         )
+    version = {
+        "skill_version_id": row.get("skill_version_id"),
+        "runtime_adapter": row.get("runtime_adapter"),
+        "runtime_mode": runtime_mode,
+        "launch_contract_json": row.get("launch_contract_json"),
+        "reasoning_schema_json": row.get("reasoning_schema_json"),
+        "skill_config_json": row.get("skill_config_json"),
+        "authoring_bundle_json": row.get("authoring_bundle_json"),
+    } if row.get("skill_version_id") else None
+    row["_launch_contract"] = infer_launch_contract(
+        skill=row,
+        version=version,
+        reasoning_schema=loads_json(row.get("reasoning_schema_json"), None),
+    )
     return row
 
 
 def _resolve_runner_scope(skill: dict[str, Any] | None) -> str:
+    if getattr(get_settings(), "feature_launch_contract_v2_infer", False) is True:
+        contract = (skill or {}).get("_launch_contract")
+        if isinstance(contract, dict):
+            runner_scope = str(contract.get("runner_scope") or "").strip().lower()
+            if runner_scope in {"case", "general"}:
+                return runner_scope
+    return _resolve_runner_scope_legacy(skill)
+
+
+def _resolve_runner_scope_legacy(skill: dict[str, Any] | None) -> str:
     runtime_adapter = str((skill or {}).get("runtime_adapter") or "").strip().lower()
     domain_engine = str((skill or {}).get("domain_engine") or "").strip().lower()
     execution_profile = str((skill or {}).get("execution_profile") or "").strip().lower()
 
     if runtime_adapter == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return "general"
+    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        return "case"
     if runtime_adapter == CLINICAL_CASE_RUNTIME_ADAPTER or domain_engine == "clinical":
         return "case"
     if runtime_adapter in {"prompt", "workflow", "deep_agent"} or domain_engine == "general":
@@ -458,6 +498,8 @@ def _case_skill_ids_for_payload(payload: SkillRunCreateRequest) -> list[str]:
 
 
 def _map_case_skill_run_error(exc: ValueError) -> SkillRunRouteError:
+    if isinstance(exc, LaunchInputValidationError):
+        return SkillRunRouteError(exc.status_code, exc.detail)
     message = str(exc)
     lower = message.lower()
     if "file_id not found" in lower or "case not found" in lower:
@@ -465,6 +507,18 @@ def _map_case_skill_run_error(exc: ValueError) -> SkillRunRouteError:
     if "no access to skills" in lower:
         return SkillRunRouteError(403, _error_detail("skill_access_denied", message))
     return SkillRunRouteError(422, _error_detail("invalid_case_run_request", message))
+
+
+def _validate_case_launch_input(conn: Any, payload: SkillRunCreateRequest) -> None:
+    try:
+        validate_launch_input_files(
+            conn,
+            skill_ids=_case_skill_ids_for_payload(payload),
+            file_ids=list(payload.input_files or []),
+            case_id=payload.case_id,
+        )
+    except LaunchInputValidationError as exc:
+        raise SkillRunRouteError(exc.status_code, exc.detail) from exc
 
 
 def _parse_input_schema(version: dict[str, Any] | None) -> dict[str, Any]:
@@ -624,6 +678,7 @@ async def create_skill_run_stream(
     runner_scope = _resolve_runner_scope(skill)
     if runner_scope != "general":
         _validate_case_request(payload)
+        _validate_case_launch_input(conn, payload)
         review_payload, case_id_override = _build_case_review_request(
             conn,
             payload,
@@ -725,6 +780,7 @@ async def create_skill_run(
         return _create_general_skill_run(conn, payload, user_id=user_id, is_admin=is_admin, skill=skill)
 
     _validate_case_request(payload)
+    _validate_case_launch_input(conn, payload)
     review_payload, case_id_override = _build_case_review_request(
         conn,
         payload,
@@ -820,6 +876,7 @@ def list_skill_runs(
     where_clauses = [
         f"((srv.runner_scope = 'case' AND {case_vis_sql}) OR (srv.runner_scope = 'general' AND {general_vis_sql}))",
         "(srv.runner_scope <> 'general' OR gr.parent_run_id IS NULL)",
+        "COALESCE(rr.external_run_id, gr.external_run_id) IS NULL",
     ]
     params: list[Any] = [*case_vis_params, *general_vis_params]
 
@@ -895,6 +952,10 @@ def list_skill_runs(
                 ELSE '[]'
             END AS review_types_json,
             srv.status,
+            CASE
+                WHEN srv.runner_scope = 'case' THEN rr.result_schema_version
+                ELSE NULL
+            END AS result_schema_version,
             CASE
                 WHEN srv.runner_scope = 'case' THEN COALESCE(rr.final_outcome, '')
                 ELSE ''
@@ -1292,6 +1353,7 @@ async def retry_case_skill_run(
     if role != "admin" and run_row.get("owner_user_id") != user_id:
         raise SkillRunRouteError(403, "can only retry your own analysis runs")
     try:
+        validate_retry_launch_input_files(conn, run_id)
         new_run_id, status = await retry_review_queued(
             conn,
             run_id,
@@ -1299,6 +1361,8 @@ async def retry_case_skill_run(
             user_id=user_id,
             role=role,
         )
+    except LaunchInputValidationError as exc:
+        raise SkillRunRouteError(exc.status_code, exc.detail) from exc
     except ValueError as exc:
         raise SkillRunRouteError(400, str(exc)) from exc
     return {"run_id": new_run_id, "status": status, "runner_scope": "case"}
@@ -1477,7 +1541,7 @@ def export_case_skill_run_report(
     role: str,
     department: str | None,
     is_department_head: bool,
-) -> tuple[str, str]:
+) -> tuple[str | bytes, str]:
     _ensure_case_skill_run_access(
         conn,
         run_id,

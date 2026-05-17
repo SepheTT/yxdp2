@@ -426,6 +426,27 @@ def postprocess_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]
     return accepted
 
 
+def enforce_table_batch_table_cell_evidence(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fail closed when table-batch findings lost their table-cell anchor."""
+    for finding in findings:
+        finding_type = normalize_finding_type(finding.get("finding_type", "insufficient"))
+        if finding_type in {"insufficient", "insufficient_info"}:
+            continue
+        evidence = finding.get("evidence") or []
+        has_table_cell = any(
+            isinstance(item, dict)
+            and str(item.get("source_kind") or item.get("_evidence_source") or "").strip().lower() == "table_cell"
+            and str(item.get("source_scope") or "case").strip().lower() == "case"
+            for item in evidence
+        )
+        if has_table_cell:
+            continue
+        finding["blocked"] = True
+        finding["block_reason"] = "evidence_missing_table_cell_for_table_batch"
+        finding["evidence_status"] = "blocked"
+    return findings
+
+
 def _enforce_evidence_constraint(finding: dict[str, Any]) -> None:
     """Check evidence_spans from trigger_conditions.
 

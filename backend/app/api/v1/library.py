@@ -1417,10 +1417,9 @@ def _secure_script_filename(name: str) -> str:
     return name
 
 
-def _resolve_bundle_dir(conn, skill_id: str):
+def _resolve_bundle_dir(conn, skill_id: str, *, create_if_missing: bool = False):
     """Resolve bundle directory for a skill's latest published version."""
-    from pathlib import Path
-    from app.core.config import get_settings
+    from app.core.config import get_settings, normalize_stored_path
     from app.core.database import fetch_one, execute as db_execute
 
     version = fetch_one(
@@ -1435,6 +1434,7 @@ def _resolve_bundle_dir(conn, skill_id: str):
     vid = version["skill_version_id"]
     settings = get_settings()
     bundle_root = version.get("bundle_root_path")
+    had_bundle_root = bool(str(bundle_root or "").strip())
 
     if not bundle_root:
         bundle_root = str(settings.storage_root / "bundles" / skill_id / vid)
@@ -1446,15 +1446,29 @@ def _resolve_bundle_dir(conn, skill_id: str):
         )
 
     # Remap host-absolute paths to container storage root if needed
-    bundle_path = Path(bundle_root)
+    bundle_path = Path(normalize_stored_path(str(bundle_root)))
     if not bundle_path.exists():
         # Try extracting relative part after "storage/" and resolving via settings
-        parts = bundle_root.replace("\\", "/").split("/storage/")
+        parts = str(bundle_root).replace("\\", "/").split("/storage/")
         if len(parts) > 1:
             bundle_path = settings.storage_root / parts[-1]
 
+    bundle_exists = bundle_path.exists() and bundle_path.is_dir()
+    if not bundle_exists and create_if_missing:
+        bundle_path.mkdir(parents=True, exist_ok=True)
+        bundle_exists = True
+
     scripts_dir = bundle_path / "scripts"
-    return vid, str(bundle_path), scripts_dir
+    reason_code = None
+    if not bundle_exists:
+        reason_code = "bundle_missing" if had_bundle_root else "bundle_empty"
+    return {
+        "version_id": vid,
+        "bundle_root": str(bundle_path),
+        "scripts_dir": scripts_dir,
+        "bundle_exists": bundle_exists,
+        "reason_code": reason_code,
+    }
 
 
 @router.get("/skills/{skill_id}/bundle-files")
@@ -1465,7 +1479,19 @@ def list_skill_bundle_files(
 ):
     """List reference and asset files in a skill's bundle directory."""
     _assert_skill_access(conn, skill_id, _current_user)
-    vid, bundle_root, _ = _resolve_bundle_dir(conn, skill_id)
+    resolved = _resolve_bundle_dir(conn, skill_id)
+    vid = resolved["version_id"]
+    bundle_root = resolved["bundle_root"]
+    if not resolved["bundle_exists"]:
+        return ok({
+            "files": [],
+            "total": 0,
+            "published_version_id": vid,
+            "bundle_root_path": bundle_root,
+            "bundle_status": "missing" if resolved["reason_code"] == "bundle_missing" else "empty",
+            "reason_code": resolved["reason_code"],
+            "message": "当前发布版本的 bundle 目录不存在，资源文件无法读取。" if resolved["reason_code"] == "bundle_missing" else "当前发布版本尚未创建 bundle 目录。",
+        })
 
     from pathlib import Path
     root = Path(bundle_root)
@@ -1487,7 +1513,6 @@ def list_skill_bundle_files(
 
     # Root-level files (non-SKILL.md, non-scripts, non-standard-subdirs)
     _SKIP_ROOT = {"SKILL.md", "README.md", "LICENSE"}
-    _SKIP_DIRS = {"scripts", "references", "assets"}
     for f in sorted(root.iterdir()):
         if f.is_file() and f.name not in _SKIP_ROOT and not f.name.startswith("."):
             files.append({
@@ -1497,7 +1522,13 @@ def list_skill_bundle_files(
                 "extension": f.suffix,
             })
 
-    return ok({"files": files, "total": len(files), "published_version_id": vid})
+    return ok({
+        "files": files,
+        "total": len(files),
+        "published_version_id": vid,
+        "bundle_root_path": bundle_root,
+        "bundle_status": "ready",
+    })
 
 
 @router.get("/skills/{skill_id}/bundle-files/{directory}/{filename}/content")
@@ -1513,7 +1544,10 @@ def read_skill_bundle_file(
     if directory not in ("references", "assets", "root"):
         raise HTTPException(status_code=400, detail="只允许访问 references、assets 和 root 目录")
 
-    _, bundle_root, _ = _resolve_bundle_dir(conn, skill_id)
+    resolved = _resolve_bundle_dir(conn, skill_id)
+    if not resolved["bundle_exists"]:
+        raise HTTPException(status_code=404, detail="BUNDLE_MISSING")
+    bundle_root = resolved["bundle_root"]
 
     from pathlib import Path
     # "root" means file is at bundle root level, not in a subdirectory
@@ -1543,10 +1577,29 @@ def list_skill_scripts(
 ):
     """List script files for a skill's latest published version."""
     _assert_skill_access(conn, skill_id, _current_user)
-    vid, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+    resolved = _resolve_bundle_dir(conn, skill_id)
+    vid = resolved["version_id"]
+    scripts_dir = resolved["scripts_dir"]
+
+    if not resolved["bundle_exists"]:
+        return ok({
+            "scripts": [],
+            "total": 0,
+            "published_version_id": vid,
+            "bundle_root_path": resolved["bundle_root"],
+            "bundle_status": "missing" if resolved["reason_code"] == "bundle_missing" else "empty",
+            "reason_code": resolved["reason_code"],
+            "message": "当前发布版本的 bundle 目录不存在，脚本无法读取。" if resolved["reason_code"] == "bundle_missing" else "当前发布版本尚未创建 bundle 目录。",
+        })
 
     if not scripts_dir.is_dir():
-        return ok({"scripts": [], "total": 0, "published_version_id": vid})
+        return ok({
+            "scripts": [],
+            "total": 0,
+            "published_version_id": vid,
+            "bundle_root_path": resolved["bundle_root"],
+            "bundle_status": "ready",
+        })
 
     scripts = []
     for f in sorted(scripts_dir.iterdir()):
@@ -1557,7 +1610,13 @@ def list_skill_scripts(
                 "extension": f.suffix,
             })
 
-    return ok({"scripts": scripts, "total": len(scripts), "published_version_id": vid})
+    return ok({
+        "scripts": scripts,
+        "total": len(scripts),
+        "published_version_id": vid,
+        "bundle_root_path": resolved["bundle_root"],
+        "bundle_status": "ready",
+    })
 
 
 @router.post("/skills/{skill_id}/scripts")
@@ -1586,7 +1645,10 @@ def upload_skill_script(
     if len(content) > _MAX_SCRIPT_SIZE:
         raise HTTPException(status_code=400, detail=f"脚本文件不能超过 {_MAX_SCRIPT_SIZE // 1024}KB")
 
-    vid, bundle_root, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+    resolved = _resolve_bundle_dir(conn, skill_id, create_if_missing=True)
+    vid = resolved["version_id"]
+    bundle_root = resolved["bundle_root"]
+    scripts_dir = resolved["scripts_dir"]
     scripts_dir.mkdir(parents=True, exist_ok=True)
 
     existing = sum(1 for f in scripts_dir.iterdir() if f.is_file() and f.suffix in _ALLOWED_SCRIPT_EXTENSIONS)
@@ -1617,7 +1679,10 @@ def delete_skill_script(
     """Delete a script file from a skill's bundle."""
     _assert_skill_access(conn, skill_id, _current_user)
     filename = _secure_script_filename(filename)
-    _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+    resolved = _resolve_bundle_dir(conn, skill_id)
+    if not resolved["bundle_exists"]:
+        raise HTTPException(status_code=404, detail="BUNDLE_MISSING")
+    scripts_dir = resolved["scripts_dir"]
 
     target = scripts_dir / filename
     if not target.is_file():
@@ -1637,7 +1702,10 @@ def read_skill_script(
     """Read the content of a script file."""
     _assert_skill_access(conn, skill_id, _current_user)
     filename = _secure_script_filename(filename)
-    _, _, scripts_dir = _resolve_bundle_dir(conn, skill_id)
+    resolved = _resolve_bundle_dir(conn, skill_id)
+    if not resolved["bundle_exists"]:
+        raise HTTPException(status_code=404, detail="BUNDLE_MISSING")
+    scripts_dir = resolved["scripts_dir"]
 
     target = scripts_dir / filename
     if not target.is_file():

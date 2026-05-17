@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.config import normalize_stored_path
 from app.core.database import dumps_json, execute, fetch_one, loads_json, utc_now_iso
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,40 @@ def _write_text_file(directory: Path, name: str, text: str) -> dict:
     path = directory / name
     path.write_bytes(content)
     return {"name": name, "size": len(content), "sha256": _file_sha256(content)}
+
+
+def _should_skip_bundle_part(part: str) -> bool:
+    return part.startswith(".") or part == "__pycache__"
+
+
+def _copy_bundle_files(snapshot_dir: Path, bundle_root_path: str | None) -> list[dict[str, Any]]:
+    """Copy the version bundle into the immutable snapshot and return manifest entries."""
+    raw_root = str(bundle_root_path or "").strip()
+    if not raw_root:
+        return []
+    source_root = Path(normalize_stored_path(raw_root))
+    if not source_root.exists() or not source_root.is_dir():
+        return []
+
+    bundle_dir = snapshot_dir / "bundle"
+    bundle_dir.mkdir(parents=True, exist_ok=True)
+    entries: list[dict[str, Any]] = []
+    for path in sorted(source_root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(source_root)
+        if any(_should_skip_bundle_part(part) for part in rel.parts):
+            continue
+        target = bundle_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = path.read_bytes()
+        target.write_bytes(payload)
+        entries.append({
+            "path": rel.as_posix(),
+            "size": len(payload),
+            "sha256": _file_sha256(payload),
+        })
+    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -96,6 +131,7 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
 
     source_files: list[dict] = []
     compiled_files: list[dict] = []
+    bundle_files: list[dict] = []
 
     # Source files (authoring content)
     _source_json_cols = [
@@ -131,9 +167,14 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
         if data is not None:
             compiled_files.append(_write_json_file(compiled_dir, filename, data))
 
+    # Bundle files (runtime resources such as SKILL.md, scripts, references, assets).
+    # These used to be represented only by bundle_root_path, which made published
+    # versions dependent on a mutable local directory.
+    bundle_files = _copy_bundle_files(snapshot_dir, version.get("bundle_root_path"))
+
     # Compute content digest (all files combined)
     all_hashes = sorted(
-        [f["sha256"] for f in source_files + compiled_files]
+        [f["sha256"] for f in source_files + compiled_files + bundle_files]
     )
     digest_input = "|".join(all_hashes).encode("utf-8")
     content_digest = f"sha256:{hashlib.sha256(digest_input).hexdigest()}"
@@ -152,6 +193,8 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
         "pack_format": str(version.get("pack_format", "")),
         "source_files": source_files,
         "compiled_files": compiled_files,
+        "bundle_root_path": str(snapshot_dir / "bundle") if bundle_files else None,
+        "bundle_files": bundle_files,
     }
     manifest_content = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
     (snapshot_dir / "manifest.json").write_bytes(manifest_content)
@@ -159,9 +202,9 @@ def create_version_snapshot(conn: Any, skill_id: str, version_id: str) -> dict:
     # Update DB
     _ensure_db_columns(conn, version_id, content_digest, str(snapshot_dir))
 
-    logger.info("Snapshot created: %s/%s digest=%s (%d source + %d compiled files)",
+    logger.info("Snapshot created: %s/%s digest=%s (%d source + %d compiled + %d bundle files)",
                 skill_id[:8], version_id[:8], content_digest[:24],
-                len(source_files), len(compiled_files))
+                len(source_files), len(compiled_files), len(bundle_files))
 
     return manifest
 
@@ -189,12 +232,14 @@ def get_version_snapshot_detail(skill_id: str, version_id: str, *, include_conte
         "manifest": manifest,
         "source": None,
         "compiled": None,
+        "bundle": None,
     }
 
     if include_content:
         snapshot_dir = _version_snapshot_dir(skill_id, version_id)
         source_dir = snapshot_dir / "source"
         compiled_dir = snapshot_dir / "compiled"
+        bundle_dir = snapshot_dir / "bundle"
 
         source: dict[str, Any] = {}
         for entry in manifest.get("source_files", []):
@@ -216,6 +261,18 @@ def get_version_snapshot_detail(skill_id: str, version_id: str, *, include_conte
 
         result["source"] = source
         result["compiled"] = compiled
+        bundle: dict[str, Any] = {}
+        for entry in manifest.get("bundle_files", []):
+            rel_path = str(entry.get("path") or "")
+            if not rel_path:
+                continue
+            fpath = bundle_dir / rel_path
+            if fpath.exists() and fpath.is_file():
+                try:
+                    bundle[rel_path] = json.loads(fpath.read_bytes())
+                except (json.JSONDecodeError, UnicodeDecodeError):
+                    bundle[rel_path] = fpath.read_text(errors="replace")
+        result["bundle"] = bundle
 
     return result
 
@@ -237,11 +294,26 @@ def diff_version_snapshots(skill_id: str, version_a: str, version_b: str) -> dic
             missing.append(version_b)
         return {"error": f"Snapshot not found for: {', '.join(missing)}"}
 
-    files_a = {f["name"] for f in manifest_a.get("source_files", []) + manifest_a.get("compiled_files", [])}
-    files_b = {f["name"] for f in manifest_b.get("source_files", []) + manifest_b.get("compiled_files", [])}
+    def _manifest_file_key(entry: dict[str, Any]) -> str:
+        return str(entry.get("name") or entry.get("path") or "")
 
-    hash_a = {f["name"]: f["sha256"] for f in manifest_a.get("source_files", []) + manifest_a.get("compiled_files", [])}
-    hash_b = {f["name"]: f["sha256"] for f in manifest_b.get("source_files", []) + manifest_b.get("compiled_files", [])}
+    files_a = {
+        _manifest_file_key(f)
+        for f in manifest_a.get("source_files", []) + manifest_a.get("compiled_files", []) + manifest_a.get("bundle_files", [])
+    }
+    files_b = {
+        _manifest_file_key(f)
+        for f in manifest_b.get("source_files", []) + manifest_b.get("compiled_files", []) + manifest_b.get("bundle_files", [])
+    }
+
+    hash_a = {
+        _manifest_file_key(f): f["sha256"]
+        for f in manifest_a.get("source_files", []) + manifest_a.get("compiled_files", []) + manifest_a.get("bundle_files", [])
+    }
+    hash_b = {
+        _manifest_file_key(f): f["sha256"]
+        for f in manifest_b.get("source_files", []) + manifest_b.get("compiled_files", []) + manifest_b.get("bundle_files", [])
+    }
 
     added = sorted(files_b - files_a)
     removed = sorted(files_a - files_b)

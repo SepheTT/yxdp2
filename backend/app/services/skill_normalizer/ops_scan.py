@@ -71,6 +71,12 @@ def _scan_evidence_link_monitor(
                 ) AS has_evidence
             FROM production_skill_runs_view srv
             JOIN findings f ON f.run_id = srv.run_id
+            LEFT JOIN review_runs rr
+              ON rr.run_id = srv.run_id
+             AND srv.runner_scope = 'case'
+            LEFT JOIN general_runs gr
+              ON gr.run_id = srv.run_id
+             AND srv.runner_scope = 'general'
             LEFT JOIN skill_versions gsv
               ON gsv.skill_version_id = srv.skill_version_id
              AND srv.runner_scope = 'general'
@@ -79,6 +85,7 @@ def _scan_evidence_link_monitor(
              AND csv.is_published = 1
              AND srv.runner_scope = 'case'
             WHERE f.created_at::timestamptz >= %s::timestamptz
+              AND COALESCE(rr.external_run_id, gr.external_run_id) IS NULL
               AND (
                 (srv.runner_scope = 'general' AND gsv.authoring_source = 'nl_clinical_method_authoring_v1')
                 OR

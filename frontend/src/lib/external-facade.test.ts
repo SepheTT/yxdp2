@@ -1,0 +1,248 @@
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+import {
+  buildExternalCurlExample,
+  canCreateExternalExposure,
+  externalReadinessLabel,
+  filePolicySummary,
+  suggestedClientTimeoutSeconds,
+} from "./external-facade";
+
+let passed = 0;
+let failed = 0;
+
+function test(name: string, fn: () => void) {
+  try {
+    fn();
+    passed += 1;
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    failed += 1;
+    console.log(`  ✗ ${name}`);
+    console.log(`    ${error}`);
+  }
+}
+
+const readyFileTask = {
+  status: "ready",
+  skill_id: "skill-1",
+  skill_version_id: "version-1",
+  interface: { label: "File Task API", adapter_kind: "general_file_skill", implemented: true },
+  suggested_file_policy: {
+    max_files: 5,
+    allowed_content_types: ["application/pdf"],
+    max_file_size_bytes: 52_428_800,
+  },
+  cancel_guarantee: { accepted: "guaranteed", running_db_state: "best_effort", running_compute: "none" },
+};
+
+test("readiness labels match admin statuses", () => {
+  assert.equal(externalReadinessLabel("ready"), "可开放");
+  assert.equal(externalReadinessLabel("setup_required"), "需配置");
+  assert.equal(externalReadinessLabel("blocked"), "已阻断");
+  assert.equal(externalReadinessLabel("unsupported"), "不支持");
+});
+
+test("only ready resolver output can create exposure", () => {
+  assert.equal(canCreateExternalExposure(readyFileTask), true);
+  assert.equal(canCreateExternalExposure({ ...readyFileTask, status: "blocked" }), false);
+});
+
+test("file task curl uses multipart and timeout guidance", () => {
+  const curl = buildExternalCurlExample({
+    externalSkillId: "insurance_appeal.v1",
+    adapterKind: "general_file_skill",
+    inputText: "请生成医保申诉要点。",
+    clientReferenceId: "case-123",
+    idempotencyKeyPlaceholder: "insurance-appeal-case-123",
+  });
+  assert.match(curl, /--max-time 300/);
+  assert.match(curl, /-F 'request=/);
+  assert.match(curl, /case-123/);
+  assert.match(curl, /application\/pdf/);
+  assert.doesNotMatch(curl, /adapter_kind/);
+});
+
+test("case review curl uses structured case fields instead of input_text", () => {
+  const curl = buildExternalCurlExample({
+    externalSkillId: "chart_qc.v1",
+    adapterKind: "case_review_pdf",
+    inputText: "ignored free text",
+    caseReviewInput: {
+      caseName: "PPI medication QC",
+      patientIdMasked: "masked-ppi-001",
+      patientContext: { department: "消化科" },
+    },
+    clientReferenceId: "case-456",
+    idempotencyKeyPlaceholder: "chart-qc-case-456",
+  });
+  assert.match(curl, /case_name/);
+  assert.match(curl, /PPI medication QC/);
+  assert.match(curl, /masked-ppi-001/);
+  assert.match(curl, /department/);
+  assert.match(curl, /patient_id_masked/);
+  assert.doesNotMatch(curl, /input_text/);
+  assert.match(curl, /application\/pdf/);
+});
+
+test("case review curl falls back to the current skill name", () => {
+  const curl = buildExternalCurlExample({
+    externalSkillId: "chart_qc.v1",
+    adapterKind: "case_review_pdf",
+    inputText: "ignored free text",
+    caseReviewInput: {
+      patientIdMasked: "masked-001",
+      patientContext: {},
+    },
+    skillName: "病历质控0516",
+    clientReferenceId: "chart-qc-0516-case-001",
+    idempotencyKeyPlaceholder: "chart-qc-0516-case-001",
+  });
+  assert.match(curl, /病历质控0516测试病例/);
+  assert.doesNotMatch(curl, /外部病历质控病例/);
+  assert.doesNotMatch(curl, /医保申诉/);
+});
+
+test("case review setup controls collect kb_doc_ids into admin runtime_options", () => {
+  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /setup_fields/);
+  assert.match(source, /setup_options/);
+  assert.match(source, /开放 API 可用知识库文档/);
+  assert.match(source, /kbDocOptionIdsKey/);
+  assert.match(source, /selectedKbDocIds/);
+  assert.match(source, /kb_doc_ids: selectedKbDocIds/);
+  assert.match(source, /租户知识库权限/);
+  assert.doesNotMatch(source, /KB 文档 ID/);
+  assert.doesNotMatch(source, /kbDocIdsText/);
+  assert.doesNotMatch(source, /\[needsKbSetup, readiness\]/);
+  assert.match(source, /selected_skill_ids: \[skill\.skill_id\]/);
+  assert.match(source, /external-case-name/);
+  assert.match(source, /external-patient-context/);
+  assert.match(source, /病例补充信息（可选）/);
+  assert.doesNotMatch(source, /患者上下文 JSON/);
+  assert.match(source, /防重复请求键/);
+  assert.match(source, /客户端业务单号（可选）/);
+  assert.match(source, /需要确认开放 API 可用知识库文档/);
+  assert.match(source, /需要配置：\{setupFieldLabels/);
+  assert.match(source, /visibleBlockers/);
+  assert.match(source, /kbSetupSatisfiedInForm/);
+  assert.match(source, /知识库范围已确认/);
+  assert.match(source, /已开放配置/);
+  assert.match(source, /当前开放配置已生效/);
+  assert.match(source, /exposureStatusLabel/);
+  assert.match(source, /停用开放/);
+  assert.match(source, /归档并释放 ID/);
+  assert.match(source, /getAdminExternalExposure/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /hasCurrentExposure/);
+  assert.match(source, /setExposure\(null\)/);
+  assert.match(source, /usesCustomExternalSkillId/);
+  assert.match(source, /EXTERNAL_SKILL_ID_ALREADY_EXPOSED/);
+  assert.match(source, /defaultInputTextForSkill/);
+  assert.match(source, /defaultCaseNameForSkill/);
+  assert.match(source, /defaultClientReferenceId/);
+  assert.match(source, /测试病例/);
+  assert.doesNotMatch(source, /客户端引用 ID/);
+  assert.doesNotMatch(source, /请基于上传材料生成医保申诉要点/);
+  assert.doesNotMatch(source, /外部病历质控病例/);
+  assert.doesNotMatch(source, /useState\(["']case-001["']\)/);
+  assert.doesNotMatch(source, /<div className="font-semibold">\{blocker\.code\}<\/div>/);
+  assert.match(source, /parsePatientContextJson/);
+  assert.match(source, /hasFileContractError/);
+});
+
+test("external api management page uses batch list readiness instead of per-row resolver calls", () => {
+  const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /listExternalExposureReadiness/);
+  assert.doesNotMatch(source, /getExternalExposureReadiness\(/);
+  assert.match(source, /tab=external-api/);
+  assert.match(source, /External APIs/);
+});
+
+test("api client exposes batch readiness endpoints", () => {
+  const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.match(source, /getExternalExposureReadinessBatch/);
+  assert.match(source, /\/admin\/external\/skills\/exposure-readiness:batch/);
+  assert.match(source, /\/admin\/external\/skills\/exposure-readiness-list/);
+});
+
+test("api client exposes admin run operations for external facade support", () => {
+  const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+  assert.match(source, /inspectAdminExternalRun/);
+  assert.match(source, /listAdminExternalRuns/);
+  assert.match(source, /failAdminExternalRun/);
+  assert.match(source, /retryAdminExternalRun/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /rotateAdminExternalExposureKey/);
+  assert.match(source, /getAdminExternalExposure/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /cancelExternalSkillRun/);
+});
+
+test("external api management surfaces exposures, recent runs, and ops actions", () => {
+  const source = readFileSync(new URL("../app/(admin)/external-apis/page.tsx", import.meta.url), "utf8");
+  assert.match(source, /listAdminExternalExposures/);
+  assert.match(source, /listAdminExternalRuns/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /cleanupExternalArtifactOrphans/);
+  assert.match(source, /Recent runs/);
+  assert.match(source, /External facade ops/);
+  assert.match(source, /janitorDryRunDone/);
+  assert.match(source, /ALL exposures of this tenant/);
+});
+
+test("skill detail external api panel wires current-run repair and caller cancel", () => {
+  const source = readFileSync(new URL("../components/skill-editor/ExternalApiPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /failAdminExternalRun/);
+  assert.match(source, /retryAdminExternalRun/);
+  assert.match(source, /cancelExternalSkillRun/);
+  assert.match(source, /标记失败/);
+  assert.match(source, /所有开放配置/);
+});
+
+test("chart skill workbench exposes external api setup dialog", () => {
+  const source = readFileSync(new URL("../components/chart-skill/ChartSkillWorkbenchV2.tsx", import.meta.url), "utf8");
+  assert.match(source, /ExternalApiPanel/);
+  assert.match(source, /开放 API/);
+  assert.match(source, /配置并测试当前已发布病历质控版本的开放 API/);
+});
+
+test("skill editor invalid tab query falls back to prompt", () => {
+  const source = readFileSync(new URL("../components/skill-editor/SkillEditorPage.tsx", import.meta.url), "utf8");
+  assert.match(source, /VALID_EDITOR_TABS/);
+  assert.match(source, /normalizeEditorTab/);
+});
+
+test("skill resources overview exposes full resource lists", () => {
+  const source = readFileSync(new URL("../components/skill-editor/SkillResourcesOverviewPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /ResourcesGroupDialog/);
+  assert.match(source, /查看全部/);
+  assert.match(source, /selectedGroup/);
+  assert.match(source, /lastGroup/);
+  assert.match(source, /共 \{renderedGroup\.count\} 项/);
+  assert.match(source, /detailed/);
+  assert.match(source, /max-h-\[90vh\]/);
+  assert.match(source, /sm:max-w-\[1120px\]/);
+  assert.match(source, /overflow-auto/);
+  assert.doesNotMatch(source, /xl:grid-cols-3/);
+  assert.doesNotMatch(source, /未展开展示/);
+});
+
+test("sidebar exposes the external api management page", () => {
+  const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
+  assert.match(source, /External APIs/);
+  assert.match(source, /\/external-apis/);
+  const authSource = readFileSync(new URL("./auth-context.tsx", import.meta.url), "utf8");
+  assert.match(authSource, /"\/external-apis"/);
+});
+
+test("cancel guarantee with no compute cancellation recommends 300 seconds", () => {
+  assert.equal(suggestedClientTimeoutSeconds(readyFileTask), 300);
+});
+
+test("file policy summary is human-readable", () => {
+  assert.equal(filePolicySummary(readyFileTask), "最多 5 个文件，application/pdf，单文件 50 MB");
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);

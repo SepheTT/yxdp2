@@ -1,0 +1,113 @@
+{
+  "schema_version": "portable-package-checksums/v1",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "sha256:e4c30ece6550e449a319a9602c7dd2a88750764f78264e520cdc44ddbd0377ff"
+    },
+    {
+      "path": "compiled/authoring_bundle.json",
+      "sha256": "sha256:25dbf51b7e6d3ede0b3fb1c1a3a03fc5bff0013a743bf41cc81cd3b01868920a"
+    },
+    {
+      "path": "compiled/compiled_dsl.json",
+      "sha256": "sha256:4461bb6bec9fef98a79f027b871bb16867af68cf5554c47ea8364e965b107eca"
+    },
+    {
+      "path": "compiled/launch_contract.json",
+      "sha256": "sha256:19f62bca48cda22e096faa5c551db055571be40e0c1b1890e491b7cb65abd604"
+    },
+    {
+      "path": "compiled/runtime_bundle.json",
+      "sha256": "sha256:584369e5d84deba8d53d98a5ca4e20a3b47601c004f594f1646a8c4bd5ace75f"
+    },
+    {
+      "path": "dependencies/capabilities.json",
+      "sha256": "sha256:0357c310f1b45b59f6a2aa4d02712d896132f9c1facc64a4ff46b3a2c1d9b850"
+    },
+    {
+      "path": "dependencies/kb_dependencies.json",
+      "sha256": "sha256:2412abbc82f7938b128cf399adf934c522e0c0e53fcd7c2a406d8ee2ec48ee40"
+    },
+    {
+      "path": "dependencies/package_dependency_report.json",
+      "sha256": "sha256:4a1924ca10e86c1fd94aeebb52dab05c22954e289eeebf088928c1371ad87b93"
+    },
+    {
+      "path": "dependencies/runtime_dependencies.json",
+      "sha256": "sha256:5a80690dc47bade69d61e4dd004f67742eeb5377c5d010caffa1602794326d01"
+    },
+    {
+      "path": "examples/ppi_table_batch_sample_001.input.json",
+      "sha256": "sha256:64de4f56d71b9239d666790365e205bdfcd08eb019b0f472cfadd1e05918c3dd"
+    },
+    {
+      "path": "expected_outputs/ppi_table_batch_sample_001.expected.json",
+      "sha256": "sha256:f3b9b9a2905980f2f67fc4cea79fd85ecffbea6dcaeb5af339eabf9a812f6fc6"
+    },
+    {
+      "path": "signoff/clinical_signoff.json",
+      "sha256": "sha256:b4c27fa261fe173961359bb1ff8fd8d64ef98a26c1da25e30d4e4037b622f1cf"
+    },
+    {
+      "path": "skill.pkg.json",
+      "sha256": "sha256:ae5637dbb8ae551fd7434cbd7431b8f08619ee64c5666082024fdaf2df74de97"
+    },
+    {
+      "path": "source/authoring_meta.json",
+      "sha256": "sha256:24646303ba4de161937428378c7012a0138d1c90018f56e762d4b2fa2e6c45cf"
+    },
+    {
+      "path": "source/clinical_dictionaries/ddi_catalog.json",
+      "sha256": "sha256:0f62c8a3733b08e758a1bb67e7318e4ba02c3991b8f3a2409dcafcab3c6c36b3"
+    },
+    {
+      "path": "source/clinical_dictionaries/dose_table.json",
+      "sha256": "sha256:dca13435532c9bce6e31ccf88b2a3b8a51121f5e1656de1476ac1a70d97d898a"
+    },
+    {
+      "path": "source/clinical_dictionaries/drug_classes.json",
+      "sha256": "sha256:240764e002571fceb80441577f811d9f736ef3ae175d7da263188a7f5c6ff2eb"
+    },
+    {
+      "path": "source/clinical_dictionaries/indication_concepts.json",
+      "sha256": "sha256:2eda2422cd19f76c66210bf5c98de2aac6807675a42454cd29ee22a788918dce"
+    },
+    {
+      "path": "source/clinical_dictionaries/special_population_flags.json",
+      "sha256": "sha256:40c1898524ee01889f7f0e96d123358da4b1569ff2b004827d43e529ba47fca8"
+    },
+    {
+      "path": "source/facts_contract.json",
+      "sha256": "sha256:17d347a66b3a6801937ac061440e897af0997e9e3a332b59bcc79531d8d60ae4"
+    },
+    {
+      "path": "source/input_contract.json",
+      "sha256": "sha256:c6fc185cbea34cc480fb8faeb86561dd665558ede1d3b3904143264fc05f230f"
+    },
+    {
+      "path": "source/known_limits.md",
+      "sha256": "sha256:14378fbe3b6b04a10714b2eeda8a11854c4176d7b7c62665de5a2faf6aa17e8b"
+    },
+    {
+      "path": "source/parser_preset.json",
+      "sha256": "sha256:36e37f445112c7061f9aa86d9cd59d7e57dd3f0a5bf2f077a04b6e9c85f780fe"
+    },
+    {
+      "path": "source/reasoning_schema.json",
+      "sha256": "sha256:1eee6d8c39c4b406f6f41d5203e1ea11cdc5e096baec9237286a2433839226c6"
+    },
+    {
+      "path": "source/report_template.json",
+      "sha256": "sha256:94f0300b7d8df3060acf72906ae9511cad842d2fae6e1d991c24e0832c151700"
+    },
+    {
+      "path": "source/rule_pack.json",
+      "sha256": "sha256:7ca011561c8d106c84bfffcff9ebef791a219c88c7330def575cbc3d68b1b922"
+    },
+    {
+      "path": "source/skill_config.json",
+      "sha256": "sha256:23aec27d6561c9dc7d1956571a0ab36c56f0a4d7b374d401d8d5fcb08ddde577"
+    }
+  ]
+}

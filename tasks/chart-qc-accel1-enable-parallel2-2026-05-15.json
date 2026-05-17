@@ -1,0 +1,29 @@
+{
+  "clone": {
+    "changed_paths": [
+      "reasoning_schema_json.max_parallel",
+      "runtime_bundle_json.reasoning_schema.max_parallel",
+      "authoring_bundle_json.reasoning_schema.max_parallel"
+    ],
+    "created_at": "2026-05-15T09:19:22.215371+00:00",
+    "dryrun_approval_preserved": true,
+    "max_parallel": 2,
+    "method_compile_hash_preserved": true,
+    "new_skill_version_id": "224d2782-0341-460a-a3d7-b3f3b62477d8",
+    "new_version_label": "0514-complete-accel1-parallel2-20260515",
+    "source_skill_version_id": "2a94ca3f-a4cf-44d5-b414-d4dcec22f633",
+    "source_version_label": "0514-complete-20260514015215"
+  },
+  "mode": "execute",
+  "publish_warnings": [],
+  "published": {
+    "is_published": true,
+    "reasoning_schema_max_parallel": 2,
+    "runtime_bundle_reasoning_schema_max_parallel": 2,
+    "skill_version_id": "224d2782-0341-460a-a3d7-b3f3b62477d8",
+    "version_label": "0514-complete-accel1-parallel2-20260515"
+  },
+  "requested_max_parallel": 2,
+  "schema_version": "chart-qc-accel1-enable-parallel2/v1",
+  "skill_id": "6be6d766-3256-4128-9749-39808aaddf08"
+}

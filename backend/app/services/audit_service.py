@@ -162,6 +162,7 @@ def list_general_task_audits(
     params: list[str | int] = []
 
     where_parts.append("srv.runner_scope = 'general'")
+    where_parts.append("gr.external_run_id IS NULL")
 
     if status:
         where_parts.append("srv.status = %s")

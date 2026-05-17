@@ -102,6 +102,25 @@ _DEFAULT_EXECUTION_PROTOCOL = "code_block_v1"
 _SUPPORTED_EXECUTION_PROTOCOLS = frozenset({"code_block_v1", "tool_runtime_v1"})
 LifecycleEnforcement = Literal["active_published", "allow_non_active"]
 _ALLOW_NON_ACTIVE_PURPOSES = frozenset({"eval", "studio_eval", "studio_sandbox"})
+_INTERNAL_RUNTIME_ORIGIN = "internal"
+_EXTERNAL_FACADE_RUNTIME_ORIGIN = "external_facade"
+EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST = frozenset(
+    {
+        "kb_scope",
+        "data_source_scope",
+        "rule_scope",
+        "skill_run_context",
+        "safe_mode",
+        "mode",
+        "client_reference_id",
+        "selected_skill_ids",
+        "kb_doc_ids",
+        "launch_contract_overrides",
+        "facts_contract_overrides",
+        "runtime_bundle_overrides",
+        "runtime_origin",
+    }
+)
 
 
 # ─── Constants for list output sanitization ─────────────────────────
@@ -461,7 +480,99 @@ def list_general_skills(conn: Any, *, query: str = "", limit: int = _DEFAULT_LIM
     return {"items": items, "total": total, "offset": offset, "limit": limit}
 
 
-def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is_admin: bool = False) -> dict:
+def _insert_general_run(
+    conn: Any,
+    *,
+    run_id: str,
+    skill_id: str,
+    skill_version_id: str,
+    user_id: str,
+    input_text: str,
+    input_files: list[str],
+    task_options: dict[str, Any],
+    skill_snapshot: dict[str, Any],
+    skill_version_snapshot_json: str,
+    inputs_snapshot_json: str,
+    runtime_mode: str,
+    execution_protocol: str,
+    bound_files_snapshot: str | None,
+    caller_is_admin: bool,
+    file_role_context_snapshot: str | None,
+    department_id: str | None,
+    visibility_scope: str,
+    run_purpose: str,
+    external_run_id: str | None,
+    runtime_origin: str,
+    created_at: str,
+) -> None:
+    execute(
+        conn,
+        """INSERT INTO general_runs
+           (run_id, skill_id, skill_version_id, user_id, engine_profile,
+            input_text, input_files_json, options_json,
+            skill_snapshot_json, skill_version_snapshot_json, inputs_json,
+            status, runtime_mode, execution_protocol,
+            bound_files_snapshot_json, caller_is_admin,
+            file_role_context_snapshot, department_id, visibility_scope, run_purpose,
+            external_run_id, runtime_origin, created_at)
+           VALUES (%s, %s, %s, %s, 'general_flexible',
+                   %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+        (
+            run_id,
+            skill_id,
+            skill_version_id,
+            user_id,
+            input_text,
+            dumps_json(input_files),
+            dumps_json(task_options),
+            dumps_json(skill_snapshot),
+            skill_version_snapshot_json,
+            inputs_snapshot_json,
+            runtime_mode,
+            execution_protocol,
+            bound_files_snapshot,
+            1 if caller_is_admin else 0,
+            file_role_context_snapshot,
+            department_id,
+            visibility_scope,
+            run_purpose,
+            external_run_id,
+            runtime_origin,
+            created_at,
+        ),
+    )
+
+
+def create_general_task(
+    conn: Any,
+    payload: dict,
+    *,
+    user_id: str = "system",
+    is_admin: bool = False,
+    external_run_id: str | None = None,
+    skill_version_id: str | None = None,
+) -> dict:
+    return _create_general_task_internal(
+        conn,
+        payload,
+        user_id=user_id,
+        is_admin=is_admin,
+        external_run_id=external_run_id,
+        skill_version_id=skill_version_id,
+        runtime_origin=_INTERNAL_RUNTIME_ORIGIN,
+    )
+
+
+def _create_general_task_internal(
+    conn: Any,
+    payload: dict,
+    *,
+    user_id: str = "system",
+    is_admin: bool = False,
+    external_run_id: str | None = None,
+    skill_version_id: str | None = None,
+    runtime_origin: str = _INTERNAL_RUNTIME_ORIGIN,
+) -> dict:
     """Validate, persist queued run, and submit background execution.
 
     Validation chain (5 gates + runtime checks):
@@ -511,10 +622,23 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
     # Gate 5: resolve version
     # pin_version=true → use installed_version_id (pinned to specific version)
     # pin_version=false or no installed_version_id → latest published (follows releases)
+    explicit_version_id = str(skill_version_id or "").strip() or None
     pinned_vid = None
-    if install and install.get("pin_version"):
+    if explicit_version_id:
+        version = fetch_one(
+            conn,
+            """
+            SELECT *
+            FROM skill_versions
+            WHERE skill_version_id = %s
+              AND skill_id = %s
+              AND is_published = 1
+              AND (bundle_status IS NULL OR bundle_status = 'ready')
+            """,
+            (explicit_version_id, skill_id),
+        )
+    elif install and install.get("pin_version"):
         pinned_vid = install.get("installed_version_id")
-    if pinned_vid:
         version = fetch_one(
             conn,
             "SELECT * FROM skill_versions WHERE skill_version_id = %s AND (bundle_status IS NULL OR bundle_status = 'ready')",
@@ -565,12 +689,19 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
             selected_doc_ids=explicit_kb_scope["doc_ids"],
             selected_collection_ids=explicit_kb_scope["collection_ids"],
         )
-        runtime_files = _resolve_runtime_files(
-            conn,
-            payload.get("input_files", []),
-            user_id,
-            is_admin=is_admin,
-        )
+        if runtime_origin == _EXTERNAL_FACADE_RUNTIME_ORIGIN:
+            runtime_files = [
+                {"file_id": str(file_id)}
+                for file_id in payload.get("input_files", [])
+                if str(file_id)
+            ]
+        else:
+            runtime_files = _resolve_runtime_files(
+                conn,
+                payload.get("input_files", []),
+                user_id,
+                is_admin=is_admin,
+            )
 
     # Freeze file-role context at queue time (deterministic prompt).
     # Built before the NO_BOUND_FILES gate so the visibility-checked sample
@@ -633,38 +764,33 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         )
     )
 
-    execute(
+    _insert_general_run(
         conn,
-        """INSERT INTO general_runs
-           (run_id, skill_id, skill_version_id, user_id, engine_profile,
-            input_text, input_files_json, options_json,
-            skill_snapshot_json, skill_version_snapshot_json, inputs_json,
-            status, runtime_mode, execution_protocol,
-            bound_files_snapshot_json, caller_is_admin,
-            file_role_context_snapshot, department_id, visibility_scope, run_purpose, created_at)
-           VALUES (%s, %s, %s, %s, 'general_flexible',
-                   %s, %s, %s, %s, %s, %s, 'queued', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-        (
-            run_id,
-            skill_id,
-            version.get("skill_version_id"),
-            user_id,
-            payload.get("input_text", ""),
-            dumps_json(payload.get("input_files", [])),
-            dumps_json(task_options),
-            dumps_json(skill_snapshot),
-            skill_version_snapshot_json,
-            inputs_snapshot_json,
-            runtime_mode,
-            execution_protocol,
-            bound_files_snapshot,
-            1 if is_admin else 0,
-            file_role_context_snapshot,
-            _dept_id,
-            "user",
-            "production_review",
-            now,
-        ),
+        run_id=run_id,
+        skill_id=skill_id,
+        skill_version_id=str(version.get("skill_version_id") or ""),
+        user_id=user_id,
+        input_text=payload.get("input_text", ""),
+        input_files=[
+            str(file_id)
+            for file_id in payload.get("input_files", [])
+            if str(file_id)
+        ],
+        task_options=task_options,
+        skill_snapshot=skill_snapshot,
+        skill_version_snapshot_json=skill_version_snapshot_json,
+        inputs_snapshot_json=inputs_snapshot_json,
+        runtime_mode=runtime_mode,
+        execution_protocol=execution_protocol,
+        bound_files_snapshot=bound_files_snapshot,
+        caller_is_admin=is_admin,
+        file_role_context_snapshot=file_role_context_snapshot,
+        department_id=_dept_id,
+        visibility_scope="user",
+        run_purpose="production_review",
+        external_run_id=external_run_id,
+        runtime_origin=runtime_origin,
+        created_at=now,
     )
 
     # Critical: commit before submitting to thread pool (transaction visibility)
@@ -702,6 +828,73 @@ def create_general_task(conn: Any, payload: dict, *, user_id: str = "system", is
         "runtime_mode": runtime_mode,
         "execution_protocol": execution_protocol,
     }
+
+
+def _sanitize_external_general_file_options(options: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(options, dict):
+        return {}
+    return {
+        str(key): value
+        for key, value in options.items()
+        if not str(key).startswith("_") and str(key) not in EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST
+    }
+
+
+def submit_external_general_file_task(
+    conn: Any,
+    *,
+    tenant_id: str,
+    facade_user_id: str,
+    external_run_id: str,
+    exposure_id: str,
+    skill_id: str,
+    skill_version_id: str,
+    input_text: str,
+    imported_file_ids: list[str],
+    request_options: dict[str, Any] | None,
+) -> dict[str, str]:
+    """Create a general run for the external facade file adapter.
+
+    This is the only code path that writes runtime_origin='external_facade'.
+    Ordinary callers must continue through create_general_task(), which always
+    inserts runtime_origin='internal' and cannot opt into facade file access.
+    """
+    from app.services.external_skill_facade_admin_service import (
+        validate_facade_user,
+        validate_general_skill_install_gate,
+    )
+
+    normalized_file_ids = [
+        str(file_id or "").strip()
+        for file_id in imported_file_ids
+        if str(file_id or "").strip()
+    ]
+    if not normalized_file_ids:
+        raise ValueError("GENERAL_FILE_SKILL_REQUIRES_FILES")
+    user = validate_facade_user(conn, facade_user_id)
+    if not user.get("is_active"):
+        raise ValueError("FACADE_USER_INACTIVE")
+    validate_general_skill_install_gate(conn, skill_id=skill_id, facade_user_id=facade_user_id)
+
+    payload = {
+        "skill_id": skill_id,
+        "input_text": str(input_text or ""),
+        "input_files": normalized_file_ids,
+        "options": _sanitize_external_general_file_options(request_options),
+    }
+    result = _create_general_task_internal(
+        conn,
+        payload,
+        user_id=facade_user_id,
+        is_admin=False,
+        external_run_id=external_run_id,
+        skill_version_id=skill_version_id,
+        runtime_origin=_EXTERNAL_FACADE_RUNTIME_ORIGIN,
+    )
+    run_id = str(result.get("run_id") or "").strip()
+    if not run_id:
+        raise RuntimeError("external general file task did not return run_id")
+    return {"kind": "general_run", "run_id": run_id}
 
 
 def _resolve_runtime_files(
@@ -759,6 +952,7 @@ def _resolve_runtime_files_with_warnings(
         FROM files
         WHERE file_id IN ({placeholders})
           AND lifecycle_status = 'active'
+          AND COALESCE(source_channel, '') <> 'external_facade'
           AND {vis_sql}
     """, tuple(file_ids) + tuple(vis_params))
     normalized_rows: dict[str, dict[str, Any]] = {}
@@ -803,6 +997,112 @@ def _resolve_runtime_files_with_warnings(
         raise ValueError(detail)
 
     return [normalized_rows[file_id] for file_id in file_ids if file_id in normalized_rows], []
+
+
+def _resolve_external_facade_runtime_files_with_warnings(
+    conn: Any,
+    *,
+    run_id: str,
+    external_run_id: str,
+    file_ids: list[str],
+    user_id: str,
+) -> tuple[list[dict], list[str]]:
+    if not file_ids:
+        return [], []
+
+    run_row = fetch_one(
+        conn,
+        """
+        SELECT run_id, external_run_id, runtime_origin, input_files_json, user_id
+        FROM general_runs
+        WHERE run_id = %s
+        """,
+        (run_id,),
+    )
+    if not run_row:
+        raise ValueError("external facade general run not found")
+    if str(run_row.get("external_run_id") or "") != str(external_run_id or ""):
+        raise ValueError("external facade run reverse link mismatch")
+    if str(run_row.get("runtime_origin") or "") != _EXTERNAL_FACADE_RUNTIME_ORIGIN:
+        raise ValueError("external facade runtime origin mismatch")
+    if str(run_row.get("user_id") or "") != str(user_id or ""):
+        raise ValueError("external facade owner mismatch")
+
+    frozen_raw = run_row.get("input_files_json")
+    try:
+        frozen_ids = _json.loads(frozen_raw) if isinstance(frozen_raw, str) else frozen_raw
+    except (ValueError, TypeError):
+        frozen_ids = []
+    frozen_set = {
+        str(file_id or "").strip()
+        for file_id in (frozen_ids or [])
+        if str(file_id or "").strip()
+    }
+    requested_ids = [
+        str(file_id or "").strip()
+        for file_id in dict.fromkeys(file_ids)
+        if str(file_id or "").strip()
+    ]
+    if not requested_ids:
+        return [], []
+    forged_ids = [file_id for file_id in requested_ids if file_id not in frozen_set]
+    if forged_ids:
+        raise ValueError(f"external facade runtime file_id '{forged_ids[0]}' is not part of this run")
+
+    placeholders = ", ".join(["%s"] * len(requested_ids))
+    rows = fetch_all(
+        conn,
+        f"""
+        SELECT file_id, stored_path, storage_backend, storage_key, original_name
+        FROM files
+        WHERE file_id IN ({placeholders})
+          AND lifecycle_status = 'active'
+          AND source_channel = 'external_facade'
+          AND owner_user_id = %s
+        """,
+        tuple(requested_ids) + (user_id,),
+    )
+    normalized_rows: dict[str, dict[str, Any]] = {}
+    resolution_errors: dict[str, str] = {}
+    for row in rows:
+        file_id = str(row.get("file_id") or "")
+        file_row = dict(row)
+        try:
+            file_row["stored_path"] = str(require_local_path(file_row))
+        except FileResolverError as exc:
+            resolution_errors[file_id] = str(exc)
+            continue
+        normalized_rows[file_id] = file_row
+
+    missing_file_ids = [
+        file_id
+        for file_id in requested_ids
+        if file_id not in normalized_rows and file_id not in resolution_errors
+    ]
+    if resolution_errors or missing_file_ids:
+        total = len(requested_ids)
+        unreachable = len(resolution_errors) + len(missing_file_ids)
+        if resolution_errors:
+            bad_id, reason = next(iter(resolution_errors.items()))
+            detail = (
+                f"external facade runtime file '{bad_id}' is not reachable on disk: {reason}. "
+                f"Total unreachable: {unreachable}/{total}."
+            )
+        else:
+            bad_id = missing_file_ids[0]
+            detail = (
+                f"external facade runtime file_id '{bad_id}' was not found or is not visible. "
+                f"Total unreachable: {unreachable}/{total}."
+            )
+        logger.warning(
+            "Refusing external facade run with unreachable attachments (%d/%d); first failure: %s",
+            unreachable,
+            total,
+            detail,
+        )
+        raise ValueError(detail)
+
+    return [normalized_rows[file_id] for file_id in requested_ids if file_id in normalized_rows], []
 
 
 def run_skill_sync(
@@ -3386,12 +3686,23 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
     try:
         with get_conn() as conn:
             now = utc_now_iso()
-            execute(
+            started = fetch_one(
                 conn,
-                "UPDATE general_runs SET status = 'running', started_at = %s WHERE run_id = %s",
+                """
+                UPDATE general_runs
+                SET status = 'running', started_at = %s
+                WHERE run_id = %s AND status = 'queued'
+                RETURNING run_id
+                """,
                 (now, run_id),
             )
             conn.commit()
+            if not started:
+                logger.info(
+                    "Skipping general run execution because queued->running CAS missed",
+                    extra={"run_id": run_id},
+                )
+                return
             append_general_run_event(conn, run_id, event_type="started", status="running", label="开始执行")
             conn.commit()
 
@@ -3405,7 +3716,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 conn,
                 """SELECT gr.bound_files_snapshot_json, gr.input_files_json, gr.user_id,
                           gr.caller_is_admin, gr.file_role_context_snapshot,
-                          gr.run_purpose, s.status AS skill_status, s.archived_at AS skill_archived_at
+                          gr.run_purpose, gr.external_run_id, gr.runtime_origin,
+                          s.status AS skill_status, s.archived_at AS skill_archived_at
                    FROM general_runs gr
                    LEFT JOIN skills s ON s.skill_id = gr.skill_id
                    WHERE gr.run_id = %s""",
@@ -3414,6 +3726,8 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
             task_user = run_row.get("user_id", "system") if run_row else "system"
             task_is_admin = bool(run_row.get("caller_is_admin")) if run_row else False
             run_purpose = str((run_row or {}).get("run_purpose") or "production_review")
+            runtime_origin = str((run_row or {}).get("runtime_origin") or _INTERNAL_RUNTIME_ORIGIN)
+            external_run_id = str((run_row or {}).get("external_run_id") or "")
             lifecycle_enforcement = _derive_lifecycle_enforcement(run_purpose)
             if lifecycle_enforcement == "active_published":
                 try:
@@ -3498,12 +3812,21 @@ def _run_task(run_id: str, payload: dict, version: dict) -> None:
                 # actionable error, instead of silently running with
                 # runtime_files=[] (which produced fabricated reports when
                 # the user's file had been deleted off disk).
-                runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
-                    conn,
-                    runtime_file_ids,
-                    task_user,
-                    is_admin=task_is_admin,
-                )
+                if runtime_origin == _EXTERNAL_FACADE_RUNTIME_ORIGIN:
+                    runtime_files, runtime_file_warnings = _resolve_external_facade_runtime_files_with_warnings(
+                        conn,
+                        run_id=run_id,
+                        external_run_id=external_run_id,
+                        file_ids=runtime_file_ids,
+                        user_id=task_user,
+                    )
+                else:
+                    runtime_files, runtime_file_warnings = _resolve_runtime_files_with_warnings(
+                        conn,
+                        runtime_file_ids,
+                        task_user,
+                        is_admin=task_is_admin,
+                    )
                 resolved_runtime_file_ids = [
                     str(row.get("file_id") or "")
                     for row in runtime_files
@@ -3741,6 +4064,7 @@ def _read_skill_md_file_safe(conn: Any, file_id: str) -> Optional[str]:
             FROM files
             WHERE file_id = %s
               AND lifecycle_status = 'active'
+              AND COALESCE(source_channel, '') <> 'external_facade'
             """,
             (file_id,),
         )

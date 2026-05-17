@@ -570,6 +570,11 @@ export default function SkillsPage(): JSX.Element {
                                   {record.runtime_adapter}
                                 </Badge>
                               ) : null}
+                              {record.replaced_by_skill_id ? (
+                                <Badge variant="warning" className="text-[10px]">
+                                  已替换
+                                </Badge>
+                              ) : null}
                               {record.capability_family ? (
                                 <Badge variant="outline" className="text-[10px]">
                                   {record.capability_family}
@@ -589,6 +594,17 @@ export default function SkillsPage(): JSX.Element {
                             <div className="text-badge text-muted-foreground">
                               {record.execution_profile || "未设置执行配置"}
                             </div>
+                            {record.replaced_by_skill_id ? (
+                              <div className="text-badge text-warning-fg">
+                                替换为{" "}
+                                <Link
+                                  href={`/skills/${record.replaced_by_skill_id}/edit`}
+                                  className="font-mono underline-offset-2 hover:underline"
+                                >
+                                  {record.replaced_by_skill_id}
+                                </Link>
+                              </div>
+                            ) : null}
                             {(record.package_source_repo || record.package_source_path) ? (
                               <div className="text-badge text-muted-foreground">
                                 {[record.package_source_repo, record.package_source_path]
@@ -683,6 +699,7 @@ export default function SkillsPage(): JSX.Element {
                                           historical_run_exists: `${impact.historical_run_count} 条历史运行`,
                                           pinned_session_exists: "存在关联会话",
                                           scheduled_task_exists: `${impact.scheduled_task_count} 个定时任务`,
+                                          replacement_target_exists: `${impact.replacement_of_count} 个旧 Skill 指向它`,
                                         };
                                         return labels[r] || r;
                                       }).join("、")}`);

@@ -27,6 +27,22 @@ def case_chunk() -> dict:
     }
 
 
+def table_cell_chunk() -> dict:
+    return {
+        "_evidence_source": "table_cell",
+        "source_kind": "table_cell",
+        "source_id": "file-1:U2hlZXQx:C2",
+        "quote_text": "奥美拉唑",
+        "provenance": {
+            "row_idx": 2,
+            "sheet_name": "Sheet1",
+            "col_letter": "C",
+            "raw_value": "奥美拉唑",
+            "evidence_subtype": "primary",
+        },
+    }
+
+
 def run_state(finding: dict, *, trace: dict | None = None, runtime_options: dict | None = None):
     payload = {
         "flags": {},
@@ -102,7 +118,22 @@ class TestBindEvidenceAfterExtraction(unittest.TestCase):
         self.assertEqual(output["risk_level"], "medium")
         self.assertIn("来源偏单一", output["reasoning_path"])
 
+    def test_table_cell_candidates_pass_through_as_case_evidence(self):
+        finding = {
+            "finding_id": "f1",
+            "finding_type": "issue",
+            "_evidence_candidates": [table_cell_chunk(), kb_chunk()],
+        }
+        state = run_state(
+            finding,
+            trace={"finding_id": "f1", "kb_available_doc_count": 1, "kb_candidate_count": 1},
+        )
+        evidence = state["findings"][0]["evidence"]
+        table_cell = next(item for item in evidence if item.get("source_kind") == "table_cell")
+        self.assertEqual(table_cell["source_scope"], "case")
+        self.assertEqual(table_cell["source_chunk_id"], None)
+        self.assertEqual(table_cell["provenance"]["sheet_name"], "Sheet1")
+
 
 if __name__ == "__main__":
     unittest.main()
-

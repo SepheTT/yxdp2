@@ -15,6 +15,11 @@ def _parse_optional_bool(val: str | None) -> bool | None:
     return val.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _parse_bool_env(name: str, default: bool = False) -> bool:
+    parsed = _parse_optional_bool(os.getenv(name))
+    return default if parsed is None else parsed
+
+
 def _parse_csv_env(name: str) -> tuple[str, ...]:
     raw = os.getenv(name, "") or ""
     return tuple(part.strip() for part in raw.split(",") if part.strip())
@@ -47,7 +52,11 @@ class Settings:
     api_prefix: str
     repo_root: Path
     storage_root: Path
+    external_artifact_root: Path
+    external_facade_global_active_run_limit: int
+    external_facade_active_freshness_minutes: int
     file_resolver_mode: str
+    allow_missing_source_cache_fallback: bool
     uploads_dir: Path
     parsed_dir: Path
     reports_dir: Path
@@ -122,6 +131,13 @@ class Settings:
     feature_kb_flex_binding: bool
     feature_system_kb_tab: bool
     feature_skill_market: bool
+    feature_product_registry_v1: bool
+    feature_product_registry_llm_intent: bool
+    feature_clinical_table_batch: bool
+    feature_launch_input_validator: bool
+    feature_launch_contract_v2_infer: bool
+    feature_selected_skill_snapshot_v1: bool
+    feature_retry_inherit_snapshot: bool
     admin_token: str
     skill_market_github_sources: str
     github_token: str
@@ -235,6 +251,48 @@ _VALID_CHART_QC_READ_SOURCE = {"hybrid_w1", "qc_tables"}
 _VALID_MODEL_REGISTRY_ENABLED = {"false", "shadow", "true"}
 
 
+def _resolve_config_path(raw_path: str, *, repo_root: Path) -> Path:
+    path = Path(raw_path).expanduser()
+    if not path.is_absolute():
+        path = repo_root / path
+    return path.resolve(strict=False)
+
+
+def _path_is_inside(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve(strict=False).relative_to(parent.resolve(strict=False))
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _resolve_storage_root(repo_root: Path) -> Path:
+    """Resolve STORAGE_ROOT and reject git-tree storage unless explicitly allowed."""
+    env_storage_root = os.getenv("STORAGE_ROOT", "").strip()
+    default_storage_root = Path.home() / ".yxdp2" / "storage"
+    storage_root = (
+        _resolve_config_path(env_storage_root, repo_root=repo_root)
+        if env_storage_root
+        else default_storage_root.resolve(strict=False)
+    )
+
+    if _path_is_inside(storage_root, repo_root):
+        if not _parse_bool_env("ALLOW_UNSAFE_REPO_STORAGE", False):
+            raise RuntimeError(
+                "STORAGE_ROOT resolves inside the git worktree, which can delete uploaded "
+                "source files during repo cleanup. Move STORAGE_ROOT outside the repo "
+                f"(for example {default_storage_root}, or another durable absolute path) "
+                "or set ALLOW_UNSAFE_REPO_STORAGE=true "
+                "only for an explicit throwaway environment."
+            )
+        logging.getLogger("app.core.config").warning(
+            "ALLOW_UNSAFE_REPO_STORAGE=true: using in-repo STORAGE_ROOT=%s. "
+            "Uploaded files may be removed by git clean or workspace cleanup.",
+            storage_root,
+        )
+    return storage_root
+
+
 def _validated_enum_env(env_name: str, default: str, valid_values: set[str]) -> str:
     value = (os.getenv(env_name, default) or "").strip().lower() or default
     if value not in valid_values:
@@ -320,52 +378,34 @@ def _get_settings_cached() -> Settings:
     if evidence_rerank_strategy not in {"llm", "bge", "hybrid"}:
         evidence_rerank_strategy = "hybrid"
 
-    # Storage 3B: default STORAGE_ROOT moved out of the repo tree.
-    # The legacy default (repo_root / "storage") put user data under a
-    # path covered by .gitignore's `storage/uploads/*` rule, which meant
-    # `git clean -fdx` would silently delete everything users had uploaded.
-    # The new default sits under the user's home dir so normal repo
-    # maintenance commands can never touch it.
-    #
-    # Migration: if STORAGE_ROOT env var is set (prod / docker compose /
-    # CI), use it verbatim. Otherwise, if the legacy repo-local path
-    # exists with pre-existing data, keep using it (warn and encourage
-    # migration) — avoid surprising dev users whose data lives there.
-    # Only fresh installs land on the new out-of-repo default.
-    env_storage_root = os.getenv("STORAGE_ROOT", "").strip()
-    legacy_storage_root = repo_root / "storage"
-    new_default_storage_root = Path.home() / ".yxdp2" / "storage"
-    if env_storage_root:
-        storage_root = Path(env_storage_root)
-    elif legacy_storage_root.exists() and any(legacy_storage_root.iterdir()):
-        storage_root = legacy_storage_root
-        import warnings as _warnings
-        _warnings.warn(
-            f"STORAGE_ROOT defaulting to legacy in-repo path: {legacy_storage_root}. "
-            f"This location is inside the git tree and can be deleted by `git clean -fdx`. "
-            f"Migrate to an out-of-repo location (e.g. {new_default_storage_root}) "
-            f"or set STORAGE_ROOT env var explicitly.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-    else:
-        storage_root = new_default_storage_root
+    # Storage hard gate: uploaded source files are durable application data,
+    # not repo build artifacts. Never silently fall back to repo-local storage.
+    storage_root = _resolve_storage_root(repo_root)
     file_resolver_mode = (os.getenv("FILE_RESOLVER_MODE", "legacy").strip().lower() or "legacy")
     if file_resolver_mode not in {"legacy", "strict"}:
         raise RuntimeError(
             f"FILE_RESOLVER_MODE='{file_resolver_mode}' is not valid. "
             "Must be 'legacy' or 'strict'."
         )
+    allow_missing_source_cache_fallback = _parse_bool_env("ALLOW_MISSING_SOURCE_CACHE_FALLBACK", False)
     uploads_dir = storage_root / "uploads"
     parsed_dir = storage_root / "parsed"
     reports_dir = storage_root / "reports"
+    external_artifact_root = Path(
+        os.getenv("EXTERNAL_ARTIFACT_ROOT", "").strip()
+        or str(storage_root / "external")
+    )
 
     s = Settings(
         app_name="MedAI OS",
         api_prefix="/api/v1",
         repo_root=repo_root,
         storage_root=storage_root,
+        external_artifact_root=external_artifact_root,
+        external_facade_global_active_run_limit=int(os.getenv("EXTERNAL_FACADE_GLOBAL_ACTIVE_RUN_LIMIT", "50")),
+        external_facade_active_freshness_minutes=int(os.getenv("EXTERNAL_FACADE_ACTIVE_FRESHNESS_MINUTES", "30")),
         file_resolver_mode=file_resolver_mode,
+        allow_missing_source_cache_fallback=allow_missing_source_cache_fallback,
         uploads_dir=uploads_dir,
         parsed_dir=parsed_dir,
         reports_dir=reports_dir,
@@ -456,6 +496,13 @@ def _get_settings_cached() -> Settings:
         feature_kb_flex_binding=os.getenv("FEATURE_KB_FLEX_BINDING", "true").lower() in {"1", "true", "yes", "on"},
         feature_system_kb_tab=os.getenv("FEATURE_SYSTEM_KB_TAB", "false").lower() in {"1", "true", "yes", "on"},
         feature_skill_market=os.getenv("FEATURE_SKILL_MARKET", "false").lower() in {"1", "true", "yes", "on"},
+        feature_product_registry_v1=os.getenv("FEATURE_PRODUCT_REGISTRY_V1", "true").lower() in {"1", "true", "yes", "on"},
+        feature_product_registry_llm_intent=os.getenv("FEATURE_PRODUCT_REGISTRY_LLM_INTENT", "false").lower() in {"1", "true", "yes", "on"},
+        feature_clinical_table_batch=os.getenv("FEATURE_CLINICAL_TABLE_BATCH", "true").lower() in {"1", "true", "yes", "on"},
+        feature_launch_input_validator=os.getenv("FEATURE_LAUNCH_INPUT_VALIDATOR", "false").lower() in {"1", "true", "yes", "on"},
+        feature_launch_contract_v2_infer=os.getenv("FEATURE_LAUNCH_CONTRACT_V2_INFER", "false").lower() in {"1", "true", "yes", "on"},
+        feature_selected_skill_snapshot_v1=os.getenv("FEATURE_SELECTED_SKILL_SNAPSHOT_V1", "false").lower() in {"1", "true", "yes", "on"},
+        feature_retry_inherit_snapshot=os.getenv("FEATURE_RETRY_INHERIT_SNAPSHOT", "false").lower() in {"1", "true", "yes", "on"},
         admin_token=os.getenv("ADMIN_TOKEN", "").strip(),
         skill_market_github_sources=os.getenv("SKILL_MARKET_GITHUB_SOURCES", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),

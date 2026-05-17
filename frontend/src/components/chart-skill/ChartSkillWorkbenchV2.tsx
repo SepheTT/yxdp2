@@ -3,17 +3,33 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Loader2, Upload, AlertTriangle } from "lucide-react";
+import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, Network, RefreshCw, Upload, AlertTriangle } from "lucide-react";
 import {
   chartStudioGetAuthoring,
+  chartStudioGetTableBatchDryRunReport,
+  chartStudioRunTableBatchDryRun,
   chartStudioUpdateAuthoring,
   chartStudioValidate,
   chartStudioImportPreview,
   chartStudioImportConfirm,
+  listSkillPackageFiles,
+  readSkillPackageFile,
+  uploadFiles,
+  getPublishGateReadinessFromError,
   type ChartAuthoringResponse,
+  type ChartTableBatchDryRunReport,
   type ChartValidationResult,
   type ImportPreviewResult,
+  type PublishGateReadiness,
+  type SkillItem,
+  type SkillPackageFile,
+  type SkillVersion,
 } from "@/lib/api";
+import {
+  comparePpiRuleDimensions,
+  ppiRuleDimensionLabel,
+  ppiRuleOperatorLabel,
+} from "@/lib/ppi-rule-dimensions";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +53,10 @@ import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
 import { UnitDryRunPanel } from "./UnitDryRunPanel";
 import { ChartRulePreviewButton } from "./ChartRulePreviewButton";
 import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPanel";
+import SkillResourcesOverviewPanel from "@/components/skill-editor/SkillResourcesOverviewPanel";
+import ClinicalOverlayGovernancePanel from "@/components/skill-editor/ClinicalOverlayGovernancePanel";
+import PublishReadinessChecklistPanel from "@/components/skill-editor/PublishReadinessChecklistPanel";
+import { ExternalApiPanel } from "@/components/skill-editor/ExternalApiPanel";
 
 type Props = {
   skillId: string;
@@ -49,11 +69,496 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function asRecords(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => !!asRecord(item)) : [];
+}
+
+function shortHash(value?: string | null): string {
+  const text = String(value || "").trim();
+  return text.length > 22 ? `${text.slice(0, 14)}...${text.slice(-6)}` : text || "-";
+}
+
+function textValue(value: unknown, fallback = "-"): string {
+  const text = String(value ?? "").trim();
+  return text || fallback;
+}
+
+function numberValue(value: unknown): string {
+  return typeof value === "number" ? String(value) : textValue(value, "0");
+}
+
+function formatPackageFileSize(value: unknown): string {
+  const bytes = typeof value === "number" ? value : Number(value || 0);
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function packageDirectoryLabel(value: string): string {
+  if (value === "root") return "包根目录";
+  if (value === "compiled") return "编译产物";
+  if (value === "source") return "源规则/契约";
+  if (value === "source/clinical_dictionaries") return "临床词典";
+  if (value === "dependencies") return "依赖声明";
+  if (value === "examples") return "示例输入";
+  if (value === "expected_outputs") return "预期输出";
+  if (value === "signoff") return "签署模板";
+  return value;
+}
+
+function PackageBackedTableBatchPanel({
+  authoring,
+  onDryRunPassed,
+}: {
+  authoring: ChartAuthoringResponse;
+  onDryRunPassed: () => void;
+}) {
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [running, setRunning] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [dryRunReport, setDryRunReport] = useState<ChartTableBatchDryRunReport | null>(null);
+  const [packageFiles, setPackageFiles] = useState<SkillPackageFile[]>([]);
+  const [packageFilesLoading, setPackageFilesLoading] = useState(false);
+  const [packageFilesError, setPackageFilesError] = useState<string | null>(null);
+  const [packageFilePreview, setPackageFilePreview] = useState<(SkillPackageFile & { content: string }) | null>(null);
+  const [packageFilePreviewLoading, setPackageFilePreviewLoading] = useState(false);
+  const bundle = asRecord(authoring.authoring) || {};
+  const parserPreset = asRecord(bundle.parser_preset) || {};
+  const columnMapping = asRecord(parserPreset.column_mapping) || {};
+  const compiledDsl = asRecord(authoring.compiled_dsl) || {};
+  const rules = asRecords(compiledDsl.rules);
+  const readiness = asRecord(authoring.table_batch_readiness) || {};
+  const packageId = String(authoring.version.package_id || "").trim();
+  const approved = readiness.approved === true;
+  const latestRunId = String(readiness.run_id || "");
+  const reportViews = asRecord(dryRunReport?.human_facing_views) || {};
+  const businessSummary = asRecord(reportViews.business_summary) || {};
+  const screeningRows = asRecords(reportViews.prescription_screening_table);
+  const hitRows = asRecords(reportViews.rule_hit_detail_table);
+  const rulesByDimension = rules.reduce<Record<string, Array<Record<string, unknown>>>>((acc, rule) => {
+    const dimension = String(rule.dimension || "unknown");
+    acc[dimension] = [...(acc[dimension] || []), rule];
+    return acc;
+  }, {});
+  const dimensions = Object.keys(rulesByDimension).sort(comparePpiRuleDimensions);
+  const packageFileGroups = useMemo(() => {
+    const grouped = packageFiles.reduce<Record<string, SkillPackageFile[]>>((acc, file) => {
+      const key = String(file.directory || "root");
+      acc[key] = [...(acc[key] || []), file];
+      return acc;
+    }, {});
+    return Object.keys(grouped)
+      .sort((a, b) => packageDirectoryLabel(a).localeCompare(packageDirectoryLabel(b), "zh-CN"))
+      .map((directory) => ({ directory, files: grouped[directory].sort((a, b) => a.path.localeCompare(b.path)) }));
+  }, [packageFiles]);
+
+  const loadPackageFiles = useCallback(async () => {
+    if (!packageId) {
+      setPackageFiles([]);
+      return;
+    }
+    setPackageFilesLoading(true);
+    setPackageFilesError(null);
+    try {
+      const result = await listSkillPackageFiles(packageId);
+      setPackageFiles(result.files || []);
+    } catch (err) {
+      setPackageFilesError(err instanceof Error ? err.message : "读取 package 资源文件失败");
+    } finally {
+      setPackageFilesLoading(false);
+    }
+  }, [packageId]);
+
+  useEffect(() => {
+    void loadPackageFiles();
+  }, [loadPackageFiles]);
+
+  async function openPackageFile(file: SkillPackageFile): Promise<void> {
+    if (!packageId) return;
+    setPackageFilePreview(null);
+    setPackageFilePreviewLoading(true);
+    try {
+      const result = await readSkillPackageFile(packageId, file.path);
+      setPackageFilePreview(result);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "读取 package 文件失败");
+    } finally {
+      setPackageFilePreviewLoading(false);
+    }
+  }
+
+  async function runDryRun(): Promise<void> {
+    if (!selectedFile) {
+      toast.warning("请先选择一份 xlsx/xls/csv 测试文件");
+      return;
+    }
+    setRunning(true);
+    try {
+      const [fileId] = await uploadFiles([selectedFile]);
+      if (!fileId) throw new Error("测试文件上传失败");
+      const result = await chartStudioRunTableBatchDryRun(authoring.skill_id, { file_id: fileId });
+      toast.success(`table-batch 试跑通过：${String(result.run_id || "").slice(0, 8)}`);
+      setSelectedFile(null);
+      onDryRunPassed();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "table-batch 试跑失败");
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  async function loadDryRunReport(runId = latestRunId): Promise<void> {
+    const normalizedRunId = String(runId || "").trim();
+    if (!normalizedRunId) {
+      toast.warning("还没有可查看的 table-batch 试跑记录");
+      return;
+    }
+    setReportOpen(true);
+    setReportLoading(true);
+    try {
+      const result = await chartStudioGetTableBatchDryRunReport(authoring.skill_id, normalizedRunId);
+      setDryRunReport(result);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "读取 table-batch 试跑报告失败");
+    } finally {
+      setReportLoading(false);
+    }
+  }
+
+  return (
+    <Card className="border-info-border bg-info-bg">
+      <CardHeader className="pb-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <FileSpreadsheet className="h-4 w-4 text-info-fg" />
+            <CardTitle className="text-base">Package-backed 表格批量点评</CardTitle>
+          </div>
+          <Badge variant={approved ? "default" : "secondary"}>{approved ? "试跑已通过" : "发布前需试跑"}</Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+            <div className="text-muted-foreground">Package</div>
+            <div className="mt-1 break-all font-mono">{authoring.version.package_id || "-"}</div>
+          </div>
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+            <div className="text-muted-foreground">Method</div>
+            <div className="mt-1">{authoring.version.method_version || "-"}</div>
+          </div>
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+            <div className="text-muted-foreground">Compile hash</div>
+            <div className="mt-1 font-mono">{shortHash(authoring.version.method_compile_hash)}</div>
+          </div>
+          <div className="rounded-lg border bg-background px-3 py-2 text-xs">
+            <div className="text-muted-foreground">Support status</div>
+            <div className="mt-1">{authoring.version.support_status || "pilot"}</div>
+          </div>
+        </div>
+
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(260px,0.6fr)]">
+          <div className="space-y-3">
+            <div>
+              <div className="mb-2 text-sm font-medium">点评维度与规则</div>
+              <div className="grid gap-2">
+                {dimensions.map((dimension) => (
+                  <div key={dimension} className="rounded-lg border bg-background px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="font-medium">{ppiRuleDimensionLabel(dimension)}</div>
+                      <Badge variant="outline">{rulesByDimension[dimension].length} 条规则</Badge>
+                    </div>
+                    <div className="mt-2 space-y-1.5">
+                      {rulesByDimension[dimension].map((rule) => {
+                        const evaluation = asRecord(rule.evaluation) || {};
+                        const conditions = asRecords(evaluation.conditions);
+                        return (
+                          <div key={String(rule.rule_id)} className="rounded-md bg-secondary px-2 py-2 text-xs">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-[11px]">{String(rule.rule_id || "-")}</span>
+                              <Badge variant="secondary">{String(rule.rule_group || "-")}</Badge>
+                              <Badge variant={rule.runtime_enabled === false ? "outline" : "default"}>
+                                {rule.runtime_enabled === false ? "未启用" : "启用"}
+                              </Badge>
+                            </div>
+                            {conditions.length > 0 ? (
+                              <div className="mt-1 text-muted-foreground">
+                                {String(evaluation.logic || "all").toUpperCase()} · {conditions.map((item) => ppiRuleOperatorLabel(item.op)).join(" / ")}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+              <div className="mb-2 text-sm font-medium">表格解析</div>
+              <div className="space-y-1.5">
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Sheet</span><span>{String(parserPreset.sheet_name || "-")}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">分组键</span><span>{String(parserPreset.prescription_group_key || "序号")}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">列映射</span><span>{Object.keys(columnMapping).length} 项</span></div>
+              </div>
+            </div>
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+              <div className="mb-2 text-sm font-medium">参考文献</div>
+              <div className={authoring.kb_bindings.length > 0 ? "text-success-fg" : "text-warning-fg"}>
+                已绑定 {authoring.kb_bindings.length} 篇
+              </div>
+              <div className="mt-2 max-h-24 space-y-1 overflow-auto text-muted-foreground">
+                {authoring.kb_bindings.slice(0, 8).map((binding) => (
+                  <div key={binding.binding_id} className="truncate">{binding.doc_title}</div>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-sm font-medium">Package 资源文件</div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 px-2"
+                  disabled={packageFilesLoading}
+                  onClick={() => void loadPackageFiles()}
+                >
+                  {packageFilesLoading ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </div>
+              <div className="mb-2 text-muted-foreground">
+                这里展示当前 package-backed skill 随包携带的规则、词典、编译产物和签署模板。
+              </div>
+              {packageFilesError ? (
+                <div className="rounded-md bg-destructive/10 px-2 py-2 text-destructive">{packageFilesError}</div>
+              ) : packageFilesLoading && packageFiles.length === 0 ? (
+                <div className="flex items-center gap-2 py-3 text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  正在读取资源文件...
+                </div>
+              ) : packageFiles.length === 0 ? (
+                <div className="py-3 text-muted-foreground">暂无可显示的 package 文件。</div>
+              ) : (
+                <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
+                  {packageFileGroups.map((group) => (
+                    <div key={group.directory}>
+                      <div className="mb-1 flex items-center justify-between gap-2 text-[11px] font-medium text-muted-foreground">
+                        <span>{packageDirectoryLabel(group.directory)}</span>
+                        <span>{group.files.length} 个</span>
+                      </div>
+                      <div className="space-y-1">
+                        {group.files.map((file) => (
+                          <button
+                            key={file.path}
+                            type="button"
+                            className="flex w-full items-start gap-2 rounded-md border px-2 py-2 text-left hover:bg-secondary"
+                            onClick={() => void openPackageFile(file)}
+                          >
+                            <FileText className="mt-0.5 h-3.5 w-3.5 flex-none text-muted-foreground" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-mono text-[11px]">{file.path}</span>
+                              <span className="text-[11px] text-muted-foreground">{formatPackageFileSize(file.size_bytes)}</span>
+                            </span>
+                            <Eye className="mt-0.5 h-3.5 w-3.5 flex-none text-muted-foreground" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="rounded-lg border bg-background px-3 py-3 text-xs">
+              <div className="mb-2 text-sm font-medium">发布试跑</div>
+              <div className="space-y-2">
+                <div className="text-muted-foreground">
+                  {approved
+                    ? `最近通过：${String(readiness.run_id || "").slice(0, 12)}`
+                    : "发布前需用真实表格跑通 table-batch workflow。"}
+                </div>
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  disabled={running}
+                  onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                  className="block w-full text-xs"
+                />
+                <Button type="button" size="sm" className="w-full" disabled={running || !selectedFile} onClick={() => void runDryRun()}>
+                  {running ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Upload className="mr-1 h-3.5 w-3.5" />}
+                  {running ? "试跑中..." : "上传并运行试跑"}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  disabled={!latestRunId || reportLoading}
+                  onClick={() => void loadDryRunReport()}
+                >
+                  {reportLoading ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : <BookOpenText className="mr-1 h-3.5 w-3.5" />}
+                  查看试跑报告
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </CardContent>
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1280px]">
+          <DialogHeader>
+            <DialogTitle>table-batch 试跑报告</DialogTitle>
+            <DialogDescription>
+              {dryRunReport?.run_id ? `Run ID: ${dryRunReport.run_id}` : "读取最近一次发布前试跑的业务摘要和命中明细。"}
+            </DialogDescription>
+          </DialogHeader>
+          {reportLoading ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在读取试跑报告...
+            </div>
+          ) : dryRunReport ? (
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto pr-1">
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">审核序号数</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.reviewed_patient_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">处方/药品行</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.reviewed_prescription_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">命中处方数</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_prescription_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">命中序号数</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_patient_count)}</div>
+                </div>
+                <div className="rounded-lg border px-3 py-2">
+                  <div className="text-xs text-muted-foreground">命中率</div>
+                  <div className="mt-1 text-lg font-semibold">{numberValue(businessSummary.rule_hit_rate_percent)}%</div>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 text-sm font-medium">处方筛查明细表</div>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[1120px] text-left text-xs">
+                    <thead className="bg-secondary text-muted-foreground">
+                      <tr>
+                        <th className="px-2 py-2">序号</th>
+                        <th className="px-2 py-2">处方号</th>
+                        <th className="px-2 py-2">患者ID</th>
+                        <th className="px-2 py-2">科室</th>
+                        <th className="px-2 py-2">诊断</th>
+                        <th className="px-2 py-2">PPI药品名称及用法用量</th>
+                        <th className="px-2 py-2">筛查状态</th>
+                        <th className="px-2 py-2">存在问题</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {screeningRows.slice(0, 20).map((row, index) => (
+                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top">
+                          <td className="px-2 py-2">{textValue(row.serial_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.prescription_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.patient_id)}</td>
+                          <td className="px-2 py-2">{textValue(row.department)}</td>
+                          <td className="px-2 py-2">{textValue(row.diagnoses)}</td>
+                          <td className="px-2 py-2">{textValue(row.ppi_medications)}</td>
+                          <td className="px-2 py-2">{textValue(row.screening_status)}</td>
+                          <td className="px-2 py-2">{textValue(row.issue_summary)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {screeningRows.length > 20 ? (
+                  <div className="mt-1 text-xs text-muted-foreground">仅显示前 20 行，共 {screeningRows.length} 行。</div>
+                ) : null}
+              </div>
+
+              <div>
+                <div className="mb-2 text-sm font-medium">规则命中处方明细表</div>
+                <div className="overflow-x-auto rounded-lg border">
+                  <table className="w-full min-w-[1040px] text-left text-xs">
+                    <thead className="bg-secondary text-muted-foreground">
+                      <tr>
+                        <th className="px-2 py-2">序号</th>
+                        <th className="px-2 py-2">处方号</th>
+                        <th className="px-2 py-2">患者ID</th>
+                        <th className="px-2 py-2">科室</th>
+                        <th className="px-2 py-2">诊断</th>
+                        <th className="px-2 py-2">PPI药品名称及用法用量</th>
+                        <th className="px-2 py-2">存在问题</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {hitRows.slice(0, 20).map((row, index) => (
+                        <tr key={`${textValue(row.serial_no)}-${index}`} className="border-t align-top">
+                          <td className="px-2 py-2">{textValue(row.serial_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.prescription_no)}</td>
+                          <td className="px-2 py-2">{textValue(row.patient_id)}</td>
+                          <td className="px-2 py-2">{textValue(row.department)}</td>
+                          <td className="px-2 py-2">{textValue(row.diagnoses)}</td>
+                          <td className="px-2 py-2">{textValue(row.ppi_medications)}</td>
+                          <td className="px-2 py-2">{textValue(row.issue_summary)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {hitRows.length > 20 ? (
+                  <div className="mt-1 text-xs text-muted-foreground">仅显示前 20 行，共 {hitRows.length} 行。</div>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div className="py-8 text-sm text-muted-foreground">暂无可展示的试跑报告。</div>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!packageFilePreview || packageFilePreviewLoading} onOpenChange={(open) => { if (!open) setPackageFilePreview(null); }}>
+        <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1100px]">
+          <DialogHeader>
+            <DialogTitle className="break-all text-base">{packageFilePreview?.path || "Package 文件"}</DialogTitle>
+            <DialogDescription>
+              {packageFilePreview
+                ? `${packageDirectoryLabel(packageFilePreview.directory)} · ${formatPackageFileSize(packageFilePreview.size_bytes)}`
+                : "正在读取 package 文件内容。"}
+            </DialogDescription>
+          </DialogHeader>
+          {packageFilePreviewLoading && !packageFilePreview ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              正在读取文件内容...
+            </div>
+          ) : (
+            <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md bg-secondary p-4 font-mono text-xs leading-5">
+              {packageFilePreview?.content || ""}
+            </pre>
+          )}
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
+
 export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
   const [authoring, setAuthoring] = useState<ChartAuthoringResponse | null>(null);
   const [validation, setValidation] = useState<ChartValidationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -158,6 +663,13 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
 
   // ── Save ──
   const handleSave = useCallback(async () => {
+    if (
+      authoring?.version.runtime_adapter === "clinical_table_batch" &&
+      Boolean(String(authoring.version.package_id || "").trim())
+    ) {
+      toast.info("Package-backed 表格批量点评当前由 package 管理；本页仅支持 KB 绑定和发布前试跑。");
+      return;
+    }
     setSaving(true);
     try {
       const currentContract = (authoring?.authoring.facts_contract ?? {}) as Record<string, unknown>;
@@ -224,6 +736,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       return;
     }
     setPublishing(true);
+    setPublishReadiness(null);
     try {
       const { chartStudioPublish } = await import("@/lib/api");
       const result = await chartStudioPublish(skillId);
@@ -234,7 +747,20 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       }
       await loadAuthoring();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "发布失败");
+      const readiness = getPublishGateReadinessFromError(err);
+      if (readiness) {
+        setPublishReadiness(readiness);
+        toast.error(readiness.message_zh);
+        return;
+      }
+      const message = err instanceof Error ? err.message : "发布失败";
+      if (message.includes("dryrun_not_approved")) {
+        toast.error("发布被拒绝：请先用真实表格完成 table-batch 试跑。");
+      } else if (message.includes("sandbox") && message.includes("pass")) {
+        toast.error("发布被拒绝：当前版本尚未通过发布前验证。");
+      } else {
+        toast.error(message);
+      }
     } finally {
       setPublishing(false);
     }
@@ -254,9 +780,16 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     setDirty(true);
   }, []);
 
+  const isPackageBackedTableBatch =
+    authoring?.version.runtime_adapter === "clinical_table_batch" &&
+    Boolean(String(authoring.version.package_id || "").trim());
+
   // ── Validation issues (local, for reasoning units) ──
   const unitIssues = useMemo<ValidationIssue[]>(() => {
     const issues: ValidationIssue[] = [];
+    if (isPackageBackedTableBatch) {
+      return issues;
+    }
     if (reasoningSchema.reasoning_units.length === 0) {
       issues.push({ level: "blocker", message: "至少需要 1 个审查单元" });
     }
@@ -279,7 +812,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       }
     }
     return issues;
-  }, [reasoningSchema]);
+  }, [reasoningSchema, isPackageBackedTableBatch]);
 
   // ── Loading / Error ──
   if (loading) {
@@ -303,17 +836,69 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const catalogId = String(chartCatalog?.catalog_id || authoring.version.catalog_id || "").trim();
   const catalogRuleCount =
     typeof chartCatalog?.rule_count === "number" ? chartCatalog.rule_count : authoring.version.rule_count;
+  const tableBatchReadiness = asRecord(authoring.table_batch_readiness);
+  const tableBatchPublishBlocked = isPackageBackedTableBatch && tableBatchReadiness?.approved !== true;
+  const externalApiSkill = {
+    skill_id: authoring.skill_id,
+    skill_name: authoring.skill_name,
+    skill_code: authoring.skill_code,
+    skill_category: "医疗质控",
+    applicable_review_type: authoring.review_type,
+    status: authoring.version.is_published ? "published" : "draft",
+    execution_profile: "medical_strict",
+    domain_engine: "clinical",
+    capability_type: authoring.capability_type,
+    runtime_adapter: authoring.runtime_adapter,
+    created_at: "",
+    updated_at: "",
+  } as SkillItem;
+  const externalApiVersion = {
+    skill_version_id: authoring.version.version_id,
+    skill_id: authoring.skill_id,
+    version_label: authoring.version.version_label,
+    clinical_intent: authoring.version.clinical_intent,
+    logic_notes: authoring.version.logic_notes,
+    input_schema: authoring.input_schema || {},
+    output_schema: {},
+    rule_templates: [],
+    risk_mapping_rules: [],
+    compiled_dsl: {},
+    validation_messages: [],
+    is_published: authoring.version.is_published,
+    release_note: null,
+    created_at: "",
+    runtime_adapter: authoring.version.runtime_adapter || authoring.runtime_adapter,
+  } as SkillVersion;
 
   return (
     <div className="flex h-full flex-col">
       {/* ── Top bar ── */}
-      <div className="flex items-center gap-3 border-b px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
         <Button variant="ghost" size="sm" onClick={() => router.push(backHref || "/skill-studio")}>
           <ArrowLeft className="mr-1 h-4 w-4" />返回
         </Button>
-        <div className="flex-1">
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button size="sm" variant="outline">
+              <Network className="mr-1 h-3.5 w-3.5" />
+              开放 API
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="flex h-[100dvh] w-screen max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[min(90vh,900px)] sm:w-[92vw] sm:max-w-[1180px] sm:rounded-lg">
+            <DialogHeader className="border-b border-border-faint px-4 py-4 text-left sm:px-6">
+              <DialogTitle>开放 API</DialogTitle>
+              <DialogDescription>
+                配置并测试当前已发布病历质控版本的开放 API。
+              </DialogDescription>
+            </DialogHeader>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+              <ExternalApiPanel skill={externalApiSkill} selectedVersion={externalApiVersion} />
+            </div>
+          </DialogContent>
+        </Dialog>
+        <div className="min-w-[180px] flex-1">
           <h1 className="text-lg font-semibold">{authoring.skill_name}</h1>
-          <p className="text-xs text-muted-foreground">
+          <p className="break-all text-xs text-muted-foreground">
             {authoring.skill_code} &middot; {authoring.version.version_label}
             {authoring.version.is_published && (
               <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
@@ -325,17 +910,37 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
         <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
         <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
-        <Button size="sm" variant={dirty ? "default" : "outline"} disabled={!dirty || saving} onClick={handleSave}>
+        <Button
+          size="sm"
+          variant={dirty ? "default" : "outline"}
+          disabled={!dirty || saving || isPackageBackedTableBatch}
+          title={isPackageBackedTableBatch ? "Package-backed table-batch 当前不通过旧 Chart Studio 保存" : undefined}
+          onClick={handleSave}
+        >
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿
         </Button>
-        <Button size="sm" disabled={dirty || saving || publishing || authoring.version.is_published} onClick={handlePublish}>
+        <Button
+          size="sm"
+          disabled={dirty || saving || publishing || authoring.version.is_published || tableBatchPublishBlocked}
+          title={tableBatchPublishBlocked ? "请先完成 table-batch 发布前试跑" : undefined}
+          onClick={handlePublish}
+        >
           {publishing && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
           {authoring.version.is_published ? "已发布" : "发布"}
         </Button>
       </div>
 
+      {publishReadiness ? (
+        <div className="border-b border-border-faint bg-background px-4 py-3">
+          <PublishReadinessChecklistPanel
+            readiness={publishReadiness}
+            onDismiss={() => setPublishReadiness(null)}
+          />
+        </div>
+      ) : null}
+
       {/* ── Unit navigator ── */}
-      {reasoningSchema.reasoning_units.length > 0 && (
+      {!isPackageBackedTableBatch && reasoningSchema.reasoning_units.length > 0 && (
         <UnitNavigator
           units={reasoningSchema.reasoning_units}
           activeUnitId={activeUnitId}
@@ -351,6 +956,22 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       <div className="flex flex-1 overflow-hidden">
         {/* Left — 3 sections */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {isPackageBackedTableBatch ? (
+            <PackageBackedTableBatchPanel
+              authoring={authoring}
+              onDryRunPassed={() => {
+                void loadAuthoring();
+              }}
+            />
+          ) : null}
+
+          <SkillResourcesOverviewPanel
+            skillId={skillId}
+            compact
+            title="资源视图"
+            description="只读汇总此临床方法当前可见的 KB、package 文件与规则资产。"
+          />
+          <ClinicalOverlayGovernancePanel compact />
 
           {/* ━━━ Section 1: 技能概要 ━━━ */}
           <Card>
@@ -372,6 +993,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                     className="text-sm resize-none"
                     placeholder="这条技能要做什么？如：对脑卒中住院患者的用药方案进行合理性点评"
                     value={clinicalIntent}
+                    disabled={isPackageBackedTableBatch}
                     onChange={(e) => { setClinicalIntent(e.target.value); setDirty(true); }}
                   />
                 </div>
@@ -382,9 +1004,19 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                     className="text-sm resize-y"
                     placeholder="技能的详细说明，如重点审查的方向、覆盖的维度..."
                     value={logicNotes}
+                    disabled={isPackageBackedTableBatch}
                     onChange={(e) => { setLogicNotes(e.target.value); setDirty(true); }}
                   />
                 </div>
+                {isPackageBackedTableBatch ? (
+                  <Alert className="border-info-border bg-info-bg text-info-fg">
+                    <FileSpreadsheet className="h-4 w-4" />
+                    <AlertTitle>Package-backed skill</AlertTitle>
+                    <AlertDescription className="text-xs">
+                      当前版本的点评维度、规则、解析映射和发布前试跑由上方 package 面板维护；旧 Chart Studio 的草稿保存不会改写 package。
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
                 {isClinicalEvent && (
                   <ClinicalEventConfigPanel
                     eventTrigger={eventTrigger}
@@ -404,49 +1036,51 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                   kbBindings={authoring.kb_bindings}
                   onBindingsChanged={loadAuthoring}
                 />
-                <DraftGeneratorCard
-                  skillId={skillId}
-                  clinicalIntent={clinicalIntent}
-                  skillDescription={logicNotes}
-                  onApplySuggestions={(draft, selectedItems) => {
-                    const draftAny = draft as Record<string, unknown>;
-                    const allUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
-                    if (allUnits.length > 0 && selectedItems) {
-                      // Filter units: keep only those whose category has selected items
-                      const filteredUnits = allUnits.filter((u) => {
-                        const unitName = String(u.unit_name || "");
-                        const selectedIds = selectedItems.get(unitName);
-                        return selectedIds && selectedIds.size > 0;
-                      }).map((u) => {
-                        // Also filter checkpoints within each unit
-                        const unitName = String(u.unit_name || "");
-                        const selectedIds = selectedItems.get(unitName);
-                        if (!selectedIds) return u;
-                        const allCps = (u.checkpoints || []) as Array<Record<string, unknown>>;
-                        const filteredCps = allCps.filter((cp) => selectedIds.has(String(cp.id || "")));
-                        return { ...u, checkpoints: filteredCps };
-                      });
-                      setReasoningSchema((prev) => ({
-                        ...prev,
-                        reasoning_units: filteredUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
-                      }));
-                      setDirty(true);
-                      const totalCps = filteredUnits.reduce((s, u) => s + ((u.checkpoints as unknown[]) || []).length, 0);
-                      toast.success(`已采纳 ${filteredUnits.length} 个审查单元（${totalCps} 个检查点）`);
-                    } else if (allUnits.length > 0) {
-                      // No selection info — adopt all
-                      setReasoningSchema((prev) => ({
-                        ...prev,
-                        reasoning_units: allUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
-                      }));
-                      setDirty(true);
-                      toast.success(`已采纳 ${allUnits.length} 个审查单元`);
-                    }
-                    if (draftAny.suggested_extensions) {
-                      setEnabledExtensions(draftAny.suggested_extensions as string[]);
-                    }
-                  }}
-                />
+                {!isPackageBackedTableBatch ? (
+                  <DraftGeneratorCard
+                    skillId={skillId}
+                    clinicalIntent={clinicalIntent}
+                    skillDescription={logicNotes}
+                    onApplySuggestions={(draft, selectedItems) => {
+                      const draftAny = draft as Record<string, unknown>;
+                      const allUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
+                      if (allUnits.length > 0 && selectedItems) {
+                        // Filter units: keep only those whose category has selected items
+                        const filteredUnits = allUnits.filter((u) => {
+                          const unitName = String(u.unit_name || "");
+                          const selectedIds = selectedItems.get(unitName);
+                          return selectedIds && selectedIds.size > 0;
+                        }).map((u) => {
+                          // Also filter checkpoints within each unit
+                          const unitName = String(u.unit_name || "");
+                          const selectedIds = selectedItems.get(unitName);
+                          if (!selectedIds) return u;
+                          const allCps = (u.checkpoints || []) as Array<Record<string, unknown>>;
+                          const filteredCps = allCps.filter((cp) => selectedIds.has(String(cp.id || "")));
+                          return { ...u, checkpoints: filteredCps };
+                        });
+                        setReasoningSchema((prev) => ({
+                          ...prev,
+                          reasoning_units: filteredUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                        }));
+                        setDirty(true);
+                        const totalCps = filteredUnits.reduce((s, u) => s + ((u.checkpoints as unknown[]) || []).length, 0);
+                        toast.success(`已采纳 ${filteredUnits.length} 个审查单元（${totalCps} 个检查点）`);
+                      } else if (allUnits.length > 0) {
+                        // No selection info — adopt all
+                        setReasoningSchema((prev) => ({
+                          ...prev,
+                          reasoning_units: allUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                        }));
+                        setDirty(true);
+                        toast.success(`已采纳 ${allUnits.length} 个审查单元`);
+                      }
+                      if (draftAny.suggested_extensions) {
+                        setEnabledExtensions(draftAny.suggested_extensions as string[]);
+                      }
+                    }}
+                  />
+                ) : null}
               </CardContent>
             )}
           </Card>
@@ -454,7 +1088,18 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           {/* ━━━ Section 2: 审查单元区 ━━━ */}
           <div>
             <h2 className="text-sm font-semibold text-muted-foreground mb-3 px-1">审查单元</h2>
-            {catalogId ? (
+            {isPackageBackedTableBatch ? (
+              <Alert className="border-info-border bg-info-bg text-info-fg">
+                <FileSpreadsheet className="h-4 w-4" />
+                <AlertTitle>由 package 规则维度驱动</AlertTitle>
+                <AlertDescription>
+                  <p>
+                    当前 skill 使用 canonical PPI table-batch package；五维规则、bounded operators、解析映射和发布试跑请在上方 package 面板查看。
+                    旧审查单元编辑器不会改写 package 运行时。
+                  </p>
+                </AlertDescription>
+              </Alert>
+            ) : catalogId ? (
               <Alert className="mb-3 bg-secondary/40">
                 <BookOpenText className="h-4 w-4" />
                 <AlertTitle>规则库驱动的质控 skill</AlertTitle>
@@ -467,18 +1112,22 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 </AlertDescription>
               </Alert>
             ) : null}
-            <ReasoningUnitList
-              schema={reasoningSchema}
-              issues={unitIssues}
-              onSchemaChange={handleSchemaChange}
-            />
+            {!isPackageBackedTableBatch ? (
+              <>
+                <ReasoningUnitList
+                  schema={reasoningSchema}
+                  issues={unitIssues}
+                  onSchemaChange={handleSchemaChange}
+                />
 
-            {/* Phase A.5: Unit dry-run */}
-            <UnitDryRunPanel
-              skillId={skillId}
-              versionId={authoring?.version?.version_id}
-              units={reasoningSchema.reasoning_units.filter((u) => u.unit_type === "review")}
-            />
+                {/* Phase A.5: Unit dry-run */}
+                <UnitDryRunPanel
+                  skillId={skillId}
+                  versionId={authoring?.version?.version_id}
+                  units={reasoningSchema.reasoning_units.filter((u) => u.unit_type === "review")}
+                />
+              </>
+            ) : null}
           </div>
 
           {/* ━━━ Section 3: 全局设置 ━━━ */}
@@ -494,7 +1143,14 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             </CardHeader>
             {globalExpanded && (
               <CardContent className="space-y-4 pt-0">
-                {isClinicalEvent ? (
+                {isPackageBackedTableBatch ? (
+                  <Alert className="border-info-border bg-info-bg text-info-fg">
+                    <FileSpreadsheet className="h-4 w-4" />
+                    <AlertDescription className="text-xs">
+                      表格解析、事实字典、规则组与输出面由 canonical package 提供；本版本不使用旧全局设置面板。
+                    </AlertDescription>
+                  </Alert>
+                ) : isClinicalEvent ? (
                   <Alert>
                     <AlertTriangle className="h-4 w-4" />
                     <AlertDescription className="text-xs">

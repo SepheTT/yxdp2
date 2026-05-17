@@ -26,9 +26,15 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ArrowLeft, Loader2, Send, Paperclip, X } from "lucide-react";
+import { toast } from "sonner";
 import {
   STUDIO_AI_CREATE_API,
+  ApiRequestError,
   createSkillFromBlueprint,
+  createSkillFromChatDraft,
+  createSkillFromDecisionTreeTemplate,
+  createSkillPlatformDraft,
+  createSkillFromWeightedScoringTemplate,
   getUserId,
   getAuthToken,
   getFeatureFlags,
@@ -40,7 +46,10 @@ import { CodeArtifact } from "@/components/chat/CodeArtifact";
 import { ArtifactPanel } from "@/components/chat/ArtifactPanel";
 import { useArtifactPanel } from "@/components/chat/useArtifactPanel";
 import InlineSkillEditor from "@/components/skill-editor/InlineSkillEditor";
-import ProductTypeSelector, { type ProductTypeOption } from "@/components/skill-studio/ProductTypeSelector";
+import ProductTypeSelector, {
+  PHASE1_INPATIENT_PRODUCT_OPTION,
+  type ProductTypeOption,
+} from "@/components/skill-studio/ProductTypeSelector";
 import EnhancedFilePicker, { type SelectedFileWithRole, ROLE_LABELS } from "@/components/skill-editor/EnhancedFilePicker";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -232,6 +241,61 @@ function normalizeStudioMessages(messages: Message[]): StudioRequestMessage[] {
   });
 }
 
+function messageTextForSolidify(message: Message): string {
+  const parts: string[] = [];
+  if (typeof message.content === "string" && message.content.trim()) {
+    parts.push(message.content.trim());
+  }
+  if (Array.isArray(message.parts)) {
+    for (const part of message.parts) {
+      if (part.type === "text" && "text" in part && typeof part.text === "string" && part.text.trim()) {
+        parts.push(part.text.trim());
+      }
+    }
+  }
+  return Array.from(new Set(parts)).join("\n").trim();
+}
+
+function buildSolidifyDraftText(messages: Message[], input: string): string {
+  const lines = messages.flatMap((message) => {
+    const text = messageTextForSolidify(message);
+    if (!text) return [];
+    return [`${message.role === "assistant" ? "助手" : "用户"}：${text}`];
+  });
+  const pending = input.trim();
+  if (pending) {
+    lines.push(`用户：${pending}`);
+  }
+  return lines.join("\n\n").slice(0, 12000);
+}
+
+const SOLIDIFY_SPECIALTY_LABELS: Record<string, string> = {
+  general_inpatient_pharmacy: "住院药学（通用）",
+  neurology: "神经内科/卒中",
+  cardiology: "心血管",
+  gastroenterology: "消化/肝胆",
+  icu: "重症医学",
+};
+
+function summarizeSolidifyDerivation(
+  derived?: {
+    name?: string;
+    template_parameters?: {
+      specialty_focus?: string;
+      attention_points?: string[];
+    };
+  },
+): string {
+  const params = derived?.template_parameters ?? {};
+  const specialty = params.specialty_focus || "general_inpatient_pharmacy";
+  const specialtyLabel = SOLIDIFY_SPECIALTY_LABELS[specialty] || specialty;
+  const points = Array.isArray(params.attention_points) && params.attention_points.length > 0
+    ? params.attention_points.join("、")
+    : "用药时间轴、治疗目标与疗效";
+  const name = derived?.name ? `「${derived.name}」` : "这个 skill";
+  return `${name} 已创建。系统按关键词推断为 ${specialtyLabel}，关注点：${points}。请在右侧编辑器确认后再使用。`;
+}
+
 // ─── Main Page ──────────────────────────────────────────────────────
 
 export default function AICreatePage() {
@@ -266,6 +330,7 @@ function AICreatePageInner() {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [inlineEditorDirty, setInlineEditorDirty] = useState(false);
   const [creatingBlueprintKind, setCreatingBlueprintKind] = useState<string | null>(null);
+  const [solidifySummary, setSolidifySummary] = useState<string | null>(null);
 
   // Inline editor state
   const [skillId, setSkillId] = useState<string | null>(null);
@@ -274,8 +339,14 @@ function AICreatePageInner() {
 
   // Max files from backend config
   const [maxFiles, setMaxFiles] = useState(DEFAULT_MAX_FILES);
+  const [productIntentResolutionEnabled, setProductIntentResolutionEnabled] = useState(false);
   useEffect(() => {
-    getFeatureFlags().then((f) => setMaxFiles(f.studio_max_files || DEFAULT_MAX_FILES)).catch(() => {});
+    getFeatureFlags()
+      .then((f) => {
+        setMaxFiles(f.studio_max_files || DEFAULT_MAX_FILES);
+        setProductIntentResolutionEnabled(Boolean(f.product_registry_llm_intent));
+      })
+      .catch(() => {});
   }, []);
 
   // Attached files — selected before skill creation (with role tags)
@@ -329,15 +400,54 @@ function AICreatePageInner() {
     setStreamError(null);
     setCreatingBlueprintKind(option.artifactKind);
     try {
-      const result = await createSkillFromBlueprint({
-        target_artifact_kind: option.artifactKind,
-        name: option.title,
-        description: option.description,
-      });
+      const result = option.productId
+        ? await createSkillPlatformDraft({
+            intent: option.title,
+            hint: { product_id: option.productId },
+            confirmation_answers: option.confirmationAnswers,
+          })
+        : option.archetype === "decision_tree"
+        ? await createSkillFromDecisionTreeTemplate({
+            template_id: option.templateId,
+            name: option.title,
+            description: option.description,
+          })
+        : option.archetype === "weighted_scoring"
+          ? await createSkillFromWeightedScoringTemplate({
+              template_id: option.templateId,
+              name: option.title,
+              description: option.description,
+            })
+          : await createSkillFromBlueprint({
+              target_artifact_kind: option.artifactKind,
+              name: option.title,
+              description: option.description,
+              template_parameters: option.templateParameters,
+            });
       updateSkillSession(result.skill_id);
+      setSolidifySummary(
+        option.productId
+          ? `已根据 ProductRegistry 创建 ${option.title} draft。该版本尚未发布，请在右侧编辑器确认三轴、输入契约和 Pilot 状态后再发布。`
+          : option.archetype === "decision_tree"
+          ? "已创建 PPI/SUP 决策树 skill。该版本通过关键词扫描 + 决策分支生成结果（开发演示），请在右侧编辑器确认说明后再运行。"
+          : option.archetype === "weighted_scoring"
+            ? "已创建集采药品综合评分 skill。该版本使用确定性加权评分生成 artifact，请在右侧评分页签用结构化样例预览后再运行。"
+            : null
+      );
+      if (option.productId) {
+        toast.success(`已创建 ${option.title} draft`);
+      } else if (option.archetype === "decision_tree") {
+        toast.success("已创建 PPI/SUP 决策树 skill");
+      } else if (option.archetype === "weighted_scoring") {
+        toast.success("已创建集采药品综合评分 skill");
+      }
       setEditorRefreshTrigger((n) => n + 1);
     } catch (err) {
-      setStreamError(err instanceof Error ? err.message : "创建 artifact-first skill 失败");
+      if (err instanceof ApiRequestError && err.error_code === "confirmation_answers_required") {
+        setStreamError("请先在预览三轴中补全创建前确认。");
+      } else {
+        setStreamError(err instanceof Error ? err.message : "创建 artifact-first skill 失败");
+      }
     } finally {
       setCreatingBlueprintKind(null);
     }
@@ -374,6 +484,33 @@ function AICreatePageInner() {
       setStreamError(err.message || "网络错误，请重试");
     },
   });
+
+  const handleCreateFromChatDraft = useCallback(async (option: ProductTypeOption) => {
+    const conversationText = buildSolidifyDraftText(messages, input);
+    if (!conversationText.trim()) {
+      setStreamError("请先输入一段创建目标，或先通过对话描述你想固化的 skill。");
+      return;
+    }
+    setStreamError(null);
+    setCreatingBlueprintKind(`${option.artifactKind}:chat-draft`);
+    try {
+      const result = await createSkillFromChatDraft({
+        target_artifact_kind: option.artifactKind,
+        conversation_text: conversationText,
+        template_parameters: option.templateParameters,
+      });
+      updateSkillSession(result.skill_id);
+      const summary = summarizeSolidifyDerivation(result.derived);
+      setSolidifySummary(summary);
+      toast.success("已按关键词推断固化为住院药历 skill");
+      setInput("");
+      setEditorRefreshTrigger((n) => n + 1);
+    } catch (err) {
+      setStreamError(err instanceof Error ? err.message : "根据对话固化 artifact-first skill 失败");
+    } finally {
+      setCreatingBlueprintKind(null);
+    }
+  }, [input, messages, setInput, updateSkillSession]);
 
   // ─── Scan tool results for skillId + token + refresh ────────
 
@@ -740,6 +877,10 @@ function AICreatePageInner() {
                 <div className="mx-auto mt-10 max-w-2xl space-y-5">
                   <ProductTypeSelector
                     creating={Boolean(creatingBlueprintKind)}
+                    draftText={input}
+                    intentResolutionEnabled={productIntentResolutionEnabled}
+                    preferredProductId={searchParams.get("product_id")}
+                    onCreateFromDraft={(option) => void handleCreateFromChatDraft(option)}
                     onSelect={(option) => void handleCreateFromProductType(option)}
                   />
                   <div className="text-center text-caption-light text-muted-foreground">
@@ -783,6 +924,22 @@ function AICreatePageInner() {
               </div>
             ) : null}
 
+            {solidifySummary ? (
+              <div className="flex items-start justify-between gap-3 border-t border-warning-border bg-warning-bg px-4 py-2 text-badge leading-5 text-warning-fg">
+                <span>{solidifySummary}</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-5 w-5 shrink-0 p-0 text-warning-fg hover:bg-warning-bg"
+                  onClick={() => setSolidifySummary(null)}
+                  aria-label="关闭固化提示"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ) : null}
+
             {pendingNote ? (
               <div className="border-t border-warning-border bg-warning-bg px-4 py-1.5 text-badge text-warning-fg">
                 附件已变更，下次发送时将通知 AI {lastConfirmedFileIds ? "重新" : ""}确认文件角色
@@ -790,6 +947,22 @@ function AICreatePageInner() {
             ) : null}
 
             <div className="space-y-2 border-t border-border-faint bg-card p-4">
+              {!skillId && messages.length > 0 ? (
+                <div className="flex items-center justify-between gap-3 rounded-md border border-border-faint bg-secondary/40 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">
+                    已有对话草稿，可以直接固化成住院药历 skill。
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isLocked || Boolean(creatingBlueprintKind)}
+                    onClick={() => void handleCreateFromChatDraft(PHASE1_INPATIENT_PRODUCT_OPTION)}
+                  >
+                    固化为住院药历
+                  </Button>
+                </div>
+              ) : null}
               {attachedFiles.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {attachedFiles.map((sel) => (

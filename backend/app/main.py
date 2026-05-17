@@ -27,6 +27,8 @@ from app.api.v1.settings import router as settings_router
 from app.api.v1.skills import router as skills_router
 from app.api.v1.skills_from_blueprint import router as skills_from_blueprint_router
 from app.api.v1.review_artifacts import router as review_artifacts_router
+from app.api.v1.external import router as external_router
+from app.api.v1.external_admin import router as external_admin_router
 from app.core.config import get_settings
 from app.core.database import close_pool, fetch_one, get_conn, init_db, init_pool
 from app.retrieval.pg_qdrant_stack import require_stack_or_raise
@@ -166,6 +168,10 @@ async def startup() -> None:
     janitor_cleanup_stale_general_runs()
     from app.services.review_service import janitor_cleanup_stale_review_runs
     janitor_cleanup_stale_review_runs()
+    from app.external.worker import janitor_cleanup_stale_external_runs
+    with get_conn() as conn:
+        janitor_cleanup_stale_external_runs(conn)
+        conn.commit()
     # Sandbox backend readiness check
     if settings.sandbox_backend == "nsjail":
         from app.services.sandbox_backend_adapter import resolve_effective_backend
@@ -220,6 +226,8 @@ app.include_router(rule_assets_router, prefix=settings.api_prefix)
 app.include_router(skills_from_blueprint_router, prefix=settings.api_prefix)
 app.include_router(skills_router, prefix=settings.api_prefix)
 app.include_router(review_artifacts_router, prefix=settings.api_prefix)
+app.include_router(external_router, prefix=settings.api_prefix)
+app.include_router(external_admin_router, prefix=settings.api_prefix)
 app.include_router(kb_router, prefix=settings.api_prefix)
 app.include_router(kb_submissions_router, prefix=settings.api_prefix)
 app.include_router(settings_router, prefix=settings.api_prefix)
@@ -246,6 +254,9 @@ app.include_router(skill_run_router, prefix=settings.api_prefix)
 # Always-on routes (not gated by feature flags)
 from app.api.v1.features import router as features_router
 app.include_router(features_router, prefix=settings.api_prefix)
+
+from app.api.v1.skill_platform import router as skill_platform_router
+app.include_router(skill_platform_router, prefix=settings.api_prefix)
 
 if settings.feature_chat:
     from app.api.v1.chat import router as chat_router

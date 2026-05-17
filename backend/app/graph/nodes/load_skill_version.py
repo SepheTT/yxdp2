@@ -13,6 +13,7 @@ from app.services.clinical_method_bundle_service import resolve_clinical_runtime
 from app.services.document_rule_citation_service import load_rule_citation_registry_from_db
 from app.services.skill_normalizer.registry import get_review_type_entry
 from app.services.skill_version_resolver import resolve_version_for_run
+from app.skill_runtime.archetypes import DECISION_TREE_ARCHETYPE, LINEAR_ARTIFACT_ARCHETYPE, WEIGHTED_SCORING_ARCHETYPE
 from app.skill_runtime.education_artifacts import (
     EDUCATION_UNIT_TYPE,
     unit_type_for_artifact_kind,
@@ -320,6 +321,39 @@ def _skill_emits_artifact(dsl: dict[str, Any], skill_config: dict[str, Any] | No
     config = skill_config or {}
     contract = config.get("artifact_contract") if isinstance(config, dict) else None
     return isinstance(contract, dict) and contract.get("emits_artifact") is True
+
+
+def _is_review_artifact_output(value: Any) -> bool:
+    parsed = value
+    if isinstance(value, str):
+        parsed = loads_json(value, [])
+    if not isinstance(parsed, list):
+        return False
+    return [str(item).strip() for item in parsed if str(item).strip()] == ["review_artifact"]
+
+
+def _is_linear_artifact_authoring_bundle(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and str(value.get("builder_version") or "").strip() == "archetype_v1"
+        and str(value.get("archetype") or "").strip() == LINEAR_ARTIFACT_ARCHETYPE
+    )
+
+
+def _is_decision_tree_authoring_bundle(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and str(value.get("builder_version") or "").strip() == "archetype_v1"
+        and str(value.get("archetype") or "").strip() == DECISION_TREE_ARCHETYPE
+    )
+
+
+def _is_weighted_scoring_authoring_bundle(value: Any) -> bool:
+    return (
+        isinstance(value, dict)
+        and str(value.get("builder_version") or "").strip() == "archetype_v1"
+        and str(value.get("archetype") or "").strip() == WEIGHTED_SCORING_ARCHETYPE
+    )
 
 
 def _artifact_reasoning_schema(review_type: str, dsl: dict[str, Any], skill_config: dict[str, Any]) -> dict[str, Any]:
@@ -754,9 +788,20 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
                 "artifact_blueprint",
                 "blueprint_id",
                 "blueprint_version",
+                "builder_version",
+                "archetype",
+                "archetype_version",
+                "artifact_kind",
+                "title",
+                "description",
+                "input_contract",
+                "archetype_config",
+                "source_template",
+                "local_extensions",
                 "input_asset_roles",
                 "renderer_hint",
                 "minimum_structure_checks",
+                "clinical_dictionaries",
             ):
                 if key in raw_authoring_bundle:
                     resolved_authoring_bundle[key] = raw_authoring_bundle[key]
@@ -825,76 +870,98 @@ def load_skill_version(state: GraphState, conn) -> GraphState:
         if citation_registry:
             rule_citation_registry_bundle[review_type] = citation_registry
             skill_meta_bundle[review_type]["rule_citation_count"] = len(citation_registry)
-        # Check if skill has reasoning_schema (platform workbench path)
         reasoning_schema = runtime_context.get("reasoning_schema")
         has_reasoning_schema = (
             isinstance(reasoning_schema, dict)
             and len(reasoning_schema.get("reasoning_units") or []) > 0
         )
-        if has_reasoning_schema:
+        is_linear_artifact = _is_linear_artifact_authoring_bundle(resolved_authoring_bundle)
+        is_decision_tree = _is_decision_tree_authoring_bundle(resolved_authoring_bundle)
+        is_weighted_scoring = _is_weighted_scoring_authoring_bundle(resolved_authoring_bundle)
+        is_archetype_artifact = is_linear_artifact or is_decision_tree or is_weighted_scoring
+        if is_archetype_artifact:
+            skill_meta_bundle[review_type]["reasoning_mode"] = "artifact_only"
+            skill_meta_bundle[review_type]["emits_artifact"] = True
+            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+            skill_meta_bundle[review_type]["runtime_bundle_source"] = (
+                "linear_artifact_archetype"
+                if is_linear_artifact
+                else "decision_tree_archetype"
+                if is_decision_tree
+                else "weighted_scoring_archetype"
+            )
+        elif has_reasoning_schema:
             skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
             skill_meta_bundle[review_type]["reasoning_schema"] = reasoning_schema
             # Store clinical_intent and logic_notes for platform reasoning
             skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
             skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
             skill_meta_bundle[review_type]["runtime_bundle_source"] = str(runtime_context.get("source") or "")
-        elif _skill_emits_artifact(dsl, skill_config):
-            skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
-            skill_meta_bundle[review_type]["reasoning_schema"] = _artifact_reasoning_schema(
-                review_type,
-                dsl,
-                skill_config,
-            )
-            skill_meta_bundle[review_type]["emits_artifact"] = True
-            skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
-            skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
-            skill_meta_bundle[review_type]["runtime_bundle_source"] = "artifact_contract"
-        elif actionable_rule_count > 0:
-            skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
         else:
-            # No rules AND no reasoning_schema — check for fallback options
-            runtime_opts = state.get("runtime_options", {}) or {}
-            override_reason = str(runtime_opts.get("debug_override_reason") or "").strip()
-            override_authorized = bool(runtime_opts.get("debug_override_authorized"))
-            if override_reason and override_authorized:
+            if _skill_emits_artifact(dsl, skill_config):
+                skill_meta_bundle[review_type]["reasoning_mode"] = "platform_prompt"
+                skill_meta_bundle[review_type]["reasoning_schema"] = _artifact_reasoning_schema(
+                    review_type,
+                    dsl,
+                    skill_config,
+                )
+                skill_meta_bundle[review_type]["emits_artifact"] = True
+                skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+                skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+                skill_meta_bundle[review_type]["runtime_bundle_source"] = "artifact_contract"
+            elif _is_review_artifact_output(row.get("output_object_types_json")):
+                skill_meta_bundle[review_type]["reasoning_mode"] = "artifact_only"
+                skill_meta_bundle[review_type]["emits_artifact"] = True
+                skill_meta_bundle[review_type]["clinical_intent"] = str(runtime_context.get("clinical_intent") or "")
+                skill_meta_bundle[review_type]["logic_notes"] = str(runtime_context.get("logic_notes") or "")
+                skill_meta_bundle[review_type]["runtime_bundle_source"] = "review_artifact_output"
+            elif actionable_rule_count > 0:
                 skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
-                state.setdefault("warnings", []).append(
-                    {
-                        "node": "load_skill_version",
-                        "type": "non_actionable_skill_debug_override",
-                        "review_type": review_type,
-                        "row_source": row_source,
-                        "debug_override_reason": override_reason[:200],
-                        "debug_override_actor": str(runtime_opts.get("debug_override_actor") or "")[:120],
-                        "debug_override_source": str(runtime_opts.get("debug_override_source") or "")[:120],
-                        "debug_override_requested_at": str(runtime_opts.get("debug_override_requested_at") or "")[:64],
-                    }
-                )
-            elif override_reason and not override_authorized:
-                state.setdefault("flags", {})["blocked"] = True
-                state.setdefault("errors", []).append(
-                    {
-                        "node": "load_skill_version",
-                        "message": (
-                            f"skill for {review_type} has 0 actionable rules and debug override is unauthorized"
-                        ),
-                        "error_type": "debug_override_unauthorized",
-                        "row_source": row_source,
-                    }
-                )
             else:
-                state.setdefault("flags", {})["blocked"] = True
-                state.setdefault("errors", []).append(
-                    {
-                        "node": "load_skill_version",
-                        "message": (
-                            f"skill for {review_type} has 0 actionable rules "
-                            "(all emits_finding=False or rules missing)"
-                        ),
-                        "error_type": "skill_rules_non_actionable",
-                        "row_source": row_source,
-                    }
-                )
+                # No rules AND no reasoning_schema — check for fallback options
+                runtime_opts = state.get("runtime_options", {}) or {}
+                override_reason = str(runtime_opts.get("debug_override_reason") or "").strip()
+                override_authorized = bool(runtime_opts.get("debug_override_authorized"))
+                if override_reason and override_authorized:
+                    skill_meta_bundle[review_type]["reasoning_mode"] = "rule_based"
+                    state.setdefault("warnings", []).append(
+                        {
+                            "node": "load_skill_version",
+                            "type": "non_actionable_skill_debug_override",
+                            "review_type": review_type,
+                            "row_source": row_source,
+                            "debug_override_reason": override_reason[:200],
+                            "debug_override_actor": str(runtime_opts.get("debug_override_actor") or "")[:120],
+                            "debug_override_source": str(runtime_opts.get("debug_override_source") or "")[:120],
+                            "debug_override_requested_at": str(runtime_opts.get("debug_override_requested_at") or "")[:64],
+                        }
+                    )
+                elif override_reason and not override_authorized:
+                    state.setdefault("flags", {})["blocked"] = True
+                    state.setdefault("errors", []).append(
+                        {
+                            "node": "load_skill_version",
+                            "message": (
+                                f"skill for {review_type} has 0 actionable rules and debug override is unauthorized"
+                            ),
+                            "error_type": "debug_override_unauthorized",
+                            "row_source": row_source,
+                        }
+                    )
+                else:
+                    state.setdefault("flags", {})["blocked"] = True
+                    state.setdefault("errors", []).append(
+                        {
+                            "node": "load_skill_version",
+                            "message": (
+                                f"skill for {review_type} has 0 actionable rules "
+                                "(all emits_finding=False or rules missing)"
+                            ),
+                            "error_type": "skill_rules_non_actionable",
+                            "row_source": row_source,
+                        }
+                    )
 
     if get_settings().chart_qc_new_catalog:
         catalog = load_active_catalog(include_inactive=False)

@@ -43,6 +43,9 @@ import ScriptPanel from "./ScriptPanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
+import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
+import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
+import { skillVersionArchetype } from "./archetypeBundle";
 import { Loader2, Save, Upload, ExternalLink, Check } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -288,6 +291,10 @@ export default function InlineSkillEditor({
 
   const isGeneralFlexible = skill?.execution_profile === "general_flexible";
   const isMedicalStrict = skill?.execution_profile === "medical_strict";
+  const selectedVersionArchetype = skillVersionArchetype(selectedVersion);
+  const isDecisionTree = selectedVersionArchetype === "decision_tree";
+  const isWeightedScoring = selectedVersionArchetype === "weighted_scoring";
+  const usesDedicatedArchetypeEditor = isDecisionTree || isWeightedScoring;
 
   useEffect(() => {
     const packageId = selectedVersion?.package_id;
@@ -412,32 +419,42 @@ export default function InlineSkillEditor({
             variant="outline"
             size="sm"
             onClick={handleSave}
-            disabled={saving || publishing}
+            disabled={saving || publishing || usesDedicatedArchetypeEditor}
             className={`h-7 text-xs ${
-              isDirty && !saving
+              isDirty && !saving && !usesDedicatedArchetypeEditor
                 ? "border-warning-border text-warning-fg hover:bg-warning-bg"
                 : ""
             }`}
-            title={isDirty ? "有未保存的修改" : "所有修改已同步"}
+            title={
+              isDecisionTree
+                ? "决策树版本请在“决策树”页签保存，避免误走通用 Prompt 版本路径"
+                : isWeightedScoring
+                  ? "加权评分版本请在“加权评分”页签预览，避免误走通用 Prompt 版本路径"
+                : isDirty
+                  ? "有未保存的修改"
+                  : "所有修改已同步"
+            }
           >
             {saving ? (
               <Loader2 className="h-3 w-3 mr-1 animate-spin" />
-            ) : isDirty ? (
+            ) : isDirty && !usesDedicatedArchetypeEditor ? (
               <Save className="h-3 w-3 mr-1" />
             ) : (
               <Check className="h-3 w-3 mr-1 text-success-fg" />
             )}
-            {isDirty ? "保存" : "已同步"}
+            {usesDedicatedArchetypeEditor ? "专用保存" : isDirty ? "保存" : "已同步"}
           </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={handlePublish}
-            disabled={publishing || saving || !selectedVersionId}
+            disabled={publishing || saving || !selectedVersionId || isWeightedScoring}
             className="h-7 text-xs"
             title={
               !selectedVersionId
                 ? "请先选择一个版本"
+                : isWeightedScoring
+                  ? "加权评分版本仅在“加权评分”页签预览，不需要走通用发布按钮"
                 : isMedicalStrict
                   ? "医学模式需先通过 Sandbox 验证才能发布"
                   : isDirty
@@ -469,6 +486,12 @@ export default function InlineSkillEditor({
           <Tabs defaultValue="prompt" className="w-full">
             <TabsList className="w-full justify-start">
               <TabsTrigger value="prompt" className="text-xs">Prompt</TabsTrigger>
+              {isDecisionTree && (
+                <TabsTrigger value="decision-tree" className="text-xs">决策树</TabsTrigger>
+              )}
+              {isWeightedScoring && (
+                <TabsTrigger value="weighted-scoring" className="text-xs">加权评分</TabsTrigger>
+              )}
               <TabsTrigger value="authoring" className="text-xs">平台草稿</TabsTrigger>
               <TabsTrigger value="fields" className="text-xs">字段</TabsTrigger>
               <TabsTrigger value="model" className="text-xs">模型</TabsTrigger>
@@ -521,6 +544,32 @@ export default function InlineSkillEditor({
                 }
               />
             </TabsContent>
+
+            {isDecisionTree && (
+              <TabsContent value="decision-tree" className="mt-3">
+                <DecisionTreeEditorPanel
+                  skillId={skillId}
+                  version={selectedVersion}
+                  showToast={showToast}
+                  onSaved={async (versionId) => {
+                    await loadData({ nextVersionId: versionId });
+                  }}
+                />
+              </TabsContent>
+            )}
+
+            {isWeightedScoring && (
+              <TabsContent value="weighted-scoring" className="mt-3">
+                <WeightedScoringEditorPanel
+                  skillId={skillId}
+                  version={selectedVersion}
+                  showToast={showToast}
+                  onSaved={async (versionId) => {
+                    await loadData({ nextVersionId: versionId });
+                  }}
+                />
+              </TabsContent>
+            )}
 
             <TabsContent value="authoring" className="mt-3">
               <PlatformAuthoringPanel
@@ -651,6 +700,7 @@ export default function InlineSkillEditor({
                       value={draft.launch_contract}
                       skillScope={skill.skill_scope ?? "case"}
                       runtimeMode={draft.runtime_mode}
+                      runtimeAdapter={draft.runtime_adapter ?? selectedVersion?.runtime_adapter ?? null}
                       onChange={(updated) =>
                         dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
                       }

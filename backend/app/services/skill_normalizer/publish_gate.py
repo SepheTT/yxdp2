@@ -7,11 +7,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.core.database import execute, fetch_one, loads_json
+from app.services.launch_contract_service import infer_launch_contract
 from app.services.chart_qc_cache_service import load_valid_consistency_gate
 from app.services.library_access_service import check_user_can_read_doc
+from app.services.portable_method_package_contract import validate_portable_package_files
 
 from .chart_qc_catalog_library import load_catalog_metadata
 from .models import ALLOWED_REVIEW_TYPES
+from .publish_gate_errors import PublishGateError
 from .registry import (
     LEGACY_NO_CATALOG,
     default_facts_contract_for_review_type,
@@ -27,6 +30,16 @@ _CHART_QC_REVIEW_TYPE = "chart_qc_case_review"
 _CHART_QC_CAPABILITY = "chart_qc"
 _CHART_QC_V2_CONTRACT = "chart_qc_inpatient_v2"
 _FUTURE_AUTHORING_SOURCE = "medical_method_creator_v1"
+_CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
+_CLINICAL_TABLE_BATCH_REVIEW_TYPE = "ppi_medication_review"
+_CLINICAL_TABLE_BATCH_PRODUCT_ID = "clinical_table_batch_review"
+_CLINICAL_TABLE_BATCH_FACTS_CONTRACT = "ppi_prescription_facts_v1"
+_CLINICAL_TABLE_BATCH_REPORT_TEMPLATE = "table_batch_report_v1"
+_CLINICAL_TABLE_BATCH_REQUIRED_COLUMNS = {"patient_id", "medications.raw_name"}
+_CLINICAL_TABLE_BATCH_FILE_TYPES = {"xlsx", "xls", "csv"}
+_CLINICAL_TABLE_BATCH_PACKAGE_STATUSES = {"staged", "materialized"}
+_CLINICAL_TABLE_BATCH_SUPPORTED_STATUS = "supported"
+_APP_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _load_publish_version(
@@ -43,14 +56,15 @@ def _load_publish_version(
                method_version, method_compile_hash, last_dryrun_run_id, dryrun_approved_at,
                reasoning_schema_json, runtime_adapter, section_schema_json, facts_contract_json,
                report_template_json, facts_contract_id, catalog_id, catalog_version, catalog_hash,
-               report_template_id
+               report_template_id, authoring_bundle_json, launch_contract_json,
+               compiled_dsl_json, package_id
           FROM skill_versions
          WHERE skill_version_id = %s AND skill_id = %s
         """,
         (version_id, skill_id),
     )
     if not version:
-        raise ValueError("version_not_found")
+        raise PublishGateError("version_not_found")
     return dict(version)
 
 def _load_publish_skill(
@@ -69,6 +83,278 @@ def _load_publish_skill(
         (skill_id,),
     ) or {}
     return dict(skill)
+
+
+def _deep_get(mapping: dict[str, Any], *path: str) -> Any:
+    current: Any = mapping
+    for key in path:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def _table_batch_bundle(version: dict[str, Any]) -> dict[str, Any]:
+    return _json_mapping(version.get("authoring_bundle_json"))
+
+
+def _table_batch_bundle_value(bundle: dict[str, Any], key: str) -> str:
+    for value in (
+        bundle.get(key),
+        _deep_get(bundle, "capability_bundle", key),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _table_batch_contract_id(version: dict[str, Any], bundle: dict[str, Any]) -> str:
+    parsed = _json_mapping(version.get("facts_contract_json"))
+    for value in (
+        version.get("facts_contract_id"),
+        parsed.get("contract_id"),
+        _table_batch_bundle_value(bundle, "facts_contract_preset"),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _table_batch_report_template_id(version: dict[str, Any], bundle: dict[str, Any]) -> str:
+    parsed = _json_mapping(version.get("report_template_json"))
+    for value in (
+        version.get("report_template_id"),
+        parsed.get("template_id"),
+        parsed.get("report_template_id"),
+        _table_batch_bundle_value(bundle, "report_template_preset"),
+    ):
+        text = str(value or "").strip()
+        if text:
+            return text
+    return ""
+
+
+def _table_batch_parser_preset(bundle: dict[str, Any]) -> dict[str, Any]:
+    parser = bundle.get("parser_preset")
+    if not isinstance(parser, dict):
+        parser = _deep_get(bundle, "capability_bundle", "parser_preset")
+    return parser if isinstance(parser, dict) else {}
+
+
+def _table_batch_support_status(bundle: dict[str, Any]) -> str:
+    return str(bundle.get("support_status") or "").strip().lower()
+
+
+def _load_package_files_from_root(root_path: str) -> dict[str, bytes]:
+    root = Path(str(root_path or "")).resolve()
+    app_root = _APP_ROOT.resolve()
+    if root != app_root and app_root not in root.parents:
+        raise PublishGateError("clinical_table_batch_supported_package_outside_app_root")
+    if not root.exists() or not root.is_dir():
+        raise PublishGateError("clinical_table_batch_supported_package_bundle_missing")
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in sorted(root.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _load_supported_package(conn, version: dict[str, Any], bundle: dict[str, Any]) -> tuple[dict[str, Any], dict[str, bytes]]:
+    del bundle
+    package_id = str(version.get("package_id") or "").strip()
+    if not package_id:
+        raise PublishGateError("clinical_table_batch_supported_package_id_missing")
+    package = fetch_one(
+        conn,
+        """
+        SELECT package_id, import_status, compatibility_status, bundle_root_path, manifest_json
+          FROM skill_packages
+         WHERE package_id = %s
+        """,
+        (package_id,),
+    )
+    if not package:
+        raise PublishGateError("clinical_table_batch_supported_package_unavailable")
+    if str(package.get("import_status") or "").strip() not in _CLINICAL_TABLE_BATCH_PACKAGE_STATUSES:
+        raise PublishGateError("clinical_table_batch_supported_package_unavailable")
+    if str(package.get("compatibility_status") or "").strip() != "compatible":
+        raise PublishGateError("clinical_table_batch_supported_package_unavailable")
+
+    package_manifest = _json_mapping(package.get("manifest_json"))
+    package_hash = str(package_manifest.get("package_hash") or "").strip()
+    if not package_hash.startswith("sha256:"):
+        raise PublishGateError("clinical_table_batch_supported_package_hash_missing")
+
+    files = _load_package_files_from_root(str(package.get("bundle_root_path") or ""))
+    issues = validate_portable_package_files(files)
+    if issues:
+        codes = ",".join(issue.code for issue in issues)
+        raise PublishGateError("clinical_table_batch_supported_package_invalid", {"codes": codes})
+    file_manifest = _json_mapping(files.get("skill.pkg.json", b"").decode("utf-8", errors="ignore"))
+    if file_manifest.get("schema_version") != "portable-skill-package/v2":
+        raise PublishGateError("clinical_table_batch_supported_package_invalid", {"subtype": "schema"})
+    if str(file_manifest.get("package_hash") or "").strip() != package_hash:
+        raise PublishGateError("clinical_table_batch_supported_package_hash_mismatch")
+    return package_manifest, files
+
+
+def _supported_package_signoff(files: dict[str, bytes]) -> dict[str, Any]:
+    payload = files.get("signoff/clinical_signoff.json")
+    if not payload:
+        raise PublishGateError("clinical_table_batch_supported_signoff_missing")
+    signoff = _json_mapping(payload.decode("utf-8", errors="ignore"))
+    if signoff.get("product_validation_status") != "approved":
+        raise PublishGateError("clinical_table_batch_supported_product_signoff_required")
+    if signoff.get("clinical_decision_status") != "approved":
+        raise PublishGateError("clinical_table_batch_supported_clinical_signoff_required")
+    return signoff
+
+
+def _validate_supported_known_limits(files: dict[str, bytes]) -> None:
+    known_limits = files.get("source/known_limits.md", b"").decode("utf-8", errors="ignore").strip()
+    if not known_limits:
+        raise PublishGateError("clinical_table_batch_supported_known_limits_missing")
+
+
+def _validate_supported_script_policy(manifest: dict[str, Any], files: dict[str, bytes]) -> None:
+    if not any(path.startswith("scripts/") for path in files):
+        return
+    sandbox_mode = str(_deep_get(manifest, "agent_policy", "sandbox", "mode") or "").strip()
+    if sandbox_mode not in {"sandbox", "isolated"}:
+        raise PublishGateError("clinical_table_batch_supported_unapproved_scripts")
+
+
+def _table_batch_active_rule_ids(version: dict[str, Any]) -> list[str]:
+    compiled = _json_mapping(version.get("compiled_dsl_json"))
+    rules = compiled.get("rules") if isinstance(compiled, dict) else None
+    rule_ids: list[str] = []
+    for rule in rules if isinstance(rules, list) else []:
+        if not isinstance(rule, dict):
+            continue
+        if rule.get("runtime_enabled") is False or rule.get("emits_finding") is False:
+            continue
+        if not isinstance(rule.get("evaluation"), dict):
+            continue
+        rule_id = str(rule.get("rule_id") or "").strip()
+        if rule_id:
+            rule_ids.append(rule_id)
+    return sorted(set(rule_ids))
+
+
+def _validate_supported_kb_source_mapping(conn, version: dict[str, Any]) -> None:
+    rule_ids = _table_batch_active_rule_ids(version)
+    if not rule_ids:
+        raise PublishGateError("clinical_table_batch_supported_rule_refs_missing")
+    row = fetch_one(
+        conn,
+        """
+        SELECT COUNT(DISTINCT rule_id) AS mapped_count
+          FROM rule_asset_sources
+         WHERE rule_id = ANY(%s)
+           AND (
+                kb_doc_id IS NOT NULL
+                OR source_file_id IS NOT NULL
+                OR NULLIF(source_text, '') IS NOT NULL
+           )
+        """,
+        (rule_ids,),
+    ) or {}
+    if int(row.get("mapped_count") or 0) != len(rule_ids):
+        raise PublishGateError("clinical_table_batch_supported_kb_source_mapping_missing")
+
+
+def _validate_supported_fixture_approval(conn, version: dict[str, Any]) -> None:
+    run_id = str(version.get("last_dryrun_run_id") or "").strip()
+    if not run_id:
+        raise PublishGateError("clinical_table_batch_supported_fixture_approval_missing")
+    dryrun = fetch_one(
+        conn,
+        """
+        SELECT run_id, skill_version_id, method_compile_hash, fixture_set_hash, dryrun_status, approved_at
+          FROM method_dryrun_runs
+         WHERE run_id = %s
+           AND dryrun_status = 'approved'
+           AND approved_at IS NOT NULL
+        """,
+        (run_id,),
+    )
+    if not dryrun:
+        raise PublishGateError("clinical_table_batch_supported_fixture_approval_missing")
+    if str(dryrun.get("skill_version_id") or "").strip() != str(version.get("skill_version_id") or "").strip():
+        raise PublishGateError("clinical_table_batch_supported_fixture_approval_missing")
+    if str(dryrun.get("method_compile_hash") or "").strip() != str(version.get("method_compile_hash") or "").strip():
+        raise PublishGateError("clinical_table_batch_supported_fixture_hash_mismatch")
+    if not str(dryrun.get("fixture_set_hash") or "").strip():
+        raise PublishGateError("clinical_table_batch_supported_fixture_approval_missing")
+
+
+def _validate_clinical_table_batch_supported_publish(
+    conn,
+    version: dict[str, Any],
+    bundle: dict[str, Any],
+) -> None:
+    if not str(version.get("method_version") or "").strip():
+        raise PublishGateError("clinical_table_batch_supported_method_version_missing")
+    if not str(version.get("method_compile_hash") or "").strip():
+        raise PublishGateError("clinical_table_batch_supported_method_compile_hash_missing")
+    manifest, files = _load_supported_package(conn, version, bundle)
+    _validate_supported_known_limits(files)
+    _validate_supported_script_policy(manifest, files)
+    _supported_package_signoff(files)
+    _validate_supported_kb_source_mapping(conn, version)
+    _validate_supported_fixture_approval(conn, version)
+
+
+def validate_clinical_table_batch_publish(
+    conn,
+    skill: dict[str, Any],
+    version: dict[str, Any],
+) -> None:
+    """Validate clinical_table_batch versions by frozen runtime contract.
+
+    Dispatch is intentionally runtime_adapter-first: once a version declares the
+    clinical_table_batch adapter, this product gate owns the checks instead of
+    falling through to NL/chart_qc/manual authoring-source gates. The launch
+    contract check below re-derives the canonical CTB contract; it is a sanity
+    anchor for runtime invariants, not a validator for arbitrary stored JSON.
+    """
+    if str(version.get("runtime_adapter") or "").strip() != _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        raise PublishGateError("clinical_table_batch_runtime_adapter_required")
+    if str(skill.get("applicable_review_type") or "").strip() != _CLINICAL_TABLE_BATCH_REVIEW_TYPE:
+        raise PublishGateError("clinical_table_batch_review_type_invalid")
+
+    bundle = _table_batch_bundle(version)
+    product_id = str(bundle.get("product_id") or "").strip()
+    if product_id != _CLINICAL_TABLE_BATCH_PRODUCT_ID:
+        raise PublishGateError("clinical_table_batch_product_id_invalid")
+    if _table_batch_contract_id(version, bundle) != _CLINICAL_TABLE_BATCH_FACTS_CONTRACT:
+        raise PublishGateError("clinical_table_batch_facts_contract_invalid")
+    if _table_batch_report_template_id(version, bundle) != _CLINICAL_TABLE_BATCH_REPORT_TEMPLATE:
+        raise PublishGateError("clinical_table_batch_report_template_invalid")
+
+    parser = _table_batch_parser_preset(bundle)
+    column_mapping = parser.get("column_mapping") if isinstance(parser, dict) else None
+    if not isinstance(column_mapping, dict):
+        raise PublishGateError("clinical_table_batch_parser_preset_missing")
+    if not _CLINICAL_TABLE_BATCH_REQUIRED_COLUMNS.issubset(set(column_mapping.keys())):
+        raise PublishGateError("clinical_table_batch_parser_required_columns_missing")
+
+    reasoning_schema = loads_json(version.get("reasoning_schema_json"), None)
+    contract = infer_launch_contract(skill=skill, version=version, reasoning_schema=reasoning_schema)
+    if contract.get("result_surface") != "table_batch_report":
+        raise PublishGateError("clinical_table_batch_launch_contract_invalid")
+    if set(contract.get("accepts_file_types") or []) != _CLINICAL_TABLE_BATCH_FILE_TYPES:
+        raise PublishGateError("clinical_table_batch_launch_contract_invalid")
+    if not contract.get("requires_upload") or contract.get("max_files_per_run") != 1:
+        raise PublishGateError("clinical_table_batch_launch_contract_invalid")
+    if not contract.get("needs_kb_docs") or not contract.get("needs_rule_assets"):
+        raise PublishGateError("clinical_table_batch_launch_contract_invalid")
+    if contract.get("uses_legacy_rule_reasoner") or contract.get("needs_case_pdf"):
+        raise PublishGateError("clinical_table_batch_launch_contract_invalid")
+    if _table_batch_support_status(bundle) == _CLINICAL_TABLE_BATCH_SUPPORTED_STATUS:
+        _validate_clinical_table_batch_supported_publish(conn, version, bundle)
 
 
 def _check_production_doc_policy(row: dict[str, Any]) -> bool:
@@ -92,7 +378,7 @@ def _validate_nl_publish_context(
 ) -> None:
     authoring_source = str(version.get("authoring_source") or "manual").strip() or "manual"
     if authoring_source != _NL_AUTHORING_SOURCE:
-        raise ValueError("authoring_source_not_nl")
+        raise PublishGateError("authoring_source_not_nl")
 
     # Lazy import: pipeline.py imports publish_gate at module load, importing
     # NL_AUTHORING_SUPPORTED_REVIEW_TYPES at the top of this file would create
@@ -101,33 +387,39 @@ def _validate_nl_publish_context(
 
     review_type = str(skill.get("applicable_review_type") or "").strip()
     if review_type not in ALLOWED_REVIEW_TYPES:
-        raise ValueError("applicable_review_type_not_allowed")
+        raise PublishGateError("applicable_review_type_not_allowed")
     if review_type not in NL_AUTHORING_SUPPORTED_REVIEW_TYPES:
-        raise ValueError("applicable_review_type_not_supported_by_nl_authoring")
+        raise PublishGateError("applicable_review_type_not_supported_by_nl_authoring")
     registry_entry = get_review_type_entry(review_type)
     if registry_entry and registry_entry.publish_gate == "never":
-        raise ValueError("method_type_not_publishable")
+        raise PublishGateError("method_type_not_publishable")
 
     if str(version.get("runtime_adapter") or "") != "clinical_case":
-        raise ValueError("canonical_contract_violation: runtime_adapter must be clinical_case")
+        raise PublishGateError(
+            "canonical_contract_violation",
+            {"violation": "runtime_adapter must be clinical_case"},
+        )
     if not version.get("method_version"):
-        raise ValueError("audit_field_missing: method_version")
+        raise PublishGateError("audit_field_missing", {"field": "method_version"})
     if not version.get("method_compile_hash"):
-        raise ValueError("audit_field_missing: method_compile_hash")
+        raise PublishGateError("audit_field_missing", {"field": "method_compile_hash"})
 
     source_type = str(version.get("source_type") or "").strip()
     if source_type not in _ALLOWED_SOURCE_TYPES:
-        raise ValueError("source_type_invalid")
+        raise PublishGateError("source_type_invalid")
 
     doc_ids = loads_json(version.get("source_doc_ids_json"), [])
     if source_type != "clinical_experience":
         primary_doc_id = str(version.get("method_source_doc_id") or "").strip()
         if not primary_doc_id:
-            raise ValueError("audit_field_missing: method_source_doc_id")
+            raise PublishGateError("audit_field_missing", {"field": "method_source_doc_id"})
         if not doc_ids:
-            raise ValueError("audit_field_missing: source_doc_ids")
+            raise PublishGateError("audit_field_missing", {"field": "source_doc_ids"})
         if primary_doc_id not in doc_ids:
-            raise ValueError("audit_invariant_violation: method_source_doc_id not in source_doc_ids_json")
+            raise PublishGateError(
+                "audit_invariant_violation",
+                {"invariant": "method_source_doc_id not in source_doc_ids_json"},
+            )
         for doc_id in doc_ids:
             row = fetch_one(
                 conn,
@@ -138,15 +430,18 @@ def _validate_nl_publish_context(
                 (doc_id,),
             )
             if not row or not check_user_can_read_doc(conn, user_id=user_id, is_admin=is_admin, doc_id=doc_id):
-                raise ValueError("audit_invariant_violation: source_doc_access_changed")
+                raise PublishGateError("audit_invariant_violation", {"invariant": "source_doc_access_changed"})
             if not _check_production_doc_policy(row):
-                raise ValueError("audit_invariant_violation: source_doc_access_changed")
+                raise PublishGateError("audit_invariant_violation", {"invariant": "source_doc_access_changed"})
     else:
         if version.get("method_source_doc_id") or doc_ids:
-            raise ValueError("audit_invariant_violation: clinical_experience must have empty doc fields")
+            raise PublishGateError(
+                "audit_invariant_violation",
+                {"invariant": "clinical_experience must have empty doc fields"},
+            )
 
     if not version.get("last_dryrun_run_id") or not version.get("dryrun_approved_at"):
-        raise ValueError("dryrun_not_approved")
+        raise PublishGateError("dryrun_not_approved")
 
     if review_type in _METHOD_RUN_ASSERTION_REVIEW_TYPES:
         from .dryrun_service import build_method_run_assertion
@@ -155,15 +450,15 @@ def _validate_nl_publish_context(
         # cannot ship on a stale dryrun_approved_at stamp.
         assertion = build_method_run_assertion(conn, run_id=str(version.get("last_dryrun_run_id") or ""))
         if str(assertion.get("skill_id") or "") != str(skill.get("skill_id") or ""):
-            raise ValueError("dryrun_run_mismatch")
+            raise PublishGateError("dryrun_run_mismatch")
         if str(assertion.get("skill_version_id") or "") != str(version.get("skill_version_id") or ""):
-            raise ValueError("dryrun_run_version_mismatch")
+            raise PublishGateError("dryrun_run_version_mismatch")
         if assertion.get("status") != "succeeded":
             reasons = ",".join(str(item) for item in (assertion.get("blocking_reasons") or []))
-            raise ValueError(f"method_run_assertion_failed:{reasons or 'unknown'}")
+            raise PublishGateError("method_run_assertion_failed", {"reasons": reasons or "unknown"})
 
     if source_type == "clinical_experience" and not allow_clinical_experience_draft_only:
-        raise ValueError("clinical_experience_production_forbidden")
+        raise PublishGateError("clinical_experience_production_forbidden")
 
 
 def _json_mapping(value: Any) -> dict[str, Any]:
@@ -207,10 +502,10 @@ def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, con
     if contract_id != _CHART_QC_V2_CONTRACT:
         return
     if not str(version.get("catalog_hash") or "").strip():
-        raise ValueError("rejected_v2_requires_catalog_hash")
+        raise PublishGateError("rejected_v2_requires_catalog_hash")
     run_id = str(version.get("last_dryrun_run_id") or "").strip()
     if not run_id:
-        raise ValueError("rejected_consistency_gate_missing")
+        raise PublishGateError("rejected_consistency_gate_missing")
     dryrun = fetch_one(
         conn,
         """
@@ -224,9 +519,9 @@ def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, con
         (run_id,),
     )
     if not dryrun:
-        raise ValueError("rejected_consistency_gate_missing")
+        raise PublishGateError("rejected_consistency_gate_missing")
     if str(dryrun.get("skill_version_id") or "") != str(version.get("skill_version_id") or ""):
-        raise ValueError("rejected_dryrun_hash_mismatch")
+        raise PublishGateError("rejected_dryrun_hash_mismatch")
     expected_pairs = (
         ("catalog_hash", version.get("catalog_hash")),
         ("facts_contract_id", contract_id),
@@ -236,14 +531,14 @@ def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, con
     for key, expected in expected_pairs:
         normalized_expected = str(expected or "").strip()
         if not normalized_expected:
-            raise ValueError("rejected_v2_hash_field_missing")
+            raise PublishGateError("rejected_v2_hash_field_missing")
         if str(dryrun.get(key) or "").strip() != normalized_expected:
-            raise ValueError("rejected_dryrun_hash_mismatch")
+            raise PublishGateError("rejected_dryrun_hash_mismatch")
     if str(dryrun.get("llm_seed_support") or "").strip() == "supported":
         return
     fixture_hash = str(dryrun.get("fixture_set_hash") or "").strip()
     if not fixture_hash:
-        raise ValueError("rejected_consistency_gate_missing")
+        raise PublishGateError("rejected_consistency_gate_missing")
     gate = load_valid_consistency_gate(
         conn,
         skill_version_id=str(version.get("skill_version_id") or ""),
@@ -251,7 +546,7 @@ def _validate_chart_qc_v2_consistency_gate(conn, version: dict[str, Any], *, con
         fixture_set_hash_value=fixture_hash,
     )
     if not gate:
-        raise ValueError("rejected_consistency_gate_missing")
+        raise PublishGateError("rejected_consistency_gate_missing")
 
 
 def _resolve_catalog_id(version: dict[str, Any], contract_id: str | None) -> str | None:
@@ -283,7 +578,7 @@ def _validate_chart_qc_compatibility(version: dict[str, Any], skill: dict[str, A
     catalog_id = _resolve_catalog_id(version, contract_id)
     report_template_id = _resolve_report_template_id(version, skill, contract_id)
     if not contract_id or not report_template_id:
-        raise ValueError("rejected_compatibility_matrix_violation")
+        raise PublishGateError("rejected_compatibility_matrix_violation")
     if not is_chart_qc_compatible(
         review_type=review_type,
         catalog_id=catalog_id,
@@ -291,13 +586,13 @@ def _validate_chart_qc_compatibility(version: dict[str, Any], skill: dict[str, A
         report_template_id=report_template_id,
         include_legacy=True,
     ):
-        raise ValueError("rejected_compatibility_matrix_violation")
+        raise PublishGateError("rejected_compatibility_matrix_violation")
     if contract_id == _CHART_QC_V2_CONTRACT and catalog_id and catalog_id != LEGACY_NO_CATALOG:
         metadata = load_catalog_metadata(catalog_id)
         production_status = str(metadata.summary.get("production_status") or "").strip()
         clinical_signoff = str(metadata.summary.get("clinical_signoff") or "").strip()
         if production_status != "published" or clinical_signoff not in {"signed", "approved"}:
-            raise ValueError("rejected_catalog_not_production_ready")
+            raise PublishGateError("rejected_catalog_not_production_ready")
 
 
 def _is_chart_qc(skill: dict[str, Any]) -> bool:
@@ -403,10 +698,13 @@ def validate_skill_publish(
     reject_reason: str | None = None
     try:
         chart_qc = _is_chart_qc(skill)
+        if str(version.get("runtime_adapter") or "").strip() == _CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+            validate_clinical_table_batch_publish(conn, skill, version)
+            return
         if caller == "publish_listing" and chart_qc:
-            raise ValueError("rejected_chart_qc_listing_forbidden")
+            raise PublishGateError("rejected_chart_qc_listing_forbidden")
         if caller in {"rollback_skill", "alert_promote_to_published"} and chart_qc:
-            raise ValueError("internal_transition_requires_explicit_review")
+            raise PublishGateError("internal_transition_requires_explicit_review")
         if authoring_source == _NL_AUTHORING_SOURCE:
             _validate_nl_publish_context(
                 conn,
@@ -420,16 +718,16 @@ def validate_skill_publish(
                 _validate_chart_qc_compatibility(version, skill, contract_id)
                 _validate_chart_qc_v2_consistency_gate(conn, version, contract_id=contract_id)
         elif authoring_source == _FUTURE_AUTHORING_SOURCE:
-            raise ValueError("rejected_authoring_source_not_implemented")
+            raise PublishGateError("rejected_authoring_source_not_implemented")
         elif authoring_source == "manual":
             if chart_qc and contract_id == _CHART_QC_V2_CONTRACT:
-                raise ValueError("rejected_v2_requires_nl_authoring")
+                raise PublishGateError("rejected_v2_requires_nl_authoring")
             if chart_qc:
                 _validate_chart_qc_compatibility(version, skill, contract_id)
             if chart_qc and not _legacy_chart_qc_allowed(skill, contract_id):
-                raise ValueError("rejected_chart_qc_manual_requires_legacy_allowlist")
+                raise PublishGateError("rejected_chart_qc_manual_requires_legacy_allowlist")
         else:
-            raise ValueError("rejected_authoring_source_unknown")
+            raise PublishGateError("rejected_authoring_source_unknown")
     except ValueError as exc:
         decision = "rejected"
         reject_reason = str(exc)
@@ -467,7 +765,7 @@ def validate_nl_authored_publish(
     )
     authoring_source = str(version.get("authoring_source") or "manual").strip() or "manual"
     if authoring_source != _NL_AUTHORING_SOURCE:
-        raise ValueError("authoring_source_not_nl")
+        raise PublishGateError("authoring_source_not_nl")
     validate_skill_publish(
         conn,
         skill_id,
@@ -482,6 +780,7 @@ def validate_nl_authored_publish(
 
 __all__ = [
     "record_publish_attempt",
+    "validate_clinical_table_batch_publish",
     "validate_skill_publish",
     "validate_nl_authored_publish",
     "_load_publish_skill",

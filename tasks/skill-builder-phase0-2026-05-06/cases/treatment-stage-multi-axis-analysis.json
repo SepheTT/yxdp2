@@ -1,0 +1,168 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "multi_axis_analysis",
+  "archetype_version": 1,
+  "artifact_kind": "treatment_stage_summary",
+  "title": "治疗阶段总结与方案综合评估",
+  "description": "按抗感染、凝血/出血、器官功能、营养支持等轴线总结当前治疗阶段问题和后续建议。",
+  "input_contract": {
+    "required_sources": ["case_pdf"],
+    "optional_sources": ["guideline_asset", "lab_trend_asset"]
+  },
+  "archetype_config": {
+    "axes": [
+      {
+        "id": "anti_infection",
+        "label": "抗感染治疗",
+        "sections_per_axis": [
+          {
+            "section_id": "infection_status",
+            "title": "感染状态",
+            "block_type": "structured_fields",
+            "fields": [
+              {"key": "suspected_source", "label": "疑似感染来源"},
+              {"key": "pathogen_evidence", "label": "病原学证据"},
+              {"key": "current_antimicrobials", "label": "当前抗感染方案"}
+            ]
+          },
+          {
+            "section_id": "anti_infection_recommendations",
+            "title": "抗感染建议",
+            "block_type": "recommendation_list"
+          }
+        ]
+      },
+      {
+        "id": "coagulation_bleeding",
+        "label": "凝血与出血管理",
+        "sections_per_axis": [
+          {
+            "section_id": "coagulation_status",
+            "title": "凝血状态",
+            "block_type": "structured_fields",
+            "fields": [
+              {"key": "platelet_trend", "label": "血小板趋势"},
+              {"key": "coagulation_tests", "label": "凝血指标"},
+              {"key": "bleeding_signs", "label": "出血表现"}
+            ]
+          },
+          {
+            "section_id": "coagulation_actions",
+            "title": "凝血相关处置建议",
+            "block_type": "recommendation_list"
+          }
+        ]
+      },
+      {
+        "id": "organ_function",
+        "label": "器官功能与剂量调整",
+        "sections_per_axis": [
+          {
+            "section_id": "renal_hepatic_status",
+            "title": "肝肾功能",
+            "block_type": "structured_fields",
+            "fields": [
+              {"key": "renal_function", "label": "肾功能"},
+              {"key": "hepatic_function", "label": "肝功能"},
+              {"key": "dose_adjustment_needed", "label": "是否需要剂量调整"}
+            ]
+          }
+        ]
+      }
+    ],
+    "source_bindings": [
+      {
+        "field_key": "suspected_source",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.diagnoses",
+        "availability": "requires_text_scan",
+        "resolution_note": "从诊断、病程和感染相关记录中识别疑似感染来源。"
+      },
+      {
+        "field_key": "pathogen_evidence",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "从病原学、培养和炎症指标记录中提取证据。"
+      },
+      {
+        "field_key": "current_antimicrobials",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.medications",
+        "availability": "direct",
+        "resolution_note": "从当前用药列表中筛选抗感染药物。"
+      },
+      {
+        "field_key": "platelet_trend",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "从检验结果中提取血小板时间趋势。"
+      },
+      {
+        "field_key": "coagulation_tests",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "从检验结果中提取 PT/APTT/INR/FIB 等凝血指标。"
+      },
+      {
+        "field_key": "bleeding_signs",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.clinical_flags.has_gi_bleed_signal",
+        "availability": "derived",
+        "resolution_note": "使用现有出血信号作为第一版近似，必要时回看原文。"
+      },
+      {
+        "field_key": "renal_function",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "从肌酐、尿量、eGFR 等记录中归纳肾功能。"
+      },
+      {
+        "field_key": "hepatic_function",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.lab_results",
+        "availability": "requires_text_scan",
+        "resolution_note": "从 ALT/AST/胆红素/白蛋白等记录中归纳肝功能。"
+      },
+      {
+        "field_key": "dose_adjustment_needed",
+        "data_source": "patient_facts",
+        "data_path": "patient_facts.medications",
+        "availability": "requires_text_scan",
+        "resolution_note": "结合用药、肝肾功能和说明书/指南资产判断是否需剂量调整。"
+      }
+    ],
+    "cross_axis_summary": {
+      "enabled": true,
+      "instruction": "综合抗感染、凝血、器官功能三个轴线，输出治疗阶段主要矛盾、相互影响和优先级。",
+      "output_schema": {
+        "block_type": "structured_fields",
+        "required_fields": [
+          "stage_summary",
+          "cross_axis_interactions",
+          "priority_problems",
+          "recommended_next_actions"
+        ]
+      }
+    },
+    "missing_action_detection": {
+      "enabled": true,
+      "targets": [
+        {
+          "id": "missing_coagulation_factor",
+          "label": "凝血因子缺失时是否已有补充或替代方案",
+          "expected_evidence": ["coagulation_tests", "blood_product_orders", "progress_note_plan"]
+        },
+        {
+          "id": "missing_antimicrobial_deescalation",
+          "label": "病原学结果明确后是否评估降阶梯抗感染",
+          "expected_evidence": ["culture_result", "antimicrobial_plan"]
+        }
+      ]
+    }
+  },
+  "local_extensions": []
+}

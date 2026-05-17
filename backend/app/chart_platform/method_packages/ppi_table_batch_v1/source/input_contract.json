@@ -1,0 +1,28 @@
+{
+  "accepted_file_types": [
+    "xlsx",
+    "xls",
+    "csv"
+  ],
+  "deidentification": {
+    "package_examples_must_be_deidentified": true,
+    "real_uploads_must_not_be_committed": true
+  },
+  "grouping": {
+    "group_key": "serial_no",
+    "semantic": "prescription_group",
+    "source_column": "序号"
+  },
+  "input_kind": "table_file",
+  "max_files_per_run": 1,
+  "requires_upload": true,
+  "schema_version": "clinical-input-contract/v1",
+  "sheet": {
+    "data_starts_at_row": 4,
+    "default_sheet_name": "处方点评工作表",
+    "header_rows": [
+      2,
+      3
+    ]
+  }
+}

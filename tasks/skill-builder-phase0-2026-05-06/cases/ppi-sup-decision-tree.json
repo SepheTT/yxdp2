@@ -1,0 +1,172 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "decision_tree",
+  "archetype_version": 1,
+  "artifact_kind": "clinical_decision_report",
+  "title": "PPI/SUP 应激溃疡预防评估",
+  "description": "基于主要和次要危险因素判断是否建议启动、保留或停用 PPI 应激溃疡预防。",
+  "input_contract": {
+    "required_sources": ["case_pdf"],
+    "optional_sources": ["guideline_asset", "hospital_policy_asset"]
+  },
+  "archetype_config": {
+    "criteria": [
+      {
+        "id": "mechanical_ventilation_present",
+        "label": "机械通气或预计机械通气超过 48 小时",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.course_events",
+        "expected_type": "boolean",
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病程/医嘱文本是否提及机械通气，具体时长需人工复核。"
+      },
+      {
+        "id": "coagulopathy",
+        "label": "凝血功能障碍",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.lab_results",
+        "expected_type": "boolean",
+        "availability": "requires_text_scan",
+        "resolution_note": "V0 有 lab_results，但没有凝血异常布尔值，需要规则识别 PT/APTT/INR/PLT 等。"
+      },
+      {
+        "id": "history_gi_bleeding",
+        "label": "既往或当前消化道出血",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.clinical_flags.has_gi_bleed_signal",
+        "expected_type": "boolean",
+        "availability": "derived",
+        "resolution_note": "V0 通过关键词派生出血信号，不等价严格病史字段。"
+      },
+      {
+        "id": "sepsis_or_shock",
+        "label": "脓毒症、感染性休克或严重感染",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.clinical_flags.sepsis_or_shock",
+        "expected_type": "boolean",
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及脓毒症、感染性休克、休克或严重感染，需人工复核。"
+      },
+      {
+        "id": "icu_stay",
+        "label": "ICU/重症监护场景",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.clinical_flags.icu_stay",
+        "expected_type": "boolean",
+        "availability": "requires_text_scan",
+        "resolution_note": "Phase 3a 仅识别病历文本是否提及 ICU、重症监护或重症医学科，不判断 ICU 天数。"
+      },
+      {
+        "id": "high_dose_glucocorticoid",
+        "label": "大剂量糖皮质激素使用",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.medications",
+        "expected_type": "boolean",
+        "availability": "requires_text_scan",
+        "resolution_note": "需要识别糖皮质激素药名、剂量和阈值。"
+      },
+      {
+        "id": "active_gi_bleeding_contraindication",
+        "label": "活动性消化道出血或需紧急处理的出血风险",
+        "evidence_source": "patient_facts",
+        "data_path": "patient_facts.clinical_flags.has_gi_bleed_signal",
+        "expected_type": "boolean",
+        "availability": "derived",
+        "resolution_note": "V0 只能给出出血信号，活动性/禁忌需要医生复核。"
+      }
+    ],
+    "evidence_groups": [
+      {
+        "id": "sup_major_risk_factors",
+        "label": "SUP 主要高危因素",
+        "aggregation": {"operator": "count_true"},
+        "criterion_ids": [
+          "mechanical_ventilation_present",
+          "coagulopathy",
+          "history_gi_bleeding"
+        ]
+      },
+      {
+        "id": "sup_minor_risk_factors",
+        "label": "SUP 次要高危因素",
+        "aggregation": {"operator": "count_true"},
+        "criterion_ids": [
+          "sepsis_or_shock",
+          "icu_stay",
+          "high_dose_glucocorticoid"
+        ]
+      }
+    ],
+    "conditions": [
+      {
+        "id": "ppi_indicated",
+        "expr": {
+          "or": [
+            {"gte": [{"var": "sup_major_risk_factors.count_true"}, 1]},
+            {"gte": [{"var": "sup_minor_risk_factors.count_true"}, 2]}
+          ]
+        }
+      },
+      {
+        "id": "requires_manual_bleeding_review",
+        "expr": {"eq": [{"var": "active_gi_bleeding_contraindication.value"}, true]}
+      }
+    ],
+    "branches": [
+      {
+        "id": "start_or_continue_ppi",
+        "when": {"condition": "ppi_indicated"},
+        "actions": [
+          {
+            "rank": "first_choice",
+            "text": "建议保留或启动 PPI 预防，并列出命中的主要/次要危险因素。"
+          },
+          {
+            "rank": "alternative",
+            "text": "若存在相互作用、禁忌或医生记录提示风险，转为人工复核并给出替代处理建议。"
+          }
+        ]
+      },
+      {
+        "id": "stop_unindicated_ppi",
+        "when": {"not": {"condition": "ppi_indicated"}},
+        "actions": [
+          {
+            "rank": "first_choice",
+            "text": "建议评估停用无明确指征的 PPI，并说明当前未命中 SUP 高危条件。"
+          }
+        ]
+      },
+      {
+        "id": "manual_bleeding_review",
+        "when": {"condition": "requires_manual_bleeding_review"},
+        "actions": [
+          {
+            "rank": "warning",
+            "text": "存在出血相关特殊情况，需医生/药师人工判断 PPI 策略。"
+          }
+        ]
+      }
+    ],
+    "reassessment": {
+      "enabled": true,
+      "interval": "daily",
+      "stop_condition": "主要危险因素解除、转出 ICU、治疗目标变化或出现新的出血/相互作用风险。"
+    }
+  },
+  "local_extensions": [
+    {
+      "id": "hospital_extra_dual_antiplatelet_risk",
+      "label": "本院补充：双联抗血小板作为次要风险因素",
+      "applies_to": "top_level_criteria",
+      "content": {
+        "criterion_id": "dual_antiplatelet_therapy",
+        "data_path": "medications.dual_antiplatelet_therapy",
+        "attach_to_group": "sup_minor_risk_factors"
+      },
+      "source": "manual_doctor_edit",
+      "created_by": "admin",
+      "created_at": "2026-05-06T00:00:00Z"
+    }
+  ]
+}

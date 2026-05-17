@@ -11,6 +11,7 @@ import {
   getReviewDocumentSourceDownloadUrl,
   getReviewDocumentSourceMeta,
   type ReviewDocumentSourceMeta,
+  type ReviewDocumentSourceKind,
   userHeaders,
 } from "@/lib/api";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -39,7 +40,7 @@ type DocumentSourcePreviewDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   runId: string;
-  sourceKind: "kb" | "case" | null;
+  sourceKind: ReviewDocumentSourceKind | null;
   sourceId: string | null;
   initialPage?: number | null;
   docTitle?: string | null;
@@ -79,6 +80,7 @@ export function DocumentSourcePreviewDialog({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [pageWidth, setPageWidth] = useState<number>(720);
   const preferredPage = Math.max(1, initialPage ?? 1);
+  const isTableCell = sourceKind === "table_cell";
 
   const downloadUrl = useMemo(() => {
     if (!sourceKind || !sourceId) return "";
@@ -113,7 +115,7 @@ export function DocumentSourcePreviewDialog({
       .then((result) => {
         if (cancelled) return;
         setMeta(result);
-        setState(result.preview_supported === "pdf" ? "ready" : "unsupported");
+        setState(result.preview_supported === "pdf" || result.preview_supported === "table_cell" ? "ready" : "unsupported");
       })
       .catch((error: unknown) => {
         if (cancelled) return;
@@ -146,7 +148,7 @@ export function DocumentSourcePreviewDialog({
   }, [open, state]);
 
   async function handleDownload() {
-    if (!sourceKind || !sourceId) return;
+    if (!sourceKind || !sourceId || sourceKind === "table_cell") return;
     setDownloading(true);
     try {
       await downloadReviewDocumentSource(runId, sourceKind, sourceId, pageNumber);
@@ -195,21 +197,21 @@ export function DocumentSourcePreviewDialog({
               <span className="truncate">{meta?.original_name || docTitle || "原文预览"}</span>
             </DialogTitle>
             <DialogDescription>
-              {sourceKind === "case" ? "病例原文预览" : "知识文档原文预览"}
+              {sourceKind === "table_cell" ? "表格单元格预览" : sourceKind === "case" ? "病例原文预览" : "知识文档原文预览"}
             </DialogDescription>
           </DialogHeader>
 
           <div className="flex shrink-0 flex-col gap-3 border-b border-border-faint px-6 py-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant={sourceKind === "case" ? "success" : "info"}>
-                {sourceKind === "case" ? "病例原文" : "知识文档原文"}
+              <Badge variant={sourceKind === "kb" ? "info" : "success"}>
+                {sourceKind === "table_cell" ? "表格单元格" : sourceKind === "case" ? "病例原文" : "知识文档原文"}
               </Badge>
               {meta?.content_type ? <Badge variant="outline">{meta.content_type}</Badge> : null}
               {meta?.content_length != null ? (
                 <Badge variant="outline">{formatBytes(meta.content_length)}</Badge>
               ) : null}
               <span className="text-xs text-muted-foreground">
-                {meta ? `${meta.preview_supported === "pdf" ? "PDF 在线预览" : "仅支持下载查看"}` : "正在加载元信息"}
+                {meta ? `${meta.preview_supported === "pdf" ? "PDF 在线预览" : meta.preview_supported === "table_cell" ? "单元格在线预览" : "仅支持下载查看"}` : "正在加载元信息"}
               </span>
               {!initialPage && (sourceKind === "case" || sourceKind === "kb") ? (
                 <span className="text-xs text-muted-foreground">缺少稳定页码，默认从第 1 页开始。</span>
@@ -272,10 +274,12 @@ export function DocumentSourcePreviewDialog({
                   ) : null}
                 </div>
               ) : null}
-              <Button data-testid="document-source-download-button" type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
-                {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                下载原文件
-              </Button>
+              {!isTableCell ? (
+                <Button data-testid="document-source-download-button" type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
+                  {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                  下载原文件
+                </Button>
+              ) : null}
             </div>
           </div>
 
@@ -301,12 +305,61 @@ export function DocumentSourcePreviewDialog({
                 <AlertTitle>该文件类型暂不支持在线预览</AlertTitle>
                 <AlertDescription className="space-y-3">
                   <div>请使用“下载原文件”查看完整内容。</div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
-                    {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                    下载原文件
-                  </Button>
+                  {!isTableCell ? (
+                    <Button type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
+                      {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                      下载原文件
+                    </Button>
+                  ) : null}
                 </AlertDescription>
               </Alert>
+            ) : null}
+
+            {state === "ready" && meta?.preview_supported === "table_cell" ? (
+              <ScrollArea className="h-full rounded-lg border border-border-faint bg-secondary/30">
+                <div className="space-y-4 p-4">
+                  <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                      <div className="text-xs text-muted-foreground">Sheet</div>
+                      <div className="mt-1 font-medium">{meta.cell?.sheet_name || "-"}</div>
+                    </div>
+                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                      <div className="text-xs text-muted-foreground">Cell</div>
+                      <div className="mt-1 font-medium">{meta.cell?.cell_coord || "-"}</div>
+                    </div>
+                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                      <div className="text-xs text-muted-foreground">Column</div>
+                      <div className="mt-1 font-medium">{meta.cell?.col_name || meta.cell?.col_letter || "-"}</div>
+                    </div>
+                    <div className="rounded-md border border-border-faint bg-background px-3 py-2">
+                      <div className="text-xs text-muted-foreground">Value</div>
+                      <div className="mt-1 break-words font-medium">{meta.cell?.raw_value || "-"}</div>
+                    </div>
+                  </div>
+                  <div className="overflow-auto rounded-md border border-border-faint bg-background">
+                    <table className="min-w-full border-collapse text-xs">
+                      <tbody>
+                        {(meta.preview_window?.rows || []).map((row) => (
+                          <tr key={String(row.row_idx ?? "")}>
+                            <th className="sticky left-0 border-r border-border-faint bg-secondary px-2 py-1 text-right font-medium text-muted-foreground">
+                              {row.row_idx ?? ""}
+                            </th>
+                            {(row.cells || []).map((cell) => (
+                              <td
+                                key={String(cell.coord ?? "")}
+                                className={`max-w-[220px] border-r border-t border-border-faint px-2 py-1 align-top ${cell.is_target ? "bg-warning-bg font-semibold text-foreground" : "text-muted-foreground"}`}
+                              >
+                                <div className="text-[10px] text-muted-foreground">{cell.coord}</div>
+                                <div className="break-words">{cell.value || ""}</div>
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </ScrollArea>
             ) : null}
 
             {state === "render_error" ? (
@@ -315,10 +368,12 @@ export function DocumentSourcePreviewDialog({
                 <AlertTitle>该原文无法正常显示</AlertTitle>
                 <AlertDescription className="space-y-3">
                   <div>{errorText || "请尝试下载原文件后查看。"}</div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
-                    {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
-                    下载原文件
-                  </Button>
+                  {!isTableCell ? (
+                    <Button type="button" variant="outline" size="sm" onClick={() => void handleDownload()} disabled={downloading}>
+                      {downloading ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Download className="mr-2 size-4" />}
+                      下载原文件
+                    </Button>
+                  ) : null}
                 </AlertDescription>
               </Alert>
             ) : null}

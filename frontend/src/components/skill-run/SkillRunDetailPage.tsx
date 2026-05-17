@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { RunReportTableBatch } from "@/components/RunReportTableBatch";
 import { ReviewDetailPageView } from "@/components/review-detail/ReviewDetailPageView";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
@@ -23,6 +24,13 @@ import {
   getSkillRunStatusMeta,
   isTerminalSkillRunStatus,
 } from "@/components/skill-run/skillRunStatus";
+import {
+  getGeneralRunArtifacts,
+  getSkillRunAnalysisResult,
+  getSkillRunReportCapabilities,
+  getSkillRunTableBatchReport,
+  recordValue,
+} from "@/components/skill-run/skillRunReportShell";
 
 type SkillRunDetailPageProps = {
   runId: string;
@@ -64,16 +72,6 @@ function formatJson(value: unknown): string {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
-}
-
-function asRecordArray(value: unknown): Array<Record<string, unknown>> {
-  return Array.isArray(value)
-    ? value.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null)
-    : [];
-}
-
 function GeneralSkillRunDetailView({
   detail,
   events,
@@ -85,13 +83,15 @@ function GeneralSkillRunDetailView({
   refreshing: boolean;
   onRefresh: () => void;
 }) {
-  const analysisResult = asRecord(detail.analysis_result);
+  const analysisResult = getSkillRunAnalysisResult(detail);
   const output = analysisResult.output;
-  const artifacts = asRecordArray(analysisResult.artifacts);
+  const artifacts = getGeneralRunArtifacts(detail);
+  const tableBatchReport = getSkillRunTableBatchReport(detail);
+  const reportCapabilities = getSkillRunReportCapabilities(detail);
   const warnings = Array.isArray(analysisResult.warnings)
     ? analysisResult.warnings.map((item) => String(item))
     : [];
-  const traceSummary = detail.trace && typeof detail.trace === "object" ? asRecord(detail.trace) : null;
+  const traceSummary = detail.trace && typeof detail.trace === "object" ? recordValue(detail.trace) : null;
 
   return (
     <>
@@ -164,6 +164,13 @@ function GeneralSkillRunDetailView({
                       </Alert>
                     ))}
                   </div>
+                </div>
+              ) : null}
+
+              {reportCapabilities.canShowTableBatchReport ? (
+                <div className="space-y-2">
+                  <div className="text-sm font-medium">表格批量报告</div>
+                  <RunReportTableBatch report={tableBatchReport} runId={detail.run_id} />
                 </div>
               ) : null}
 

@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
+import time
 from typing import Any, Callable, Optional
 
+from app.graph.cancellation import ReviewRunCancelled
+from app.graph.progress import ProgressEvent
 from app.skills_runtime.pipeline_plan import CompiledPipelinePlan, PipelineStepPlan
+
+logger = logging.getLogger(__name__)
+_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -13,6 +20,9 @@ class PipelineExecutionContext:
     case_skill_run_id: str = ""
     skill_id: str = ""
     capability_type: str = ""
+    progress_callback: Callable[[ProgressEvent], None] | None = None
+    cancel_check: Callable[[], None] | None = None
+    before_step: Callable[[PipelineStepPlan, dict[str, Any]], None] | None = None
 
 
 StepHandler = Callable[[dict[str, Any], PipelineStepPlan, PipelineExecutionContext], Optional[dict[str, Any]]]
@@ -28,6 +38,107 @@ class MissingPipelineStepHandler(PipelineRunnerError):
 
 class InvalidPipelinePlan(PipelineRunnerError):
     pass
+
+
+_PIPELINE_STEP_LABELS: dict[str, str] = {
+    "parse_pdf": "解析 PDF 文档",
+    "chunk_documents": "分段索引",
+    "build_document_sections": "识别病历文书",
+    "extract_patient_facts": "提取患者信息",
+    "extract_clinical_facts_v1": "提取临床事实",
+    "build_extension_facts": "补充结构化事实",
+    "derive_skill_views": "准备质控视图",
+    "load_skill_version": "加载 Skill 版本",
+    "populate_chart_assets": "写入病历文书索引",
+    "pre_retrieve_kb": "预取知识库证据",
+    "retrieve_evidence": "检索证据",
+    "run_reasoning_units": "执行病历质控推理",
+    "llm_reason": "执行 Skill 推理",
+    "bind_evidence": "绑定证据",
+    "assess_findings_with_llm": "AI 评估结果",
+    "postprocess_findings": "结果后处理",
+    "chart_qc_rule_gate_v2": "应用病历质控门禁",
+    "catalog_evaluate": "目录规则影子评估",
+    "aggregate_findings": "汇总结论",
+    "build_report_inputs": "准备报告输入",
+    "compile_chart_qc_report": "生成质控报告",
+    "generate_report": "生成报告",
+    "finalize_run": "完成任务",
+    "audit_persist": "写入审计",
+    "persist_finding": "保存质控结果",
+    "persist_artifact": "保存产物",
+}
+
+
+def _pipeline_step_label(step_name: str) -> str:
+    return _PIPELINE_STEP_LABELS.get(step_name, step_name.replace("_", " "))
+
+
+def _pipeline_step_phase(step_name: str) -> int:
+    if step_name in {"parse_pdf", "chunk_documents"}:
+        return 1
+    if step_name in {
+        "build_document_sections",
+        "extract_patient_facts",
+        "extract_clinical_facts_v1",
+        "build_extension_facts",
+        "derive_skill_views",
+        "load_skill_version",
+        "populate_chart_assets",
+    }:
+        return 2
+    if step_name in {
+        "pre_retrieve_kb",
+        "retrieve_evidence",
+        "run_reasoning_units",
+        "llm_reason",
+        "bind_evidence",
+        "assess_findings_with_llm",
+        "postprocess_findings",
+        "chart_qc_rule_gate_v2",
+        "catalog_evaluate",
+        "aggregate_findings",
+    }:
+        return 3
+    if step_name in {"build_report_inputs", "compile_chart_qc_report", "generate_report", "finalize_run", "audit_persist", "persist_finding", "persist_artifact"}:
+        return 4
+    return 0
+
+
+def _emit_pipeline_progress(
+    context: PipelineExecutionContext,
+    step: PipelineStepPlan,
+    *,
+    status: str,
+    step_index: int,
+    total_steps: int,
+    detail: str = "",
+    elapsed_s: float = 0.0,
+) -> None:
+    callback = context.progress_callback
+    if callback is None:
+        return
+    try:
+        callback(
+            ProgressEvent(
+                node=step.step,
+                status=status,
+                label=_pipeline_step_label(step.step),
+                detail=detail,
+                elapsed_s=elapsed_s,
+                step_index=step_index,
+                total_steps=total_steps,
+                phase=_pipeline_step_phase(step.step),
+            )
+        )
+    except Exception:
+        logger.exception("V2 pipeline progress callback failed for step=%s status=%s", step.step, status)
+
+
+def _raise_if_cancel_requested(context: PipelineExecutionContext) -> None:
+    if context.cancel_check is None:
+        return
+    context.cancel_check()
 
 
 class PipelineStepRegistry:
@@ -85,12 +196,22 @@ def run_compiled_pipeline(
             },
         )
 
+    executable_steps = [step for step in plan.steps if step.scope in allowed_scopes]
     skipped: list[str] = []
-    for step in plan.steps:
+    for step_index, step in enumerate(executable_steps):
         if step.scope not in allowed_scopes:
             continue
+        _raise_if_cancel_requested(context)
         if skip_step is not None and skip_step(step, current_state):
             skipped.append(step.step)
+            _emit_pipeline_progress(
+                context,
+                step,
+                status="skip",
+                step_index=step_index,
+                total_steps=len(executable_steps),
+                detail="上游状态已阻断，跳过该步骤",
+            )
             continue
         handler = registry.get(step.step)
         if handler is None:
@@ -101,9 +222,41 @@ def run_compiled_pipeline(
             "scope": step.scope,
             "config": step.config,
         }
-        updated = handler(current_state, step, context)
-        if updated is not None:
-            current_state = updated
+        _emit_pipeline_progress(
+            context,
+            step,
+            status="start",
+            step_index=step_index,
+            total_steps=len(executable_steps),
+        )
+        t0 = time.monotonic()
+        try:
+            if context.before_step is not None:
+                context.before_step(step, current_state)
+            updated = handler(current_state, step, context)
+            if updated is not None:
+                current_state = updated
+            _emit_pipeline_progress(
+                context,
+                step,
+                status="done",
+                step_index=step_index,
+                total_steps=len(executable_steps),
+                elapsed_s=time.monotonic() - t0,
+            )
+        except Exception as exc:
+            status = "cancelled" if isinstance(exc, ReviewRunCancelled) else "error"
+            _emit_pipeline_progress(
+                context,
+                step,
+                status=status,
+                step_index=step_index,
+                total_steps=len(executable_steps),
+                detail=str(exc)[:200],
+                elapsed_s=time.monotonic() - t0,
+            )
+            raise
+        _raise_if_cancel_requested(context)
         if halt_after_step is not None and halt_after_step(current_state):
             current_state["pipeline_halted_at"] = step.step
             break
@@ -162,7 +315,37 @@ def build_legacy_graph_step_registry(
 
     def _state_only(fn: Callable[[dict[str, Any]], dict[str, Any]]) -> StepHandler:
         def _handler(state: dict[str, Any], _step: PipelineStepPlan, _context: PipelineExecutionContext) -> dict[str, Any]:
-            return fn(state)
+            if _context.progress_callback is None and _context.cancel_check is None:
+                return fn(state)
+            previous = state.get("_progress_callback", _MISSING)
+            previous_cancel = state.get("_cancel_check", _MISSING)
+            if _context.progress_callback is not None:
+                state["_progress_callback"] = _context.progress_callback
+            if _context.cancel_check is not None:
+                state["_cancel_check"] = _context.cancel_check
+            try:
+                result = fn(state)
+            finally:
+                if previous is _MISSING:
+                    state.pop("_progress_callback", None)
+                else:
+                    state["_progress_callback"] = previous
+                if previous_cancel is _MISSING:
+                    state.pop("_cancel_check", None)
+                else:
+                    state["_cancel_check"] = previous_cancel
+            if result is None:
+                return state
+            if result is not state:
+                if previous is _MISSING:
+                    result.pop("_progress_callback", None)
+                else:
+                    result["_progress_callback"] = previous
+                if previous_cancel is _MISSING:
+                    result.pop("_cancel_check", None)
+                else:
+                    result["_cancel_check"] = previous_cancel
+            return result
         return _handler
 
     def _with_conn(fn: Callable[[dict[str, Any], Any], dict[str, Any]]) -> StepHandler:

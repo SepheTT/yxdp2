@@ -89,6 +89,7 @@ def list_library_files(
     where_clauses = [vis_sql]
     params: list = list(vis_params)
     where_clauses.append("COALESCE(f.source_channel, '') <> 'sentinel'")
+    where_clauses.append("COALESCE(f.source_channel, '') <> 'external_facade'")
 
     if scope in ("system", "user"):
         where_clauses.append("f.visibility_scope = %s")

@@ -20,6 +20,8 @@ import {
   ClipboardCheck,
   PenLine,
   Search,
+  Boxes,
+  Network,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -93,6 +95,12 @@ export const SKILL_STUDIO_ITEM = {
   icon: Layers,
 }
 
+export const CAPABILITY_MATRIX_ITEM = {
+  title: '能力矩阵',
+  url: '/skill-platform/capabilities',
+  icon: Boxes,
+}
+
 // ─── Admin-only items ─────────────────────────────────────────────
 
 export const ADMIN_ITEMS = [
@@ -110,6 +118,11 @@ export const ADMIN_ITEMS = [
     title: 'Skill 管理',
     url: '/skills',
     icon: BarChart3,
+  },
+  {
+    title: 'External APIs',
+    url: '/external-apis',
+    icon: Network,
   },
   {
     title: '知识库',
@@ -186,6 +199,7 @@ export function buildSidebarData(flags: {
   chatEnabled: boolean
   studioEnabled: boolean
   schedulerEnabled?: boolean
+  productRegistryEnabled?: boolean
   role?: string  // "admin" | "member" | "viewer"
 }): SidebarData {
   const role = flags.role || 'member'
@@ -214,6 +228,7 @@ export function buildSidebarData(flags: {
       MY_SKILLS_ITEM,
       MARKET_ITEM,
       ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
+      ...(flags.productRegistryEnabled ? [CAPABILITY_MATRIX_ITEM] : []),
     ]
     groups.push({
       title: '实验室',

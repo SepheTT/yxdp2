@@ -42,6 +42,7 @@ class AuditServiceTests(unittest.TestCase):
         count_params = mock_fetch_one.call_args.args[2]
         self.assertIn("FROM production_skill_runs_view srv", count_sql)
         self.assertIn("srv.runner_scope = 'general'", count_sql)
+        self.assertIn("gr.external_run_id IS NULL", count_sql)
         self.assertIn("srv.skill_id = %s", count_sql)
         self.assertIn("srv.skill_version_id = %s", count_sql)
         self.assertIn("gr.parent_run_id IS NULL", count_sql)
@@ -50,6 +51,7 @@ class AuditServiceTests(unittest.TestCase):
         query_sql = mock_fetch_all.call_args.args[1]
         query_params = mock_fetch_all.call_args.args[2]
         self.assertIn("FROM production_skill_runs_view srv", query_sql)
+        self.assertIn("gr.external_run_id IS NULL", query_sql)
         self.assertIn("srv.skill_version_id", query_sql)
         self.assertEqual(query_params, ("skill-1", "ver-2", 10, 10))
         self.assertEqual(result["items"][0]["skill_version_id"], "ver-2")

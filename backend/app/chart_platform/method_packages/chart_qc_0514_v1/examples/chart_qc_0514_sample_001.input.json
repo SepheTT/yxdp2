@@ -1,0 +1,12 @@
+{
+  "deidentified": true,
+  "example_id": "chart_qc_0514_sample_001",
+  "expected_sections": [
+    "admission_record",
+    "initial_progress_note",
+    "discharge_record"
+  ],
+  "input_kind": "case_pdf",
+  "schema_version": "clinical-example-input/v1",
+  "source_file_ref": "deidentified-inpatient-record.pdf"
+}

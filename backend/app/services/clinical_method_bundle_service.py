@@ -16,6 +16,7 @@ CLINICAL_METHOD_BUNDLE_TYPE = "clinical_method_bundle"
 CLINICAL_METHOD_BUNDLE_VERSION = "clinical_case_v1"
 CLINICAL_CASE_RUNTIME_ADAPTER = "clinical_case"
 CLINICAL_EVENT_RUNTIME_ADAPTER = "clinical_event"
+CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
 DETERMINISTIC_HINT_BACKED_CHECKPOINT_SOURCES = {"shandong_checklist"}
 HYBRID_DETERMINISTIC_HINT_POLICY = {
     "enabled": True,
@@ -230,6 +231,8 @@ def _normalize_clinical_runtime_adapter(raw: Any) -> str:
     value = str(raw or "").strip().lower()
     if value == CLINICAL_EVENT_RUNTIME_ADAPTER:
         return CLINICAL_EVENT_RUNTIME_ADAPTER
+    if value == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        return CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
     return CLINICAL_CASE_RUNTIME_ADAPTER
 
 
@@ -510,6 +513,13 @@ def extract_clinical_method_components(
             if isinstance(value, dict)
         },
     )
+    clinical_dictionaries = (
+        raw_authoring.get("clinical_dictionaries")
+        if isinstance(raw_authoring, dict) and isinstance(raw_authoring.get("clinical_dictionaries"), dict)
+        else runtime_bundle.get("clinical_dictionaries")
+    )
+    if isinstance(clinical_dictionaries, dict):
+        resolved_authoring["clinical_dictionaries"] = copy.deepcopy(clinical_dictionaries)
     return {
         "source": "runtime_bundle",
         "authoring_bundle": resolved_authoring,
@@ -583,6 +593,8 @@ def resolve_clinical_runtime_context(
                 if isinstance(authoring_bundle.get(field_name), dict)
             },
         )
+        if isinstance(authoring_bundle.get("clinical_dictionaries"), dict):
+            resolved_authoring["clinical_dictionaries"] = copy.deepcopy(authoring_bundle["clinical_dictionaries"])
         return {
             "source": "authoring_bundle",
             "authoring_bundle": resolved_authoring,

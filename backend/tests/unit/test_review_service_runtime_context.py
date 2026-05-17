@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -10,6 +11,69 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.schemas.reviews import CreateReviewRequest, RuntimeOptions
 from app.services.review_service import _build_workflow_state, create_review, create_review_async, validate_and_prepare_graph_input
+
+
+class ReviewServiceSourceFileAvailabilityTests(unittest.TestCase):
+    @patch("app.services.review_service.require_local_path")
+    @patch("app.services.review_service.fetch_one")
+    def test_load_files_rejects_missing_source_file(self, mock_fetch_one, mock_require_path) -> None:
+        from app.services.review_service import _load_files
+
+        row = {
+            "file_id": "file-1",
+            "original_name": "missing.pdf",
+            "storage_backend": "local",
+            "storage_key": "uploads/file-1.pdf",
+            "storage_status": "available",
+            "lifecycle_status": "active",
+        }
+        mock_fetch_one.return_value = row
+        mock_require_path.return_value = Path("/tmp/yxdp2-missing-source-file.pdf")
+
+        with self.assertRaisesRegex(ValueError, "source_file_missing_on_disk"):
+            _load_files(MagicMock(), ["file-1"])
+
+    @patch("app.services.review_service.require_local_path")
+    @patch("app.services.review_service.fetch_one")
+    def test_load_files_accepts_available_source_file(self, mock_fetch_one, mock_require_path) -> None:
+        from app.services.review_service import _load_files
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            source = Path(tmpdir) / "case.pdf"
+            source.write_bytes(b"%PDF-1.4\n")
+            row = {
+                "file_id": "file-1",
+                "original_name": "case.pdf",
+                "storage_backend": "local",
+                "storage_key": "uploads/file-1.pdf",
+                "storage_status": "available",
+                "lifecycle_status": "active",
+            }
+            mock_fetch_one.return_value = row
+            mock_require_path.return_value = source
+
+            files = _load_files(MagicMock(), ["file-1"])
+
+        self.assertEqual(files[0]["file_id"], "file-1")
+
+    @patch("app.services.review_service.require_local_path")
+    @patch("app.services.review_service.fetch_one")
+    def test_load_files_skips_disk_probe_for_remote_storage_backend(self, mock_fetch_one, mock_require_path) -> None:
+        from app.services.review_service import _load_files
+
+        mock_fetch_one.return_value = {
+            "file_id": "file-remote",
+            "original_name": "remote.pdf",
+            "storage_backend": "s3",
+            "storage_key": "uploads/remote.pdf",
+            "storage_status": "available",
+            "lifecycle_status": "active",
+        }
+
+        files = _load_files(MagicMock(), ["file-remote"])
+
+        self.assertEqual(files[0]["file_id"], "file-remote")
+        mock_require_path.assert_not_called()
 
 
 class ReviewServiceWorkflowStateTests(unittest.TestCase):

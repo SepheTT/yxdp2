@@ -23,14 +23,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { buildStudioReturnView } from "@/lib/skill-studio-navigation";
+import {
+  buildStudioReturnView,
+  getSkillStudioEditorHref,
+  getSkillStudioEditorLabel,
+  isChartStudioSkill,
+} from "@/lib/skill-studio-navigation";
 import { getSkillPrimaryRunHref } from "@/lib/skill-launch";
 
 const STUDIO_SHORTCUTS = [
   { title: "提示词编辑器", href: "/skill-studio/prompt" },
   { title: "AI 对话创建", href: "/skill-studio/ai-create" },
   { title: "流程编辑器", href: "/skill-studio/flow?scope=user" },
-  { title: "新建临床方法", href: "/skills/nl-author" },
+  { title: "能力矩阵", href: "/skill-platform/capabilities" },
 ] as const;
 
 const IMPORT_ACTIONS = [
@@ -61,22 +66,6 @@ function isWorkflowSkill(skill: SkillItem): boolean {
 
 function isFlowReadySkill(skill: SkillItem): boolean {
   return skill.execution_profile === "general_flexible";
-}
-
-function isChartStudioSkill(skill: SkillItem): boolean {
-  return (
-    skill.skill_scope === "case"
-    || (skill.execution_profile === "medical_strict"
-      && (skill.runtime_adapter === "clinical_case"
-        || skill.runtime_adapter === "clinical_event"
-        || skill.capability_type === "chart_qc"
-        || skill.capability_type === "clinical_event"))
-    || skill.capability_type === "chart_qc"
-    || skill.capability_type === "clinical_event"
-    || skill.skill_category === "record"
-    || skill.skill_category === "药学点评"
-    || skill.skill_category === "医疗质控"
-  );
 }
 
 function getSkillTypeLabel(skill: SkillItem): { label: string; variant: "info" | "secondary" | "destructive" } {
@@ -140,22 +129,13 @@ function getSkillVisibilityScope(skill: SkillItem): string {
 }
 
 function getSkillEditorPath(skill: SkillItem): string {
-  if (isWorkflowSkill(skill)) {
-    return `/skill-studio/flow/${skill.skill_id}`;
-  }
-  if (isChartStudioSkill(skill)) {
-    return `/skill-studio/chart/${skill.skill_id}`;
-  }
-  return `/skill-studio/prompt/${skill.skill_id}`;
+  return getSkillStudioEditorHref(skill);
 }
 
 function getSkillWorkspaceLabel(skill: SkillItem): string {
-  if (isWorkflowSkill(skill)) {
-    return "流程编辑器";
-  }
-  if (isChartStudioSkill(skill)) {
-    return "病历工作台";
-  }
+  const label = getSkillStudioEditorLabel(skill);
+  if (label === "流程") return "流程编辑器";
+  if (label === "工作台") return "病历工作台";
   return "提示词编辑器";
 }
 
@@ -556,15 +536,20 @@ export default function SkillStudioPage() {
                     <div className="space-y-1">
                       <div className="text-base font-semibold text-foreground">新建临床方法</div>
                       <p className="text-sm leading-6 text-muted-foreground">
-                        用自然语言创建用药点评等证据审计方法；已生成的方法再进入工作台维护事实、规则和试跑结果。
+                        创建单病例用药点评方法，生成带运行时契约的 draft；其它临床产品状态可在能力矩阵查看。
                       </p>
                     </div>
                   </div>
 
                   <div className="mt-auto flex flex-wrap gap-2">
                     <Button asChild size="sm">
-                      <Link href="/skills/nl-author">
-                        自然语言创建
+                      <Link
+                        href={resolveStudioHref(
+                          "/skill-studio/ai-create?product_id=medication_analysis_case_review",
+                          "studio-start",
+                        )}
+                      >
+                        创建用药点评
                       </Link>
                     </Button>
                     <Button asChild size="sm" variant="outline">
@@ -572,8 +557,18 @@ export default function SkillStudioPage() {
                         管理已有方法
                       </Link>
                     </Button>
+                    <Button asChild size="sm" variant="outline">
+                      <Link href="/skill-platform/capabilities">
+                        能力矩阵
+                      </Link>
+                    </Button>
                     {isAdmin ? (
                       <>
+                        <Button asChild size="sm" variant="outline">
+                          <Link href="/skills/nl-author">
+                            旧版 NL
+                          </Link>
+                        </Button>
                         <Button asChild size="sm" variant="outline">
                           <Link href="/skills/type-registry">
                             类型治理
@@ -911,7 +906,6 @@ export default function SkillStudioPage() {
                         const skillType = getSkillTypeLabel(skill);
                         const runState = getRunStateMeta(skill);
                         const isWorkflow = isWorkflowSkill(skill);
-                        const isChartSkill = isChartStudioSkill(skill);
                         const canFlow = isFlowReadySkill(skill);
                         const updatedAt = formatUpdatedAt(skill.updated_at);
                         const editHref = withReturnTo(getSkillEditorPath(skill), "studio");
@@ -989,7 +983,7 @@ export default function SkillStudioPage() {
                               ) : null}
                               <Link href={editHref}>
                                 <Button variant="ghost" size="sm" className="h-7 text-xs">
-                                  {isWorkflow ? "流程" : isChartSkill ? "工作台" : "编辑"}
+                                  {getSkillStudioEditorLabel(skill)}
                                 </Button>
                               </Link>
                               {canFlow && !isWorkflow ? (

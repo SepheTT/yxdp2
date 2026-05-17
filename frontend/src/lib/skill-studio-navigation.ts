@@ -1,3 +1,5 @@
+import type { SkillItem } from "@/lib/api";
+
 const STUDIO_RETURN_FALLBACK = "/skill-studio";
 const STUDIO_CONTEXT_PARAMS = ["returnTo", "editorHref", "from", "scope", "skill"];
 
@@ -28,7 +30,12 @@ function normalizeAllowedHref(
 }
 
 export function normalizeStudioReturnHref(rawHref: string | null | undefined): string {
-  return normalizeAllowedHref(rawHref, STUDIO_RETURN_FALLBACK, ["/skill-studio"]);
+  return normalizeAllowedHref(rawHref, STUDIO_RETURN_FALLBACK, [
+    "/skill-studio",
+    "/skills",
+    "/my-skills",
+    "/skill-packages",
+  ]);
 }
 
 export function normalizeStudioEditorHref(
@@ -39,6 +46,7 @@ export function normalizeStudioEditorHref(
   const allowedPrefixes = [
     `/skill-studio/prompt/${skillId}`,
     `/skill-studio/flow/${skillId}`,
+    `/skill-studio/chart/${skillId}`,
     `/skills/${skillId}/edit`,
   ];
   const defaultFallback = `/skills/${skillId}/edit`;
@@ -97,4 +105,45 @@ export function buildStudioReturnView(
 
   const query = params.toString();
   return query ? `${pathname}?${query}` : pathname;
+}
+
+export function isWorkflowStudioSkill(skill: SkillItem): boolean {
+  return skill.skill_category === "workflow";
+}
+
+export function isChartStudioSkill(skill: SkillItem): boolean {
+  return (
+    skill.skill_scope === "case"
+    || (skill.execution_profile === "medical_strict"
+      && (skill.runtime_adapter === "clinical_case"
+        || skill.runtime_adapter === "clinical_event"
+        || skill.runtime_adapter === "clinical_table_batch"
+        || skill.capability_type === "chart_qc"
+        || skill.capability_type === "clinical_event"))
+    || skill.capability_type === "chart_qc"
+    || skill.capability_type === "clinical_event"
+    || skill.skill_category === "record"
+    || skill.skill_category === "药学点评"
+    || skill.skill_category === "医疗质控"
+  );
+}
+
+export function getSkillStudioEditorHref(skill: SkillItem): string {
+  if (isWorkflowStudioSkill(skill)) {
+    return `/skill-studio/flow/${skill.skill_id}`;
+  }
+  if (isChartStudioSkill(skill)) {
+    return `/skill-studio/chart/${skill.skill_id}`;
+  }
+  return `/skill-studio/prompt/${skill.skill_id}`;
+}
+
+export function getSkillStudioEditorLabel(skill: SkillItem): string {
+  if (isWorkflowStudioSkill(skill)) {
+    return "流程";
+  }
+  if (isChartStudioSkill(skill)) {
+    return "工作台";
+  }
+  return "编辑";
 }

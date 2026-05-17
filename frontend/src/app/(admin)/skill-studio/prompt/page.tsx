@@ -542,6 +542,7 @@ export default function PromptNewPage() {
                             value={draft.launch_contract}
                             skillScope={skillScope}
                             runtimeMode={draft.runtime_mode}
+                            runtimeAdapter={draft.runtime_adapter ?? null}
                             onChange={(updated) =>
                               dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })
                             }

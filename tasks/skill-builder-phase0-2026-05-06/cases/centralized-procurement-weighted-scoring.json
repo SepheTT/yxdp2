@@ -1,0 +1,193 @@
+{
+  "builder_version": "archetype_v1",
+  "archetype": "weighted_scoring",
+  "archetype_version": 1,
+  "artifact_kind": "drug_procurement_evaluation_report",
+  "title": "集采药品综合评价评分",
+  "description": "根据一致性评价、指南推荐、供应保障和经济性指标形成结构化评分报告。",
+  "input_contract": {
+    "required_sources": ["drug_profile_asset", "hospital_procurement_rule_asset"],
+    "optional_sources": ["guideline_asset", "price_asset"]
+  },
+  "archetype_config": {
+    "value_sources": [
+      {
+        "source_id": "consistency_evaluation_passed",
+        "label": "是否通过一致性评价",
+        "data_source": "drug_profile_asset",
+        "data_path": "drug_profile.consistency_evaluation_passed",
+        "availability": "direct",
+        "resolution_note": "来自药品资料资产的结构化一致性评价字段。"
+      },
+      {
+        "source_id": "guideline_recommendation_level",
+        "label": "指南/共识推荐强度",
+        "data_source": "guideline_asset",
+        "data_path": "guideline.recommendation_level",
+        "availability": "requires_text_scan",
+        "resolution_note": "从指南/共识资产中抽取推荐强度；V1 不自动推导 AHP。"
+      },
+      {
+        "source_id": "serious_adverse_reaction_signal",
+        "label": "严重不良反应风险信号",
+        "data_source": "drug_profile_asset",
+        "data_path": "drug_profile.safety.serious_adverse_reaction_signal",
+        "availability": "requires_text_scan",
+        "resolution_note": "从说明书/药品资料安全性段落中归纳风险等级。"
+      },
+      {
+        "source_id": "special_population_risk_level",
+        "label": "特殊人群风险说明充分性",
+        "data_source": "drug_profile_asset",
+        "data_path": "drug_profile.special_population.risk_level",
+        "availability": "requires_text_scan",
+        "resolution_note": "从老年、妊娠、肝肾功能异常等说明中抽取等级。"
+      },
+      {
+        "source_id": "supply_stability_level",
+        "label": "供应稳定性等级",
+        "data_source": "hospital_procurement_rule_asset",
+        "data_path": "procurement.supply_stability_level",
+        "availability": "direct",
+        "resolution_note": "来自院内采购或供应记录的结构化等级。"
+      },
+      {
+        "source_id": "price_decrease_percent",
+        "label": "集采降价幅度",
+        "data_source": "price_asset",
+        "data_path": "price.decrease_percent",
+        "availability": "direct",
+        "resolution_note": "来自价格资产的数值字段。"
+      }
+    ],
+    "indicators": [
+      {
+        "id": "clinical_value",
+        "label": "临床价值",
+        "weight": 40,
+        "children": [
+          {
+            "id": "consistency_evaluation",
+            "label": "通过一致性评价",
+            "weight": 20,
+            "scoring_rule": {
+              "type": "conditional_points",
+              "rules": [
+                {"when": {"field": "consistency_evaluation_passed", "equals": true}, "points": 7},
+                {"when": {"field": "consistency_evaluation_passed", "equals": false}, "points": 1}
+              ],
+              "default_points": 0
+            }
+          },
+          {
+            "id": "guideline_recommendation",
+            "label": "指南/共识推荐强度",
+            "weight": 20,
+            "scoring_rule": {
+              "type": "rubric",
+              "field": "guideline_recommendation_level",
+              "levels": [
+                {"label": "强推荐或一线选择", "points": 10},
+                {"label": "可选或二线选择", "points": 6},
+                {"label": "不推荐或证据不足", "points": 0}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "safety",
+        "label": "安全性",
+        "weight": 25,
+        "children": [
+          {
+            "id": "serious_adverse_reaction_signal",
+            "label": "严重不良反应信号",
+            "weight": 15,
+            "scoring_rule": {
+              "type": "rubric",
+              "field": "serious_adverse_reaction_signal",
+              "levels": [
+                {"label": "未见明确严重风险信号", "points": 10},
+                {"label": "存在需重点监测风险", "points": 5},
+                {"label": "存在明显禁用或高危风险", "points": 0}
+              ]
+            }
+          },
+          {
+            "id": "special_population_risk",
+            "label": "特殊人群适用性",
+            "weight": 10,
+            "scoring_rule": {
+              "type": "rubric",
+              "field": "special_population_risk_level",
+              "levels": [
+                {"label": "老年/肝肾功能异常/妊娠等人群说明充分", "points": 10},
+                {"label": "说明部分充分", "points": 5},
+                {"label": "说明缺失或风险不可接受", "points": 0}
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "id": "supply_and_cost",
+        "label": "供应与经济性",
+        "weight": 35,
+        "children": [
+          {
+            "id": "supply_stability",
+            "label": "供应稳定性",
+            "weight": 15,
+            "scoring_rule": {
+              "type": "rubric",
+              "field": "supply_stability_level",
+              "levels": [
+                {"label": "近 12 月供应稳定", "points": 10},
+                {"label": "偶发短缺但有替代", "points": 5},
+                {"label": "频繁短缺", "points": 0}
+              ]
+            }
+          },
+          {
+            "id": "cost_effectiveness",
+            "label": "成本效益",
+            "weight": 20,
+            "scoring_rule": {
+              "type": "conditional_points",
+              "rules": [
+                {"when": {"field": "price_decrease_percent", "gte": 30}, "points": 10},
+                {"when": {"field": "price_decrease_percent", "gte": 10}, "points": 6},
+                {"when": {"field": "price_decrease_percent", "lt": 10}, "points": 2}
+              ],
+              "default_points": 0
+            }
+          }
+        ]
+      }
+    ],
+    "normalization": {
+      "max_score": 100,
+      "grade_rules": [
+        {"gte": 85, "grade": "优先纳入"},
+        {"gte": 70, "grade": "可纳入但需监测"},
+        {"lt": 70, "grade": "暂不推荐"}
+      ]
+    }
+  },
+  "local_extensions": [
+    {
+      "id": "hospital_formulary_priority_bonus",
+      "label": "本院药事会补充分：现有目录替代价值",
+      "applies_to": "scoring_rules",
+      "content": {
+        "indicator_id": "local_formulary_replacement_value",
+        "max_points": 5,
+        "description": "若可减少同类低价值品种，允许药事会人工加分。"
+      },
+      "source": "manual_doctor_edit",
+      "created_by": "admin",
+      "created_at": "2026-05-06T00:00:00Z"
+    }
+  ]
+}

@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.core.config import get_settings
+from app.core.database import fetch_all
 from app.graph.state import GraphState
 from app.graph.id_utils import ensure_finding_id
 from app.llm.integration import llm_rerank_evidence
@@ -19,6 +21,65 @@ from app.retrieval.reranker import rerank as cross_encoder_rerank
 from app.graph.domain_profile import DomainProfile
 from app.services.kb_service import check_kb_readiness, list_bound_doc_ids_for_skills
 from app.services.library_access_service import resolve_readable_doc_ids
+
+_SEED_PPI_REFERENCE_DOC_ID = "seed-ppi-prescription-review-reference-kb"
+logger = logging.getLogger(__name__)
+
+
+def _is_chart_qc_v2_retrieve_step(state: GraphState, conn: Any) -> bool:
+    if conn is None or not hasattr(conn, "commit"):
+        return False
+    capability_type = str(state.get("current_capability_type") or "").strip()
+    if capability_type != "chart_qc":
+        return False
+    step_meta = state.get("current_pipeline_step") or {}
+    return str(step_meta.get("step") or "").strip() == "retrieve_evidence"
+
+
+def _close_chart_qc_retrieve_transaction(state: GraphState, conn: Any, *, reason: str) -> None:
+    """Close V2 chart-QC metadata transactions before long retrieval work."""
+    if not _is_chart_qc_v2_retrieve_step(state, conn):
+        return
+    try:
+        conn.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("chart_qc retrieve_evidence failed to close transaction before %s", reason)
+        raise RuntimeError(f"chart_qc retrieve_evidence could not close transaction before {reason}: {exc}") from exc
+
+
+def _fetch_rule_ref_doc_ids_by_ref(
+    conn: Any,
+    rule_refs: list[str],
+    *,
+    readable_set: set[str],
+) -> dict[str, list[str]]:
+    clean_refs = _dedupe_doc_ids(rule_refs)
+    if not clean_refs:
+        return {}
+    rows = fetch_all(
+        conn,
+        """
+        SELECT rule_id, kb_doc_id
+          FROM rule_asset_sources
+         WHERE rule_id = ANY(%s)
+           AND kb_doc_id IS NOT NULL
+        """,
+        (clean_refs,),
+    )
+    by_ref: dict[str, list[str]] = {ref: [] for ref in clean_refs}
+    seen: dict[str, set[str]] = {ref: set() for ref in clean_refs}
+    for row in rows:
+        doc_id = str(row.get("kb_doc_id") or "").strip()
+        if not doc_id or doc_id not in readable_set:
+            continue
+        rule_id = str(row.get("rule_id") or "").strip()
+        target_refs = [rule_id] if rule_id in by_ref else clean_refs
+        for ref in target_refs:
+            if doc_id in seen[ref]:
+                continue
+            seen[ref].add(doc_id)
+            by_ref[ref].append(doc_id)
+    return by_ref
 
 MEDICATION_ALIASES: dict[str, list[str]] = {
     "阿司匹林": ["阿司匹林", "拜阿司匹林", "aspirin"],
@@ -141,6 +202,40 @@ def _doc_title_key(value: str) -> str:
     return text
 
 
+def _append_evidence_candidates(finding: dict[str, Any], candidates: list[dict]) -> None:
+    existing = finding.get("_evidence_candidates")
+    merged = list(existing) if isinstance(existing, list) else []
+    merged.extend(candidates)
+    finding["_evidence_candidates"] = merged
+
+
+def _finding_rule_refs(finding: dict[str, Any]) -> list[str]:
+    refs: list[str] = []
+    for raw in (finding.get("rule_ref"), finding.get("source_rule_ref")):
+        value = str(raw or "").strip()
+        if value:
+            refs.append(value)
+    raw_refs = finding.get("_rule_refs")
+    if isinstance(raw_refs, list):
+        refs.extend(str(item) for item in raw_refs if str(item or "").strip())
+    trigger = finding.get("trigger_conditions") or []
+    if isinstance(trigger, dict):
+        trigger = [trigger]
+    for item in trigger if isinstance(trigger, list) else []:
+        if isinstance(item, dict):
+            value = str(item.get("rule_ref") or "").strip()
+            if value:
+                refs.append(value)
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for ref in refs:
+        if ref in seen:
+            continue
+        seen.add(ref)
+        deduped.append(ref)
+    return deduped
+
+
 def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
     reference_scope = state.get("reference_scope") or {}
     raw_doc_ids = reference_scope.get("doc_ids") if isinstance(reference_scope, dict) else []
@@ -155,6 +250,50 @@ def _runtime_reference_doc_ids(state: GraphState) -> list[str]:
         seen.add(value)
         doc_ids.append(value)
     return doc_ids
+
+
+def _is_internal_seed_reference_doc_id(doc_id: str) -> bool:
+    return str(doc_id or "").strip() == _SEED_PPI_REFERENCE_DOC_ID
+
+
+def _dedupe_doc_ids(doc_ids: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in doc_ids:
+        doc_id = str(item or "").strip()
+        if not doc_id or doc_id in seen:
+            continue
+        seen.add(doc_id)
+        result.append(doc_id)
+    return result
+
+
+def _resolve_finding_kb_scope_doc_ids(
+    *,
+    runtime_reference_doc_ids: list[str],
+    selected_bound_doc_ids: list[str],
+    fallback_bound_doc_ids: list[str],
+    rule_ref_doc_ids: list[str],
+) -> tuple[list[str], str]:
+    if runtime_reference_doc_ids:
+        return _dedupe_doc_ids(runtime_reference_doc_ids), "resolved_reference_scope"
+
+    doc_ids = _dedupe_doc_ids([*selected_bound_doc_ids, *rule_ref_doc_ids])
+    if doc_ids:
+        non_seed_doc_ids = [doc_id for doc_id in doc_ids if not _is_internal_seed_reference_doc_id(doc_id)]
+        if non_seed_doc_ids:
+            doc_ids = non_seed_doc_ids
+        scopes: list[str] = []
+        if any(doc_id in selected_bound_doc_ids for doc_id in doc_ids):
+            scopes.append("selected_skills")
+        if any(doc_id in rule_ref_doc_ids for doc_id in doc_ids):
+            scopes.append("rule_asset_sources")
+        return doc_ids, "+".join(scopes) or "selected_skills"
+
+    fallback_doc_ids = _dedupe_doc_ids(fallback_bound_doc_ids)
+    if fallback_doc_ids:
+        return fallback_doc_ids, "all_bound_fallback"
+    return [], "none"
 
 
 def _is_noisy_text(value: str) -> bool:
@@ -655,6 +794,23 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         fallback_bound_doc_ids = [d for d in _raw_fallback if d in readable_set]
 
+    findings = state.get("findings", []) or []
+    rule_refs_by_index: dict[int, list[str]] = {
+        idx: _finding_rule_refs(finding)
+        for idx, finding in enumerate(findings)
+        if isinstance(finding, dict)
+    }
+    all_rule_refs = _dedupe_doc_ids(
+        [ref for refs in rule_refs_by_index.values() for ref in refs]
+    )
+    rule_ref_doc_ids_by_ref = _fetch_rule_ref_doc_ids_by_ref(
+        conn,
+        all_rule_refs,
+        readable_set=readable_set,
+    )
+
+    _close_chart_qc_retrieve_transaction(state, conn, reason="metadata prefetch")
+
     if retrieval_path == "pg_qdrant" and not use_skill_run_mock_fast_path:
         index_case_chunks(
             case_id=str(state.get("case_id") or ""),
@@ -664,6 +820,19 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
             doc_title=_case_doc_title(state),
         )
     mock_case_hits = _build_mock_case_hits(case_chunks, doc_title=_case_doc_title(state)) if use_skill_run_mock_fast_path else []
+
+    def _rule_ref_doc_ids(rule_refs: list[str]) -> list[str]:
+        if not rule_refs:
+            return []
+        doc_ids: list[str] = []
+        seen: set[str] = set()
+        for ref in rule_refs:
+            for doc_id in rule_ref_doc_ids_by_ref.get(ref, []):
+                if doc_id in seen:
+                    continue
+                seen.add(doc_id)
+                doc_ids.append(doc_id)
+        return doc_ids
 
     # ── rule_ref → citation registry shortcut ──
     # Build a flat citation registry from all review types for rule_ref direct matching
@@ -679,16 +848,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
     def _try_rule_ref_citation(finding: dict[str, Any]) -> list[dict] | None:
         """If finding carries rule_ref(s) and registry has matching entries, return them as evidence hits."""
         from app.services.document_rule_citation_service import normalize_rule_ref
-        rule_refs: list[str] = []
-        # Finding may carry rule_ref directly or via source checklist item metadata
-        raw_ref = finding.get("rule_ref") or finding.get("source_rule_ref") or ""
-        if raw_ref:
-            rule_refs.append(str(raw_ref))
-        # Also check trigger_conditions for embedded rule_ref patterns
-        for tc in (finding.get("trigger_conditions") or []):
-            tc_ref = tc.get("rule_ref") if isinstance(tc, dict) else None
-            if tc_ref:
-                rule_refs.append(str(tc_ref))
+        rule_refs = _finding_rule_refs(finding)
 
         if not rule_refs or not _flat_citation_registry:
             return None
@@ -722,7 +882,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         finding_id = ensure_finding_id(finding, index=index + 1)
 
         if finding.get("finding_type") in ("insufficient_info", "insufficient"):
-            finding["_evidence_candidates"] = []
+            finding.setdefault("_evidence_candidates", [])
             return finding, [], {
                 "finding_id": finding_id,
                 "query": "",
@@ -734,7 +894,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         # ── Priority: rule_ref direct citation match ──
         citation_hits = _try_rule_ref_citation(finding)
         if citation_hits:
-            finding["_evidence_candidates"] = citation_hits
+            _append_evidence_candidates(finding, citation_hits)
             return finding, citation_hits, {
                 "finding_id": finding_id,
                 "query": finding.get("rule_ref") or finding.get("source_rule_ref") or "",
@@ -746,7 +906,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
 
         if use_skill_run_mock_fast_path:
             selected_hits, query_terms, query = _select_mock_case_hits(finding, mock_case_hits)
-            finding["_evidence_candidates"] = selected_hits
+            _append_evidence_candidates(finding, selected_hits)
             return finding, selected_hits, {
                 "finding_id": finding_id,
                 "query": query,
@@ -871,18 +1031,13 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                 if fallback_hits:
                     f_case_hits = fallback_hits
                     case_fallback_used = True
-        if runtime_reference_doc_ids:
-            f_kb_doc_ids = list(runtime_reference_doc_ids)
-            f_kb_scope = "resolved_reference_scope"
-        else:
-            f_kb_doc_ids = list(selected_bound_doc_ids)
-            f_kb_scope = "selected_skills"
-            if not f_kb_doc_ids:
-                f_kb_doc_ids = list(fallback_bound_doc_ids)
-                if f_kb_doc_ids:
-                    f_kb_scope = "all_bound_fallback"
-                else:
-                    f_kb_scope = "none"
+        rule_ref_doc_ids = _rule_ref_doc_ids(rule_refs_by_index.get(index, []))
+        f_kb_doc_ids, f_kb_scope = _resolve_finding_kb_scope_doc_ids(
+            runtime_reference_doc_ids=runtime_reference_doc_ids,
+            selected_bound_doc_ids=selected_bound_doc_ids,
+            fallback_bound_doc_ids=fallback_bound_doc_ids,
+            rule_ref_doc_ids=rule_ref_doc_ids,
+        )
         f_kb_binding_count = len(f_kb_doc_ids)
         _linearrag_used = False
         _linearrag_fallback_reason = None
@@ -890,7 +1045,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         if get_settings().feature_linearrag and f_kb_doc_ids:
             f_kb_hits, _lr_meta = search_kb_linearrag_with_meta(
                 query=query, doc_ids=f_kb_doc_ids, top_k=40,
-                domain="medical", mode="live", conn=conn,
+                domain="medical", mode="live", conn=None,
             )
             _linearrag_used = True
             _linearrag_fallback_reason = _lr_meta.get("fallback_reason")
@@ -961,7 +1116,7 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         )
         selected_hits = selected_hits[:8]
 
-        finding["_evidence_candidates"] = selected_hits
+        _append_evidence_candidates(finding, selected_hits)
         kb_selected_docs = {
             _doc_title_key(str(item.get("doc_title") or ""))
             for item in selected_hits
@@ -1017,7 +1172,6 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
         return finding, selected_hits, trace_entry
 
     # --- Parallel per-finding retrieval ---
-    findings = state.get("findings", [])
     if findings:
         max_workers = min(6, len(findings))
         with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -1036,10 +1190,10 @@ def retrieve_evidence(state: GraphState, conn) -> GraphState:
                     logging.getLogger(__name__).warning(
                         "retrieve_evidence failed for finding[%d]: %s", idx, exc
                     )
-                    # Keep original finding with empty evidence
+                    # Keep original finding and any engine-supplied evidence candidates.
                     original = findings[idx]
                     ensure_finding_id(original, index=idx + 1)
-                    original["_evidence_candidates"] = []
+                    original.setdefault("_evidence_candidates", [])
                     results_by_index[idx] = (
                         original,
                         [],

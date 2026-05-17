@@ -1,0 +1,315 @@
+{
+  "compile_status": "pilot_runtime_bounded_ops_five_dimensions",
+  "domain_profile": {
+    "confidence": 0.7,
+    "evidence_intents": [
+      "规则来源",
+      "表格单元格",
+      "药师复核"
+    ],
+    "medication_classes": [
+      "PPI",
+      "P-CAB",
+      "抗血小板药",
+      "相互作用关注药物"
+    ],
+    "primary_domain": "ppi_medication_review",
+    "required_topics": [
+      "PPI",
+      "质子泵抑制剂",
+      "P-CAB",
+      "氯吡格雷",
+      "华法林",
+      "地高辛"
+    ]
+  },
+  "rule_pack_ref": "source/rule_pack.json",
+  "rule_pack_schema": {
+    "allowed_ops": [
+      "has_drug_class",
+      "count_drug_class_at_least",
+      "has_drug_pair",
+      "missing_indication_tag",
+      "dose_outside_range",
+      "route_not_allowed",
+      "frequency_not_allowed",
+      "special_population_flag",
+      "ddi_pair_in_catalog"
+    ],
+    "arbitrary_code_allowed": false,
+    "evaluation_model": "bounded_ops_v1"
+  },
+  "rules": [
+    {
+      "checkpoint": "PPI route, dose, and frequency must be reviewable",
+      "condition": "PPI dose-route-frequency completeness rule for table prescription review.",
+      "dimension": "dose_route_frequency",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI",
+              "missing_is_outside": true
+            },
+            "op": "dose_outside_range"
+          },
+          {
+            "args": {
+              "allowed": [
+                "oral",
+                "iv",
+                "iv_drip"
+              ],
+              "drug_class": "PPI"
+            },
+            "op": "route_not_allowed"
+          },
+          {
+            "args": {
+              "allowed": [
+                "qd",
+                "qn",
+                "bid",
+                "tid",
+                "q12h",
+                "prn"
+              ],
+              "drug_class": "PPI"
+            },
+            "op": "frequency_not_allowed"
+          }
+        ],
+        "logic": "any"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "medications.dose",
+        "medications.frequency",
+        "medications.route"
+      ],
+      "finding_suffix": "dose_route_frequency",
+      "focus_terms": [
+        "PPI",
+        "dose",
+        "route",
+        "frequency"
+      ],
+      "retrieval_query_template": "ppi_drug_label_dose",
+      "rule_group": "dose_out_of_range",
+      "rule_id": "ppi_dose_route_frequency_required_v1",
+      "rule_type": "deterministic_table_rule",
+      "runtime_enabled": true,
+      "severity": "medium"
+    },
+    {
+      "checkpoint": "Avoid duplicate PPI or PPI plus P-CAB therapy",
+      "condition": "Duplicate acid-suppression rule for PPI and P-CAB prescription review.",
+      "dimension": "duplicate_medication",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI",
+              "min_count": 2
+            },
+            "op": "count_drug_class_at_least"
+          },
+          {
+            "args": {
+              "left": {
+                "drug_class": "PPI"
+              },
+              "right": {
+                "drug_class": "P-CAB"
+              }
+            },
+            "op": "has_drug_pair"
+          }
+        ],
+        "logic": "any"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "medications.dose",
+        "medications.frequency"
+      ],
+      "finding_suffix": "duplicate",
+      "focus_terms": [
+        "PPI",
+        "P-CAB",
+        "duplicate acid suppression"
+      ],
+      "retrieval_query_template": "ppi_guideline_general",
+      "rule_group": "duplicate_medication",
+      "rule_id": "ppi_duplicate_ppi_or_pcab_v1",
+      "rule_type": "deterministic_table_rule",
+      "runtime_enabled": true,
+      "severity": "high"
+    },
+    {
+      "checkpoint": "Review clinically significant PPI interactions",
+      "condition": "Core PPI DDI watchlist rule for clinically meaningful interaction review.",
+      "dimension": "ddi",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "anchor_drug_class": "PPI",
+              "interacting_drugs": [
+                "warfarin",
+                "digoxin"
+              ]
+            },
+            "op": "ddi_pair_in_catalog"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
+      "finding_suffix": "watchlist",
+      "focus_terms": [
+        "PPI",
+        "interaction watchlist"
+      ],
+      "retrieval_query_template": "ppi_ddi_guideline",
+      "rule_group": "ddi_pair_hit",
+      "rule_id": "ppi_high_risk_ddi_watchlist_v1",
+      "rule_type": "deterministic_table_rule",
+      "runtime_enabled": true,
+      "severity": "medium"
+    },
+    {
+      "checkpoint": "PPI use requires a documented indication",
+      "condition": "PPI indication review rule for diagnosis-linked prescription assessment.",
+      "dimension": "indication",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "has_drug_class"
+          },
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "missing_indication_tag"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
+      "finding_suffix": "missing_indication",
+      "focus_terms": [
+        "PPI",
+        "indication",
+        "documented indication"
+      ],
+      "retrieval_query_template": "ppi_guideline_general",
+      "rule_group": "indication_missing",
+      "rule_id": "ppi_indication_required_v1",
+      "rule_type": "deterministic_table_rule",
+      "runtime_enabled": true,
+      "severity": "high"
+    },
+    {
+      "checkpoint": "Avoid omeprazole or esomeprazole with clopidogrel",
+      "condition": "Core PPI DDI rule for clopidogrel interaction screening.",
+      "dimension": "ddi",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "left": {
+                "aliases": [
+                  "clopidogrel",
+                  "氯吡格雷"
+                ]
+              },
+              "right": {
+                "aliases": [
+                  "omeprazole",
+                  "esomeprazole",
+                  "奥美拉唑",
+                  "艾司奥美拉唑",
+                  "埃索美拉唑"
+                ]
+              }
+            },
+            "op": "has_drug_pair"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses"
+      ],
+      "finding_suffix": "clopidogrel_omeprazole",
+      "focus_terms": [
+        "clopidogrel",
+        "omeprazole",
+        "PPI DDI"
+      ],
+      "retrieval_query_template": "ppi_ddi_guideline",
+      "rule_group": "ddi_pair_hit",
+      "rule_id": "ppi_omeprazole_clopidogrel_ddi_v1",
+      "rule_type": "deterministic_table_rule",
+      "runtime_enabled": true,
+      "severity": "high"
+    },
+    {
+      "checkpoint": "PPI selection should account for special populations",
+      "condition": "PPI drug-selection rule for special-population and organ-function review.",
+      "dimension": "drug_selection",
+      "emits_finding": true,
+      "evaluation": {
+        "conditions": [
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "has_drug_class"
+          },
+          {
+            "args": {
+              "drug_class": "PPI"
+            },
+            "op": "special_population_flag"
+          }
+        ],
+        "logic": "all"
+      },
+      "evidence_fields": [
+        "medications.raw_name",
+        "diagnoses",
+        "age"
+      ],
+      "finding_suffix": "special_population",
+      "focus_terms": [
+        "PPI",
+        "special population",
+        "organ dysfunction"
+      ],
+      "retrieval_query_template": "ppi_guideline_special_population",
+      "rule_group": "drug_selection_review",
+      "rule_id": "ppi_selection_special_population_v1",
+      "rule_type": "deterministic_table_rule",
+      "runtime_enabled": true,
+      "severity": "medium"
+    }
+  ],
+  "source_package": "ppi_table_batch_v1"
+}

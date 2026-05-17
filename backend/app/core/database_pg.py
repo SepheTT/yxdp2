@@ -265,6 +265,9 @@ skills = Table(
     Column("domain_profile_json", Text),
     Column("default_launch_contract_json", Text),
     Column("publish_restricted", Boolean, nullable=False, server_default="false"),
+    Column("replaced_by_skill_id", String),
+    Column("replaced_at", String),
+    Column("replacement_reason", Text),
 )
 
 skill_packages = Table(
@@ -651,8 +654,16 @@ review_runs = Table(
     Column("selected_skills_json", Text),
     Column("catalog_snapshot_hash", String),
     Column("run_purpose", String, nullable=False, server_default="production_review"),
+    Column("external_run_id", String),
+    Column("runtime_origin", Text, nullable=False, server_default="internal"),
     Column("created_at", String, nullable=False),
     Index("idx_review_runs_created_at", "created_at"),
+    Index(
+        "uq_review_runs_external_run_id",
+        "external_run_id",
+        unique=True,
+        postgresql_where=text("external_run_id IS NOT NULL"),
+    ),
 )
 
 qc_run = Table(
@@ -957,6 +968,7 @@ evidence_links = Table(
     Column("source_subkind", String),
     Column("source_id", String),
     Column("source_chunk_id", String),
+    Column("provenance_json", Text),
     Column("chart_document_id", String, ForeignKey("chart_document.chart_document_id")),
     Column("chart_section_id", String, ForeignKey("chart_section.chart_section_id")),
     Column("kb_chunk_id", String),
@@ -1489,9 +1501,17 @@ general_runs = Table(
     # Phase 2: department access control
     Column("department_id", String),
     Column("visibility_scope", String, server_default="user"),
+    Column("external_run_id", String),
+    Column("runtime_origin", Text, nullable=False, server_default="internal"),
     Index("idx_general_runs_status", "status"),
     Index("idx_general_runs_skill", "skill_id"),
     Index("idx_general_runs_parent_run_id", "parent_run_id"),
+    Index(
+        "uq_general_runs_external_run_id",
+        "external_run_id",
+        unique=True,
+        postgresql_where=text("external_run_id IS NOT NULL"),
+    ),
 )
 
 general_run_events = Table(
@@ -1677,6 +1697,164 @@ user_api_tokens = Table(
     Column("created_at", String, nullable=False),
     Column("revoked_at", String),
     Index("idx_api_tokens_user", "user_id"),
+)
+
+
+# ─── External Skill Facade V0 Tables ─────────────────────────────────────
+
+external_tenants = Table(
+    "external_tenants",
+    metadata,
+    Column("tenant_id", String, primary_key=True),
+    Column("tenant_name", String, nullable=False),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("metadata_json", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("idx_external_tenants_status", "status"),
+)
+
+external_api_keys = Table(
+    "external_api_keys",
+    metadata,
+    Column("api_key_id", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("key_prefix", String, nullable=False),
+    Column("key_hash", String, nullable=False),
+    Column("display_name", String),
+    Column("status", String, nullable=False, server_default="active"),
+    Column("allowed_modes_json", Text),
+    Column("scopes_json", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("revoked_at", DateTime(timezone=True)),
+    Column("last_used_at", DateTime(timezone=True)),
+    Index("idx_external_api_keys_tenant_status", "tenant_id", "status"),
+    Index("uq_external_api_keys_hash", "key_hash", unique=True),
+)
+
+external_skill_exposures = Table(
+    "external_skill_exposures",
+    metadata,
+    Column("exposure_id", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id")),
+    Column("external_skill_id", String, nullable=False),
+    Column("display_name", String, nullable=False),
+    Column("skill_id", String, ForeignKey("skills.skill_id"), nullable=False),
+    Column("skill_version_id", String, ForeignKey("skill_versions.skill_version_id")),
+    Column("adapter_kind", String, nullable=False),
+    Column("status", String, nullable=False, server_default="draft"),
+    Column("input_schema_json", Text),
+    Column("output_schema_json", Text),
+    Column("file_policy_json", Text),
+    Column("runtime_options_json", Text),
+    Column("created_by", String, ForeignKey("users.user_id")),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    UniqueConstraint("tenant_id", "external_skill_id", name="uq_external_exposures_tenant_skill"),
+    Index("idx_external_exposures_status", "status"),
+    Index("idx_external_exposures_skill", "skill_id", "skill_version_id"),
+    Index(
+        "uq_external_exposures_global_skill",
+        "external_skill_id",
+        unique=True,
+        postgresql_where=text("tenant_id IS NULL"),
+    ),
+)
+
+external_skill_runs = Table(
+    "external_skill_runs",
+    metadata,
+    Column("external_run_id", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("api_key_id", String, ForeignKey("external_api_keys.api_key_id"), nullable=False),
+    Column("exposure_id", String, ForeignKey("external_skill_exposures.exposure_id"), nullable=False),
+    Column("external_skill_id", String, nullable=False),
+    Column("mode", String, nullable=False),
+    Column("status", String, nullable=False, server_default="accepted"),
+    Column("idempotency_key", String, nullable=False),
+    Column("facade_user_id", String, ForeignKey("users.user_id"), nullable=False),
+    Column("request_json", Text),
+    Column("result_json", Text),
+    Column("error_json", Text),
+    Column("internal_run_ref_json", Text),
+    Column("adapter_trace_json", Text),
+    Column("request_fingerprint_json", Text),
+    Column("worker_id", String),
+    Column("worker_claimed_at", DateTime(timezone=True)),
+    Column("worker_heartbeat_at", DateTime(timezone=True)),
+    Column("worker_attempts", Integer, nullable=False, server_default="0"),
+    Column("cancel_requested_at", DateTime(timezone=True)),
+    Column("cancel_reason", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True)),
+    Column("completed_at", DateTime(timezone=True)),
+    UniqueConstraint("tenant_id", "external_run_id", name="uq_external_runs_tenant_run"),
+    Index("idx_external_runs_tenant_status_created", "tenant_id", "status", "created_at"),
+    Index("idx_external_runs_exposure_status", "exposure_id", "status"),
+    Index("idx_external_runs_worker", "worker_id", "worker_claimed_at"),
+)
+
+external_idempotency_keys = Table(
+    "external_idempotency_keys",
+    metadata,
+    Column("api_key_id", String, ForeignKey("external_api_keys.api_key_id"), primary_key=True),
+    Column("idempotency_key", String, primary_key=True),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("external_skill_id", String, nullable=False),
+    Column("external_run_id", String, ForeignKey("external_skill_runs.external_run_id"), nullable=False),
+    Column("response_json", Text, nullable=False),
+    Column("first_request_fingerprint_json", Text),
+    Column("replay_warning_json", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Index("idx_external_idempotency_run", "external_run_id"),
+)
+
+external_run_artifacts = Table(
+    "external_run_artifacts",
+    metadata,
+    Column("artifact_id", String, primary_key=True),
+    Column("external_run_id", String, ForeignKey("external_skill_runs.external_run_id", ondelete="CASCADE"), nullable=False),
+    Column("tenant_id", String, ForeignKey("external_tenants.tenant_id"), nullable=False),
+    Column("client_file_id", String),
+    Column("original_name", String, nullable=False),
+    Column("storage_key", String, nullable=False),
+    Column("content_type", String),
+    Column("sha256", String, nullable=False),
+    Column("size_bytes", Integer, nullable=False),
+    Column("imported_file_id", String),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    # Reserved for V1 retention cleanup; V0 does not write this column.
+    Column("deleted_at", DateTime(timezone=True)),
+    Index("idx_external_artifacts_run", "external_run_id"),
+    Index("idx_external_artifacts_tenant_created", "tenant_id", "created_at"),
+    Index(
+        "uq_external_artifacts_imported_file_id",
+        "imported_file_id",
+        unique=True,
+        postgresql_where=text("imported_file_id IS NOT NULL"),
+    ),
+    Index(
+        "uq_external_artifacts_run_client_file",
+        "external_run_id",
+        "client_file_id",
+        unique=True,
+        postgresql_where=text("client_file_id IS NOT NULL"),
+    ),
+)
+
+skill_version_external_interfaces = Table(
+    "skill_version_external_interfaces",
+    metadata,
+    Column("skill_version_id", Text, ForeignKey("skill_versions.skill_version_id"), primary_key=True),
+    Column("skill_id", Text, ForeignKey("skills.skill_id"), nullable=False),
+    Column("schema_version", Text, nullable=False),
+    Column("interface_json", JSONB, nullable=False),
+    Column("source", Text, nullable=False, server_default="manual"),
+    Column("created_by", Text),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("updated_at", DateTime(timezone=True), nullable=False),
+    Index("idx_skill_version_external_interfaces_skill", "skill_id"),
+    Index("idx_skill_version_external_interfaces_schema_version", "schema_version"),
 )
 
 # ─── Scheduled Tasks ──────────────────────────────────────────────────
@@ -1911,6 +2089,32 @@ skill_eval_feedback = Table(
 )
 
 
+# ─── Skill Regression Suite Tables ───────────────────────────────────
+
+skill_regression_suites = Table(
+    "skill_regression_suites",
+    metadata,
+    Column("suite_id", String, primary_key=True),
+    Column("skill_id", String, ForeignKey("skills.skill_id", ondelete="CASCADE"), nullable=False),
+    Column("archetype", String(40), nullable=False),
+    Column("suite_name", String(160), nullable=False),
+    Column("cases_json", Text, nullable=False),
+    Column("is_default", Boolean, nullable=False, server_default="false"),
+    Column("created_by", String),
+    Column("updated_by", String),
+    Column("created_at", String, nullable=False),
+    Column("updated_at", String, nullable=False),
+    Index("idx_skill_regression_suites_skill", "skill_id", "archetype"),
+    Index(
+        "uq_skill_regression_suites_default",
+        "skill_id",
+        "archetype",
+        unique=True,
+        postgresql_where=text("is_default = true"),
+    ),
+)
+
+
 # ─── Engine Management ───────────────────────────────────────────────
 
 @lru_cache(maxsize=1)
@@ -1943,6 +2147,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_kind TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_id TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_chunk_id TEXT",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS provenance_json TEXT",
         """CREATE INDEX IF NOT EXISTS idx_evidence_links_source_ref
            ON evidence_links (source_kind, source_id)
            WHERE source_id IS NOT NULL""",
@@ -2078,6 +2283,76 @@ def init_pg_tables() -> None:
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS agent_policy_json TEXT",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_status VARCHAR",
         "ALTER TABLE skill_versions ADD COLUMN IF NOT EXISTS runtime_error_text TEXT",
+        "ALTER TABLE skill_regression_suites ADD COLUMN IF NOT EXISTS is_default BOOLEAN DEFAULT FALSE",
+        "UPDATE skill_regression_suites SET is_default = FALSE WHERE is_default IS NULL",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN is_default SET DEFAULT FALSE",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN is_default SET NOT NULL",
+        """UPDATE skill_regression_suites
+           SET is_default = FALSE
+           WHERE archetype IS NULL
+              OR archetype NOT IN ('decision_tree', 'weighted_scoring')""",
+        """UPDATE skill_regression_suites
+           SET archetype = 'decision_tree'
+           WHERE archetype IS NULL
+              OR archetype NOT IN ('decision_tree', 'weighted_scoring')""",
+        """UPDATE skill_regression_suites
+           SET suite_name = LEFT(COALESCE(NULLIF(TRIM(suite_name), ''), '未命名回归集'), 160)
+           WHERE suite_name IS DISTINCT FROM LEFT(COALESCE(NULLIF(TRIM(suite_name), ''), '未命名回归集'), 160)""",
+        """DO $$
+           DECLARE
+               renamed_count INTEGER;
+           BEGIN
+               LOOP
+                   WITH duplicated AS (
+                       SELECT suite_id
+                       FROM (
+                           SELECT
+                               suite_id,
+                               COUNT(*) OVER (
+                                   PARTITION BY skill_id, archetype, LOWER(suite_name)
+                               ) AS duplicate_count
+                           FROM skill_regression_suites
+                       ) ranked
+                       WHERE duplicate_count > 1
+                   )
+                   UPDATE skill_regression_suites suites
+                   SET suite_name = LEFT(
+                       COALESCE(NULLIF(TRIM(suites.suite_name), ''), '未命名回归集'),
+                       120
+                   ) || ' [' || LEFT(suites.suite_id, 36) || ']'
+                   FROM duplicated
+                   WHERE suites.suite_id = duplicated.suite_id;
+                   GET DIAGNOSTICS renamed_count = ROW_COUNT;
+                   EXIT WHEN renamed_count = 0;
+               END LOOP;
+           END $$""",
+        """WITH ranked AS (
+               SELECT
+                   suite_id,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY skill_id, archetype
+                       ORDER BY updated_at DESC, suite_id ASC
+                   ) AS rn
+               FROM skill_regression_suites
+               WHERE is_default = TRUE
+           )
+           UPDATE skill_regression_suites suites
+           SET is_default = FALSE
+           FROM ranked
+           WHERE suites.suite_id = ranked.suite_id AND ranked.rn > 1""",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN archetype TYPE VARCHAR(40)",
+        "ALTER TABLE skill_regression_suites ALTER COLUMN suite_name TYPE VARCHAR(160)",
+        "ALTER TABLE skill_regression_suites DROP CONSTRAINT IF EXISTS ck_skill_regression_suites_archetype",
+        """ALTER TABLE skill_regression_suites
+           ADD CONSTRAINT ck_skill_regression_suites_archetype
+           CHECK (archetype IN ('decision_tree', 'weighted_scoring'))""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_regression_suites_default
+           ON skill_regression_suites(skill_id, archetype)
+           WHERE is_default = true""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_skill_regression_suites_name_ci
+           ON skill_regression_suites(skill_id, archetype, LOWER(suite_name))""",
+        """CREATE INDEX IF NOT EXISTS idx_skill_regression_suites_name
+           ON skill_regression_suites(skill_id, archetype, suite_name)""",
         # Deep Agents runtime: general_runs
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_mode VARCHAR DEFAULT 'default'",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS execution_protocol VARCHAR DEFAULT 'code_block_v1'",
@@ -2107,6 +2382,20 @@ def init_pg_tables() -> None:
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ",
         "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS parent_run_id VARCHAR REFERENCES general_runs(run_id)",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS external_run_id VARCHAR",
+        "ALTER TABLE general_runs ADD COLUMN IF NOT EXISTS runtime_origin TEXT DEFAULT 'internal'",
+        "UPDATE general_runs SET runtime_origin = 'internal' WHERE runtime_origin IS NULL",
+        "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET DEFAULT 'internal'",
+        "ALTER TABLE general_runs ALTER COLUMN runtime_origin SET NOT NULL",
+        "ALTER TABLE external_idempotency_keys ADD COLUMN IF NOT EXISTS first_request_fingerprint_json TEXT",
+        "ALTER TABLE external_idempotency_keys ADD COLUMN IF NOT EXISTS replay_warning_json TEXT",
+        "ALTER TABLE external_run_artifacts ADD COLUMN IF NOT EXISTS imported_file_id VARCHAR",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_external_artifacts_imported_file_id
+           ON external_run_artifacts(imported_file_id)
+           WHERE imported_file_id IS NOT NULL""",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_general_runs_external_run_id
+           ON general_runs(external_run_id)
+           WHERE external_run_id IS NOT NULL""",
         "CREATE INDEX IF NOT EXISTS idx_general_runs_parent_run_id ON general_runs (parent_run_id)",
         """CREATE TABLE IF NOT EXISTS general_run_events (
            event_id VARCHAR PRIMARY KEY,
@@ -2150,6 +2439,14 @@ def init_pg_tables() -> None:
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_json TEXT",
         "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS trace_version VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS external_run_id VARCHAR",
+        "ALTER TABLE review_runs ADD COLUMN IF NOT EXISTS runtime_origin TEXT DEFAULT 'internal'",
+        "UPDATE review_runs SET runtime_origin = 'internal' WHERE runtime_origin IS NULL",
+        "ALTER TABLE review_runs ALTER COLUMN runtime_origin SET DEFAULT 'internal'",
+        "ALTER TABLE review_runs ALTER COLUMN runtime_origin SET NOT NULL",
+        """CREATE UNIQUE INDEX IF NOT EXISTS uq_review_runs_external_run_id
+           ON review_runs(external_run_id)
+           WHERE external_run_id IS NOT NULL""",
         """CREATE TABLE IF NOT EXISTS review_run_events (
            event_id VARCHAR PRIMARY KEY,
            run_id VARCHAR NOT NULL REFERENCES review_runs(run_id),
@@ -2286,6 +2583,7 @@ def init_pg_tables() -> None:
         "ALTER TABLE findings ADD COLUMN IF NOT EXISTS payload_json TEXT",
         "ALTER TABLE evidence_links ALTER COLUMN finding_id DROP NOT NULL",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS source_subkind VARCHAR",
+        "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS provenance_json TEXT",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS chart_document_id VARCHAR REFERENCES chart_document(chart_document_id)",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS chart_section_id VARCHAR REFERENCES chart_section(chart_section_id)",
         "ALTER TABLE evidence_links ADD COLUMN IF NOT EXISTS kb_chunk_id VARCHAR",
@@ -3571,10 +3869,17 @@ def init_pg_tables() -> None:
             "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_at VARCHAR",
             "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_by VARCHAR",
             "ALTER TABLE skills ADD COLUMN IF NOT EXISTS archived_reason TEXT",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS replaced_by_skill_id VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS replaced_at VARCHAR",
+            "ALTER TABLE skills ADD COLUMN IF NOT EXISTS replacement_reason TEXT",
         ]:
             conn.execute(text(_col_sql))
         conn.execute(text(
             "CREATE INDEX IF NOT EXISTS idx_skills_department_status ON skills(department_id, status)"
+        ))
+        conn.execute(text(
+            "CREATE INDEX IF NOT EXISTS idx_skills_replaced_by ON skills(replaced_by_skill_id) "
+            "WHERE replaced_by_skill_id IS NOT NULL"
         ))
 
         # skills.department_id backfill: use updated_by -> users.department
@@ -3776,17 +4081,26 @@ def init_pg_tables() -> None:
             WITH nl_production_runs AS (
                 SELECT DISTINCT srv.run_id
                 FROM production_skill_runs_view srv
+                LEFT JOIN review_runs rr
+                  ON rr.run_id = srv.run_id
+                 AND srv.runner_scope = 'case'
+                LEFT JOIN general_runs gr
+                  ON gr.run_id = srv.run_id
+                 AND srv.runner_scope = 'general'
                 LEFT JOIN skill_versions case_sv
                   ON case_sv.skill_id = srv.skill_id
                  AND case_sv.is_published = 1
                 LEFT JOIN skill_versions general_sv
                   ON general_sv.skill_version_id = srv.skill_version_id
-                WHERE (
-                    srv.runner_scope = 'case'
-                    AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
-                ) OR (
-                    srv.runner_scope = 'general'
-                    AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                WHERE COALESCE(rr.external_run_id, gr.external_run_id) IS NULL
+                  AND (
+                    (
+                        srv.runner_scope = 'case'
+                        AND case_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                    ) OR (
+                        srv.runner_scope = 'general'
+                        AND general_sv.authoring_source = 'nl_clinical_method_authoring_v1'
+                    )
                 )
             ),
             finding_stats AS (
@@ -3797,10 +4111,10 @@ def init_pg_tables() -> None:
                         SELECT 1 FROM evidence_links el
                         WHERE el.finding_id = f.finding_id
                     ) AS has_evidence
-                FROM findings f
-                JOIN nl_production_runs nr ON nr.run_id = f.run_id
-                WHERE f.created_at::timestamptz > now() - interval '30 days'
-            )
+                    FROM findings f
+                    JOIN nl_production_runs nr ON nr.run_id = f.run_id
+                    WHERE f.created_at::timestamptz > now() - interval '30 days'
+                )
             SELECT
                 date_trunc('day', created_at) AS day,
                 count(*) FILTER (WHERE NOT has_evidence) * 1.0 / NULLIF(count(*), 0) AS empty_evidence_ratio,

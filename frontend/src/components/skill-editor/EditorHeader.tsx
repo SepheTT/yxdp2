@@ -40,6 +40,9 @@ type EditorHeaderProps = {
   onBackClick?: () => void;
   hasUnsavedChanges?: boolean;
   isMedicalStrict?: boolean;
+  saveDisabled?: boolean;
+  saveDisabledReason?: string;
+  saveLabel?: string;
 };
 
 function packageSourceLabel(sourceType?: string | null): string | null {
@@ -86,6 +89,9 @@ export default function EditorHeader({
   onBackClick,
   hasUnsavedChanges = false,
   isMedicalStrict = false,
+  saveDisabled = false,
+  saveDisabledReason,
+  saveLabel,
 }: EditorHeaderProps) {
   const [rollingBack, setRollingBack] = useState(false);
 
@@ -256,22 +262,22 @@ export default function EditorHeader({
           variant="outline"
           size="sm"
           onClick={onSave}
-          disabled={saving}
+          disabled={saving || saveDisabled}
           className={`h-8 ${
-            hasUnsavedChanges && !saving
+            hasUnsavedChanges && !saving && !saveDisabled
               ? "border-warning-border text-warning-fg hover:bg-warning-bg"
               : ""
           }`}
-          title={hasUnsavedChanges ? "有未保存的修改" : "所有修改已同步"}
+          title={saveDisabled ? saveDisabledReason : hasUnsavedChanges ? "有未保存的修改" : "所有修改已同步"}
         >
           {saving ? (
             <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-          ) : hasUnsavedChanges ? (
+          ) : hasUnsavedChanges && !saveDisabled ? (
             <Save className="h-3.5 w-3.5 mr-1.5" />
           ) : (
             <Check className="h-3.5 w-3.5 mr-1.5 text-success-fg" />
           )}
-          {hasUnsavedChanges ? "保存" : "已同步"}
+          {saveLabel ?? (hasUnsavedChanges && !saveDisabled ? "保存" : "已同步")}
         </Button>
 
         {/* Publish button */}

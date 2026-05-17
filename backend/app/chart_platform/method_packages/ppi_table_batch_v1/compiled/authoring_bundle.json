@@ -1,0 +1,311 @@
+{
+  "capability_bundle": {
+    "accepts_file_types": [
+      "xlsx",
+      "xls",
+      "csv"
+    ],
+    "facts_contract_preset": "ppi_prescription_facts_v1",
+    "generates_rule_assets": false,
+    "needs_case_pdf": false,
+    "needs_kb_docs": true,
+    "needs_rule_assets": true,
+    "report_template_preset": "table_batch_report_v1",
+    "uses_legacy_rule_reasoner": false
+  },
+  "clinical_dictionaries": {
+    "ddi_catalog": {
+      "coverage_status": "demo",
+      "interacting_drugs": [
+        {
+          "aliases": [
+            "氯吡格雷",
+            "clopidogrel"
+          ],
+          "category": "antiplatelet",
+          "drug": "clopidogrel"
+        },
+        {
+          "aliases": [
+            "华法林",
+            "warfarin"
+          ],
+          "category": "anticoagulant",
+          "drug": "warfarin"
+        },
+        {
+          "aliases": [
+            "地高辛",
+            "digoxin"
+          ],
+          "category": "cardiac_glycoside",
+          "drug": "digoxin"
+        }
+      ],
+      "known_limits": [
+        "DDI coverage is a curated demo watchlist, not an exhaustive interaction database.",
+        "Category placeholders in rule_pack.json must be resolved into named drugs before supported release."
+      ],
+      "schema_version": "clinical-ddi-catalog/v1"
+    },
+    "dose_table": {
+      "coverage_status": "pilot_screening",
+      "entries": [
+        {
+          "allowed_frequencies": [
+            "qd",
+            "qn",
+            "bid",
+            "tid",
+            "q12h",
+            "prn"
+          ],
+          "allowed_routes": [
+            "oral",
+            "iv",
+            "iv_drip"
+          ],
+          "dose_unit": "mg",
+          "entry_id": "ppi_class_single_dose_pilot_v1",
+          "known_limits": "Pilot screening range for obvious outliers only; supported release requires curated drug-specific dose entries.",
+          "match": {
+            "drug_class": "PPI"
+          },
+          "single_dose_max": 80,
+          "single_dose_min": 0,
+          "source": "pilot_screening_limit"
+        }
+      ],
+      "known_limits": "Pilot screening range for obvious outliers and missing dose fields only; not a supported drug-label dose table.",
+      "schema_version": "clinical-dose-table/v1"
+    },
+    "drug_classes": {
+      "classes": {
+        "H2RA": {
+          "aliases": [
+            "法莫替丁",
+            "famotidine",
+            "雷尼替丁",
+            "ranitidine"
+          ],
+          "display_name": "H2 receptor antagonist"
+        },
+        "P-CAB": {
+          "canonical_aliases": {
+            "tegoprazan": "替戈拉生",
+            "vonoprazan": "伏诺拉生",
+            "伏诺拉生": "伏诺拉生",
+            "替戈拉生": "替戈拉生"
+          },
+          "display_name": "Potassium-competitive acid blocker"
+        },
+        "PPI": {
+          "canonical_aliases": {
+            "esomeprazole": "艾司奥美拉唑",
+            "ilaprazole": "艾普拉唑",
+            "lansoprazole": "兰索拉唑",
+            "omeprazole": "奥美拉唑",
+            "pantoprazole": "泮托拉唑",
+            "rabeprazole": "雷贝拉唑",
+            "兰索拉唑": "兰索拉唑",
+            "埃索美拉唑": "艾司奥美拉唑",
+            "奥美拉唑": "奥美拉唑",
+            "泮托拉唑": "泮托拉唑",
+            "艾司奥美拉唑": "艾司奥美拉唑",
+            "艾普拉唑": "艾普拉唑",
+            "雷贝拉唑": "雷贝拉唑"
+          },
+          "display_name": "Proton pump inhibitor"
+        },
+        "antiplatelet": {
+          "aliases": [
+            "氯吡格雷",
+            "clopidogrel",
+            "阿司匹林",
+            "aspirin",
+            "替格瑞洛",
+            "ticagrelor"
+          ],
+          "display_name": "Antiplatelet"
+        },
+        "interaction_watchlist": {
+          "aliases": [
+            "华法林",
+            "warfarin",
+            "地高辛",
+            "digoxin"
+          ],
+          "display_name": "PPI interaction watchlist"
+        }
+      },
+      "schema_version": "clinical-drug-classes/v1"
+    },
+    "indication_concepts": {
+      "concepts": {
+        "GERD": {
+          "keywords": [
+            "胃食管反流",
+            "反流性食管炎",
+            "胃食管反流病",
+            "食管炎",
+            "糜烂性食管炎",
+            "反流性食道炎",
+            "食道炎",
+            "gerd"
+          ]
+        },
+        "hp_eradication": {
+          "keywords": [
+            "幽门螺杆菌",
+            "幽门螺杆菌感染",
+            "幽门螺旋杆菌",
+            "幽门螺旋杆菌感染",
+            "hp感染",
+            "hp根除",
+            "hp阳性",
+            "h.pylori"
+          ]
+        },
+        "nsaid_gastroprotection": {
+          "keywords": [
+            "nsaid",
+            "非甾体",
+            "阿司匹林"
+          ]
+        },
+        "peptic_ulcer": {
+          "keywords": [
+            "消化性溃疡",
+            "消化道溃疡",
+            "胃溃疡",
+            "十二指肠溃疡",
+            "十二指肠球部溃疡",
+            "胃十二指肠溃疡",
+            "吻合口溃疡",
+            "溃疡病"
+          ]
+        },
+        "stress_ulcer_prophylaxis": {
+          "keywords": [
+            "应激性溃疡",
+            "预防应激",
+            "应激性溃疡预防",
+            "应激性黏膜病变",
+            "sup"
+          ]
+        },
+        "upper_gi_bleeding": {
+          "keywords": [
+            "上消化道出血",
+            "消化道出血",
+            "胃出血",
+            "十二指肠出血",
+            "呕血",
+            "黑便",
+            "柏油样便"
+          ]
+        },
+        "pathologic_hypersecretion": {
+          "keywords": [
+            "卓艾综合征",
+            "卓-艾综合征",
+            "zollinger",
+            "胃泌素瘤"
+          ]
+        }
+      },
+      "schema_version": "clinical-indication-concepts/v1"
+    },
+    "special_population_flags": {
+      "elderly_age_min": 65,
+      "keywords": [
+        "肝功能不全",
+        "肾功能不全",
+        "妊娠",
+        "哺乳",
+        "儿童"
+      ],
+      "schema_version": "clinical-special-population-flags/v1"
+    }
+  },
+  "domain_variant": "ppi_medication_review",
+  "facts_contract_preset": "ppi_prescription_facts_v1",
+  "method_type": "medication_analysis_case_review",
+  "parser_preset": {
+    "column_mapping": {
+      "age": [
+        "年龄"
+      ],
+      "department": [
+        "科室"
+      ],
+      "diagnoses": [
+        "诊断"
+      ],
+      "doctor_id": [
+        "医生工号"
+      ],
+      "gender": [
+        "性别"
+      ],
+      "medications.cost": [
+        "金额（元）",
+        "金额"
+      ],
+      "medications.dose": [
+        "剂量",
+        "单次剂量"
+      ],
+      "medications.frequency": [
+        "给药频次",
+        "频次"
+      ],
+      "medications.quantity": [
+        "数量"
+      ],
+      "medications.raw_name": [
+        "通用名称",
+        "药品名称",
+        "医嘱名称"
+      ],
+      "medications.route": [
+        "给药途径",
+        "途径"
+      ],
+      "medications.specification": [
+        "规格"
+      ],
+      "patient_external_id": [
+        "患者ID"
+      ],
+      "patient_id": [
+        "序号"
+      ],
+      "prescription_date": [
+        "处方日期"
+      ],
+      "prescription_id": [
+        "处方号"
+      ]
+    },
+    "max_header_rows": 3,
+    "parser_id": "ppi_table_parser_v1",
+    "prescription_group_key": "序号",
+    "required_columns": [
+      "patient_id",
+      "medications.raw_name"
+    ],
+    "schema_version": "table-parser-preset/v1",
+    "sheet_name": "处方点评工作表",
+    "sheet_strategy": "first_non_empty"
+  },
+  "product_id": "clinical_table_batch_review",
+  "report_template_preset": "table_batch_report_v1",
+  "review_type": "ppi_medication_review",
+  "runtime_adapter": "clinical_table_batch",
+  "source_package": {
+    "canonical_ref": "backend/app/chart_platform/method_packages/ppi_table_batch_v1",
+    "schema_version": "portable-skill-package/v2"
+  },
+  "support_status": "pilot"
+}

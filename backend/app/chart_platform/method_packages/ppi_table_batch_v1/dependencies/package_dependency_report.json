@@ -1,0 +1,11 @@
+{
+  "blocking": [],
+  "schema_version": "package-dependency-report/v1",
+  "status": "compatible",
+  "warnings": [
+    {
+      "code": "pilot_runtime_partial_dimensions",
+      "message": "Five-dimension method skeleton is packaged; full evaluator activation is PR32 scope."
+    }
+  ]
+}

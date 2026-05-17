@@ -1,0 +1,575 @@
+{
+  "schema_version": "chart-qc-flow-validation-pack/v3",
+  "generated_at": "2026-05-16T10:28:00Z",
+  "scope": {
+    "max_parallel_3_or_4_enabled": false,
+    "execute_mode": true,
+    "purpose": "Validate current max_parallel=2 Chart-QC flow, cancel flow, and cross-skill smoke."
+  },
+  "environment": {
+    "backend_url": "http://127.0.0.1:8000",
+    "auth_mode": "AUTH_DEBUG_MODE with X-User-Id=flow-validator",
+    "llm_mock_mode": false,
+    "case_input_source": "uploaded_file",
+    "case_upload_filename": "chart-qc-validation.pdf",
+    "git_sha_at_pack_build": "b04a444af71d6922b1fbf0f257d6bb9e0fb07ad7",
+    "git_sha_at_execute": "8fc5e7704c93df79ede362debed11e7caf478b40"
+  },
+  "operator_notes": [
+    "Fresh final validation pack: Chart-QC full-flow, Chart-QC cancel, general skill smoke, and medication/PPI smoke were all executed after PR #313 on main.",
+    "The provided real PDF was uploaded under sanitized filename chart-qc-validation.pdf; the local PHI filename/path is intentionally not written to artifacts."
+  ],
+  "chart_qc": {
+    "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+    "case_id": "0e437fb2-309a-4bc0-8312-7b6196a81740",
+    "skill_version_id": "7ff2b03e-430f-4977-b6a4-20e56aafb7ae",
+    "version_label": "0514-complete-json-stability-shangjichafang-mp3-20260516",
+    "effective_max_parallel": 2,
+    "full_flow_run": {
+      "run_id": "25c59135-5335-41b1-867f-30ad14bc7efe",
+      "case_id": "0e437fb2-309a-4bc0-8312-7b6196a81740",
+      "status": "success",
+      "final_outcome": "normal",
+      "duration_ms": 931411,
+      "error_text": null,
+      "analysis_result_present": true,
+      "qc_run_id": "25c59135-5335-41b1-867f-30ad14bc7efe",
+      "qc_run_status": "succeeded",
+      "qc_run_error_text": null,
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7",
+      "event_count": 208,
+      "max_event_gap_seconds": 327.932492,
+      "p95_event_gap_seconds": 17.979356,
+      "top_event_gaps": [
+        {
+          "gap_seconds": 327.932492,
+          "from_event": {
+            "seq": 7,
+            "event_type": "start",
+            "status": "start",
+            "label": "提取患者信息",
+            "created_at": "2026-05-16T07:52:18.630514+00:00"
+          },
+          "to_event": {
+            "seq": 8,
+            "event_type": "done",
+            "status": "done",
+            "label": "提取患者信息",
+            "created_at": "2026-05-16T07:57:46.563006+00:00"
+          }
+        },
+        {
+          "gap_seconds": 58.224938,
+          "from_event": {
+            "seq": 179,
+            "event_type": "start",
+            "status": "start",
+            "label": "检索证据",
+            "created_at": "2026-05-16T08:06:06.241646+00:00"
+          },
+          "to_event": {
+            "seq": 180,
+            "event_type": "done",
+            "status": "done",
+            "label": "检索证据",
+            "created_at": "2026-05-16T08:07:04.466584+00:00"
+          }
+        },
+        {
+          "gap_seconds": 45.172528,
+          "from_event": {
+            "seq": 3,
+            "event_type": "start",
+            "status": "start",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:51:33.406428+00:00"
+          },
+          "to_event": {
+            "seq": 4,
+            "event_type": "done",
+            "status": "done",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:52:18.578956+00:00"
+          }
+        },
+        {
+          "gap_seconds": 30.504991,
+          "from_event": {
+            "seq": 165,
+            "event_type": "start",
+            "status": "start",
+            "label": "0508核心·全局复核·复核知情同意链条 批次 1/1",
+            "created_at": "2026-05-16T08:05:04.883715+00:00"
+          },
+          "to_event": {
+            "seq": 166,
+            "event_type": "done",
+            "status": "done",
+            "label": "0508核心·全局复核·复核知情同意链条 批次 1/1",
+            "created_at": "2026-05-16T08:05:35.388706+00:00"
+          }
+        },
+        {
+          "gap_seconds": 23.095941,
+          "from_event": {
+            "seq": 139,
+            "event_type": "start",
+            "status": "start",
+            "label": "0508核心·医嘱单 批次 1/1",
+            "created_at": "2026-05-16T08:03:25.421061+00:00"
+          },
+          "to_event": {
+            "seq": 140,
+            "event_type": "done",
+            "status": "done",
+            "label": "0508核心·医嘱单 批次 1/1",
+            "created_at": "2026-05-16T08:03:48.517002+00:00"
+          }
+        }
+      ],
+      "analysis_degraded": false,
+      "manual_review_recommended": false,
+      "finding_count": 20,
+      "report_finding_count": 59,
+      "trace_llm_event_count": 71,
+      "runtime_diagnostic_count": 3,
+      "segment_diagnostic_count": 3,
+      "warning_count": 6,
+      "llm_audit_breakdown": [
+        {
+          "task_name": "extract_segment_facts",
+          "count": 32,
+          "avg_elapsed_ms": 30626.34375,
+          "max_elapsed_ms": 73236,
+          "error_rows": 0
+        },
+        {
+          "task_name": "run_reasoning_units",
+          "count": 41,
+          "avg_elapsed_ms": 24191.121951219513,
+          "max_elapsed_ms": 62459,
+          "error_rows": 0
+        }
+      ],
+      "semantic_retry_rows": [
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "6",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "6",
+          "retry_of_batch_id": null,
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null,
+          "parse_retry_attempted": true,
+          "parse_retry_recovered": false,
+          "initial_error_code": "json_parse_truncated",
+          "retry_error_code": "json_parse_failed"
+        },
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "3",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "3",
+          "retry_of_batch_id": null,
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null,
+          "parse_retry_attempted": true,
+          "parse_retry_recovered": false,
+          "initial_error_code": "json_parse_failed",
+          "retry_error_code": "json_parse_failed"
+        },
+        {
+          "task_name": "extract_segment_facts",
+          "segment_index": "17",
+          "retry_attempt": "1",
+          "retry_reason": "json_parse_failure",
+          "retry_of_segment_index": "17",
+          "retry_of_batch_id": null,
+          "retry_index": 0,
+          "status_code": 200,
+          "error_kind": null,
+          "error_text": null,
+          "parse_retry_attempted": true,
+          "parse_retry_recovered": false,
+          "initial_error_code": "json_parse_failed",
+          "retry_error_code": "json_parse_failed"
+        }
+      ],
+      "api_detail": {
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_count": 205,
+        "warnings_count": 6
+      }
+    },
+    "cancel_flow_run": {
+      "run_id": "030455d0-a92c-4746-b454-4f92f13cae79",
+      "case_id": "f4fd2b19-52af-418b-9698-f034b8a9533b",
+      "status": "cancelled",
+      "final_outcome": "normal",
+      "duration_ms": null,
+      "error_text": null,
+      "analysis_result_present": false,
+      "qc_run_id": "030455d0-a92c-4746-b454-4f92f13cae79",
+      "qc_run_status": "cancelled",
+      "qc_run_error_text": "review_cancelled",
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7",
+      "event_count": 7,
+      "max_event_gap_seconds": 22.05268,
+      "p95_event_gap_seconds": 22.05268,
+      "top_event_gaps": [
+        {
+          "gap_seconds": 22.05268,
+          "from_event": {
+            "seq": 4,
+            "event_type": "cancel_requested",
+            "status": "cancel_requested",
+            "label": "取消中",
+            "created_at": "2026-05-16T07:51:48.747336+00:00"
+          },
+          "to_event": {
+            "seq": 5,
+            "event_type": "done",
+            "status": "done",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:52:10.800016+00:00"
+          }
+        },
+        {
+          "gap_seconds": 15.339532,
+          "from_event": {
+            "seq": 3,
+            "event_type": "start",
+            "status": "start",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:51:33.407804+00:00"
+          },
+          "to_event": {
+            "seq": 4,
+            "event_type": "cancel_requested",
+            "status": "cancel_requested",
+            "label": "取消中",
+            "created_at": "2026-05-16T07:51:48.747336+00:00"
+          }
+        },
+        {
+          "gap_seconds": 0.224335,
+          "from_event": {
+            "seq": 1,
+            "event_type": "enqueueing",
+            "status": "enqueueing",
+            "label": "排队中",
+            "created_at": "2026-05-16T07:51:33.125939+00:00"
+          },
+          "to_event": {
+            "seq": 2,
+            "event_type": "skill_started",
+            "status": "running",
+            "label": "技能开始运行",
+            "created_at": "2026-05-16T07:51:33.350274+00:00"
+          }
+        },
+        {
+          "gap_seconds": 0.05753,
+          "from_event": {
+            "seq": 2,
+            "event_type": "skill_started",
+            "status": "running",
+            "label": "技能开始运行",
+            "created_at": "2026-05-16T07:51:33.350274+00:00"
+          },
+          "to_event": {
+            "seq": 3,
+            "event_type": "start",
+            "status": "start",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:51:33.407804+00:00"
+          }
+        },
+        {
+          "gap_seconds": 0.024169,
+          "from_event": {
+            "seq": 5,
+            "event_type": "done",
+            "status": "done",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:52:10.800016+00:00"
+          },
+          "to_event": {
+            "seq": 6,
+            "event_type": "cancelled",
+            "status": "cancelled",
+            "label": "已取消",
+            "created_at": "2026-05-16T07:52:10.824185+00:00"
+          }
+        }
+      ],
+      "analysis_degraded": null,
+      "manual_review_recommended": null,
+      "finding_count": 0,
+      "report_finding_count": 0,
+      "trace_llm_event_count": 0,
+      "runtime_diagnostic_count": 0,
+      "segment_diagnostic_count": 0,
+      "warning_count": 0,
+      "llm_audit_breakdown": [],
+      "semantic_retry_rows": [],
+      "api_detail": {
+        "success": true,
+        "status": "cancelled",
+        "analysis_result_present": false,
+        "events_count": 7,
+        "warnings_count": 0
+      }
+    }
+  },
+  "cross_skill_smoke": {
+    "general_skill": {
+      "skill_id": "bf1badb5-706f-4d74-b419-8dac408c7f3c",
+      "run_id": "293b1337-7ba6-4e93-b9ae-7aba82273bb8",
+      "skill_version_id": "e615a6cd-8b30-479e-a2c5-88cd91f5cce3",
+      "status": "success",
+      "duration_ms": 14570,
+      "error_text": null,
+      "output": "根据查询结果：\n\n| 科室 | 联系人 | 职位 | 电话 | 院区 |\n|------|--------|------|------|------|\n| 神经内科 | 护士站 | 值班电话 | **021-10086** | 住院楼 A |\n\n如需联系其他部门，请告诉我。",
+      "event_count": 7,
+      "max_event_gap_seconds": 5.507352,
+      "p95_event_gap_seconds": 5.507352,
+      "top_event_gaps": [
+        {
+          "gap_seconds": 5.507352,
+          "from_event": {
+            "seq": 3,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "开始执行",
+            "created_at": "2026-05-16T07:51:48.864509+00:00"
+          },
+          "to_event": {
+            "seq": 4,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "正在查询数据表",
+            "created_at": "2026-05-16T07:51:54.371861+00:00"
+          }
+        },
+        {
+          "gap_seconds": 4.552314,
+          "from_event": {
+            "seq": 5,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "正在查询数据表",
+            "created_at": "2026-05-16T07:51:58.871689+00:00"
+          },
+          "to_event": {
+            "seq": 6,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "正在生成结果",
+            "created_at": "2026-05-16T07:52:03.424003+00:00"
+          }
+        },
+        {
+          "gap_seconds": 4.499828,
+          "from_event": {
+            "seq": 4,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "正在查询数据表",
+            "created_at": "2026-05-16T07:51:54.371861+00:00"
+          },
+          "to_event": {
+            "seq": 5,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "正在查询数据表",
+            "created_at": "2026-05-16T07:51:58.871689+00:00"
+          }
+        },
+        {
+          "gap_seconds": 0.021602,
+          "from_event": {
+            "seq": 1,
+            "event_type": "queued",
+            "status": "queued",
+            "label": "排队中",
+            "created_at": "2026-05-16T07:51:48.825129+00:00"
+          },
+          "to_event": {
+            "seq": 2,
+            "event_type": "started",
+            "status": "running",
+            "label": "开始执行",
+            "created_at": "2026-05-16T07:51:48.846731+00:00"
+          }
+        },
+        {
+          "gap_seconds": 0.017778,
+          "from_event": {
+            "seq": 2,
+            "event_type": "started",
+            "status": "running",
+            "label": "开始执行",
+            "created_at": "2026-05-16T07:51:48.846731+00:00"
+          },
+          "to_event": {
+            "seq": 3,
+            "event_type": "tool_call",
+            "status": "running",
+            "label": "开始执行",
+            "created_at": "2026-05-16T07:51:48.864509+00:00"
+          }
+        }
+      ],
+      "api_detail": {
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_count": 7,
+        "warnings_count": 0
+      }
+    },
+    "medication_case_skill": {
+      "skill_id": "0b87c2d0-8688-428b-9754-72faddb2ae45",
+      "run_id": "1fb5a6db-d08b-4aaf-a797-cc7a7c0107b0",
+      "case_id": "d1971260-8ff5-43fc-b15e-8653bfebfe0f",
+      "status": "success",
+      "final_outcome": "insufficient_info",
+      "duration_ms": 488703,
+      "error_text": null,
+      "analysis_result_present": true,
+      "qc_run_id": "1fb5a6db-d08b-4aaf-a797-cc7a7c0107b0::0b87c2d0-8688-428b-9754-72faddb2ae45::attempt-1",
+      "qc_run_status": "succeeded",
+      "qc_run_error_text": null,
+      "execution_path": "v1",
+      "model_name": null,
+      "event_count": 54,
+      "max_event_gap_seconds": 427.663448,
+      "p95_event_gap_seconds": 6.624316,
+      "top_event_gaps": [
+        {
+          "gap_seconds": 427.663448,
+          "from_event": {
+            "seq": 13,
+            "event_type": "start",
+            "status": "start",
+            "label": "提取患者信息",
+            "created_at": "2026-05-16T07:51:53.220873+00:00"
+          },
+          "to_event": {
+            "seq": 14,
+            "event_type": "done",
+            "status": "done",
+            "label": "提取患者信息",
+            "created_at": "2026-05-16T07:59:00.884321+00:00"
+          }
+        },
+        {
+          "gap_seconds": 42.291272,
+          "from_event": {
+            "seq": 29,
+            "event_type": "start",
+            "status": "start",
+            "label": "执行 Skill 推理",
+            "created_at": "2026-05-16T07:59:01.067434+00:00"
+          },
+          "to_event": {
+            "seq": 30,
+            "event_type": "done",
+            "status": "done",
+            "label": "执行 Skill 推理",
+            "created_at": "2026-05-16T07:59:43.358706+00:00"
+          }
+        },
+        {
+          "gap_seconds": 8.452826,
+          "from_event": {
+            "seq": 43,
+            "event_type": "start",
+            "status": "start",
+            "label": "生成报告",
+            "created_at": "2026-05-16T07:59:50.027535+00:00"
+          },
+          "to_event": {
+            "seq": 44,
+            "event_type": "done",
+            "status": "done",
+            "label": "生成报告",
+            "created_at": "2026-05-16T07:59:58.480361+00:00"
+          }
+        },
+        {
+          "gap_seconds": 6.624316,
+          "from_event": {
+            "seq": 31,
+            "event_type": "start",
+            "status": "start",
+            "label": "检索证据",
+            "created_at": "2026-05-16T07:59:43.374442+00:00"
+          },
+          "to_event": {
+            "seq": 32,
+            "event_type": "done",
+            "status": "done",
+            "label": "检索证据",
+            "created_at": "2026-05-16T07:59:49.998758+00:00"
+          }
+        },
+        {
+          "gap_seconds": 3.262573,
+          "from_event": {
+            "seq": 9,
+            "event_type": "start",
+            "status": "start",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:51:49.932071+00:00"
+          },
+          "to_event": {
+            "seq": 10,
+            "event_type": "done",
+            "status": "done",
+            "label": "解析 PDF 文档",
+            "created_at": "2026-05-16T07:51:53.194644+00:00"
+          }
+        }
+      ],
+      "analysis_degraded": false,
+      "manual_review_recommended": false,
+      "finding_count": 1,
+      "report_finding_count": 3,
+      "trace_llm_event_count": 27,
+      "runtime_diagnostic_count": 0,
+      "segment_diagnostic_count": 0,
+      "warning_count": 10,
+      "llm_audit_breakdown": [],
+      "semantic_retry_rows": [],
+      "api_detail": {
+        "success": true,
+        "status": "success",
+        "analysis_result_present": true,
+        "events_count": 51,
+        "warnings_count": 10
+      }
+    }
+  },
+  "verdict": {
+    "flow_pack_status": "pass_with_known_warning",
+    "failures": [],
+    "warnings": [
+      "chart_qc_segment_diagnostics_present",
+      "chart_qc_runtime_diagnostics_present",
+      "chart_qc_long_event_gap_observed"
+    ],
+    "max_parallel_decision": "Keep max_parallel=2. Do not enable max_parallel=3 or 4."
+  }
+}

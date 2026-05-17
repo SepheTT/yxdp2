@@ -1,0 +1,23 @@
+{
+  "dependencies": [
+    {
+      "doc_id": "shandong-qc-rules-2020",
+      "required": true,
+      "role": "rule_catalog_source",
+      "title": "山东省病历书写与管理基本规范（2020年版）"
+    },
+    {
+      "doc_id": "medical-record-content-qc-rules",
+      "required": false,
+      "role": "semantic_reference",
+      "title": "病历内涵质控规则"
+    },
+    {
+      "doc_id": "nhc-2025-medical-record-qc",
+      "required": false,
+      "role": "semantic_reference",
+      "title": "卫健委2025病历质控规范"
+    }
+  ],
+  "schema_version": "kb-dependencies/v1"
+}

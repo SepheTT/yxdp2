@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -12,17 +13,20 @@ from unittest.mock import AsyncMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from app.core.config import get_settings
-from app.core.database import close_pool, fetch_one, get_conn, init_db
+from app.core.database import close_pool, dumps_json, execute, fetch_all, fetch_one, get_conn, init_db, utc_now_iso
 from app.schemas.skill_runs import SkillRunCreateRequest
 from app.services.bootstrap import (
     SEED_CHART_QC_REVIEW_TYPE,
     SEED_MEDICATION_ANALYSIS_REVIEW_TYPE,
+    SEED_PPI_REFERENCE_CHUNK_ID,
+    SEED_PPI_REFERENCE_DOC_ID,
     SEED_PHARMA_EDUCATION_REVIEW_TYPE,
     SAMPLE_SKILLS,
     ensure_seed_data,
 )
 from app.services.case_runner_resource_service import resolve_case_skill_resources
 from app.services.data_table_service import list_skill_data_tables, query_data_table
+from app.services.ppi_rule_asset_bootstrap import PPI_RULE_COLLECTION_ID, load_ppi_rule_asset_specs
 from app.services.skill_run_router_service import create_skill_run
 from app.services.skill_service import get_skill_detail, list_skills
 from app.services.skill_run_service import get_run_config_v2
@@ -84,6 +88,111 @@ class SampleSkillBootstrapTests(unittest.TestCase):
             )
         self.assertIsNotNone(row)
         return row or {}
+
+    def test_ppi_table_batch_demo_has_rule_sources_and_reference_kb(self) -> None:
+        skill = self._get_skill("platform-ppi-table-batch-v1")
+
+        with get_conn() as conn:
+            binding = fetch_one(
+                conn,
+                """
+                SELECT binding_id
+                FROM skill_kb_bindings
+                WHERE skill_id = %s AND doc_id = %s AND enabled IS TRUE
+                """,
+                (skill["skill_id"], SEED_PPI_REFERENCE_DOC_ID),
+            )
+            chunk = fetch_one(
+                conn,
+                "SELECT chunk_text FROM retrieval_chunks WHERE chunk_id = %s AND is_searchable IS TRUE",
+                (SEED_PPI_REFERENCE_CHUNK_ID,),
+            )
+            rule_count = fetch_one(
+                conn,
+                "SELECT COUNT(1) AS cnt FROM rule_assets WHERE collection_id = %s AND status = 'published'",
+                (PPI_RULE_COLLECTION_ID,),
+            )
+            source_rows = fetch_all(
+                conn,
+                """
+                SELECT ras.rule_id, ras.kb_doc_id
+                FROM rule_asset_sources ras
+                JOIN rule_assets ra ON ra.rule_id = ras.rule_id
+                WHERE ra.collection_id = %s
+                ORDER BY ras.rule_id, ras.kb_doc_id
+                """,
+                (PPI_RULE_COLLECTION_ID,),
+            )
+
+        expected_rule_ids = {str(spec["rule_id"]) for spec in load_ppi_rule_asset_specs()}
+        self.assertIsNotNone(binding)
+        self.assertIsNotNone(chunk)
+        self.assertIn("奥美拉唑", str(chunk["chunk_text"]))
+        self.assertIn("氯吡格雷", str(chunk["chunk_text"]))
+        self.assertEqual(int((rule_count or {}).get("cnt", 0)), len(expected_rule_ids))
+        self.assertEqual({str(row["rule_id"]) for row in source_rows}, expected_rule_ids)
+        self.assertEqual(
+            {str(row["kb_doc_id"]) for row in source_rows},
+            {SEED_PPI_REFERENCE_DOC_ID},
+        )
+
+    def test_ppi_rule_bootstrap_preserves_manual_rule_sources(self) -> None:
+        rule_id = str(load_ppi_rule_asset_specs()[0]["rule_id"])
+        manual_source_id = f"manual-source::{rule_id}::{uuid.uuid4()}"
+        now = utc_now_iso()
+
+        try:
+            with get_conn() as conn:
+                execute(
+                    conn,
+                    """
+                    INSERT INTO rule_asset_sources(
+                      source_id, rule_id, source_file_id, kb_doc_id, source_sheet_name, source_row_number,
+                      source_text, source_trace_json, created_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        manual_source_id,
+                        rule_id,
+                        None,
+                        SEED_PPI_REFERENCE_DOC_ID,
+                        None,
+                        None,
+                        "manual hospital guideline source",
+                        dumps_json({"source_kind": "hospital_pdf", "seed": False}),
+                        now,
+                    ),
+                )
+                conn.commit()
+
+            with get_conn() as conn:
+                ensure_seed_data(conn)
+                conn.commit()
+
+            with get_conn() as conn:
+                manual_row = fetch_one(
+                    conn,
+                    "SELECT source_trace_json FROM rule_asset_sources WHERE source_id = %s",
+                    (manual_source_id,),
+                )
+                seed_rows = fetch_all(
+                    conn,
+                    """
+                    SELECT source_id, source_trace_json
+                    FROM rule_asset_sources
+                    WHERE rule_id = %s AND source_id LIKE %s
+                    """,
+                    (rule_id, f"{rule_id}:%"),
+                )
+
+            self.assertIsNotNone(manual_row)
+            self.assertIn("hospital_pdf", str((manual_row or {}).get("source_trace_json")))
+            self.assertTrue(seed_rows)
+            self.assertTrue(all('"seed": true' in str(row["source_trace_json"]) for row in seed_rows))
+        finally:
+            with get_conn() as conn:
+                execute(conn, "DELETE FROM rule_asset_sources WHERE source_id = %s", (manual_source_id,))
+                conn.commit()
 
     def test_seed_sample_skills_expose_expected_run_config(self) -> None:
         medication_skill = self._get_skill("sample-case-medication-analysis-v1")

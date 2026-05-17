@@ -154,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 const ADMIN_ROUTES = [
   "/users", "/departments", "/skills", "/sandbox", "/releases",
   "/admin-market", "/admin-settings", "/audits", "/nanobot-config",
+  "/external-apis",
 ];
 
 // Member+ routes — viewers are redirected, but members can access

@@ -8,6 +8,7 @@ execution model using LangGraph's StateGraph. This enables:
 """
 from __future__ import annotations
 
+import json
 import logging
 from datetime import datetime, timezone
 from typing import Any, Literal
@@ -25,24 +26,34 @@ from app.graph.nodes.derive_skill_views import derive_skill_views
 from app.graph.nodes.extract_clinical_facts_v1 import extract_clinical_facts_v1
 from app.graph.nodes.extract_patient_facts import extract_patient_facts
 from app.graph.nodes.evaluate_catalog_shadow import evaluate_catalog_shadow
+from app.graph.nodes.extract_table_facts import extract_table_facts
 from app.graph.nodes.finalize_run import finalize_run
 from app.graph.nodes.aggregate_findings import aggregate_findings
 from app.graph.nodes.build_document_sections import build_document_sections
 from app.graph.nodes.build_extension_facts import build_extension_facts
 from app.graph.nodes.build_report_inputs import build_report_inputs
 from app.graph.nodes.compile_chart_qc_report import compile_chart_qc_report
-from app.graph.nodes.finding_postprocess import apply_chart_qc_rule_gate_v2_to_findings, postprocess_findings
+from app.graph.nodes.finding_postprocess import (
+    apply_chart_qc_rule_gate_v2_to_findings,
+    enforce_table_batch_table_cell_evidence,
+    postprocess_findings,
+)
+from app.graph.nodes.generate_table_batch_report import generate_table_batch_report
 from app.graph.nodes.generate_report import generate_report
 from app.graph.nodes.generate_artifact_from_blueprint import generate_artifact_from_blueprint
 from app.graph.nodes.ingest_case import ingest_case
 from app.graph.nodes.load_skill_version import load_skill_version
 from app.graph.nodes.parse_pdf import parse_pdf
+from app.graph.nodes.parse_table import parse_table
 from app.graph.nodes.populate_chart_assets import populate_chart_assets
+from app.graph.nodes.preload_skill_config import preload_skill_config
 from app.graph.nodes.project_compiler_shadow import project_compiler_shadow
 from app.graph.nodes.retrieve_evidence import retrieve_evidence
 from app.graph.nodes.run_rule_engine import run_rule_engine  # noqa: F401 — kept for fallback
+from app.graph.nodes.run_prescription_review_engine import run_prescription_review_engine
 from app.graph.nodes.run_skill_reasoning import run_skill_reasoning
 from app.graph.nodes.run_reasoning_units import run_reasoning_units
+from app.graph.nodes.synth_clinical_facts_for_table import synth_clinical_facts_for_table
 from app.graph.progress import ProgressCallback, make_node_wrapper, noop_callback
 from app.graph.state import GraphState
 from app.services.case_structured_facts_service import persist_case_structured_facts_snapshot
@@ -53,6 +64,18 @@ logger = logging.getLogger(__name__)
 CHART_QC_RULE_GATE_SCHEMA_VERSION = "chart_qc_v2_p1_a3"
 CHART_QC_V2_CONTRACT_ID = "chart_qc_inpatient_v2"
 CHART_QC_COMPILER_RUNTIME_MODES = {"new_shadow", "new_primary"}
+CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER = "clinical_table_batch"
+_LEGACY_CASE_INPUT_RUNTIME_ADAPTERS = {
+    "clinical_case",
+    "prompt",
+    "tool_runtime",
+    "workflow",
+    "deep_agent",
+    "clinical_event",
+    "consult",
+    "research",
+    "compliance",
+}
 
 
 # ─── Node wrappers ───────────────────────────────────────────────────
@@ -72,6 +95,58 @@ def _check_ingest_blocked(state: GraphState) -> Literal["blocked", "continue"]:
     if state.get("flags", {}).get("blocked"):
         return "blocked"
     return "continue"
+
+
+def _check_preload_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
+def _check_table_blocked(state: GraphState) -> Literal["blocked", "continue"]:
+    if state.get("flags", {}).get("blocked"):
+        return "blocked"
+    return "continue"
+
+
+def _is_table_batch_runtime(state: GraphState) -> bool:
+    return str(state.get("runtime_adapter") or "").strip() == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER
+
+
+def _select_input_kind(state: GraphState) -> str:
+    runtime_adapter = str(state.get("runtime_adapter") or "").strip()
+    if runtime_adapter == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+        return "table_batch"
+    if not runtime_adapter or runtime_adapter in _LEGACY_CASE_INPUT_RUNTIME_ADAPTERS:
+        return "pdf_case"
+    state.setdefault("flags", {})["blocked"] = True
+    state.setdefault("errors", []).append(
+        {
+            "node": "route_input_kind",
+            "message": f"unknown_runtime_adapter: {runtime_adapter}",
+            "error_type": "unknown_runtime_adapter",
+            "runtime_adapter": runtime_adapter,
+        }
+    )
+    return "blocked"
+
+
+def _select_loaded_skill_path(state: GraphState) -> str:
+    if _is_table_batch_runtime(state):
+        return "table_batch"
+    return "case_review"
+
+
+def _select_after_bind(state: GraphState) -> str:
+    if _is_table_batch_runtime(state):
+        return "table_batch"
+    return "case_review"
+
+
+def _select_report_path(state: GraphState) -> str:
+    if _is_table_batch_runtime(state):
+        return "table_batch"
+    return "case_review"
 
 
 def _compiler_facts_contract_mismatch(state: GraphState) -> bool:
@@ -95,8 +170,52 @@ def _check_structured_facts_blocked(state: GraphState) -> Literal["blocked", "co
     return "continue"
 
 
+def _select_skill_path(state: GraphState) -> str:
+    """Route skill execution based on output contract and reasoning mode.
+
+    Both engines are safe to run sequentially:
+    - run_reasoning_units skips non-platform review_types
+    - run_skill_reasoning skips platform_prompt review_types and review_types with no rules
+    - run_skill_reasoning appends to (not replaces) existing findings
+    """
+    if _is_table_batch_runtime(state):
+        return "table_batch"
+
+    meta_bundle = state.get("skill_meta_bundle") or {}
+    review_types = state.get("review_types") or []
+    selected_skill_ids = (state.get("runtime_options") or {}).get("selected_skill_ids") or []
+    if len(review_types) == 1:
+        review_type = str(review_types[0] or "")
+        meta = meta_bundle.get(review_type) or {}
+        output_types = meta.get("output_object_types") or []
+        if output_types == ["review_artifact"] and (
+            selected_skill_ids or meta.get("reasoning_mode") == "artifact_only"
+        ):
+            return "artifact"
+    for rt in state.get("review_types") or []:
+        mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
+        if mode == "platform_prompt":
+            return "platform_then_rules"
+    return "rules_only"
+
+
 def _node_set_blocked_ingest(state: GraphState) -> GraphState:
     state["report"] = _make_blocked_report("输入校验失败，任务阻断。")
+    return state
+
+
+def _node_set_blocked_snapshot(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("Skill snapshot 缺少表格批量运行所需字段，任务阻断。")
+    return state
+
+
+def _node_set_blocked_route(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("运行适配器无法路由，任务阻断。")
+    return state
+
+
+def _node_set_blocked_table(state: GraphState) -> GraphState:
+    state["report"] = _make_blocked_report("表格批量点评拓扑 stub 校验失败，任务阻断。")
     return state
 
 
@@ -167,6 +286,8 @@ def _node_postprocess_findings(state: GraphState) -> GraphState:
             qc_verifier_context=state.get("qc_verifier_context"),
             warnings=state.setdefault("warnings", []),
         )
+        if state.get("runtime_adapter") == CLINICAL_TABLE_BATCH_RUNTIME_ADAPTER:
+            state["findings"] = enforce_table_batch_table_cell_evidence(state["findings"])
     _record_rule_gate_v2_metrics(state)
     return state
 
@@ -222,6 +343,11 @@ class ReviewWorkflow:
                 raise ReviewRunCancelled(run_id)
 
         # Create node functions with conn closure
+        def node_preload_skill_config(state: GraphState) -> GraphState:
+            if _is_table_batch_runtime(state):
+                return preload_skill_config(state)
+            return state
+
         def node_load_skill_version(state: GraphState) -> GraphState:
             return load_skill_version(state, conn)
 
@@ -294,6 +420,17 @@ class ReviewWorkflow:
         # Add nodes (wrapped with progress callback)
         graph.add_node("ingest_case", _wrap("ingest_case", ingest_case))
         graph.add_node("blocked_ingest", _node_set_blocked_ingest)
+        graph.add_node("preload_skill_config", _wrap("preload_skill_config", node_preload_skill_config))
+        graph.add_node("route_input_kind", _wrap("route_input_kind", lambda state: state))
+        graph.add_node("blocked_snapshot", _node_set_blocked_snapshot)
+        graph.add_node("blocked_route", _node_set_blocked_route)
+        graph.add_node("blocked_table", _node_set_blocked_table)
+        graph.add_node("parse_table", _wrap("parse_table", parse_table))
+        graph.add_node("extract_table_facts", _wrap("extract_table_facts", extract_table_facts))
+        graph.add_node(
+            "synth_clinical_facts_for_table",
+            _wrap("synth_clinical_facts_for_table", synth_clinical_facts_for_table),
+        )
         graph.add_node("parse_pdf", _wrap("parse_pdf", parse_pdf))
         graph.add_node("chunk_and_index", _wrap("chunk_and_index", chunk_and_index))
         graph.add_node("extract_patient_facts", _wrap("extract_patient_facts", extract_patient_facts))
@@ -307,14 +444,20 @@ class ReviewWorkflow:
         graph.add_node("blocked_compiler_mismatch", _node_set_blocked_compiler_mismatch)
         graph.add_node("blocked_structured_facts", _node_set_blocked_structured_facts)
         graph.add_node("blocked_kb", _node_set_blocked_kb)
+        graph.add_node("route_loaded_skill_path", _wrap("route_loaded_skill_path", lambda state: state))
         graph.add_node("run_skill_reasoning", _wrap("run_skill_reasoning", run_skill_reasoning))
         graph.add_node("run_reasoning_units", _wrap("run_reasoning_units", run_reasoning_units))
+        graph.add_node(
+            "run_prescription_review_engine",
+            _wrap("run_prescription_review_engine", run_prescription_review_engine),
+        )
         graph.add_node("retrieve_evidence", _wrap("retrieve_evidence", node_retrieve_evidence))
         graph.add_node("bind_evidence", _wrap("bind_evidence", bind_evidence_node))
         graph.add_node("assess_findings", _wrap("assess_findings", assess_findings_with_llm))
         graph.add_node("postprocess_findings", _wrap("postprocess_findings", _node_postprocess_findings))
         graph.add_node("evaluate_catalog_shadow", _wrap("evaluate_catalog_shadow", evaluate_catalog_shadow))
         graph.add_node("aggregate_findings", _wrap("aggregate_findings", aggregate_findings))
+        graph.add_node("generate_table_batch_report", _wrap("generate_table_batch_report", generate_table_batch_report))
         graph.add_node("generate_report", _wrap("generate_report", generate_report))
         graph.add_node(
             "generate_artifact_from_blueprint",
@@ -332,9 +475,22 @@ class ReviewWorkflow:
         graph.add_conditional_edges(
             "ingest_case",
             _check_ingest_blocked,
-            {"blocked": "blocked_ingest", "continue": "parse_pdf"},
+            {"blocked": "blocked_ingest", "continue": "preload_skill_config"},
         )
         graph.add_edge("blocked_ingest", "finalize")
+
+        graph.add_conditional_edges(
+            "preload_skill_config",
+            _check_preload_blocked,
+            {"blocked": "blocked_snapshot", "continue": "route_input_kind"},
+        )
+        graph.add_edge("blocked_snapshot", "finalize")
+        graph.add_conditional_edges(
+            "route_input_kind",
+            _select_input_kind,
+            {"blocked": "blocked_route", "pdf_case": "parse_pdf", "table_batch": "parse_table"},
+        )
+        graph.add_edge("blocked_route", "finalize")
 
         graph.add_edge("parse_pdf", "chunk_and_index")
         graph.add_edge("chunk_and_index", "extract_patient_facts")
@@ -347,41 +503,36 @@ class ReviewWorkflow:
         graph.add_edge("blocked_structured_facts", "finalize")
 
         graph.add_conditional_edges(
+            "parse_table",
+            _check_table_blocked,
+            {"blocked": "blocked_table", "continue": "extract_table_facts"},
+        )
+        graph.add_conditional_edges(
+            "extract_table_facts",
+            _check_table_blocked,
+            {"blocked": "blocked_table", "continue": "synth_clinical_facts_for_table"},
+        )
+        graph.add_edge("synth_clinical_facts_for_table", "load_skill_version")
+
+        graph.add_conditional_edges(
             "load_skill_version",
             _check_skills_blocked,
             {
                 "blocked": "blocked_skills",
                 "compiler_mismatch": "blocked_compiler_mismatch",
-                "continue": "build_document_sections",
+                "continue": "route_loaded_skill_path",
             },
         )
         graph.add_edge("blocked_skills", "finalize")
         graph.add_edge("blocked_compiler_mismatch", "finalize")
+        graph.add_conditional_edges(
+            "route_loaded_skill_path",
+            _select_loaded_skill_path,
+            {"case_review": "build_document_sections", "table_batch": "run_prescription_review_engine"},
+        )
         graph.add_edge("build_document_sections", "populate_chart_assets")
         graph.add_edge("populate_chart_assets", "build_extension_facts")
         graph.add_edge("build_extension_facts", "derive_skill_views")
-        def _select_skill_path(state: GraphState) -> str:
-            """Route skill execution based on output contract and reasoning mode.
-
-            Both engines are safe to run sequentially:
-            - run_reasoning_units skips non-platform review_types
-            - run_skill_reasoning skips platform_prompt review_types and review_types with no rules
-            - run_skill_reasoning appends to (not replaces) existing findings
-            """
-            meta_bundle = state.get("skill_meta_bundle") or {}
-            review_types = state.get("review_types") or []
-            selected_skill_ids = (state.get("runtime_options") or {}).get("selected_skill_ids") or []
-            if len(review_types) == 1:
-                review_type = str(review_types[0] or "")
-                output_types = (meta_bundle.get(review_type) or {}).get("output_object_types") or []
-                if output_types == ["review_artifact"] and selected_skill_ids:
-                    return "artifact"
-            for rt in state.get("review_types") or []:
-                mode = (meta_bundle.get(rt) or {}).get("reasoning_mode", "rule_based")
-                if mode == "platform_prompt":
-                    return "platform_then_rules"
-            return "rules_only"
-
         graph.add_conditional_edges(
             "derive_skill_views",
             _select_skill_path,
@@ -389,6 +540,7 @@ class ReviewWorkflow:
                 "artifact": "generate_artifact_from_blueprint",
                 "rules_only": "run_skill_reasoning",
                 "platform_then_rules": "run_reasoning_units",
+                "table_batch": "run_prescription_review_engine",
             },
         )
         graph.add_edge("generate_artifact_from_blueprint", "finalize")
@@ -397,16 +549,31 @@ class ReviewWorkflow:
         graph.add_edge("run_reasoning_units", "run_skill_reasoning")
         graph.add_edge("run_skill_reasoning", "retrieve_evidence")
         graph.add_conditional_edges(
+            "run_prescription_review_engine",
+            _check_table_blocked,
+            {"blocked": "blocked_table", "continue": "retrieve_evidence"},
+        )
+        graph.add_edge("blocked_table", "finalize")
+        graph.add_conditional_edges(
             "retrieve_evidence",
             _check_kb_blocked,
             {"blocked": "blocked_kb", "continue": "bind_evidence"},
         )
         graph.add_edge("blocked_kb", "finalize")
-        graph.add_edge("bind_evidence", "assess_findings")
+        graph.add_conditional_edges(
+            "bind_evidence",
+            _select_after_bind,
+            {"case_review": "assess_findings", "table_batch": "postprocess_findings"},
+        )
         graph.add_edge("assess_findings", "postprocess_findings")
         graph.add_edge("postprocess_findings", "evaluate_catalog_shadow")
         graph.add_edge("evaluate_catalog_shadow", "aggregate_findings")
-        graph.add_edge("aggregate_findings", "generate_report")
+        graph.add_conditional_edges(
+            "aggregate_findings",
+            _select_report_path,
+            {"case_review": "generate_report", "table_batch": "generate_table_batch_report"},
+        )
+        graph.add_edge("generate_table_batch_report", "finalize")
         graph.add_edge("generate_report", "build_report_inputs")
         graph.add_edge("build_report_inputs", "compile_chart_qc_report")
         graph.add_edge("compile_chart_qc_report", "project_compiler_shadow")
@@ -630,6 +797,21 @@ class ReviewWorkflow:
                 )
 
                 for evidence_idx, evidence in enumerate(item.get("evidence", []), start=1):
+                    provenance = evidence.get("provenance")
+                    if str(evidence.get("source_kind") or "").strip().lower() == "table_cell":
+                        if str(evidence.get("source_scope") or "").strip().lower() != "case":
+                            logger.warning(
+                                "drop_table_cell_evidence_with_invalid_scope",
+                                extra={"run_id": state.get("run_id"), "finding_id": finding_id},
+                            )
+                            continue
+                        if not isinstance(provenance, dict):
+                            logger.warning(
+                                "drop_table_cell_evidence_without_provenance",
+                                extra={"run_id": state.get("run_id"), "finding_id": finding_id},
+                            )
+                            continue
+                    provenance_json = json.dumps(provenance, ensure_ascii=False) if isinstance(provenance, dict) else None
                     # Always namespace evidence IDs with persisted finding_id.
                     # Upstream evidence_id may already contain "::" and can collide across runs.
                     evidence_id = f"{finding_id}::{evidence_idx}"
@@ -641,8 +823,8 @@ class ReviewWorkflow:
                           page_no, paragraph_id, quote_text, source_scope,
                           source_kind, source_id, source_chunk_id, retrieval_score,
                           is_cross_domain, source_subkind, chart_document_id, chart_section_id,
-                          kb_chunk_id, anchor_owner_kind, anchor_owner_id, created_at
-                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                          kb_chunk_id, provenance_json, anchor_owner_kind, anchor_owner_id, created_at
+                        ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                         """,
                         (
                             evidence_id,
@@ -662,6 +844,7 @@ class ReviewWorkflow:
                             evidence.get("chart_document_id"),
                             evidence.get("chart_section_id"),
                             evidence.get("kb_chunk_id") or evidence.get("source_chunk_id"),
+                            provenance_json,
                             "finding",
                             finding_id,
                             utc_now_iso(),

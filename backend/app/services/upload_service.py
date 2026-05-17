@@ -310,6 +310,10 @@ def _find_existing_file(
     if source_channel:
         source_filter = " AND f.source_channel = %s"
         params.append(source_channel)
+    else:
+        # Generic dedup must not reuse facade-imported files; facade import paths
+        # opt into source_channel='external_facade' explicitly.
+        source_filter = " AND COALESCE(f.source_channel, '') <> 'external_facade'"
 
     rows = fetch_all(
         conn,

@@ -102,6 +102,38 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
 
     @patch("app.api.v1.reviews.record_review_document_access")
     @patch("app.api.v1.reviews.resolve_review_document_source")
+    def test_table_cell_meta_uses_table_cell_preview_audit(
+        self,
+        mock_resolve,
+        mock_audit,
+    ) -> None:
+        client = _make_client()
+        mock_resolve.return_value = {
+            "source_kind": "table_cell",
+            "source_id": "file-case-1:U2hlZXQx:C2",
+            "file_id": "file-case-1",
+            "evidence_id": "ev-cell-1",
+            "original_name": "ppi.xlsx",
+            "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "preview_supported": "table_cell",
+            "etag": "\"table_cell-file-case-1:U2hlZXQx:C2-abcdef123456\"",
+            "content_length": 2048,
+            "cell": {"sheet_name": "Sheet1", "cell_coord": "C2", "raw_value": "奥美拉唑"},
+            "provenance": {"row_idx": 2, "sheet_name": "Sheet1", "col_letter": "C", "raw_value": "奥美拉唑"},
+            "preview_window": {"rows": []},
+        }
+
+        resp = client.get("/reviews/run-1/document-sources/table_cell/file-case-1%3AU2hlZXQx%3AC2/meta")
+
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["data"]["preview_supported"], "table_cell")
+        self.assertEqual(body["data"]["cell"]["raw_value"], "奥美拉唑")
+        mock_audit.assert_called_once()
+        self.assertEqual(mock_audit.call_args.kwargs["access_type"], "table_cell_preview")
+
+    @patch("app.api.v1.reviews.record_review_document_access")
+    @patch("app.api.v1.reviews.resolve_review_document_source")
     def test_document_source_download_returns_304_when_etag_matches(
         self,
         mock_resolve,
@@ -162,6 +194,12 @@ class TestReviewEvidencePreviewApi(unittest.TestCase):
         self.assertIn("attachment;", resp.headers.get("Content-Disposition", ""))
         self.assertTrue(resp.content.startswith(b"%PDF-1.4"))
         mock_audit.assert_called_once()
+
+    def test_table_cell_download_returns_405(self) -> None:
+        client = _make_client()
+        resp = client.get("/reviews/run-1/document-sources/table_cell/file-case-1%3AU2hlZXQx%3AC2/download")
+        self.assertEqual(resp.status_code, 405)
+        self.assertEqual(resp.json()["detail"], "table_cell_download_not_available")
 
     def test_document_source_invalid_kind_returns_422(self) -> None:
         client = _make_client()

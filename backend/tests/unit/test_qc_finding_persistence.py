@@ -229,6 +229,47 @@ class TestQcFindingPersistence(unittest.TestCase):
 
     @patch("app.graph.workflow.fetch_one")
     @patch("app.graph.workflow.execute")
+    def test_table_cell_evidence_persists_provenance_json(self, mock_execute, mock_fetch_one) -> None:
+        mock_fetch_one.return_value = self._existing_case_skill_run("run-table")
+        state = {
+            "run_id": "run-table",
+            "findings": [
+                {
+                    "finding_id": "f-cell",
+                    "finding_type": "issue",
+                    "trigger_conditions": [],
+                    "evidence": [
+                        {
+                            "source_scope": "case",
+                            "source_kind": "table_cell",
+                            "source_id": "file-1:U2hlZXQx:C2",
+                            "quote_text": "奥美拉唑",
+                            "provenance": {
+                                "row_idx": 2,
+                                "sheet_name": "Sheet1",
+                                "col_letter": "C",
+                                "raw_value": "奥美拉唑",
+                                "evidence_subtype": "primary",
+                            },
+                        }
+                    ],
+                }
+            ],
+            "aggregated_findings": [],
+            "missing_facts_raw": {},
+        }
+
+        with self._rule_gate_env(False):
+            self._workflow()._persist_findings(state)
+
+        evidence_call = next(call for call in mock_execute.call_args_list if "INSERT INTO evidence_links(" in str(call.args[1]))
+        params = evidence_call.args[2]
+        self.assertEqual(params[8], "table_cell")
+        self.assertEqual(params[9], "file-1:U2hlZXQx:C2")
+        self.assertEqual(json.loads(params[17])["raw_value"], "奥美拉唑")
+
+    @patch("app.graph.workflow.fetch_one")
+    @patch("app.graph.workflow.execute")
     def test_persists_aggregated_findings_when_raw_findings_are_empty(self, mock_execute, mock_fetch_one) -> None:
         mock_fetch_one.return_value = self._existing_case_skill_run("run-agg-only")
         state = {

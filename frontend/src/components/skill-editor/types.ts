@@ -137,13 +137,16 @@ export function getAllowedLaunchModes(
 
 export function getAllowedLaunchSurfaces(
   mode: LaunchMode,
-  options?: { runtimeMode?: string | null; skillScope?: string | null },
+  options?: { runtimeMode?: string | null; skillScope?: string | null; runtimeAdapter?: string | null },
 ): LaunchSurface[] {
   if (mode === "chat") {
     return ["chat_session"];
   }
   if (mode === "workspace") {
     return ["workspace_editor"];
+  }
+  if (options?.runtimeAdapter === "clinical_table_batch") {
+    return ["table_batch_report"];
   }
   if (options?.runtimeMode === "workflow") {
     return ["artifact_preview"];
@@ -200,7 +203,7 @@ export function createDefaultLaunchContract(
 
 export function normalizeLaunchContractForDraft(
   raw: unknown,
-  options: { skillScope: string; runtimeMode?: string | null },
+  options: { skillScope: string; runtimeMode?: string | null; runtimeAdapter?: string | null },
 ): LaunchContract {
   const fallback = createDefaultLaunchContract(options.skillScope, options.runtimeMode);
   if (!raw || typeof raw !== "object") {
@@ -218,6 +221,18 @@ export function normalizeLaunchContractForDraft(
       ? fallback.result_surface
       : allowedSurfaces[0];
   const sessionMode = mode === "chat" || mode === "workspace";
+  const acceptsFileTypes = Array.isArray(input.accepts_file_types)
+    ? input.accepts_file_types.map((item) => String(item).trim().replace(/^\./, "").toLowerCase()).filter(Boolean)
+    : undefined;
+  const runnerScope = input.runner_scope === "case" || input.runner_scope === "general"
+    ? input.runner_scope
+    : undefined;
+  const maxFilesPerRun = typeof input.max_files_per_run === "number" && input.max_files_per_run > 0
+    ? input.max_files_per_run
+    : undefined;
+  const maxFileSizeMb = typeof input.max_file_size_mb === "number" && input.max_file_size_mb > 0
+    ? input.max_file_size_mb
+    : undefined;
   return {
     mode,
     entry_label: String(input.entry_label || defaultEntryLabel(mode)),
@@ -227,6 +242,17 @@ export function normalizeLaunchContractForDraft(
       ? input.export_formats.map((item) => String(item)).filter(Boolean)
       : [],
     history_mode: sessionMode ? "session" : "runs",
+    ...(input.contract_schema_version ? { contract_schema_version: String(input.contract_schema_version) } : {}),
+    ...(runnerScope ? { runner_scope: runnerScope } : {}),
+    ...(acceptsFileTypes ? { accepts_file_types: acceptsFileTypes } : {}),
+    ...(typeof input.requires_upload === "boolean" ? { requires_upload: input.requires_upload } : {}),
+    ...(maxFilesPerRun ? { max_files_per_run: maxFilesPerRun } : {}),
+    ...(maxFileSizeMb ? { max_file_size_mb: maxFileSizeMb } : {}),
+    ...(typeof input.needs_kb_docs === "boolean" ? { needs_kb_docs: input.needs_kb_docs } : {}),
+    ...(typeof input.needs_rule_assets === "boolean" ? { needs_rule_assets: input.needs_rule_assets } : {}),
+    ...(typeof input.generates_rule_assets === "boolean" ? { generates_rule_assets: input.generates_rule_assets } : {}),
+    ...(typeof input.uses_legacy_rule_reasoner === "boolean" ? { uses_legacy_rule_reasoner: input.uses_legacy_rule_reasoner } : {}),
+    ...(typeof input.needs_case_pdf === "boolean" ? { needs_case_pdf: input.needs_case_pdf } : {}),
   } as LaunchContract;
 }
 
@@ -252,6 +278,8 @@ export type EditorDraft = {
   rule_templates?: RuleTemplate[];
   risk_mapping_rules?: Record<string, unknown>[];
   runtime_mode?: "default" | "deep_agent" | "workflow";
+  // Read-only round-trip from the selected version; runtime adapter is not user-editable here.
+  runtime_adapter?: string | null;
   execution_protocol?: string;
   agent_policy?: AgentPolicy | null;
   agent_policy_text?: string;

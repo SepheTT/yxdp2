@@ -1,0 +1,121 @@
+{
+  "domain_profile": {
+    "confidence": 0.72,
+    "evidence_intents": [
+      "形式质控条款",
+      "文书结构完整性",
+      "单项否决识别",
+      "跨文书一致性"
+    ],
+    "method_version": "chart-qc-0514-complete-v1",
+    "primary_domain": "chart_qc",
+    "required_topics": [
+      "山东省病历书写规范",
+      "病历形式质控",
+      "单项否决",
+      "文书完整性",
+      "时限性",
+      "签名资质",
+      "诊断一致性"
+    ],
+    "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1"
+  },
+  "rules": [
+    {
+      "action": "对 0001-0008 号规则涉及的问题统一汇总，优先标出单项否决、签名资质和页面缺失。",
+      "checkpoint": "复核全文基础书写规范与页面完整性",
+      "condition": "结合全文与页面结构，检查修改规范、日期时间格式、分钟级记录要求、页码连续性、姓名和病案号标注、签名资质。",
+      "emits_finding": true,
+      "retrieval_query_template": "山东省 病历 书写规范 页面完整 签名资质 日期时间 分钟级",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_global_document_integrity",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_global_document_integrity"
+    },
+    {
+      "action": "列出跨文书矛盾点，并按严重程度标注为一致性缺陷。",
+      "checkpoint": "复核跨文书一致性",
+      "condition": "比较病案首页、入院记录、病程记录、出院记录中的诊断、时间、手术名称和关键事件是否互相印证。",
+      "emits_finding": true,
+      "retrieval_query_template": "病历 一致性 首页 入院记录 出院记录 诊断 时间 手术名称",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_cross_document_consistency",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_cross_document_consistency"
+    },
+    {
+      "action": "缺失核心文书时直接输出严重缺陷，并说明这是当前上传文件中未识别到的必需文书。",
+      "checkpoint": "检查必需文书是否缺失",
+      "condition": "结合文书结构识别结果，确认病案首页、入院记录、首次病程记录、日常病程记录、上级医师查房记录、出院记录等核心文书是否出现。",
+      "emits_finding": true,
+      "retrieval_query_template": "病历 必需文书 缺失 入院记录 首次病程 查房 出院记录",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_required_sections_gate",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_required_sections_gate"
+    },
+    {
+      "action": "对首页核心字段、高权重字段和正文一致性单独汇总，单项否决项优先升级。",
+      "checkpoint": "复核病案首页主诊断、手术选择和高权重字段",
+      "condition": "病案首页存在时，重点关注主要诊断、主要手术、身份证号、费用、ICU/呼吸机时间等首页高权重字段。",
+      "emits_finding": true,
+      "retrieval_query_template": "病案首页 主要诊断 主要手术 ICU 呼吸机 总费用 一致性",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_homepage_priority_rules",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_homepage_priority_rules"
+    },
+    {
+      "action": "将超时或先实施后签署的问题归并为时限性严重缺陷。",
+      "checkpoint": "复核关键时限链条",
+      "condition": "检查入院记录、首次病程、首次上级查房、抢救记录、有创操作记录、手术记录、出院/死亡记录、知情同意书签署时间等是否满足规定时限。",
+      "emits_finding": true,
+      "retrieval_query_template": "病历 时限 入院记录 首次病程 查房 抢救 手术记录 知情同意 出院记录",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_timeliness_chain",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_timeliness_chain"
+    },
+    {
+      "action": "输出手术麻醉链条的缺失记录、签名缺失和关键内容缺项。",
+      "checkpoint": "复核手术麻醉链条完整性",
+      "condition": "若病例包含手术或麻醉事件，检查术前讨论、手术记录、麻醉记录、术后首次病程、麻醉访视、手术安全核查表及器械条码记录是否齐全。",
+      "emits_finding": true,
+      "retrieval_query_template": "手术 麻醉 术前讨论 手术记录 麻醉记录 安全核查表 器械条码",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_surgery_anesthesia_chain",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_surgery_anesthesia_chain"
+    },
+    {
+      "action": "缺签、代签、签名人不合法或签署晚于实施时间时，按单项否决规则输出严重缺陷。",
+      "checkpoint": "复核知情同意链条",
+      "condition": "若病例中出现手术、麻醉、输血或特殊检查/治疗，应复核对应知情同意书是否在实施前签署，且医患双方签名完整。",
+      "emits_finding": true,
+      "retrieval_query_template": "知情同意 手术 麻醉 输血 特殊检查 签署时间 医患签名",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_consent_chain",
+      "rule_type": "decision",
+      "severity": "high",
+      "source_rule_id": "sd_consent_chain"
+    },
+    {
+      "action": "输出医嘱/报告/护理链条中的缺项、签名缺失和单据不对应问题。",
+      "checkpoint": "复核医嘱、报告单和护理记录",
+      "condition": "结合医嘱单、检查检验报告、体温单、危重护理记录、输血护理记录和血糖记录，检查时间精度、签名、执行痕迹和对应单据是否齐全。",
+      "emits_finding": true,
+      "retrieval_query_template": "医嘱 报告单 体温单 护理记录 输血护理 血糖记录 质控",
+      "rule_asset_collection_id": "chart_qc_0514_complete_rules_v1",
+      "rule_id": "chart_qc_0514_sd_orders_reports_nursing",
+      "rule_type": "decision",
+      "severity": "medium",
+      "source_rule_id": "sd_orders_reports_nursing"
+    }
+  ]
+}

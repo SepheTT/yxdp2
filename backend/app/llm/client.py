@@ -76,6 +76,7 @@ def _task_max_tokens(task_name: str, default_value: int) -> int:
         "skill_reasoning": 2500,
         "generate_report": 1200,
         "generate_artifact_from_blueprint": 4000,
+        "skill_platform_product_intent_resolution": 600,
     }
     cap = caps.get(task_name, default_value)
     return max(200, min(default_value, cap))
@@ -528,6 +529,14 @@ class LLMClient:
                 raise AuditWriteFailed("clinical llm audit write failed", original_error=error) from exc
 
     def _mock_response(self, task_name: str, context: Dict[str, Any]) -> Dict[str, Any]:
+        if task_name == "skill_platform_product_intent_resolution":
+            return {
+                "product_id": None,
+                "confidence": 0.0,
+                "rationale": "mock mode does not resolve product intent",
+                "unsupported_segments": [],
+            }
+
         if task_name == "generate_artifact_from_blueprint":
             blueprint = context.get("artifact_blueprint") or {}
             patient = context.get("patient_facts") or {}

@@ -72,6 +72,7 @@ def close_pool() -> None:
 def init_db() -> None:
     settings = get_settings()
     settings.storage_root.mkdir(parents=True, exist_ok=True)
+    settings.external_artifact_root.mkdir(parents=True, exist_ok=True)
     settings.uploads_dir.mkdir(parents=True, exist_ok=True)
     settings.parsed_dir.mkdir(parents=True, exist_ok=True)
     settings.reports_dir.mkdir(parents=True, exist_ok=True)

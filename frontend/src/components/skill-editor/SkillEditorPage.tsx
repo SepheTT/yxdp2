@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -38,8 +39,9 @@ import {
   publishSkillVersion,
   updateSkillMeta,
   revalidateSkillVersion,
+  getPublishGateReadinessFromError,
 } from "@/lib/api";
-import type { SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
+import type { PublishGateReadiness, SkillItem, SkillPackage, SkillVersion } from "@/lib/api";
 import {
   useSkillEditorState,
   applySkillScopeToDraft,
@@ -63,6 +65,9 @@ import ModelConfigPanel from "./ModelConfigPanel";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import SkillResourcePanel from "./SkillResourcePanel";
+import SkillResourcesOverviewPanel from "./SkillResourcesOverviewPanel";
+import ClinicalOverlayGovernancePanel from "./ClinicalOverlayGovernancePanel";
+import PublishReadinessChecklistPanel from "./PublishReadinessChecklistPanel";
 import { RunContractPanel } from "./RunContractPanel";
 import { LaunchContractPanel } from "./LaunchContractPanel";
 import { EntryShellPolicyPanel } from "./EntryShellPolicyPanel";
@@ -70,6 +75,10 @@ import { SkillConfigPanel } from "./SkillConfigPanel";
 import { SkillPackageInfoCard } from "./SkillPackageInfoCard";
 import { PlatformAuthoringPanel } from "./PlatformAuthoringPanel";
 import { SandboxGatePanel } from "./SandboxGatePanel";
+import { ExternalApiPanel } from "./ExternalApiPanel";
+import DecisionTreeEditorPanel from "./DecisionTreeEditorPanel";
+import WeightedScoringEditorPanel from "./WeightedScoringEditorPanel";
+import { skillVersionArchetype } from "./archetypeBundle";
 import { FlaskConical, Loader2, Sparkles } from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -78,6 +87,23 @@ type SkillEditorPageProps = {
   skillId: string;
   backHref?: string;
 };
+
+const VALID_EDITOR_TABS = new Set([
+  "prompt",
+  "decision-tree",
+  "weighted-scoring",
+  "authoring",
+  "fields",
+  "model",
+  "external-api",
+  "resources",
+  "runtime",
+  "rules",
+]);
+
+function normalizeEditorTab(tab: string | null): string {
+  return tab && VALID_EDITOR_TABS.has(tab) ? tab : "prompt";
+}
 
 function formatStructuredDraftSummary(
   value: Record<string, unknown> | null | undefined,
@@ -104,6 +130,8 @@ function formatStructuredDraftSummary(
 // ─── Component ───────────────────────────────────────────────────────
 
 export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPageProps) {
+  const searchParams = useSearchParams();
+  const requestedTab = normalizeEditorTab(searchParams.get("tab"));
   const leaveIntentRef = useRef<"back" | "history" | null>(null);
   const suppressNextPopStateRef = useRef(false);
   const allowHistoryLeaveRef = useRef(false);
@@ -128,6 +156,8 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   const [selectedPackage, setSelectedPackage] = useState<SkillPackage | null>(null);
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageError, setPackageError] = useState<string | null>(null);
+  const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
+  const [activeEditorTab, setActiveEditorTab] = useState(requestedTab);
   const selectedVersionIdRef = useRef("");
   const pendingPublishVersionIdRef = useRef<string | null>(null);
 
@@ -136,6 +166,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   useEffect(() => {
     selectedVersionIdRef.current = selectedVersionId;
   }, [selectedVersionId]);
+
+  useEffect(() => {
+    setActiveEditorTab(requestedTab);
+  }, [requestedTab]);
 
   const showToast = useCallback(
     (type: "success" | "error", text: string) => {
@@ -194,6 +228,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
   }, [loadData]);
 
   const selectedVersion = versions.find((v) => v.skill_version_id === selectedVersionId);
+  const selectedVersionArchetype = skillVersionArchetype(selectedVersion);
+  const isDecisionTree = selectedVersionArchetype === "decision_tree";
+  const isWeightedScoring = selectedVersionArchetype === "weighted_scoring";
+  const usesDedicatedArchetypeEditor = isDecisionTree || isWeightedScoring;
 
   useEffect(() => {
     const packageId = selectedVersion?.package_id;
@@ -369,6 +407,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       || selectedVersionId;
     if (!targetVersionId) return;
     setPublishing(true);
+    setPublishReadiness(null);
     try {
       const result = await publishSkillVersion(skillId, targetVersionId);
       const warnings = result.warnings ?? [];
@@ -382,6 +421,12 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
       }
       await loadData(targetVersionId);
     } catch (err) {
+      const readiness = getPublishGateReadinessFromError(err);
+      if (readiness) {
+        setPublishReadiness(readiness);
+        showToast("error", readiness.message_zh);
+        return;
+      }
       const msg = err instanceof Error ? err.message : "发布失败";
       if (msg.includes("sandbox") && msg.includes("pass")) {
         showToast("error", "发布被拒绝：当前版本尚未通过 Sandbox 验证。请先在右侧面板运行 Sandbox 测试。");
@@ -722,17 +767,41 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
             onBackClick={requestLeaveEditor}
             hasUnsavedChanges={hasUnsavedDraftChanges}
             isMedicalStrict={isMedicalStrict}
+            saveDisabled={usesDedicatedArchetypeEditor}
+            saveDisabledReason={
+              isDecisionTree
+                ? "决策树版本请在“决策树”页签保存，避免误走通用 Prompt 版本路径"
+                : isWeightedScoring
+                  ? "加权评分版本请在“加权评分”页签预览，避免误走通用 Prompt 版本路径"
+                : undefined
+            }
+            saveLabel={usesDedicatedArchetypeEditor ? "专用保存" : undefined}
           />
+          {publishReadiness ? (
+            <div className="border-b border-border-faint bg-background px-4 py-3">
+              <PublishReadinessChecklistPanel
+                readiness={publishReadiness}
+                onDismiss={() => setPublishReadiness(null)}
+              />
+            </div>
+          ) : null}
 
           <div className="flex min-h-0 flex-1 overflow-hidden">
             <div className="w-[55%] overflow-y-auto border-r border-border">
               <div className="p-4">
-                <Tabs defaultValue="prompt" className="w-full">
+                <Tabs value={activeEditorTab} onValueChange={setActiveEditorTab} className="w-full">
                   <TabsList className="w-full justify-start">
                     <TabsTrigger value="prompt">提示词</TabsTrigger>
+                    {isDecisionTree && (
+                      <TabsTrigger value="decision-tree">决策树</TabsTrigger>
+                    )}
+                    {isWeightedScoring && (
+                      <TabsTrigger value="weighted-scoring">加权评分</TabsTrigger>
+                    )}
                     <TabsTrigger value="authoring">平台草稿</TabsTrigger>
                     <TabsTrigger value="fields">输入字段</TabsTrigger>
                     <TabsTrigger value="model">模型配置</TabsTrigger>
+                    <TabsTrigger value="external-api">External API</TabsTrigger>
                     <TabsTrigger value="resources">资源</TabsTrigger>
                     {isGeneralFlexible && (
                       <TabsTrigger value="runtime">运行时</TabsTrigger>
@@ -792,6 +861,34 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                     </div>
                   </TabsContent>
 
+                  {isDecisionTree && (
+                    <TabsContent value="decision-tree" className="mt-4">
+                      <DecisionTreeEditorPanel
+                        skillId={skillId}
+                        version={selectedVersion ?? null}
+                        showToast={showToast}
+                        onSaved={async (versionId) => {
+                          selectedVersionIdRef.current = versionId;
+                          await loadData(versionId);
+                        }}
+                      />
+                    </TabsContent>
+                  )}
+
+                  {isWeightedScoring && (
+                    <TabsContent value="weighted-scoring" className="mt-4">
+                      <WeightedScoringEditorPanel
+                        skillId={skillId}
+                        version={selectedVersion ?? null}
+                        showToast={showToast}
+                        onSaved={async (versionId) => {
+                          selectedVersionIdRef.current = versionId;
+                          await loadData(versionId);
+                        }}
+                      />
+                    </TabsContent>
+                  )}
+
                   <TabsContent value="fields" className="mt-4">
                     <SchemaEditor
                       fields={draft.input_schema}
@@ -835,6 +932,10 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                         dispatch({ type: "SET_MODEL_CONFIG", payload: config })
                       }
                     />
+                  </TabsContent>
+
+                  <TabsContent value="external-api" className="mt-4">
+                    <ExternalApiPanel skill={skill} selectedVersion={selectedVersion ?? null} />
                   </TabsContent>
 
                   {isGeneralFlexible && (
@@ -1020,15 +1121,20 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                   )}
 
                   <TabsContent value="resources" className="mt-4">
-                    <SkillResourcePanel
-                      skillId={skillId}
-                      executionProfile={skill?.execution_profile}
-                      dataSourceActive={
-                        draft.required_assets.includes("data_source")
-                        || draft.run_contract.needs_data_source
-                      }
-                      showToast={showToast}
-                    />
+                    <div className="space-y-4">
+                      <SkillResourcesOverviewPanel skillId={skillId} />
+                      {isMedicalStrict ? <ClinicalOverlayGovernancePanel /> : null}
+                      <Separator />
+                      <SkillResourcePanel
+                        skillId={skillId}
+                        executionProfile={skill?.execution_profile}
+                        dataSourceActive={
+                          draft.required_assets.includes("data_source")
+                          || draft.run_contract.needs_data_source
+                        }
+                        showToast={showToast}
+                      />
+                    </div>
                   </TabsContent>
                 </Tabs>
               </div>
@@ -1128,6 +1234,7 @@ export function SkillEditorPage({ skillId, backHref = "/skills" }: SkillEditorPa
                       value={draft.launch_contract}
                       skillScope={skillScope}
                       runtimeMode={draft.runtime_mode}
+                      runtimeAdapter={draft.runtime_adapter ?? selectedVersion?.runtime_adapter ?? null}
                       onChange={(updated) => dispatch({ type: "SET_LAUNCH_CONTRACT", payload: updated })}
                       saving={saving}
                     />

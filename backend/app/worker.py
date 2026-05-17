@@ -343,18 +343,29 @@ async def _review_worker_shutdown(ctx: dict[str, Any]) -> None:
             await task
 
 
+def _record_live_progress_event(run_id: str, event: ProgressEvent) -> None:
+    """Persist progress outside the long-running workflow transaction."""
+
+    try:
+        with get_conn() as event_conn:
+            append_review_run_event(
+                event_conn,
+                run_id,
+                event_type=event.status or "progress",
+                status=event.status or "progress",
+                label=event.label or event.node,
+                detail=event.detail,
+                payload=event.to_dict(),
+            )
+            event_conn.commit()
+    except Exception:
+        logger.exception("Failed to append live review progress event for run_id=%s", run_id)
+
+
 def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
     def _callback(event: ProgressEvent) -> None:
         push_event(rid, event)
-        append_review_run_event(
-            conn,
-            rid,
-            event_type=event.status or "progress",
-            status=event.status or "progress",
-            label=event.label or event.node,
-            detail=event.detail,
-            payload=event.to_dict(),
-        )
+        _record_live_progress_event(rid, event)
 
     with get_conn() as conn:
         claim = claim_review_run_for_execution(conn, rid)
@@ -460,8 +471,19 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
                         conn.commit()
                         if decision.use_v2:
                             try:
+                                v2_capability_type = str(
+                                    row.get("capability_type")
+                                    or getattr(decision.plan, "capability_type", "")
+                                    or ""
+                                ).strip()
+                                v2_progress_callback = (
+                                    _callback if v2_capability_type == "chart_qc" else None
+                                )
                                 final_state = execute_v2_declarative(
-                                    conn, skill_state, decision=decision
+                                    conn,
+                                    skill_state,
+                                    decision=decision,
+                                    progress_callback=v2_progress_callback,
                                 )
                                 workflow_status = str(final_state.get("status") or "failed")
                             except V2RunnerError as exc:
@@ -618,38 +640,41 @@ def _execute_review_workflow_sync(rid: str) -> dict[str, Any]:
             return result
         except ReviewRunCancelled:
             cancelled_at = utc_now_iso()
-            if selected_skills:
-                mark_active_case_skill_runs_terminal(
-                    conn,
-                    rid,
-                    status="cancelled",
-                    error_text="review_cancelled",
+            with suppress(Exception):
+                conn.rollback()
+            with get_conn() as cancel_conn:
+                if selected_skills:
+                    mark_active_case_skill_runs_terminal(
+                        cancel_conn,
+                        rid,
+                        status="cancelled",
+                        error_text="review_cancelled",
+                    )
+                execute(
+                    cancel_conn,
+                    """
+                    UPDATE review_runs
+                    SET status = %s,
+                        ended_at = %s
+                    WHERE run_id = %s
+                      AND status NOT IN (%s, %s, %s, %s, %s)
+                    """,
+                    ("cancelled", cancelled_at, rid, "success", "partial_failed", "failed", "blocked", "cancelled"),
                 )
-            execute(
-                conn,
-                """
-                UPDATE review_runs
-                SET status = %s,
-                    ended_at = %s
-                WHERE run_id = %s
-                  AND status NOT IN (%s, %s, %s, %s, %s)
-                """,
-                ("cancelled", cancelled_at, rid, "success", "partial_failed", "failed", "blocked", "cancelled"),
-            )
-            append_review_run_event(
-                conn,
-                rid,
-                event_type="cancelled",
-                status="cancelled",
-                label="已取消",
-                payload={
-                    "type": "complete",
-                    "status": "cancelled",
-                    "node": "__complete__",
-                },
-            )
-            record_review_cancelled_broadcast(conn, rid, created_at=cancelled_at)
-            conn.commit()
+                append_review_run_event(
+                    cancel_conn,
+                    rid,
+                    event_type="cancelled",
+                    status="cancelled",
+                    label="已取消",
+                    payload={
+                        "type": "complete",
+                        "status": "cancelled",
+                        "node": "__complete__",
+                    },
+                )
+                record_review_cancelled_broadcast(cancel_conn, rid, created_at=cancelled_at)
+                cancel_conn.commit()
             push_complete(rid, "cancelled")
             return {"run_id": rid, "status": "cancelled", "reason": "cancel_requested"}
         except Exception as exc:

@@ -40,6 +40,7 @@ def _fake_version_row(**overrides):
         "compiled_dsl_json": None,
         "authoring_bundle_json": None,
         "launch_contract_json": None,
+        "bundle_root_path": None,
     }
     base.update(overrides)
     return base
@@ -117,6 +118,33 @@ class TestCreateVersionSnapshot(unittest.TestCase):
         manifest = create_version_snapshot(conn, "s-001", "v-001")
         self.assertTrue(manifest["content_digest"].startswith("sha256:"))
         self.assertFalse((snap_dir / "stale_file.txt").exists())
+
+    @patch("app.services.skill_snapshot_service.execute")
+    def test_snapshot_copies_bundle_files(self, _exec):
+        bundle_root = self.tmpdir / "bundle-src"
+        (bundle_root / "scripts").mkdir(parents=True)
+        (bundle_root / "scripts" / "scan_inputs.py").write_text("print('ok')\n", encoding="utf-8")
+        (bundle_root / "references").mkdir()
+        (bundle_root / "references" / "guide.md").write_text("# guide\n", encoding="utf-8")
+
+        def fake_fetch_one(conn, sql, params=None):
+            if "FROM skills" in sql:
+                return _fake_skill_row()
+            if "FROM skill_versions" in sql:
+                return _fake_version_row(bundle_root_path=str(bundle_root))
+            return None
+
+        with patch("app.services.skill_snapshot_service.fetch_one", side_effect=fake_fetch_one):
+            manifest = create_version_snapshot(MagicMock(), "s-001", "v-001")
+
+        self.assertEqual(
+            sorted(entry["path"] for entry in manifest["bundle_files"]),
+            ["references/guide.md", "scripts/scan_inputs.py"],
+        )
+        snap_dir = self.tmpdir / "skill-snapshots" / "s-001" / "v-001"
+        self.assertTrue((snap_dir / "bundle" / "scripts" / "scan_inputs.py").exists())
+        detail = get_version_snapshot_detail("s-001", "v-001", include_content=True)
+        self.assertIn("scripts/scan_inputs.py", detail["bundle"])
 
 
 # ---------------------------------------------------------------------------

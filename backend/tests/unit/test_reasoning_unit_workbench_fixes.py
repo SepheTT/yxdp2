@@ -549,12 +549,117 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
             "已生成 1 条结构化结论：合理 0 条，问题 0 条，待完善 1 条。重点复核用药：阿司匹林。",
         )
 
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_generate_report_skips_report_llm_after_reasoning_llm_failure(
+        self,
+        mock_llm_generate_report,
+    ) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        state = {
+            "findings": [],
+            "flags": {"blocked": False, "insufficient_info": False, "llm_runtime_degraded": True},
+            "review_types": ["chart_qc_case_review"],
+            "runtime_diagnostics": [
+                {
+                    "code": "llm_provider_insufficient_balance",
+                    "message": "模型调用失败，未完成内涵质控单元：入院记录时限",
+                }
+            ],
+            "llm_events": [],
+        }
+
+        out = generate_report(state)
+        report = out["report"]
+
+        mock_llm_generate_report.assert_not_called()
+        self.assertEqual(out.get("findings") or [], [])
+        self.assertEqual(report["final_outcome"], "insufficient_info")
+        self.assertTrue(report["llm_runtime_failure"])
+        self.assertIn("模型调用失败，未完成内涵质控", report["overall_summary"])
+        self.assertEqual(out["llm_events"][-1]["reason"], "upstream_llm_failure")
+
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_generate_report_uses_local_summary_for_chart_qc(
+        self,
+        mock_llm_generate_report,
+    ) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        state = {
+            "current_capability_type": "chart_qc",
+            "findings": [
+                {
+                    "finding_id": "f-1",
+                    "finding_type": "issue",
+                    "risk_level": "high",
+                    "evidence": [{"source_scope": "case"}],
+                },
+                {
+                    "finding_id": "f-2",
+                    "finding_type": "needs_plan",
+                    "risk_level": "medium",
+                    "evidence": [{"source_scope": "case"}],
+                },
+            ],
+            "flags": {"blocked": False, "insufficient_info": False},
+            "review_types": ["chart_qc_case_review"],
+            "llm_events": [],
+        }
+
+        out = generate_report(state)
+        report = out["report"]
+
+        mock_llm_generate_report.assert_not_called()
+        self.assertEqual(report["overall_risk_level"], "high")
+        self.assertIn("已生成 2 条结构化结论", report["overall_summary"])
+        self.assertEqual(out["llm_events"][-1]["reason"], "chart_qc_local_summary")
+
+    @patch("app.graph.nodes.generate_report.llm_generate_report")
+    def test_generate_report_fail_closed_summary_even_with_partial_findings(
+        self,
+        mock_llm_generate_report,
+    ) -> None:
+        from app.graph.nodes.generate_report import generate_report
+
+        state = {
+            "findings": [
+                {
+                    "finding_id": "f-1",
+                    "finding_type": "issue",
+                    "risk_level": "medium",
+                    "target_medication": "阿司匹林",
+                    "evidence": [{"source_scope": "case"}],
+                }
+            ],
+            "flags": {"blocked": False, "insufficient_info": False, "llm_runtime_degraded": True},
+            "review_types": ["chart_qc_case_review"],
+            "runtime_diagnostics": [
+                {
+                    "code": "llm_provider_insufficient_balance",
+                    "message": "模型调用失败，未完成内涵质控单元：入院记录时限",
+                }
+            ],
+            "llm_events": [],
+        }
+
+        out = generate_report(state)
+        report = out["report"]
+
+        mock_llm_generate_report.assert_not_called()
+        self.assertEqual(report["final_outcome"], "insufficient_info")
+        self.assertTrue(report["llm_runtime_failure"])
+        self.assertEqual(
+            report["overall_summary"],
+            "模型调用失败，未完成内涵质控；本次未生成可发布的病历质控问题。",
+        )
+
     @patch("app.graph.nodes.run_reasoning_units._parse_review_response", side_effect=RuntimeError("boom"))
     @patch(
         "app.graph.nodes.run_reasoning_units._call_llm",
         return_value=('{"results":[]}', {"parse_ok": True, "checkpoint_ids": ["BL-01"], "batch_id": "1/1"}),
     )
-    def test_run_reasoning_units_surfaces_unit_failures_as_insufficient(
+    def test_run_reasoning_units_records_unit_failures_as_runtime_diagnostics(
         self,
         _mock_call_llm,
         _mock_parse,
@@ -594,10 +699,226 @@ class ReasoningUnitWorkbenchFixTests(unittest.TestCase):
         out = run_reasoning_units(state)
 
         findings = out.get("findings") or []
-        self.assertEqual(len(findings), 1)
-        self.assertEqual(findings[0]["finding_type"], "insufficient_info")
-        self.assertIn("推理单元执行失败", findings[0]["reasoning_path"])
+        self.assertEqual(findings, [])
+        diagnostics = out.get("runtime_diagnostics") or []
+        self.assertTrue(any(item.get("code") == "reasoning_unit_execution_failed" for item in diagnostics))
+        outcomes = out.get("unit_outcomes") or []
+        self.assertEqual(outcomes[0]["status"], "error")
+        self.assertEqual(outcomes[0]["source"], "exception")
         self.assertTrue(any("execution failed" in str(item.get("message") or "") for item in out.get("warnings") or []))
+
+    @patch(
+        "app.graph.nodes.run_reasoning_units._call_llm",
+        return_value=(
+            '{"_error":"llm_provider_insufficient_balance: provider balance exhausted","_error_code":"llm_provider_insufficient_balance"}',
+            {
+                "parse_ok": False,
+                "checkpoint_ids": ["BL-01"],
+                "batch_id": "1/1",
+                "error_code": "llm_provider_insufficient_balance",
+                "validation_error": "llm_provider_insufficient_balance",
+            },
+        ),
+    )
+    def test_run_reasoning_units_records_llm_failures_without_clinical_findings(
+        self,
+        _mock_call_llm,
+    ) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        state = {
+            "review_types": ["stroke_medication_review"],
+            "skill_meta_bundle": {
+                "stroke_medication_review": {
+                    "reasoning_mode": "platform_prompt",
+                    "clinical_intent": "卒中用药点评",
+                    "logic_notes": "",
+                    "reasoning_schema": {
+                        "reasoning_units": [
+                            {
+                                "unit_id": "u1",
+                                "unit_name": "入院记录时限",
+                                "unit_type": "review",
+                                "task_template": "检查入院记录时限",
+                                "checkpoints": [
+                                    {"id": "BL-01", "check": "入院记录是否24小时内完成", "severity": "不合理"}
+                                ],
+                            }
+                        ]
+                    },
+                }
+            },
+            "skill_authoring_bundle": {"stroke_medication_review": {"section_schema": {"sections": []}}},
+            "document_sections_bundle": {"stroke_medication_review": {"section_files": []}},
+            "patient_facts": {},
+            "clinical_decision_facts": {},
+            "warnings": [],
+            "flags": {"blocked": False, "insufficient_info": False},
+        }
+
+        out = run_reasoning_units(state)
+
+        self.assertEqual(out.get("findings") or [], [])
+        self.assertTrue(out["flags"]["llm_runtime_degraded"])
+        diagnostics = out.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["code"], "llm_provider_insufficient_balance")
+        outcomes = out.get("unit_outcomes") or []
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["status"], "error")
+        self.assertEqual(outcomes[0]["source"], "llm_provider")
+        self.assertEqual(outcomes[0]["raw_result"], "llm_provider_insufficient_balance")
+
+    def test_run_reasoning_units_preserves_provider_error_code_when_call_raises(self) -> None:
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        class ProviderBalanceError(RuntimeError):
+            code = "llm_provider_insufficient_balance"
+
+        state = {
+            "review_types": ["stroke_medication_review"],
+            "skill_meta_bundle": {
+                "stroke_medication_review": {
+                    "reasoning_mode": "platform_prompt",
+                    "clinical_intent": "卒中用药点评",
+                    "logic_notes": "",
+                    "reasoning_schema": {
+                        "reasoning_units": [
+                            {
+                                "unit_id": "u1",
+                                "unit_name": "入院记录时限",
+                                "unit_type": "review",
+                                "task_template": "检查入院记录时限",
+                                "checkpoints": [
+                                    {"id": "BL-01", "check": "入院记录是否24小时内完成", "severity": "不合理"}
+                                ],
+                            }
+                        ]
+                    },
+                }
+            },
+            "skill_authoring_bundle": {"stroke_medication_review": {"section_schema": {"sections": []}}},
+            "document_sections_bundle": {"stroke_medication_review": {"section_files": []}},
+            "patient_facts": {},
+            "clinical_decision_facts": {},
+            "warnings": [],
+            "flags": {"blocked": False, "insufficient_info": False},
+        }
+
+        with patch(
+            "app.graph.nodes.run_reasoning_units._call_llm",
+            side_effect=ProviderBalanceError("llm_provider_insufficient_balance: insufficient balance"),
+        ):
+            out = run_reasoning_units(state)
+
+        self.assertEqual(out.get("findings") or [], [])
+        self.assertTrue(out["flags"]["llm_runtime_degraded"])
+        diagnostics = out.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["code"], "llm_provider_insufficient_balance")
+        self.assertIn("模型调用失败", diagnostics[0]["message"])
+        outcomes = out.get("unit_outcomes") or []
+        self.assertEqual(outcomes[0]["source"], "llm_provider")
+        self.assertEqual(outcomes[0]["raw_result"], "llm_provider_insufficient_balance")
+
+    def test_run_reasoning_units_records_provider_1008_from_http_response_without_findings(self) -> None:
+        from app.llm.registry_runtime import ChatCompletionTarget
+        from app.graph.nodes.run_reasoning_units import run_reasoning_units
+
+        settings = SimpleNamespace(
+            llm_enabled=True,
+            llm_mock_mode=False,
+            llm_api_key="sk-test",
+            llm_temperature=0.0,
+            llm_timeout_seconds=1,
+            llm_retry_attempts=0,
+            llm_retry_backoff_seconds=0.01,
+            model_registry_enabled="false",
+        )
+
+        class FakeResponse:
+            status_code = 200
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "choices": None,
+                    "base_resp": {"status_code": 1008, "status_msg": "insufficient balance"},
+                }
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                return None
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        state = {
+            "review_types": ["stroke_medication_review"],
+            "skill_meta_bundle": {
+                "stroke_medication_review": {
+                    "reasoning_mode": "platform_prompt",
+                    "clinical_intent": "卒中用药点评",
+                    "logic_notes": "",
+                    "reasoning_schema": {
+                        "reasoning_units": [
+                            {
+                                "unit_id": "u1",
+                                "unit_name": "入院记录时限",
+                                "unit_type": "review",
+                                "task_template": "检查入院记录时限",
+                                "checkpoints": [
+                                    {"id": "BL-01", "check": "入院记录是否24小时内完成", "severity": "不合理"}
+                                ],
+                            }
+                        ]
+                    },
+                }
+            },
+            "skill_authoring_bundle": {"stroke_medication_review": {"section_schema": {"sections": []}}},
+            "document_sections_bundle": {"stroke_medication_review": {"section_files": []}},
+            "patient_facts": {},
+            "clinical_decision_facts": {},
+            "warnings": [],
+            "flags": {"blocked": False, "insufficient_info": False},
+        }
+
+        target = ChatCompletionTarget(
+            settings=settings,
+            task_name="run_reasoning_units",
+            source_context={"source_kind": "review_run", "source_id": "run-1", "run_id": "run-1"},
+            model_name="test-model",
+            api_base="https://example.test/v1",
+            api_key="sk-test",
+            registry_mode="false",
+            resolved=None,
+        )
+
+        with patch("app.core.config.get_settings", return_value=settings), patch(
+            "app.graph.nodes.run_reasoning_units.resolve_task_model",
+            return_value="test-model",
+        ), patch(
+            "app.llm.registry_runtime.resolve_chat_completion_target",
+            return_value=target,
+        ), patch(
+            "app.llm.registry_runtime.httpx.Client",
+            return_value=FakeClient(),
+        ):
+            out = run_reasoning_units(state)
+
+        self.assertEqual(out.get("findings") or [], [])
+        self.assertTrue(out["flags"]["llm_runtime_degraded"])
+        diagnostics = out.get("runtime_diagnostics") or []
+        self.assertEqual(diagnostics[0]["code"], "llm_provider_insufficient_balance")
+        outcomes = out.get("unit_outcomes") or []
+        self.assertEqual(outcomes[0]["source"], "llm_provider")
+        self.assertEqual(outcomes[0]["raw_result"], "llm_provider_insufficient_balance")
 
 
 if __name__ == "__main__":

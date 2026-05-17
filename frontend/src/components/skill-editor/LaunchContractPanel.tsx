@@ -28,6 +28,7 @@ const MODE_LABELS: Record<LaunchMode, string> = {
 const SURFACE_LABELS: Record<LaunchSurface, string> = {
   review_detail: "Review Detail",
   artifact_preview: "Artifact Preview",
+  table_batch_report: "Table Batch Report",
   chat_session: "Chat Session",
   workspace_editor: "Workspace Editor",
 };
@@ -36,6 +37,7 @@ interface Props {
   value: LaunchContract;
   skillScope: string;
   runtimeMode?: string | null;
+  runtimeAdapter?: string | null;
   onChange: (updated: LaunchContract) => void;
   saving?: boolean;
 }
@@ -44,20 +46,21 @@ export function LaunchContractPanel({
   value,
   skillScope,
   runtimeMode,
+  runtimeAdapter,
   onChange,
   saving,
 }: Props) {
   const allowedModes = getAllowedLaunchModes(runtimeMode, skillScope);
-  const allowedSurfaces = getAllowedLaunchSurfaces(value.mode, { runtimeMode, skillScope });
+  const allowedSurfaces = getAllowedLaunchSurfaces(value.mode, { runtimeMode, skillScope, runtimeAdapter });
 
   function updateMode(nextMode: LaunchMode) {
     const normalized = normalizeLaunchContractForDraft(
       {
         ...value,
         mode: nextMode,
-        result_surface: getAllowedLaunchSurfaces(nextMode, { runtimeMode, skillScope })[0],
+        result_surface: getAllowedLaunchSurfaces(nextMode, { runtimeMode, skillScope, runtimeAdapter })[0],
       },
-      { skillScope, runtimeMode },
+      { skillScope, runtimeMode, runtimeAdapter },
     );
     onChange(normalized);
   }
@@ -66,7 +69,7 @@ export function LaunchContractPanel({
     onChange(
       normalizeLaunchContractForDraft(
         { ...value, result_surface: nextSurface },
-        { skillScope, runtimeMode },
+        { skillScope, runtimeMode, runtimeAdapter },
       ),
     );
   }
@@ -75,7 +78,7 @@ export function LaunchContractPanel({
     onChange(
       normalizeLaunchContractForDraft(
         { ...value, entry_label: nextLabel },
-        { skillScope, runtimeMode },
+        { skillScope, runtimeMode, runtimeAdapter },
       ),
     );
   }

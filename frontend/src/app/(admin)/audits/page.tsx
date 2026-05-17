@@ -733,9 +733,9 @@ function DocumentAccessAuditTab() {
       const result = await listDocumentAccessAudits({
         run_id: runId || undefined,
         user_id: userId || undefined,
-        source_kind: (sourceKind as "kb" | "case") || undefined,
+        source_kind: sourceKind || undefined,
         source_id: sourceId || undefined,
-        access_type: (accessType as "kb_chunk" | "meta" | "download") || undefined,
+        access_type: (accessType as DocumentAccessAuditItem["access_type"]) || undefined,
         date_from: dateFrom || undefined,
         date_to: dateTo || undefined,
         page: p,
@@ -755,14 +755,36 @@ function DocumentAccessAuditTab() {
 
   const accessBadgeVariant: Record<DocumentAccessAuditItem["access_type"], "secondary" | "info" | "outline"> = {
     kb_chunk: "info",
+    table_cell_preview: "info",
     meta: "secondary",
     download: "outline",
+    case_processing_summary: "secondary",
+    page_text: "info",
+    page_text_compare: "info",
+    section_inspect: "info",
+    structured_facts_full: "info",
+    case_chunk_inspect: "info",
+    audit_trace_download: "outline",
+    finding_evidence_anchor: "info",
+    finding_span_view: "info",
+    finding_cache_hit: "secondary",
   };
 
   const accessLabel: Record<DocumentAccessAuditItem["access_type"], string> = {
     kb_chunk: "片段预览",
+    table_cell_preview: "单元格预览",
     meta: "元信息",
     download: "原文下载/预览",
+    case_processing_summary: "病历拆解概览",
+    page_text: "页面文本",
+    page_text_compare: "页面文本对比",
+    section_inspect: "段落检查",
+    structured_facts_full: "结构化事实",
+    case_chunk_inspect: "病历片段检查",
+    audit_trace_download: "审计轨迹下载",
+    finding_evidence_anchor: "证据锚点",
+    finding_span_view: "证据原文定位",
+    finding_cache_hit: "证据缓存命中",
   };
 
   return (
@@ -776,6 +798,7 @@ function DocumentAccessAuditTab() {
               <SelectItem value={ALL}>全部</SelectItem>
               <SelectItem value="kb">KB</SelectItem>
               <SelectItem value="case">Case</SelectItem>
+              <SelectItem value="table_cell">Table Cell</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -786,8 +809,19 @@ function DocumentAccessAuditTab() {
             <SelectContent>
               <SelectItem value={ALL}>全部</SelectItem>
               <SelectItem value="kb_chunk">片段预览</SelectItem>
+              <SelectItem value="table_cell_preview">单元格预览</SelectItem>
               <SelectItem value="meta">元信息</SelectItem>
               <SelectItem value="download">原文下载/预览</SelectItem>
+              <SelectItem value="case_processing_summary">病历拆解概览</SelectItem>
+              <SelectItem value="page_text">页面文本</SelectItem>
+              <SelectItem value="page_text_compare">页面文本对比</SelectItem>
+              <SelectItem value="section_inspect">段落检查</SelectItem>
+              <SelectItem value="structured_facts_full">结构化事实</SelectItem>
+              <SelectItem value="case_chunk_inspect">病历片段检查</SelectItem>
+              <SelectItem value="audit_trace_download">审计轨迹下载</SelectItem>
+              <SelectItem value="finding_evidence_anchor">证据锚点</SelectItem>
+              <SelectItem value="finding_span_view">证据原文定位</SelectItem>
+              <SelectItem value="finding_cache_hit">证据缓存命中</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -868,8 +902,8 @@ function DocumentAccessAuditTab() {
                     </TableCell>
                     <TableCell>
                       <div className="space-y-1">
-                        <Badge variant={row.source_kind === "kb" ? "info" : "secondary"}>
-                          {row.source_kind === "kb" ? "KB 文档" : "Case 文档"}
+                        <Badge variant={row.source_kind === "kb" ? "info" : row.source_kind === "table_cell" ? "success" : "secondary"}>
+                          {row.source_kind === "kb" ? "KB 文档" : row.source_kind === "table_cell" ? "表格单元格" : "Case 文档"}
                         </Badge>
                         <div className="font-mono text-[11px] text-muted-foreground" title={row.evidence_id || ""}>
                           evidence {shortId(row.evidence_id, 12)}

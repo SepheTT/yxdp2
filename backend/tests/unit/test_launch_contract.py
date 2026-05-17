@@ -21,6 +21,22 @@ class TestValidateLaunchContract(unittest.TestCase):
         self.assertIsNotNone(c)
         self.assertEqual(c["result_surface"], "artifact_preview")
 
+    def test_valid_job_table_batch_report(self):
+        c = validate_launch_contract(
+            {
+                "mode": "job",
+                "result_surface": "table_batch_report",
+                "runner_scope": "case",
+                "accepts_file_types": ["xlsx", "xls", "csv"],
+            }
+        )
+        self.assertIsNotNone(c)
+        assert c is not None
+        self.assertEqual(c["contract_schema_version"], "v2")
+        self.assertEqual(c["result_surface"], "table_batch_report")
+        self.assertEqual(c["runner_scope"], "case")
+        self.assertEqual(c["accepts_file_types"], ["xlsx", "xls", "csv"])
+
     def test_valid_chat(self):
         c = validate_launch_contract({"mode": "chat", "result_surface": "chat_session"})
         self.assertIsNotNone(c)
@@ -66,6 +82,14 @@ class TestValidateLaunchContract(unittest.TestCase):
             "export_formats": ["pdf", "docx"],
         })
         self.assertEqual(c["export_formats"], ["pdf", "docx"])
+
+    def test_invalid_v2_file_fields(self):
+        c = validate_launch_contract({
+            "mode": "job",
+            "result_surface": "review_detail",
+            "accepts_file_types": "pdf",
+        })
+        self.assertIsNone(c)
 
 
 class TestInferLaunchContract(unittest.TestCase):
@@ -155,6 +179,24 @@ class TestInferLaunchContract(unittest.TestCase):
         # Should fall back to chat inference
         self.assertEqual(c["mode"], "chat")
 
+    def test_explicit_table_batch_report_on_non_table_batch_runtime_is_downgraded(self):
+        import json
+        explicit = json.dumps(
+            {
+                "mode": "job",
+                "result_surface": "table_batch_report",
+                "runner_scope": "case",
+                "accepts_file_types": ["xlsx", "xls", "csv"],
+            }
+        )
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(runtime_adapter="clinical_case", launch_contract_json=explicit),
+        )
+
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["result_surface"], "review_detail")
+
     def test_no_version(self):
         c = infer_launch_contract(skill=self._skill(), version=None)
         self.assertEqual(c["mode"], "job")
@@ -220,6 +262,26 @@ class TestInferLaunchContract(unittest.TestCase):
             reasoning_schema=schema,
         )
         self.assertEqual(c["result_surface"], "artifact_preview")
+
+    def test_clinical_table_batch_derives_v2_contract(self):
+        c = infer_launch_contract(
+            skill=self._skill(execution_profile="medical_strict"),
+            version=self._version(runtime_adapter="clinical_table_batch"),
+        )
+
+        self.assertEqual(c["mode"], "job")
+        self.assertEqual(c["contract_schema_version"], "v2")
+        self.assertEqual(c["runner_scope"], "case")
+        self.assertEqual(c["result_surface"], "table_batch_report")
+        self.assertEqual(c["accepts_file_types"], ["xlsx", "xls", "csv"])
+        self.assertTrue(c["requires_upload"])
+        self.assertEqual(c["max_files_per_run"], 1)
+        self.assertEqual(c["max_file_size_mb"], 50)
+        self.assertTrue(c["needs_kb_docs"])
+        self.assertTrue(c["needs_rule_assets"])
+        self.assertFalse(c["generates_rule_assets"])
+        self.assertFalse(c["uses_legacy_rule_reasoner"])
+        self.assertFalse(c["needs_case_pdf"])
 
 
 class TestLaunchContractInListContext(unittest.TestCase):

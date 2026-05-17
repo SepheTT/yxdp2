@@ -1,0 +1,36 @@
+{
+  "clinical_domains": [
+    "medication_review",
+    "ppi_table_batch"
+  ],
+  "evidence_policy": {
+    "priority": [
+      "table_cell",
+      "reference_kb",
+      "rule_asset"
+    ]
+  },
+  "required_assets": [
+    "reference_kb",
+    "rule_assets"
+  ],
+  "run_contract": {
+    "needs_case": true,
+    "needs_data_source": false,
+    "needs_kb_selector": true,
+    "needs_rule_selector": true,
+    "supports_case_upload": true
+  },
+  "source_package": "ppi_table_batch_v1",
+  "ui_manifest": {
+    "badges": [
+      "表格批量",
+      "PPI",
+      "Pilot",
+      "需药师复核"
+    ],
+    "display_name": "PPI 表格批量点评",
+    "empty_state_hint": "请选择 Excel/CSV 处方表后运行。",
+    "short_description": "上传处方表，生成带单元格定位的 PPI 规则命中 Pilot 报告。"
+  }
+}

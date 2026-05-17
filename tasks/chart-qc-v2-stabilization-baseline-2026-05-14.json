@@ -1,0 +1,690 @@
+{
+  "generated_at": "2026-05-14T15:45:36.556778+00:00",
+  "skill_id": "6be6d766-3256-4128-9749-39808aaddf08",
+  "data_source": [
+    "review_runs",
+    "qc_run",
+    "review_run_events",
+    "llm_call_audit",
+    "review_runs.trace_json",
+    "review_case_files/files/source_file/pdf_page"
+  ],
+  "sample": {
+    "requested_run_ids": [
+      "f7bcd82b-4821-418a-833b-1303dd039e7f",
+      "7007e2a8-e336-42be-880d-4849218ab4f3",
+      "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+      "d6770e03-38e1-4c20-a644-edcc314f8234",
+      "9540f3fd-288c-4fb4-9ca4-b06bb37e5050",
+      "2f2191bf-709a-41dd-9e63-2004b749e0e3",
+      "58d3b121-9fe5-493e-aca0-cabc5678b66b"
+    ],
+    "selected_run_ids": [
+      "f7bcd82b-4821-418a-833b-1303dd039e7f",
+      "7007e2a8-e336-42be-880d-4849218ab4f3",
+      "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+      "d6770e03-38e1-4c20-a644-edcc314f8234",
+      "9540f3fd-288c-4fb4-9ca4-b06bb37e5050",
+      "2f2191bf-709a-41dd-9e63-2004b749e0e3",
+      "58d3b121-9fe5-493e-aca0-cabc5678b66b"
+    ],
+    "missing_run_ids": [],
+    "run_count": 7,
+    "preferred_minimum_run_count": 10,
+    "sample_too_small": true,
+    "selection_mode": "explicit_run_ids",
+    "limit": 10
+  },
+  "metrics": {
+    "wall_clock_duration_ms": {
+      "p50": 467021,
+      "p95": 1340492,
+      "max": 1356057
+    },
+    "max_silent_interval_ms": {
+      "p50": 466985,
+      "p95": 1340480,
+      "max": 1356057
+    },
+    "cancel_to_terminal_ms": {
+      "p50": null,
+      "p95": null,
+      "max": null
+    },
+    "cancel_to_terminal_unmeasurable_count": 2,
+    "active_nonterminal_runs": {
+      "total": 0,
+      "by_status": [],
+      "tracked_statuses": [
+        "enqueueing",
+        "queued",
+        "running"
+      ]
+    }
+  },
+  "json_parse_failures": {
+    "entry_count": 7,
+    "unique_failure_count": 5,
+    "signature_count": 4,
+    "by_node_or_task": [
+      {
+        "source": "trace.llm_events",
+        "node_or_task": "run_reasoning_units",
+        "code": "llm_output_parse_failed",
+        "entry_count": 2,
+        "unique_failure_count": 2,
+        "run_count": 1,
+        "run_ids": [
+          "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c"
+        ]
+      },
+      {
+        "source": "trace.runtime_diagnostics",
+        "node_or_task": "run_reasoning_units",
+        "code": "llm_output_parse_failed",
+        "entry_count": 2,
+        "unique_failure_count": 2,
+        "run_count": 1,
+        "run_ids": [
+          "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c"
+        ]
+      },
+      {
+        "source": "trace.warnings",
+        "node_or_task": "run_reasoning_units",
+        "code": "llm_output_parse_failed",
+        "entry_count": 2,
+        "unique_failure_count": 2,
+        "run_count": 1,
+        "run_ids": [
+          "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c"
+        ]
+      },
+      {
+        "source": "warning_text",
+        "node_or_task": "review_run",
+        "code": "json_parse_failure",
+        "entry_count": 1,
+        "unique_failure_count": 1,
+        "run_count": 1,
+        "run_ids": [
+          "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c"
+        ]
+      }
+    ]
+  },
+  "llm_audit": {
+    "audit_attempt_count": 0,
+    "task_breakdown": [],
+    "total_prompt_tokens": 0,
+    "total_completion_tokens": 0,
+    "total_tokens": 0,
+    "error_attempt_count": 0,
+    "http_or_timeout_error_count": 0,
+    "error_entries": [],
+    "has_prompt_tokens": false,
+    "has_completion_tokens": false,
+    "text_availability": {
+      "checked": true,
+      "prompt_text_columns_present": [],
+      "response_text_columns_present": [],
+      "prompt_text_nonempty_count": 0,
+      "response_text_nonempty_count": 0,
+      "has_prompt_text": false,
+      "has_response_text": false
+    },
+    "has_prompt_text": false,
+    "has_response_text": false
+  },
+  "source_pdf_cache": {
+    "file_count": 7,
+    "files_with_current_page_cache": 5,
+    "runs_with_current_page_cache": 5,
+    "raw_text_page_count": 0,
+    "ocr_text_page_count": 120,
+    "born_digital_or_text_layer_run_count": 0,
+    "scanned_or_ocr_heavy_run_count": 5,
+    "mixed_run_count": 0,
+    "run_breakdown": [
+      {
+        "run_id": "2f2191bf-709a-41dd-9e63-2004b749e0e3",
+        "file_count": 1,
+        "page_cache_count": 24,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 24,
+        "pdf_source_mix": "scanned_or_ocr_heavy"
+      },
+      {
+        "run_id": "58d3b121-9fe5-493e-aca0-cabc5678b66b",
+        "file_count": 1,
+        "page_cache_count": 24,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 24,
+        "pdf_source_mix": "scanned_or_ocr_heavy"
+      },
+      {
+        "run_id": "7007e2a8-e336-42be-880d-4849218ab4f3",
+        "file_count": 1,
+        "page_cache_count": 0,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 0,
+        "pdf_source_mix": "no_current_page_cache"
+      },
+      {
+        "run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+        "file_count": 1,
+        "page_cache_count": 24,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 24,
+        "pdf_source_mix": "scanned_or_ocr_heavy"
+      },
+      {
+        "run_id": "9540f3fd-288c-4fb4-9ca4-b06bb37e5050",
+        "file_count": 1,
+        "page_cache_count": 24,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 24,
+        "pdf_source_mix": "scanned_or_ocr_heavy"
+      },
+      {
+        "run_id": "d6770e03-38e1-4c20-a644-edcc314f8234",
+        "file_count": 1,
+        "page_cache_count": 24,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 24,
+        "pdf_source_mix": "scanned_or_ocr_heavy"
+      },
+      {
+        "run_id": "f7bcd82b-4821-418a-833b-1303dd039e7f",
+        "file_count": 1,
+        "page_cache_count": 0,
+        "raw_text_page_count": 0,
+        "ocr_text_page_count": 0,
+        "pdf_source_mix": "no_current_page_cache"
+      }
+    ],
+    "before_run_cache_observable": false,
+    "cache_observation_note": "Current pdf_page cache is observable; whether it existed before each run is not persisted."
+  },
+  "accel0_unit_profile": {
+    "unit_level_trace_available": true,
+    "selected_section_ids_available": false,
+    "top_units": [
+      {
+        "unit_id": "sd_unit_ruyuanjilu",
+        "call_count": 15,
+        "latency_ms_total": 172794,
+        "latency_ms_max": 41831,
+        "prompt_chars_total": 141808,
+        "response_chars_total": 8986,
+        "parse_failure_count": 10,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0016",
+          "SD-0017",
+          "SD-0018",
+          "SD-0019",
+          "SD-0020",
+          "SD-0021",
+          "SD-0022",
+          "SD-0023",
+          "SD-0024",
+          "SD-0025",
+          "SD-0026",
+          "SD-0027",
+          "SD-0028",
+          "SD-0029",
+          "SD-0030"
+        ],
+        "latency_ms_avg": 11520
+      },
+      {
+        "unit_id": "sd_unit_zhiqingtongyi",
+        "call_count": 6,
+        "latency_ms_total": 116502,
+        "latency_ms_max": 95295,
+        "prompt_chars_total": 72907,
+        "response_chars_total": 2962,
+        "parse_failure_count": 5,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0061",
+          "SD-0062",
+          "SD-0063",
+          "SD-0064",
+          "SD-0065",
+          "SD-0066"
+        ],
+        "latency_ms_avg": 19417
+      },
+      {
+        "unit_id": "sd_unit_section",
+        "call_count": 6,
+        "latency_ms_total": 108799,
+        "latency_ms_max": 96458,
+        "prompt_chars_total": 61165,
+        "response_chars_total": 2886,
+        "parse_failure_count": 4,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0035",
+          "SD-0036",
+          "SD-0037",
+          "SD-0038"
+        ],
+        "latency_ms_avg": 18133
+      },
+      {
+        "unit_id": "bz0508_system_data_boundary",
+        "call_count": 3,
+        "latency_ms_total": 97767,
+        "latency_ms_max": 96849,
+        "prompt_chars_total": 32799,
+        "response_chars_total": 6670,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "BZ0508-SYS-001",
+          "BZ0508-SYS-002"
+        ],
+        "latency_ms_avg": 32589
+      },
+      {
+        "unit_id": "sd_unit_yizhudan",
+        "call_count": 3,
+        "latency_ms_total": 69059,
+        "latency_ms_max": 68243,
+        "prompt_chars_total": 36302,
+        "response_chars_total": 1884,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0067",
+          "SD-0068",
+          "SD-0069"
+        ],
+        "latency_ms_avg": 23020
+      },
+      {
+        "unit_id": "sd_unit_huizhenjilu",
+        "call_count": 3,
+        "latency_ms_total": 45268,
+        "latency_ms_max": 44476,
+        "prompt_chars_total": 19760,
+        "response_chars_total": 1717,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0041",
+          "SD-0042",
+          "SD-0043"
+        ],
+        "latency_ms_avg": 15089
+      },
+      {
+        "unit_id": "bz0508_semantic_core_quality",
+        "call_count": 3,
+        "latency_ms_total": 44597,
+        "latency_ms_max": 43700,
+        "prompt_chars_total": 32660,
+        "response_chars_total": 2665,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "BZ0508-SEM-001",
+          "BZ0508-SEM-002",
+          "BZ0508-SEM-003"
+        ],
+        "latency_ms_avg": 14866
+      },
+      {
+        "unit_id": "sd_global_unit_1",
+        "call_count": 3,
+        "latency_ms_total": 38426,
+        "latency_ms_max": 37363,
+        "prompt_chars_total": 34214,
+        "response_chars_total": 1015,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SDG-001"
+        ],
+        "latency_ms_avg": 12809
+      },
+      {
+        "unit_id": "sd_unit_shoushujilu",
+        "call_count": 3,
+        "latency_ms_total": 37510,
+        "latency_ms_max": 36771,
+        "prompt_chars_total": 17978,
+        "response_chars_total": 1624,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0049",
+          "SD-0050",
+          "SD-0056"
+        ],
+        "latency_ms_avg": 12503
+      },
+      {
+        "unit_id": "sd_unit_shangjichafang",
+        "call_count": 3,
+        "latency_ms_total": 35156,
+        "latency_ms_max": 34246,
+        "prompt_chars_total": 23468,
+        "response_chars_total": 1414,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0033",
+          "SD-0034"
+        ],
+        "latency_ms_avg": 11719
+      },
+      {
+        "unit_id": "sd_global_unit_2",
+        "call_count": 3,
+        "latency_ms_total": 34592,
+        "latency_ms_max": 33694,
+        "prompt_chars_total": 34115,
+        "response_chars_total": 1032,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SDG-002"
+        ],
+        "latency_ms_avg": 11531
+      },
+      {
+        "unit_id": "sd_global_unit_5",
+        "call_count": 3,
+        "latency_ms_total": 29621,
+        "latency_ms_max": 28684,
+        "prompt_chars_total": 34175,
+        "response_chars_total": 1009,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SDG-005"
+        ],
+        "latency_ms_avg": 9874
+      },
+      {
+        "unit_id": "sd_global_unit_3",
+        "call_count": 3,
+        "latency_ms_total": 28585,
+        "latency_ms_max": 27277,
+        "prompt_chars_total": 34226,
+        "response_chars_total": 1218,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SDG-003"
+        ],
+        "latency_ms_avg": 9528
+      },
+      {
+        "unit_id": "sd_unit_jianchabaogao",
+        "call_count": 3,
+        "latency_ms_total": 25974,
+        "latency_ms_max": 25124,
+        "prompt_chars_total": 29399,
+        "response_chars_total": 1083,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0070",
+          "SD-0071"
+        ],
+        "latency_ms_avg": 8658
+      },
+      {
+        "unit_id": "sd_unit_qiangjiujilu",
+        "call_count": 3,
+        "latency_ms_total": 24488,
+        "latency_ms_max": 23733,
+        "prompt_chars_total": 17549,
+        "response_chars_total": 1604,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0044",
+          "SD-0045"
+        ],
+        "latency_ms_avg": 8163
+      },
+      {
+        "unit_id": "sd_unit_shuqiantao_lun",
+        "call_count": 3,
+        "latency_ms_total": 23057,
+        "latency_ms_max": 22146,
+        "prompt_chars_total": 17258,
+        "response_chars_total": 962,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0048"
+        ],
+        "latency_ms_avg": 7686
+      },
+      {
+        "unit_id": "sd_unit_tiwendan",
+        "call_count": 3,
+        "latency_ms_total": 22892,
+        "latency_ms_max": 22113,
+        "prompt_chars_total": 17063,
+        "response_chars_total": 823,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0072"
+        ],
+        "latency_ms_avg": 7631
+      },
+      {
+        "unit_id": "sd_unit_jiaojieban",
+        "call_count": 3,
+        "latency_ms_total": 22696,
+        "latency_ms_max": 21902,
+        "prompt_chars_total": 17153,
+        "response_chars_total": 879,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0040"
+        ],
+        "latency_ms_avg": 7565
+      },
+      {
+        "unit_id": "sd_global_unit_4",
+        "call_count": 3,
+        "latency_ms_total": 21804,
+        "latency_ms_max": 20795,
+        "prompt_chars_total": 34169,
+        "response_chars_total": 1119,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SDG-004"
+        ],
+        "latency_ms_avg": 7268
+      },
+      {
+        "unit_id": "sd_unit_mazuiqianfangshi",
+        "call_count": 3,
+        "latency_ms_total": 20813,
+        "latency_ms_max": 19838,
+        "prompt_chars_total": 17249,
+        "response_chars_total": 748,
+        "parse_failure_count": 2,
+        "selected_section_ids_available": false,
+        "run_count": 3,
+        "checkpoint_ids": [
+          "SD-0051"
+        ],
+        "latency_ms_avg": 6938
+      }
+    ]
+  },
+  "runs": [
+    {
+      "run_id": "f7bcd82b-4821-418a-833b-1303dd039e7f",
+      "status": "cancelled",
+      "qc_status": "cancelled",
+      "duration_ms": 1212728,
+      "created_at": "2026-05-14T11:52:03.809327+00:00",
+      "cancel_requested_at": "2026-05-14 12:12:16.864911+00:00",
+      "cancel_to_terminal_ms": null,
+      "event_count": 5,
+      "window_event_count": 5,
+      "events_outside_run_window": 0,
+      "max_silent_interval_ms": 1212660,
+      "raw_max_silent_interval_ms": 1212660,
+      "silent_interval_clamped_to_duration": false,
+      "qc_run_id": "f7bcd82b-4821-418a-833b-1303dd039e7f",
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7"
+    },
+    {
+      "run_id": "7007e2a8-e336-42be-880d-4849218ab4f3",
+      "status": "cancelled",
+      "qc_status": "cancelled",
+      "duration_ms": 1304172,
+      "created_at": "2026-05-14T11:23:51.404237+00:00",
+      "cancel_requested_at": "2026-05-14 11:45:35.907112+00:00",
+      "cancel_to_terminal_ms": null,
+      "event_count": 5,
+      "window_event_count": 5,
+      "events_outside_run_window": 0,
+      "max_silent_interval_ms": 1304134,
+      "raw_max_silent_interval_ms": 1304134,
+      "silent_interval_clamped_to_duration": false,
+      "qc_run_id": "7007e2a8-e336-42be-880d-4849218ab4f3",
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7"
+    },
+    {
+      "run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+      "status": "success",
+      "qc_status": "succeeded",
+      "duration_ms": 1356057,
+      "created_at": "2026-05-14T05:04:33.716572+00:00",
+      "cancel_requested_at": null,
+      "cancel_to_terminal_ms": null,
+      "event_count": 4,
+      "window_event_count": 4,
+      "events_outside_run_window": 0,
+      "max_silent_interval_ms": 1356057,
+      "raw_max_silent_interval_ms": 1356080,
+      "silent_interval_clamped_to_duration": true,
+      "qc_run_id": "8eed0aa1-f7b1-4016-b6c7-2f97a9f5157c",
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7"
+    },
+    {
+      "run_id": "d6770e03-38e1-4c20-a644-edcc314f8234",
+      "status": "success",
+      "qc_status": "succeeded",
+      "duration_ms": 25402,
+      "created_at": "2026-05-14T00:44:43.758907+00:00",
+      "cancel_requested_at": null,
+      "cancel_to_terminal_ms": null,
+      "event_count": 4,
+      "window_event_count": 3,
+      "events_outside_run_window": 1,
+      "max_silent_interval_ms": 25402,
+      "raw_max_silent_interval_ms": 25454,
+      "silent_interval_clamped_to_duration": true,
+      "qc_run_id": "d6770e03-38e1-4c20-a644-edcc314f8234",
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7"
+    },
+    {
+      "run_id": "9540f3fd-288c-4fb4-9ca4-b06bb37e5050",
+      "status": "success",
+      "qc_status": "succeeded",
+      "duration_ms": 95723,
+      "created_at": "2026-05-13T18:21:27.121926+00:00",
+      "cancel_requested_at": null,
+      "cancel_to_terminal_ms": null,
+      "event_count": 4,
+      "window_event_count": 4,
+      "events_outside_run_window": 0,
+      "max_silent_interval_ms": 95723,
+      "raw_max_silent_interval_ms": 95845,
+      "silent_interval_clamped_to_duration": true,
+      "qc_run_id": "9540f3fd-288c-4fb4-9ca4-b06bb37e5050::6be6d766-3256-4128-9749-39808aaddf08::attempt-1",
+      "execution_path": "v2_declarative",
+      "model_name": null
+    },
+    {
+      "run_id": "2f2191bf-709a-41dd-9e63-2004b749e0e3",
+      "status": "failed",
+      "qc_status": "failed",
+      "duration_ms": 467021,
+      "created_at": "2026-05-13T18:13:13.895243+00:00",
+      "cancel_requested_at": null,
+      "cancel_to_terminal_ms": null,
+      "event_count": 3,
+      "window_event_count": 3,
+      "events_outside_run_window": 0,
+      "max_silent_interval_ms": 466985,
+      "raw_max_silent_interval_ms": 466985,
+      "silent_interval_clamped_to_duration": false,
+      "qc_run_id": "2f2191bf-709a-41dd-9e63-2004b749e0e3::6be6d766-3256-4128-9749-39808aaddf08::attempt-1",
+      "execution_path": "v2_declarative",
+      "model_name": null
+    },
+    {
+      "run_id": "58d3b121-9fe5-493e-aca0-cabc5678b66b",
+      "status": "failed",
+      "qc_status": "failed",
+      "duration_ms": 445,
+      "created_at": "2026-05-13T18:05:32.608490+00:00",
+      "cancel_requested_at": null,
+      "cancel_to_terminal_ms": null,
+      "event_count": 4,
+      "window_event_count": 4,
+      "events_outside_run_window": 0,
+      "max_silent_interval_ms": 341,
+      "raw_max_silent_interval_ms": 341,
+      "silent_interval_clamped_to_duration": false,
+      "qc_run_id": "58d3b121-9fe5-493e-aca0-cabc5678b66b",
+      "execution_path": "v2_declarative",
+      "model_name": "MiniMax-M2.7"
+    }
+  ],
+  "instrumentation_gaps": [
+    "llm_call_audit has no rows for selected runs.",
+    "llm_call_audit schema has no prompt text columns; only token/hash metadata is observable.",
+    "llm_call_audit schema has no response text columns; only token/hash metadata is observable.",
+    "cancel_to_terminal cannot be measured for 2 cancelled run(s) because cancel and terminal timestamps collapse.",
+    "selected section ids are not persisted in current llm_events.",
+    "source PDF page cache is observable only as current state, not before-run state."
+  ],
+  "notes": [
+    "Performance conclusions are provisional when sample_too_small is true.",
+    "Before S1 progress events, max_silent_interval is dominated by sparse lifecycle events; after S1 it should behave as a true heartbeat metric.",
+    "This snapshot is read-only and does not mutate runtime state."
+  ]
+}

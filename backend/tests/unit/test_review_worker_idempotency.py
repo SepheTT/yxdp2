@@ -42,11 +42,15 @@ elif not hasattr(sys.modules["arq.connections"], "create_pool"):
 
 if not hasattr(sys.modules["arq"], "connections"):
     sys.modules["arq"].connections = sys.modules["arq.connections"]  # type: ignore[attr-defined]
+if not hasattr(sys.modules["arq"], "cron"):
+    sys.modules["arq"].cron = lambda *args, **kwargs: ("cron", args, kwargs)  # type: ignore[attr-defined]
 
 if "arq.constants" not in sys.modules:
     constants = types.ModuleType("arq.constants")
     constants.default_queue_name = "arq:queue"  # type: ignore[attr-defined]
     sys.modules["arq.constants"] = constants
+
+import app.worker  # noqa: E402,F401 - ensure patch("app.worker.*") resolves after arq stubs.
 
 
 def _insert_review_case(conn, case_id: str) -> None:
@@ -330,6 +334,7 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
 
         conn = MagicMock()
         mock_settings.return_value.redis_url = "redis://127.0.0.1:6379/0"
+        mock_settings.return_value.feature_selected_skill_snapshot_v1 = False
 
         payload = CreateReviewRequest(
             case_name="case",
@@ -370,7 +375,30 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
                 "case_id": "case-1",
                 "runtime_options_json": '{"_user_id": "alice", "strict_mode": true}',
                 "review_types_json": '["stroke_medication_review"]',
-                "skill_ids_json": "[]",
+                "skill_ids_json": '["skill-1"]',
+                "selected_skills_json": json.dumps(
+                    [
+                        {
+                            "skill_id": "skill-1",
+                            "skill_version_id": "sv-1",
+                            "version_label": "v1",
+                            "capability_type": "chart_qc",
+                            "review_type": "stroke_medication_review",
+                            "sequence_no": 0,
+                            "attempt_no": 1,
+                            "snapshot_schema_version": "v1",
+                            "product_id": "chart_qc_legacy",
+                            "runtime_adapter": "clinical_case",
+                            "authoring_bundle_snapshot": {
+                                "launch_contract": {
+                                    "contract_schema_version": "v2",
+                                    "mode": "job",
+                                    "result_surface": "review_detail",
+                                }
+                            },
+                        }
+                    ]
+                ),
             },
             {
                 "case_name": "test",
@@ -382,12 +410,17 @@ class TestCreateReviewQueued(unittest.IsolatedAsyncioTestCase):
         ]
 
         conn = MagicMock()
-        run_id, status = await retry_review_queued(conn, "run-1", user_id="bob", role="member")
+        with patch("app.services.review_service.get_settings") as mock_settings:
+            mock_settings.return_value.feature_retry_inherit_snapshot = True
+            run_id, status = await retry_review_queued(conn, "run-1", user_id="bob", role="member")
 
         self.assertEqual((run_id, status), ("run-2", "queued"))
         self.assertEqual(mock_create_review_queued.call_args.kwargs["user_id"], "alice")
         self.assertEqual(mock_create_review_queued.call_args.kwargs["case_id_override"], "case-1")
         self.assertEqual(mock_create_review_queued.call_args.kwargs["role"], "member")
+        inherited = mock_create_review_queued.call_args.kwargs["inherited_snapshot"]
+        self.assertEqual(inherited[0]["skill_version_id"], "sv-1")
+        self.assertEqual(inherited[0]["attempt_no"], 1)
 
 
 class TestReviewEnqueueFailureObservability(unittest.TestCase):
@@ -459,6 +492,37 @@ class TestReviewEnqueueFailureObservability(unittest.TestCase):
 
 
 class TestReviewWorkerIdempotency(unittest.TestCase):
+    @patch("app.worker.append_review_run_event")
+    @patch("app.worker.get_conn")
+    def test_record_live_progress_event_uses_fresh_connection(self, mock_get_conn, mock_append_event):
+        from app.graph.progress import ProgressEvent
+        from app.worker import _record_live_progress_event
+
+        event_conn = MagicMock()
+        cm = MagicMock()
+        cm.__enter__.return_value = event_conn
+        cm.__exit__.return_value = False
+        mock_get_conn.return_value = cm
+
+        event = ProgressEvent(
+            node="run_reasoning_units.unit",
+            status="start",
+            label="质控单元 1/2：入院记录",
+            detail="",
+            step_index=0,
+            total_steps=2,
+            phase=3,
+        )
+
+        _record_live_progress_event("run-live", event)
+
+        mock_append_event.assert_called_once()
+        self.assertIs(mock_append_event.call_args.args[0], event_conn)
+        self.assertEqual(mock_append_event.call_args.args[1], "run-live")
+        self.assertEqual(mock_append_event.call_args.kwargs["event_type"], "start")
+        self.assertEqual(mock_append_event.call_args.kwargs["status"], "start")
+        event_conn.commit.assert_called_once()
+
     @patch("app.worker.append_review_run_event")
     @patch("app.worker.push_error")
     @patch("app.worker.execute")
@@ -781,6 +845,53 @@ class TestReviewWorkerFailureRecoveryDb(unittest.TestCase):
             self.assertEqual(row["status"], "failed")
             self.assertIsNotNone(row["started_at"])
             self.assertIn("__codex_missing_table_for_worker_failure_test__", row["error_text"])
+        finally:
+            _cleanup_review_fixture(run_id, case_id, file_id)
+
+    @patch("app.worker.run_engine_workflow")
+    def test_execute_review_workflow_sync_marks_cancelled_after_cancel_signal(self, mock_run_engine_workflow) -> None:
+        from app.graph.cancellation import ReviewRunCancelled
+        from app.worker import _execute_review_workflow_sync
+
+        run_id = str(uuid.uuid4())
+        case_id = str(uuid.uuid4())
+        file_id = str(uuid.uuid4())
+
+        with get_conn() as conn:
+            _insert_review_case(conn, case_id)
+            _insert_case_file(conn, case_id, file_id)
+            _insert_review_run(conn, run_id, case_id)
+            conn.commit()
+
+        mock_run_engine_workflow.side_effect = ReviewRunCancelled(run_id)
+
+        try:
+            result = _execute_review_workflow_sync(run_id)
+
+            with get_conn() as conn:
+                row = fetch_one(
+                    conn,
+                    "SELECT status, started_at, ended_at FROM review_runs WHERE run_id = %s",
+                    (run_id,),
+                )
+                event = fetch_one(
+                    conn,
+                    """
+                    SELECT event_type, status
+                    FROM review_run_events
+                    WHERE run_id = %s AND event_type = 'cancelled'
+                    ORDER BY seq DESC
+                    LIMIT 1
+                    """,
+                    (run_id,),
+                )
+
+            self.assertEqual(result["status"], "cancelled")
+            self.assertEqual(row["status"], "cancelled")
+            self.assertIsNotNone(row["started_at"])
+            self.assertIsNotNone(row["ended_at"])
+            self.assertIsNotNone(event)
+            self.assertEqual(event["status"], "cancelled")
         finally:
             _cleanup_review_fixture(run_id, case_id, file_id)
 

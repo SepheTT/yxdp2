@@ -1,0 +1,651 @@
+"""Adapter protocol and V0 adapter implementations for the external facade."""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
+from app.external.projection import INTERNAL_RESULT_PROJECTION_DENYLIST
+from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
+
+logger = logging.getLogger(__name__)
+
+
+def _loads_json(value: Any, default: Any) -> Any:
+    if value is None:
+        return default
+    if isinstance(value, (dict, list)):
+        return value
+    try:
+        return json.loads(str(value))
+    except (json.JSONDecodeError, TypeError):
+        return default
+
+
+@dataclass(frozen=True)
+class AdapterRunRef:
+    kind: str
+    run_id: str
+
+    def to_json(self) -> str:
+        return dumps_json({"kind": self.kind, "run_id": self.run_id})
+
+
+@dataclass(frozen=True)
+class AdapterSyncResult:
+    status: str
+    result_json: dict[str, Any] | None = None
+    error_json: dict[str, Any] | None = None
+    completed_at: Any | None = None
+
+
+@dataclass(frozen=True)
+class AdapterCancelResult:
+    cancelled: bool
+    internal_status: str | None = None
+
+
+class ExternalSkillAdapter(Protocol):
+    adapter_kind: str
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        ...
+
+    def sync_status(self, conn: Any, run_row: dict[str, Any]) -> AdapterSyncResult:
+        ...
+
+    def request_cancel(self, conn: Any, run_row: dict[str, Any]) -> AdapterCancelResult:
+        ...
+
+
+def _public_internal_error(message: str) -> dict[str, str]:
+    return {"code": "INTERNAL_RUN_FAILED", "message": message}
+
+
+def _public_internal_blocked(message: str) -> dict[str, str]:
+    return {"code": "INTERNAL_RUN_BLOCKED", "message": message}
+
+
+def _general_payload_from_external(run_row: dict[str, Any]) -> dict[str, Any]:
+    request = _loads_json(run_row.get("request_json"), {})
+    if not isinstance(request, dict):
+        request = {}
+    input_payload = request.get("input") if isinstance(request.get("input"), dict) else {}
+    options = request.get("options") if isinstance(request.get("options"), dict) else {}
+    input_text = (
+        input_payload.get("input_text")
+        or input_payload.get("question")
+        or input_payload.get("prompt")
+        or ""
+    )
+    if not input_text and input_payload:
+        input_text = json.dumps(input_payload, ensure_ascii=False)
+    sanitized_options = {
+        str(key): value
+        for key, value in options.items()
+        if not str(key).startswith("_") and str(key) not in EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST
+    }
+    return {
+        "skill_id": run_row.get("skill_id"),
+        "input_text": str(input_text or ""),
+        "input_files": [],
+        "options": sanitized_options,
+    }
+
+
+def _public_general_result(general: dict[str, Any]) -> dict[str, Any]:
+    output_object = _loads_json(general.get("output_object_json"), None)
+    if isinstance(output_object, dict):
+        return _strip_internal_result_keys(output_object)
+    return {"output": general.get("output") or ""}
+
+
+def _strip_internal_result_keys(value: Any) -> Any:
+    if isinstance(value, dict):
+        projected: dict[str, Any] = {}
+        for key, item in value.items():
+            key_str = str(key)
+            if key_str.startswith("_") or key_str in INTERNAL_RESULT_PROJECTION_DENYLIST:
+                continue
+            projected[key_str] = _strip_internal_result_keys(item)
+        return projected
+    if isinstance(value, list):
+        return [_strip_internal_result_keys(item) for item in value]
+    return value
+
+
+class GeneralJsonSkillAdapter:
+    adapter_kind = "general_json_skill"
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        if artifacts:
+            raise ValueError("general_json_skill does not accept file artifacts")
+        runtime_options = _loads_json(run_row.get("runtime_options_json"), {})
+        if isinstance(runtime_options, dict) and runtime_options.get("kb_doc_ids"):
+            raise ValueError("general_json_skill does not support kb_doc_ids in V0")
+        payload = _general_payload_from_external(run_row)
+        result = create_general_task(
+            conn,
+            payload,
+            user_id=str(run_row.get("facade_user_id") or "system"),
+            is_admin=False,
+            external_run_id=str(run_row.get("external_run_id") or ""),
+            skill_version_id=str(run_row.get("skill_version_id") or ""),
+        )
+        run_id = str(result.get("run_id") or "")
+        if not run_id:
+            raise RuntimeError("general task did not return run_id")
+        return AdapterRunRef(kind="general_run", run_id=run_id)
+
+    def sync_status(self, conn: Any, run_row: dict[str, Any]) -> AdapterSyncResult:
+        ref = _loads_json(run_row.get("internal_run_ref_json"), {})
+        if not isinstance(ref, dict) or ref.get("kind") != "general_run" or not ref.get("run_id"):
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("missing internal general run reference"),
+                completed_at=utc_now_iso(),
+            )
+        general = fetch_one(
+            conn,
+            """
+            SELECT run_id, status, output, output_object_json, output_file_id,
+                   output_file_name, error_text, ended_at
+            FROM general_runs
+            WHERE run_id = %s
+            """,
+            (ref["run_id"],),
+        )
+        if not general:
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("internal general run not found"),
+                completed_at=utc_now_iso(),
+            )
+        status = str(general.get("status") or "")
+        if status in {"queued", "running"}:
+            return AdapterSyncResult(status="running")
+        if status == "success":
+            result = _public_general_result(general)
+            return AdapterSyncResult(status="succeeded", result_json=result, completed_at=general.get("ended_at"))
+        if status == "cancelled":
+            return AdapterSyncResult(status="cancelled", completed_at=general.get("ended_at") or utc_now_iso())
+        return AdapterSyncResult(
+            status="failed",
+            error_json=_public_internal_error(str(general.get("error_text") or "internal general run failed")),
+            completed_at=general.get("ended_at") or utc_now_iso(),
+        )
+
+    def request_cancel(self, conn: Any, run_row: dict[str, Any]) -> AdapterCancelResult:
+        ref = _loads_json(run_row.get("internal_run_ref_json"), {})
+        if not isinstance(ref, dict) or ref.get("kind") != "general_run" or not ref.get("run_id"):
+            return AdapterCancelResult(cancelled=False)
+        run_id = str(ref["run_id"])
+        now = utc_now_iso()
+        execute(
+            conn,
+            "UPDATE general_runs SET cancel_requested_at = COALESCE(cancel_requested_at, %s) WHERE run_id = %s",
+            (now, run_id),
+        )
+        updated = fetch_one(
+            conn,
+            """
+            UPDATE general_runs
+            SET status = 'cancelled',
+                ended_at = COALESCE(ended_at, %s),
+                error_text = COALESCE(error_text, %s)
+            WHERE run_id = %s
+              AND status IN ('queued', 'running')
+            RETURNING status
+            """,
+            (now, "external_cancel", run_id),
+        )
+        return AdapterCancelResult(cancelled=bool(updated), internal_status="cancelled" if updated else None)
+
+
+class GeneralFileSkillAdapter(GeneralJsonSkillAdapter):
+    adapter_kind = "general_file_skill"
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        if not artifacts:
+            raise ValueError("general_file_skill requires PDF artifacts")
+        if len(artifacts) > 5:
+            raise ValueError("general_file_skill accepts at most 5 PDF artifacts")
+        for artifact in artifacts:
+            if str(artifact.get("content_type") or "").lower() != "application/pdf":
+                raise ValueError("general_file_skill accepts PDF artifacts only")
+        runtime_options = _loads_json(run_row.get("runtime_options_json"), {})
+        if isinstance(runtime_options, dict) and runtime_options.get("kb_doc_ids"):
+            raise ValueError("general_file_skill does not support kb_doc_ids in V0")
+        imported_files: list[dict[str, Any]] = []
+        try:
+            for artifact in artifacts:
+                imported_files.append(_import_external_artifact_as_file(conn, run_row, artifact))
+            imported_file_ids = [
+                str(item.get("file_id") or "").strip()
+                for item in imported_files
+                if str(item.get("file_id") or "").strip()
+            ]
+            payload = _general_payload_from_external(run_row)
+            request_options = payload.get("options") if isinstance(payload.get("options"), dict) else {}
+
+            from app.services.general_task_service import submit_external_general_file_task
+
+            result = submit_external_general_file_task(
+                conn,
+                tenant_id=str(run_row.get("tenant_id") or ""),
+                facade_user_id=str(run_row.get("facade_user_id") or ""),
+                external_run_id=str(run_row.get("external_run_id") or ""),
+                exposure_id=str(run_row.get("exposure_id") or ""),
+                skill_id=str(run_row.get("skill_id") or ""),
+                skill_version_id=str(run_row.get("skill_version_id") or ""),
+                input_text=str(payload.get("input_text") or ""),
+                imported_file_ids=imported_file_ids,
+                request_options=request_options,
+            )
+        except Exception:
+            imported_file_ids = [
+                str(imported_file.get("file_id") or "").strip()
+                for imported_file in imported_files
+                if str(imported_file.get("file_id") or "").strip()
+            ]
+            if imported_file_ids:
+                try:
+                    execute(
+                        conn,
+                        """
+                        UPDATE files
+                        SET lifecycle_status = 'deleted'
+                        WHERE file_id = ANY(%s)
+                          AND source_channel = 'external_facade'
+                        """,
+                        (imported_file_ids,),
+                    )
+                except Exception:
+                    logger.warning("Failed to soft-delete imported external facade files", exc_info=True)
+            for imported_file in imported_files:
+                stored_path = str(imported_file.get("stored_path") or "").strip()
+                if stored_path:
+                    try:
+                        Path(stored_path).unlink(missing_ok=True)
+                    except OSError:
+                        logger.warning("Failed to clean imported external facade file %s", stored_path, exc_info=True)
+            raise
+        run_id = str(result.get("run_id") or "")
+        if not run_id:
+            raise RuntimeError("general file task did not return run_id")
+        return AdapterRunRef(kind="general_run", run_id=run_id)
+
+
+def _normalize_string_list(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item or "").strip() for item in value if str(item or "").strip()]
+
+
+def _case_review_request_options(run_row: dict[str, Any], runtime_options: dict[str, Any]) -> dict[str, Any]:
+    request = _loads_json(run_row.get("request_json"), {})
+    if not isinstance(request, dict):
+        request = {}
+    input_payload = request.get("input") if isinstance(request.get("input"), dict) else {}
+    options = request.get("options") if isinstance(request.get("options"), dict) else {}
+    patient_context = input_payload.get("patient_context")
+    if not isinstance(patient_context, dict):
+        patient_context = options.get("patient_context") if isinstance(options.get("patient_context"), dict) else {}
+    client_reference_id = str(options.get("client_reference_id") or input_payload.get("client_reference_id") or "").strip()
+    case_name = str(input_payload.get("case_name") or options.get("case_name") or client_reference_id or "").strip()
+    patient_id_masked = str(input_payload.get("patient_id_masked") or options.get("patient_id_masked") or "").strip()
+    return {
+        "case_name": case_name or f"external case {run_row.get('external_run_id')}",
+        "patient_id_masked": patient_id_masked or f"external:{str(run_row.get('external_run_id') or '')[-8:]}",
+        "patient_context": patient_context,
+        "client_reference_id": client_reference_id,
+        "runtime_options": runtime_options,
+        "skill_version_id": str(run_row.get("skill_version_id") or "").strip(),
+    }
+
+
+def _import_external_artifact_as_file(conn: Any, run_row: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any]:
+    from app.services.external_skill_facade_service import _external_artifact_root, _resolve_artifact_path
+    from app.services.upload_service import register_copied_file
+
+    reused = _reusable_imported_artifact_file(conn, run_row, artifact)
+    if reused:
+        return reused
+
+    storage_key = str(artifact.get("storage_key") or "").strip()
+    source_path = _resolve_artifact_path(_external_artifact_root(), storage_key)
+    imported = register_copied_file(
+        conn,
+        source_path=source_path,
+        original_name=str(artifact.get("original_name") or f"{artifact.get('artifact_id')}.pdf"),
+        user_id=str(run_row.get("facade_user_id") or "system"),
+        owner_user_id=str(run_row.get("facade_user_id") or "system"),
+        source_channel="external_facade",
+        visibility_scope="user",
+    )
+    linked = fetch_one(
+        conn,
+        """
+        UPDATE external_run_artifacts
+        SET imported_file_id = %s
+        WHERE artifact_id = %s
+          AND external_run_id = %s
+          AND (imported_file_id IS NULL OR imported_file_id = %s)
+        RETURNING artifact_id
+        """,
+        (
+            imported.get("file_id"),
+            artifact.get("artifact_id"),
+            run_row.get("external_run_id"),
+            imported.get("file_id"),
+        ),
+    )
+    if not linked:
+        execute(
+            conn,
+            """
+            UPDATE files
+            SET lifecycle_status = 'deleted'
+            WHERE file_id = %s
+              AND source_channel = 'external_facade'
+            """,
+            (imported.get("file_id"),),
+        )
+        try:
+            Path(str(imported.get("stored_path") or "")).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Failed to unlink unlinked imported external file", exc_info=True)
+        raise ValueError("external artifact import link could not be recorded")
+    return imported
+
+
+def _reusable_imported_artifact_file(conn: Any, run_row: dict[str, Any], artifact: dict[str, Any]) -> dict[str, Any] | None:
+    imported_file_id = str(artifact.get("imported_file_id") or "").strip()
+    if not imported_file_id:
+        return None
+    row = fetch_one(
+        conn,
+        """
+        SELECT f.file_id, f.original_name, f.stored_path, f.storage_backend, f.storage_key,
+               f.storage_status, f.storage_last_checked_at, f.file_sha256, f.file_size_bytes,
+               f.visibility_scope, f.owner_user_id, f.folder_id, f.source_channel, f.lifecycle_status
+        FROM files f
+        JOIN external_run_artifacts a ON a.imported_file_id = f.file_id
+        WHERE f.file_id = %s
+          AND a.artifact_id = %s
+          AND a.external_run_id = %s
+          AND f.owner_user_id = %s
+          AND f.source_channel = 'external_facade'
+          AND f.lifecycle_status = 'active'
+        LIMIT 1
+        """,
+        (
+            imported_file_id,
+            artifact.get("artifact_id"),
+            run_row.get("external_run_id"),
+            run_row.get("facade_user_id"),
+        ),
+    )
+    if not row:
+        raise ValueError("external artifact imported file is not reusable")
+    stored_path = str(row.get("stored_path") or "").strip()
+    if not stored_path or not Path(stored_path).is_file():
+        raise ValueError("external artifact imported file is missing on disk")
+    return dict(row)
+
+
+def _project_external_evidence(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    for item in evidence or []:
+        if not isinstance(item, dict):
+            continue
+        projected.append(
+            {
+                key: item.get(key)
+                for key in (
+                    "doc_title",
+                    "doc_version",
+                    "page_no",
+                    "paragraph_id",
+                    "quote_text",
+                    "source_scope",
+                    "source_kind",
+                    "source_subkind",
+                    "retrieval_score",
+                )
+                if item.get(key) is not None
+            }
+        )
+    return projected
+
+
+def _project_external_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    for finding in findings or []:
+        if not isinstance(finding, dict):
+            continue
+        item = {
+            key: finding.get(key)
+            for key in (
+                "finding_type",
+                "risk_level",
+                "medication_name",
+                "conclusion_text",
+                "citation_summary",
+                "trigger_conditions",
+                "target_medications",
+                "reasoning_path",
+                "recommendation",
+                "confidence_score",
+                "blocked",
+            )
+            if finding.get(key) is not None
+        }
+        item["evidence"] = _project_external_evidence(finding.get("evidence") or [])
+        projected.append(item)
+    return projected
+
+
+def _project_external_doctor_report(report: Any) -> dict[str, Any] | None:
+    if not isinstance(report, dict):
+        return None
+    projected = {
+        key: report.get(key)
+        for key in ("headline", "counts", "markdown")
+        if report.get(key) is not None
+    }
+    items: list[dict[str, Any]] = []
+    for raw_item in report.get("items") or []:
+        if not isinstance(raw_item, dict):
+            continue
+        items.append(
+            {
+                key: raw_item.get(key)
+                for key in (
+                    "finding_type",
+                    "risk_level",
+                    "problem",
+                    "reason",
+                    "plain_reason",
+                    "recommendation",
+                    "case_condition",
+                    "regimen",
+                    "guideline_clause",
+                    "conflict_point",
+                    "target_medications",
+                    "case_evidence",
+                    "kb_evidence",
+                )
+                if raw_item.get(key) is not None
+            }
+        )
+    projected["items"] = items
+    return projected
+
+
+def _project_external_artifacts(artifacts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    projected: list[dict[str, Any]] = []
+    for artifact in artifacts or []:
+        if not isinstance(artifact, dict):
+            continue
+        projected.append(
+            {
+                key: artifact.get(key)
+                for key in ("artifact_kind", "title", "status")
+                if artifact.get(key) is not None
+            }
+        )
+    return projected
+
+
+class CaseReviewPdfAdapter:
+    adapter_kind = "case_review_pdf"
+
+    def submit_or_run(self, conn: Any, run_row: dict[str, Any], artifacts: list[dict[str, Any]]) -> AdapterRunRef:
+        if len(artifacts) != 1:
+            raise ValueError("case_review_pdf requires exactly one PDF artifact")
+        runtime_options = _loads_json(run_row.get("runtime_options_json"), {})
+        if not isinstance(runtime_options, dict):
+            runtime_options = {}
+        selected_skill_ids = _normalize_string_list(runtime_options.get("selected_skill_ids"))
+        if not selected_skill_ids and run_row.get("skill_id"):
+            selected_skill_ids = [str(run_row.get("skill_id"))]
+        kb_doc_ids = _normalize_string_list(runtime_options.get("kb_doc_ids"))
+        if not kb_doc_ids:
+            raise ValueError("case_review_pdf requires kb_doc_ids")
+        if not str(run_row.get("skill_version_id") or "").strip():
+            raise ValueError("case_review_pdf requires skill_version_id")
+
+        artifact = artifacts[0]
+        imported_file = _import_external_artifact_as_file(conn, run_row, artifact)
+        request_options = _case_review_request_options(run_row, runtime_options)
+
+        from app.services.review_service import submit_external_review
+
+        result = asyncio.run(
+            submit_external_review(
+                conn,
+                tenant_id=str(run_row.get("tenant_id") or ""),
+                facade_user_id=str(run_row.get("facade_user_id") or ""),
+                external_run_id=str(run_row.get("external_run_id") or ""),
+                exposure_id=str(run_row.get("exposure_id") or ""),
+                selected_skill_ids=selected_skill_ids,
+                kb_doc_ids=kb_doc_ids,
+                artifact_file_id=str(imported_file.get("file_id") or ""),
+                artifact_id=str(artifact.get("artifact_id") or ""),
+                mode=str(run_row.get("mode") or ""),
+                idempotency_key=str(run_row.get("idempotency_key") or "") or None,
+                request_options=request_options,
+            )
+        )
+        run_id = str(result.get("run_id") or "")
+        if not run_id:
+            raise RuntimeError("review helper did not return run_id")
+        return AdapterRunRef(kind="review_run", run_id=run_id)
+
+    def sync_status(self, conn: Any, run_row: dict[str, Any]) -> AdapterSyncResult:
+        ref = _loads_json(run_row.get("internal_run_ref_json"), {})
+        if not isinstance(ref, dict) or ref.get("kind") != "review_run" or not ref.get("run_id"):
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("missing internal review run reference"),
+                completed_at=utc_now_iso(),
+            )
+        review = fetch_one(
+            conn,
+            """
+            SELECT run_id, status, final_outcome, overall_risk_level, overall_summary,
+                   error_text, warning_text, owner_user_id, ended_at
+            FROM review_runs
+            WHERE run_id = %s
+            """,
+            (ref["run_id"],),
+        )
+        if not review:
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_error("internal review run not found"),
+                completed_at=utc_now_iso(),
+            )
+        status = str(review.get("status") or "")
+        if status in {"enqueueing", "queued", "running"}:
+            return AdapterSyncResult(status="running")
+        if status == "success":
+            from app.services.review_service import get_review_detail
+
+            detail = get_review_detail(
+                conn,
+                str(review["run_id"]),
+                current_user_id=str(review.get("owner_user_id") or "system"),
+                current_user_role="member",
+            ) or {}
+            result = {
+                "final_outcome": review.get("final_outcome"),
+                "overall_risk_level": review.get("overall_risk_level"),
+                "overall_summary": review.get("overall_summary"),
+                "doctor_report": _project_external_doctor_report(detail.get("doctor_report")),
+                "findings": _project_external_findings(detail.get("findings") or []),
+                "artifacts": _project_external_artifacts(detail.get("artifacts") or []),
+            }
+            return AdapterSyncResult(status="succeeded", result_json=result, completed_at=review.get("ended_at"))
+        if status == "cancelled":
+            return AdapterSyncResult(status="cancelled", completed_at=review.get("ended_at") or utc_now_iso())
+        if status == "blocked":
+            return AdapterSyncResult(
+                status="failed",
+                error_json=_public_internal_blocked(str(review.get("overall_summary") or review.get("error_text") or "internal review blocked")),
+                completed_at=review.get("ended_at") or utc_now_iso(),
+            )
+        return AdapterSyncResult(
+            status="failed",
+            error_json=_public_internal_error(str(review.get("error_text") or "internal review failed")),
+            completed_at=review.get("ended_at") or utc_now_iso(),
+        )
+
+    def request_cancel(self, conn: Any, run_row: dict[str, Any]) -> AdapterCancelResult:
+        ref = _loads_json(run_row.get("internal_run_ref_json"), {})
+        if not isinstance(ref, dict) or ref.get("kind") != "review_run" or not ref.get("run_id"):
+            return AdapterCancelResult(cancelled=False)
+        run_id = str(ref["run_id"])
+        now = utc_now_iso()
+        execute(
+            conn,
+            "UPDATE review_runs SET cancel_requested_at = COALESCE(cancel_requested_at, %s) WHERE run_id = %s",
+            (now, run_id),
+        )
+        updated = fetch_one(
+            conn,
+            """
+            UPDATE review_runs
+            SET status = 'cancelled',
+                ended_at = COALESCE(ended_at, %s),
+                error_text = COALESCE(error_text, %s)
+            WHERE run_id = %s
+              AND status IN ('enqueueing', 'queued')
+            RETURNING status
+            """,
+            (now, "external_cancel", run_id),
+        )
+        try:
+            from app.core.config import get_settings
+            from app.services.review_service import _abort_review_workflow_job
+
+            asyncio.run(_abort_review_workflow_job(get_settings().redis_url, run_id))
+        except Exception:
+            logger.exception("External facade review cancel abort request failed", extra={"review_run_id": run_id})
+        return AdapterCancelResult(cancelled=bool(updated), internal_status="cancelled" if updated else None)
+
+
+_ADAPTERS: dict[str, ExternalSkillAdapter] = {
+    GeneralJsonSkillAdapter.adapter_kind: GeneralJsonSkillAdapter(),
+    GeneralFileSkillAdapter.adapter_kind: GeneralFileSkillAdapter(),
+    CaseReviewPdfAdapter.adapter_kind: CaseReviewPdfAdapter(),
+}
+
+
+def get_adapter(adapter_kind: str) -> ExternalSkillAdapter | None:
+    return _ADAPTERS.get(str(adapter_kind or ""))

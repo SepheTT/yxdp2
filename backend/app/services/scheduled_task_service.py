@@ -233,6 +233,7 @@ def get_scheduled_task_detail(conn: Any, task_id: str, user_id: str) -> dict:
            LEFT JOIN general_runs gr ON gr.run_id = srv.run_id
            WHERE srv.runner_scope = 'general'
              AND srv.scheduled_task_id = %s
+             AND gr.external_run_id IS NULL
            ORDER BY srv.created_at DESC LIMIT 20""",
         (task_id,),
     )

@@ -20,9 +20,13 @@ from __future__ import annotations
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
+from app.graph.cancellation import ReviewRunCancelled
+from app.graph.nodes.chart_qc_json_parser import parse_chart_qc_json_output
 from app.graph.nodes._unit_lineage import record_unit_lineage
+from app.graph.progress import ProgressEvent
 from app.graph.state import GraphState
 from app.llm.model_router import resolve_task_model
 from app.services.clinical_method_bundle_service import (
@@ -35,9 +39,214 @@ audit_logger = logging.getLogger("audit.deterministic_hint_policy")
 
 _MAX_SECTION_CHARS_PER_UNIT = 6000
 _MAX_FACTS_CHARS = 2000
+_REASONING_MAX_PARALLEL_DEFAULT = 1
+_REASONING_MAX_PARALLEL_CAP = 4
+_CHART_QC_PARSE_RETRY_ERROR_CODES = frozenset({
+    "json_parse_failed",
+    "json_parse_truncated",
+    "unsupported_batched_response",
+})
 _HINT_CONFIDENCE_ORDER = {"low": 1, "medium": 2, "high": 3}
 _HYBRID_FAIL_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["fail_confidence_min"])
 _HYBRID_PASS_MIN_CONFIDENCE = str(HYBRID_DETERMINISTIC_HINT_POLICY["pass_confidence_min"])
+_FORMAL_QC_REVIEW_FAIL_MIN_CONFIDENCE = "medium"
+_FORMAL_QC_REVIEW_FAIL_REASONS = frozenset({
+    "empty_value",
+    "placeholder_value",
+    "invalid_placeholder",
+    "missing_time_component",
+    "all_care_days_empty",
+    "rescue_counts_empty",
+    "success_count_exceeds_total",
+})
+_FORMAL_QC_UNSAFE_PASS_REASONS = frozenset({
+    "value_present",
+})
+_FORMAL_RULE_LOOKUP_MISSING_CODE = "formal_rule_lookup_missing"
+_LLM_FAILURE_ERROR_CODES = frozenset({
+    "llm_call_failed",
+    "llm_provider_insufficient_balance",
+    "llm_provider_invalid_response",
+    "llm_provider_missing_choices",
+    "llm_output_parse_failed",
+    "llm_call_timeout",
+    "json_parse_failed",
+    "json_parse_truncated",
+    "unsupported_batched_response",
+})
+
+
+def _is_chart_qc_reasoning_context(state: dict[str, Any] | None, review_type: str) -> bool:
+    if review_type == "chart_qc_case_review":
+        return True
+    if isinstance(state, dict) and str(state.get("current_capability_type") or "").strip() == "chart_qc":
+        return True
+    return False
+
+
+def _resolve_reasoning_max_parallel(
+    reasoning_schema: dict[str, Any] | None,
+    state: dict[str, Any] | None,
+    review_type: str,
+) -> int:
+    """Resolve chart-QC-only reasoning unit concurrency.
+
+    Accel-1 must stay opt-in and isolated. Existing skills, and chart-QC
+    schemas without an explicit max_parallel, remain serial.
+    """
+    if not _is_chart_qc_reasoning_context(state, review_type):
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    if not isinstance(reasoning_schema, dict):
+        return _REASONING_MAX_PARALLEL_DEFAULT
+
+    raw = reasoning_schema.get("max_parallel")
+    if raw is None:
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    if value < 1:
+        return _REASONING_MAX_PARALLEL_DEFAULT
+    return min(value, _REASONING_MAX_PARALLEL_CAP)
+
+
+def _should_retry_chart_qc_parse_failure(
+    parsed: dict[str, Any],
+    *,
+    review_type: str,
+    state: dict[str, Any] | None,
+) -> bool:
+    if not _is_chart_qc_reasoning_context(state, review_type):
+        return False
+    if parsed.get("parsed_ok", True):
+        return False
+    return str(parsed.get("error_code") or "").strip() in _CHART_QC_PARSE_RETRY_ERROR_CODES
+
+
+def _append_chart_qc_json_retry_contract(prompt: str, *, error_code: str = "") -> str:
+    reason = f"上一次输出错误码：{error_code}。" if error_code else "上一次输出不是合法 JSON。"
+    return (
+        f"{prompt}\n\n"
+        "## JSON 输出重试硬约束\n"
+        f"{reason}\n"
+        "本次必须只输出一个可被 json.loads 解析的 JSON 对象，不得输出 Markdown、代码块、解释文字或第二个 JSON 对象。\n"
+        '顶层格式必须是 {"results":[...]}。\n'
+        "results 必须覆盖本批次检查点列表中的每一个 id，且不得新增其他 id。\n"
+        '每个 result 只能使用这些键："id", "result", "reasoning", "recommendation", "severity", "kb_query_hints"。\n'
+        'result 只能是 "issue", "pass", "insufficient", "na" 之一。\n'
+        "所有字符串必须使用 JSON 双引号；字符串内部如需引用病历原文，只保留最短必要短句，并正确转义引号和换行。\n"
+        "如果证据不足，返回 insufficient，不要用长篇说明替代合法 JSON。"
+    )
+
+
+def _emit_reasoning_progress(
+    state: dict[str, Any] | None,
+    *,
+    status: str,
+    label: str,
+    detail: str = "",
+    elapsed_s: float = 0.0,
+    node: str = "run_reasoning_units",
+    unit_idx: int = 0,
+    total_units: int = 1,
+) -> None:
+    if not isinstance(state, dict):
+        return
+    callback = state.get("_progress_callback")
+    if not callable(callback):
+        return
+    try:
+        callback(
+            ProgressEvent(
+                node=node,
+                status=status,
+                label=label,
+                detail=detail,
+                elapsed_s=elapsed_s,
+                step_index=max(0, unit_idx),
+                total_steps=max(1, total_units),
+                phase=3,
+            )
+        )
+    except Exception:
+        logger.exception("run_reasoning_units progress callback failed status=%s label=%s", status, label)
+
+
+def _unit_progress_label(unit_idx: int, total_units: int, unit_name: str) -> str:
+    return f"质控单元 {unit_idx + 1}/{max(1, total_units)}：{unit_name}"
+
+
+def _raise_if_cancel_requested(state: dict[str, Any] | None) -> None:
+    if not isinstance(state, dict):
+        return
+    cancel_check = state.get("_cancel_check")
+    if callable(cancel_check):
+        cancel_check()
+
+
+class ReasoningUnitLLMTimeout(RuntimeError):
+    code = "llm_call_timeout"
+
+
+def _is_timeout_exception(exc: Exception) -> bool:
+    try:
+        import httpx
+        if isinstance(exc, httpx.TimeoutException):
+            return True
+    except Exception:
+        pass
+    return isinstance(exc, TimeoutError) or "timeout" in str(exc).lower()
+
+
+def _is_chart_qc_audit_context(source_context: dict[str, Any] | None) -> bool:
+    source_context = source_context or {}
+    markers = (
+        source_context.get("capability_type"),
+        source_context.get("current_capability_type"),
+        source_context.get("review_type"),
+        source_context.get("facts_contract_id"),
+    )
+    return any("chart_qc" in str(value or "").lower() for value in markers)
+
+
+def _record_runtime_diagnostic(
+    state: dict[str, Any] | None,
+    *,
+    code: str,
+    message: str,
+    unit_name: str = "",
+    unit_idx: int | None = None,
+    review_type: str = "",
+    severity: str = "warning",
+    detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    diagnostic = {
+        "node": "run_reasoning_units",
+        "code": code,
+        "severity": severity,
+        "message": message,
+        "unit_name": unit_name,
+    }
+    if unit_idx is not None:
+        diagnostic["unit_idx"] = unit_idx
+    if review_type:
+        diagnostic["review_type"] = review_type
+    if detail:
+        diagnostic["detail"] = detail
+
+    if state is not None:
+        state.setdefault("runtime_diagnostics", []).append(diagnostic)
+        state.setdefault("warnings", []).append({
+            "node": "run_reasoning_units",
+            "code": code,
+            "message": message,
+            "severity": severity,
+            "unit_name": unit_name,
+        })
+        if code in _LLM_FAILURE_ERROR_CODES:
+            state.setdefault("flags", {})["llm_runtime_degraded"] = True
+    return diagnostic
 
 # ---------------------------------------------------------------------------
 # Phase A0: Unified checkpoint outcome schema + builder
@@ -267,7 +476,219 @@ def _selected_section_indexes(section_ids: list[str]) -> set[int]:
 
 
 def _supports_deterministic_hybrid(checkpoint: dict[str, Any]) -> bool:
+    if _explicit_formal_qc_engine(checkpoint) is not None:
+        return True
     return str(checkpoint.get("source") or "").strip() == "shandong_checklist"
+
+
+def _explicit_formal_qc_engine(checkpoint: dict[str, Any]) -> str | None:
+    formal_qc = checkpoint.get("deterministic_formal_qc")
+    if isinstance(formal_qc, dict) and formal_qc.get("enabled") is True:
+        engine = str(formal_qc.get("engine") or formal_qc.get("execution_engine") or "").strip()
+        if engine in {"", "document_field_hints_v1"}:
+            return engine or "document_field_hints_v1"
+    return None
+
+
+def _formal_qc_review_hint_as_fail(hint: dict[str, Any]) -> dict[str, Any] | None:
+    if str(hint.get("suggested_result") or "").strip() != "review":
+        return None
+    reason = str(hint.get("reason") or "").strip()
+    if reason not in _FORMAL_QC_REVIEW_FAIL_REASONS:
+        return None
+    if not _hint_confidence_at_least(
+        str(hint.get("confidence") or ""),
+        _FORMAL_QC_REVIEW_FAIL_MIN_CONFIDENCE,
+    ):
+        return None
+    evidence = str(hint.get("evidence") or "").strip()
+    if not evidence:
+        return None
+    chosen = dict(hint)
+    chosen["suggested_result"] = "fail"
+    chosen["_formal_qc_original_suggested_result"] = "review"
+    chosen["_formal_qc_compiled_reason"] = reason
+    return chosen
+
+
+def _formal_qc_hint_allows_pass(hint: dict[str, Any]) -> bool:
+    reason = str(hint.get("reason") or "").strip()
+    return reason not in _FORMAL_QC_UNSAFE_PASS_REASONS
+
+
+def _formal_rule_id_for_checkpoint(checkpoint: dict[str, Any]) -> str:
+    return str(checkpoint.get("formal_rule_id") or "").strip()
+
+
+def _requires_formal_rule_lookup(checkpoint: dict[str, Any]) -> bool:
+    source = str(checkpoint.get("source") or "").strip()
+    return bool(
+        _formal_rule_id_for_checkpoint(checkpoint)
+        or str(checkpoint.get("formal_rules_ref") or "").strip()
+        or source == "formal_rules"
+    )
+
+
+def _mark_formal_rule_lookup_missing(
+    checkpoint: dict[str, Any],
+    *,
+    reason: str,
+) -> dict[str, Any]:
+    marked = dict(checkpoint)
+    marked["_formal_rule_lookup_missing"] = True
+    marked["_formal_rule_lookup_missing_reason"] = reason
+    return marked
+
+
+def _formal_rule_for_checkpoint(
+    checkpoint: dict[str, Any],
+    formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(formal_rules_by_checkpoint, dict):
+        return None
+    candidates = [
+        _formal_rule_id_for_checkpoint(checkpoint),
+        str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip(),
+    ]
+    for key in candidates:
+        if not key:
+            continue
+        rule = formal_rules_by_checkpoint.get(key)
+        if isinstance(rule, dict):
+            return rule
+    return None
+
+
+def _checkpoint_from_formal_rule(rule: dict[str, Any]) -> dict[str, Any]:
+    checkpoint = rule.get("checkpoint")
+    if isinstance(checkpoint, dict):
+        expanded = dict(checkpoint)
+    else:
+        expanded = {}
+    checkpoint_id = str(rule.get("checkpoint_id") or expanded.get("id") or "").strip()
+    if checkpoint_id:
+        expanded["id"] = checkpoint_id
+    expanded.setdefault("check", str(rule.get("check") or ""))
+    expanded.setdefault("field", str(rule.get("field") or ""))
+    expanded.setdefault("severity", str(rule.get("severity") or ""))
+    expanded.setdefault("source", str(rule.get("source") or "formal_rules"))
+    if str(rule.get("formal_rule_id") or "").strip():
+        expanded["formal_rule_id"] = str(rule.get("formal_rule_id") or "").strip()
+    formal_qc = expanded.get("deterministic_formal_qc")
+    if not isinstance(formal_qc, dict):
+        execution = rule.get("execution") if isinstance(rule.get("execution"), dict) else {}
+        expanded["deterministic_formal_qc"] = {
+            "enabled": True,
+            "version": str(rule.get("marker_version") or "2026-05-16-v1"),
+            "checker_type": "formal_qc",
+            "engine": str(execution.get("engine") or "document_field_hints_v1"),
+            "hint_source": str(execution.get("hint_source") or "document_field_hints"),
+            "unresolved_action": str(execution.get("unresolved_action") or "fallback_to_llm"),
+            "evidence_required": True,
+            "clinical_meaning_inference_allowed": False,
+        }
+    return expanded
+
+
+def _expand_formal_checkpoint(
+    checkpoint: dict[str, Any],
+    formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None,
+) -> dict[str, Any]:
+    rule = _formal_rule_for_checkpoint(checkpoint, formal_rules_by_checkpoint)
+    if rule is None:
+        if _requires_formal_rule_lookup(checkpoint):
+            return _mark_formal_rule_lookup_missing(
+                checkpoint,
+                reason="formal rule id/ref was present but no matching formal_rules entry was loaded",
+            )
+        return checkpoint
+    expanded = _checkpoint_from_formal_rule(rule)
+    if not expanded.get("id"):
+        return _mark_formal_rule_lookup_missing(
+            checkpoint,
+            reason="matching formal_rules entry did not contain a usable checkpoint id",
+        )
+    return expanded
+
+
+def _formal_rules_by_checkpoint(reasoning_schema: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    if not isinstance(reasoning_schema, dict):
+        return {}
+    formal_rules = reasoning_schema.get("formal_rules")
+    rules = formal_rules.get("rules") if isinstance(formal_rules, dict) else None
+    if not isinstance(rules, list):
+        return {}
+    result: dict[str, dict[str, Any]] = {}
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        rule_id = str(rule.get("formal_rule_id") or rule.get("rule_id") or "").strip()
+        checkpoint_id = str(rule.get("checkpoint_id") or "").strip()
+        if rule_id:
+            result[rule_id] = rule
+        if checkpoint_id:
+            result[checkpoint_id] = rule
+    return result
+
+
+def _formal_rule_lookup_missing_outcomes(
+    *,
+    unit: dict[str, Any],
+    unit_name: str,
+    unit_idx: int,
+    review_type: str,
+    checkpoints: list[dict[str, Any]],
+    selected_section_ids: list[str],
+    state: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    outcomes: list[dict[str, Any]] = []
+    for checkpoint in checkpoints:
+        cp_id = str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip()
+        formal_rule_id = _formal_rule_id_for_checkpoint(checkpoint)
+        reason = str(checkpoint.get("_formal_rule_lookup_missing_reason") or "formal rule lookup failed")
+        message = (
+            "形式质控代码规则未能展开，已按信息不足处理："
+            f"checkpoint={cp_id or 'unknown'}, formal_rule_id={formal_rule_id or 'unknown'}"
+        )
+        detail = {
+            "checkpoint_id": cp_id,
+            "formal_rule_id": formal_rule_id,
+            "reason": reason,
+        }
+        _record_runtime_diagnostic(
+            state,
+            code=_FORMAL_RULE_LOOKUP_MISSING_CODE,
+            message=message,
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            severity="warning",
+            detail=detail,
+        )
+        audit_logger.warning(
+            "formal_rule_lookup_missing %s",
+            {
+                "unit_name": str(unit_name),
+                "unit_idx": unit_idx,
+                "review_type": review_type,
+                **detail,
+            },
+        )
+        outcomes.append(
+            emit_outcome(
+                unit=unit,
+                checkpoint=checkpoint,
+                raw_result=_FORMAL_RULE_LOOKUP_MISSING_CODE,
+                status="insufficient",
+                source="formal_rules",
+                rationale=message,
+                selected_section_ids=selected_section_ids,
+                missing_required_inputs=[
+                    f"formal_rule:{formal_rule_id or cp_id or 'unknown'}",
+                ],
+            )
+        )
+    return outcomes
 
 
 def _pick_deterministic_hint_for_checkpoint(
@@ -301,6 +722,14 @@ def _pick_deterministic_hint_for_checkpoint(
     if not candidates:
         return None, []
 
+    formal_qc_engine = _explicit_formal_qc_engine(checkpoint)
+    if formal_qc_engine is not None:
+        for hint in candidates:
+            formal_fail = _formal_qc_review_hint_as_fail(hint)
+            if formal_fail is not None:
+                formal_fail["_formal_qc_engine"] = formal_qc_engine
+                return formal_fail, candidates
+
     high_fails = [
         hint
         for hint in candidates
@@ -308,6 +737,8 @@ def _pick_deterministic_hint_for_checkpoint(
         and _hint_confidence_at_least(str(hint.get("confidence") or ""), fail_confidence_min)
     ]
     if high_fails:
+        if formal_qc_engine is not None:
+            high_fails[0]["_formal_qc_engine"] = formal_qc_engine
         return high_fails[0], candidates
 
     strong_passes = [
@@ -315,8 +746,11 @@ def _pick_deterministic_hint_for_checkpoint(
         for hint in candidates
         if str(hint.get("suggested_result") or "").strip() == "pass"
         and _hint_confidence_at_least(str(hint.get("confidence") or ""), pass_confidence_min)
+        and (formal_qc_engine is None or _formal_qc_hint_allows_pass(hint))
     ]
     if strong_passes and len(strong_passes) == len(candidates):
+        if formal_qc_engine is not None:
+            strong_passes[0]["_formal_qc_engine"] = formal_qc_engine
         return strong_passes[0], candidates
 
     return None, candidates
@@ -340,6 +774,8 @@ def _render_deterministic_hint_reasoning(
 ) -> str:
     result = str(hint.get("suggested_result") or "").strip()
     label = "issue" if result == "fail" else "pass"
+    formal_engine = str(hint.get("_formal_qc_engine") or "").strip()
+    checker_label = "形式质控规则引擎" if formal_engine else "结构化字段提示"
     field_name = str(checkpoint.get("field") or checkpoint.get("check") or checkpoint.get("id") or "").strip()
     notes = [str(item).strip() for item in (hint.get("notes") or []) if str(item).strip()]
     note_text = "；".join(notes[:2])
@@ -349,11 +785,12 @@ def _render_deterministic_hint_reasoning(
     section_label = str(hint.get("_instance_name") or hint.get("_section_type") or "当前文书").strip()
     confidence = str(hint.get("confidence") or "").strip() or "medium"
     reason_code = str(hint.get("reason") or "").strip() or "heuristic_match"
+    original_result = str(hint.get("_formal_qc_original_suggested_result") or "").strip()
     if result == "fail":
-        headline = f"结构化字段提示已可直接判定「{field_name}」存在问题"
+        headline = f"{checker_label}已可直接判定「{field_name}」存在问题"
         recommendation = "建议优先人工复核该字段及其对应文书。"
     else:
-        headline = f"结构化字段提示显示「{field_name}」已满足要求"
+        headline = f"{checker_label}显示「{field_name}」已满足要求"
         recommendation = "当前字段提示未发现异常，可将模型资源留给未决检查点。"
     basis_parts = [
         f"字段提示结果={result}",
@@ -361,6 +798,10 @@ def _render_deterministic_hint_reasoning(
         f"reason={reason_code}",
         f"命中文书={section_label}",
     ]
+    if formal_engine:
+        basis_parts.append(f"engine={formal_engine}")
+    if original_result:
+        basis_parts.append(f"原始提示结果={original_result}")
     if candidate_count > 1:
         basis_parts.append(f"命中 section={candidate_count}")
     if observed_text:
@@ -369,7 +810,7 @@ def _render_deterministic_hint_reasoning(
         basis_parts.append(note_text)
     return (
         f"结论：[{label}] {headline}\n"
-        f"人话解释：该检查点先走结构化字段提示，当前结果可直接复用，无需等待完整 LLM 推理。\n"
+        f"人话解释：该检查点先走{checker_label}，当前结果可直接复用，无需等待完整 LLM 推理。\n"
         f"判定依据：{'；'.join(basis_parts)}\n"
         f"病历具体情况：{evidence}\n"
         f"建议：{recommendation}"
@@ -576,6 +1017,8 @@ def _resolve_deterministic_checkpoint_results(
             continue
         cp_id = str(checkpoint.get("id") or "").strip()
         result = str(chosen_hint.get("suggested_result") or "").strip()
+        formal_engine = str(chosen_hint.get("_formal_qc_engine") or "").strip()
+        deterministic_source = "deterministic_formal_qc" if formal_engine else "deterministic_hint"
         reasoning = _render_deterministic_hint_reasoning(
             checkpoint=checkpoint,
             hint=chosen_hint,
@@ -588,7 +1031,7 @@ def _resolve_deterministic_checkpoint_results(
             "reasoning": reasoning,
             "recommendation": recommendation,
             "severity": str(checkpoint.get("severity") or "").strip(),
-            "source": "deterministic_hint",
+            "source": deterministic_source,
             "confidence": _hint_confidence_score(
                 result,
                 str(chosen_hint.get("confidence") or ""),
@@ -596,6 +1039,8 @@ def _resolve_deterministic_checkpoint_results(
             ),
             "kb_query_hints": [],
         }
+        if formal_engine:
+            normalized["deterministic_engine"] = formal_engine
         normalized_results.append(normalized)
         hint_result_by_id[cp_id] = result
         finding = _build_platform_finding(
@@ -704,6 +1149,7 @@ def execute_review_unit_standalone(
     total_units: int = 1,
     hybrid_deterministic_first: bool = False,
     deterministic_hint_policy: dict[str, Any] | None = None,
+    formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
 
@@ -712,7 +1158,13 @@ def execute_review_unit_standalone(
     """
     unit_name = unit.get("unit_name", f"unit_{unit_idx}")
     checkpoints = unit.get("checkpoints") or []
+    all_cp = [
+        _expand_formal_checkpoint(cp, formal_rules_by_checkpoint)
+        for cp in checkpoints
+        if isinstance(cp, dict)
+    ]
     unit_llm_events: list[dict] = []
+    _raise_if_cancel_requested(state)
     deterministic_policy = _resolve_standalone_deterministic_policy(
         deterministic_hint_policy=deterministic_hint_policy,
         hybrid_deterministic_first=hybrid_deterministic_first,
@@ -720,11 +1172,32 @@ def execute_review_unit_standalone(
     )
 
     logger.info("Executing reasoning unit %d/%d: %s (review, %d checkpoints)",
-                unit_idx + 1, total_units, unit_name, len(checkpoints))
+                unit_idx + 1, total_units, unit_name, len(all_cp))
+    unit_t0 = time.monotonic()
+    unit_label = _unit_progress_label(unit_idx, total_units, str(unit_name))
+    _emit_reasoning_progress(
+        state,
+        status="start",
+        label=unit_label,
+        detail=f"开始检查 {len(all_cp)} 个质控点",
+        node="run_reasoning_units.unit",
+        unit_idx=unit_idx,
+        total_units=total_units,
+    )
 
     # --- Phase C: Precondition short-circuit ---
     pc_outcomes, short_circuit = _check_preconditions(unit, patient_facts, clinical_facts)
     if short_circuit:
+        _emit_reasoning_progress(
+            state,
+            status="skip",
+            label=unit_label,
+            detail="前置条件不满足，跳过该质控单元",
+            elapsed_s=time.monotonic() - unit_t0,
+            node="run_reasoning_units.unit",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
         return [], pc_outcomes, []
 
     section_texts, section_ids, missing_required_roles = _select_sections(
@@ -748,7 +1221,7 @@ def execute_review_unit_standalone(
             f"section:{m['semantic_role']}:{m['display_name']}"
             for m in missing_required_roles
         ]
-        for cp in (checkpoints or [{"id": "", "check": ""}]):
+        for cp in (all_cp or [{"id": "", "check": ""}]):
             insufficient_outcomes.append(emit_outcome(
                 unit=unit, checkpoint=cp,
                 raw_result="insufficient",
@@ -762,17 +1235,51 @@ def execute_review_unit_standalone(
             "  [%s] skipped LLM: missing required section roles %s",
             unit_name[:10], missing_labels,
         )
+        _emit_reasoning_progress(
+            state,
+            status="skip",
+            label=unit_label,
+            detail=rationale,
+            elapsed_s=time.monotonic() - unit_t0,
+            node="run_reasoning_units.unit",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
         return [], insufficient_outcomes, []
 
     fact_data, matched_fact_paths, missing_required_facts = _select_facts(unit, patient_facts, clinical_facts)
     unit_fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
 
     _MAX_CPS_PER_BATCH = 3
-    all_cp = list(checkpoints)
     merged_results: list[dict] = []
     merged_findings: list[dict] = []
     checkpoint_outcomes: list[dict] = []
     batch_id_map: dict[str, str] = {}
+
+    lookup_missing_cps = [
+        cp for cp in all_cp
+        if isinstance(cp, dict) and cp.get("_formal_rule_lookup_missing") is True
+    ]
+    if lookup_missing_cps:
+        checkpoint_outcomes.extend(
+            _formal_rule_lookup_missing_outcomes(
+                unit=unit,
+                unit_name=str(unit_name),
+                unit_idx=unit_idx,
+                review_type=review_type,
+                checkpoints=lookup_missing_cps,
+                selected_section_ids=section_ids,
+                state=state,
+            )
+        )
+        missing_ids = {
+            str(cp.get("id") or cp.get("checkpoint_id") or "")
+            for cp in lookup_missing_cps
+        }
+        all_cp = [
+            cp for cp in all_cp
+            if str(cp.get("id") or cp.get("checkpoint_id") or "") not in missing_ids
+        ]
 
     llm_checkpoints = list(all_cp)
     if bool(deterministic_policy.get("enabled")):
@@ -801,50 +1308,172 @@ def execute_review_unit_standalone(
                 unit_name[:10], len(deterministic_results), len(all_cp),
             )
 
+    if llm_checkpoints and any(_explicit_formal_qc_engine(cp) for cp in all_cp):
+        _emit_reasoning_progress(
+            state,
+            status="progress",
+            label=unit_label,
+            detail=(
+                f"形式质控规则阶段已完成，"
+                f"剩余 {len(llm_checkpoints)} 个质控点进入 LLM 语义判断"
+            ),
+            elapsed_s=time.monotonic() - unit_t0,
+            node="run_reasoning_units.unit",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
+
     batch_list = [
         llm_checkpoints[i:i + _MAX_CPS_PER_BATCH]
         for i in range(0, len(llm_checkpoints), _MAX_CPS_PER_BATCH)
     ] if llm_checkpoints else []
 
     for batch_idx, batch_cps in enumerate(batch_list):
+        _raise_if_cancel_requested(state)
         cp_ids = [cp.get("id", "") for cp in batch_cps]
         bid = f"{batch_idx + 1}/{len(batch_list)}"
         for cid in cp_ids:
             batch_id_map[cid] = bid
         logger.info("  [%s] batch %d/%d: %s", unit_name[:10], batch_idx + 1, len(batch_list), cp_ids)
+        batch_label = f"{unit_name} 批次 {batch_idx + 1}/{len(batch_list)}"
+        _emit_reasoning_progress(
+            state,
+            status="start",
+            label=batch_label,
+            detail="调用 LLM 检查：" + "、".join(str(cp_id) for cp_id in cp_ids if cp_id),
+            node="run_reasoning_units.batch",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
+        batch_t0 = time.monotonic()
         batch_unit = dict(unit, checkpoints=batch_cps, _batch_id=bid)
         prompt = _assemble_prompt(
             unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
             section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
         )
-        llm_response, llm_event = _call_llm(
-            prompt,
-            batch_unit,
-            settings,
-            source_context={
-                "source_kind": "review_run",
-                "source_id": str(state.get("run_id") or "unknown"),
-                "run_id": state.get("run_id"),
-                "config_version": state.get("llm_config_version"),
-                "facts_contract_id": state.get("facts_contract_id"),
-                "catalog_hash": state.get("catalog_hash"),
-            },
-        )
-        unit_llm_events.append(llm_event)
-        parsed = _parse_review_response(
-            llm_response,
-            batch_unit,
-            review_type,
-            unit_idx,
-            checkpoints=batch_cps,
-            selected_section_ids=section_ids,
-            qc_verifier_context=qc_verifier_context,
-            state=state,
-        )
+        source_context = {
+            "source_kind": "review_run",
+            "source_id": str(state.get("run_id") or "unknown"),
+            "run_id": state.get("run_id"),
+            "config_version": state.get("llm_config_version"),
+            "facts_contract_id": state.get("facts_contract_id"),
+            "catalog_hash": state.get("catalog_hash"),
+            "review_type": review_type,
+            "capability_type": state.get("current_capability_type"),
+        }
+        defer_parse_diagnostic = _is_chart_qc_reasoning_context(state, review_type)
+        try:
+            llm_response, llm_event = _call_llm(
+                prompt,
+                batch_unit,
+                settings,
+                source_context=source_context,
+            )
+            unit_llm_events.append(llm_event)
+            parsed_event = llm_event
+            parsed = _parse_review_response(
+                llm_response,
+                batch_unit,
+                review_type,
+                unit_idx,
+                checkpoints=batch_cps,
+                selected_section_ids=section_ids,
+                qc_verifier_context=qc_verifier_context,
+                state=state,
+                model_name=str(llm_event.get("model_name") or ""),
+                record_diagnostic=not defer_parse_diagnostic,
+            )
+            if _should_retry_chart_qc_parse_failure(parsed, review_type=review_type, state=state):
+                llm_event["parse_ok"] = False
+                llm_event["error_code"] = parsed.get("error_code")
+                llm_event["validation_error"] = parsed.get("validation_error")
+                llm_event["parse_detail"] = parsed.get("parse_detail")
+                llm_event["parse_retry_attempted"] = True
+                llm_event["parse_retry_superseded"] = True
+                retry_unit = dict(batch_unit, _retry_reason="json_parse_failure")
+                retry_prompt = _append_chart_qc_json_retry_contract(
+                    prompt,
+                    error_code=str(parsed.get("error_code") or ""),
+                )
+                retry_response, retry_event = _call_llm(
+                    retry_prompt,
+                    retry_unit,
+                    settings,
+                    source_context={
+                        **source_context,
+                        "retry_attempt": 1,
+                        "retry_reason": "json_parse_failure",
+                        "retry_of_batch_id": bid,
+                    },
+                )
+                retry_event["retry_attempt"] = 1
+                retry_event["retry_of_error_code"] = parsed.get("error_code")
+                unit_llm_events.append(retry_event)
+                parsed_event = retry_event
+                retry_parsed = _parse_review_response(
+                    retry_response,
+                    retry_unit,
+                    review_type,
+                    unit_idx,
+                    checkpoints=batch_cps,
+                    selected_section_ids=section_ids,
+                    qc_verifier_context=qc_verifier_context,
+                    state=state,
+                    model_name=str(retry_event.get("model_name") or ""),
+                    record_diagnostic=True,
+                )
+                if retry_parsed.get("parsed_ok", True):
+                    llm_event["parse_retry_recovered"] = True
+                    retry_event["parse_retry_success"] = True
+                    parsed = retry_parsed
+                else:
+                    llm_event["parse_retry_recovered"] = False
+                    retry_event["parse_retry_success"] = False
+                    parsed = retry_parsed
+        except ReviewRunCancelled as exc:
+            _emit_reasoning_progress(
+                state,
+                status="cancelled",
+                label=batch_label,
+                detail=str(exc)[:200],
+                elapsed_s=time.monotonic() - batch_t0,
+                node="run_reasoning_units.batch",
+                unit_idx=unit_idx,
+                total_units=total_units,
+            )
+            raise
+        except Exception as exc:
+            _emit_reasoning_progress(
+                state,
+                status="error",
+                label=batch_label,
+                detail=str(exc)[:200],
+                elapsed_s=time.monotonic() - batch_t0,
+                node="run_reasoning_units.batch",
+                unit_idx=unit_idx,
+                total_units=total_units,
+            )
+            raise
         if not parsed.get("parsed_ok", True):
-            llm_event["parse_ok"] = False
+            parsed_event["parse_ok"] = False
+            if parsed.get("error_code"):
+                parsed_event["error_code"] = parsed.get("error_code")
+            if parsed.get("validation_error"):
+                parsed_event["validation_error"] = parsed.get("validation_error")
+            if parsed.get("parse_detail"):
+                parsed_event["parse_detail"] = parsed.get("parse_detail")
         merged_results.extend(parsed.get("results") or [])
         merged_findings.extend(parsed.get("findings") or [])
+        _emit_reasoning_progress(
+            state,
+            status="done",
+            label=batch_label,
+            detail=f"完成 {len(batch_cps)} 个质控点，返回 {len(parsed.get('results') or [])} 条结果",
+            elapsed_s=time.monotonic() - batch_t0,
+            node="run_reasoning_units.batch",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
 
     logger.info("  [%s] done: %d results, %d findings", unit_name[:10], len(merged_results), len(merged_findings))
 
@@ -879,10 +1508,16 @@ def execute_review_unit_standalone(
             for cpid in batch_cp_ids:
                 if cpid and cpid not in result_cp_ids:
                     cp_info = checkpoint_lookup_local.get(cpid, {"id": cpid})
-                    error_source = "timeout" if "timeout" in str(ev.get("validation_error", "")).lower() else "parser"
+                    error_code = str(ev.get("error_code") or "").strip()
+                    if error_code:
+                        error_source = "llm_provider" if error_code.startswith("llm_provider_") or error_code == "llm_call_failed" else "parser"
+                        raw_result = error_code
+                    else:
+                        error_source = "timeout" if "timeout" in str(ev.get("validation_error", "")).lower() else "parser"
+                        raw_result = "timeout" if error_source == "timeout" else "parse_error"
                     checkpoint_outcomes.append(emit_outcome(
                         unit=unit, checkpoint=cp_info,
-                        raw_result="parse_error" if error_source == "parser" else "timeout",
+                        raw_result=raw_result,
                         status="error",
                         source=error_source,
                         rationale=str(ev.get("validation_error", "LLM response could not be parsed"))[:200],
@@ -892,8 +1527,21 @@ def execute_review_unit_standalone(
                         batch_id=ev.get("batch_id"),
                     ))
 
-    merged_parsed = {"parsed_ok": True, "results": merged_results, "findings": merged_findings}
-    unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
+    failed_checkpoint_ids = {
+        str(cpid)
+        for ev in unit_llm_events
+        if not ev.get("parse_ok", True)
+        for cpid in (ev.get("checkpoint_ids") or [])
+        if str(cpid).strip()
+    }
+    merged_parsed = {
+        "parsed_ok": True,
+        "results": merged_results,
+        "findings": merged_findings,
+        "failed_checkpoint_ids": sorted(failed_checkpoint_ids),
+    }
+    completion_unit = dict(unit, checkpoints=all_cp)
+    unit_findings = _validate_completion(merged_parsed, completion_unit, review_type, unit_idx, state)
 
     # Completion policy outcomes for checkpoints missing from LLM response (and not already error)
     outcome_cp_ids = {str(o.get("checkpoint_id", "")) for o in checkpoint_outcomes}
@@ -910,6 +1558,17 @@ def execute_review_unit_standalone(
                 selected_fact_paths=matched_fact_paths,
                 missing_required_inputs=missing_required_facts,
             ))
+
+    _emit_reasoning_progress(
+        state,
+        status="done",
+        label=unit_label,
+        detail=f"完成 {len(checkpoint_outcomes)} 个质控点，产生 {len(unit_findings)} 条问题",
+        elapsed_s=time.monotonic() - unit_t0,
+        node="run_reasoning_units.unit",
+        unit_idx=unit_idx,
+        total_units=total_units,
+    )
 
     return unit_findings, checkpoint_outcomes, unit_llm_events
 
@@ -941,6 +1600,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
 
         reasoning_schema = meta.get("reasoning_schema") or {}
         units = reasoning_schema.get("reasoning_units") or []
+        formal_rules_by_checkpoint = _formal_rules_by_checkpoint(reasoning_schema)
         deterministic_hint_policy = resolve_deterministic_hint_policy(reasoning_schema)
         log_deterministic_hint_policy_diagnostics(
             deterministic_hint_policy,
@@ -987,6 +1647,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     total_units=len(units),
                     hybrid_deterministic_first=hybrid_deterministic_first,
                     deterministic_hint_policy=deterministic_hint_policy,
+                    formal_rules_by_checkpoint=formal_rules_by_checkpoint,
                 )
 
                 # Note: High-severity pass gate for non-platform units is not applicable
@@ -998,6 +1659,17 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                 # Summary/education units — compute section/fact data locally
                 # Summary/education units don't gate on missing required roles —
                 # they're generative and best-effort on whatever sections exist.
+                unit_label = _unit_progress_label(unit_idx, len(units), str(unit_name))
+                unit_t0 = time.monotonic()
+                _emit_reasoning_progress(
+                    state,
+                    status="start",
+                    label=unit_label,
+                    detail="开始生成文档型质控产物",
+                    node="run_reasoning_units.unit",
+                    unit_idx=unit_idx,
+                    total_units=len(units),
+                )
                 _sec_texts, _sec_ids, _ = _select_sections(unit, section_files, role_map)
                 _fact_data, _, _ = _select_facts(unit, patient_facts, clinical_facts)
                 _fact_pack = _build_unit_fact_pack(unit, patient_facts, clinical_facts, state)
@@ -1006,32 +1678,75 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     unit=unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
                     section_texts=_sec_texts, fact_data=_fact_data, unit_fact_pack=_fact_pack,
                 )
-                llm_response, llm_event = _call_llm(
-                    prompt,
-                    unit,
-                    settings,
-                    source_context={
-                        "source_kind": "review_run",
-                        "source_id": str(state.get("run_id") or "unknown"),
-                        "run_id": state.get("run_id"),
-                        "config_version": state.get("llm_config_version"),
-                        "facts_contract_id": state.get("facts_contract_id"),
-                        "catalog_hash": state.get("catalog_hash"),
-                    },
-                )
+                _raise_if_cancel_requested(state)
+                try:
+                    llm_response, llm_event = _call_llm(
+                        prompt,
+                        unit,
+                        settings,
+                        source_context={
+                            "source_kind": "review_run",
+                            "source_id": str(state.get("run_id") or "unknown"),
+                            "run_id": state.get("run_id"),
+                            "config_version": state.get("llm_config_version"),
+                            "facts_contract_id": state.get("facts_contract_id"),
+                            "catalog_hash": state.get("catalog_hash"),
+                            "review_type": review_type,
+                            "capability_type": state.get("current_capability_type"),
+                        },
+                    )
+                except ReviewRunCancelled as exc:
+                    _emit_reasoning_progress(
+                        state,
+                        status="cancelled",
+                        label=unit_label,
+                        detail=str(exc)[:200],
+                        elapsed_s=time.monotonic() - unit_t0,
+                        node="run_reasoning_units.unit",
+                        unit_idx=unit_idx,
+                        total_units=len(units),
+                    )
+                    raise
+                except Exception as exc:
+                    _emit_reasoning_progress(
+                        state,
+                        status="error",
+                        label=unit_label,
+                        detail=str(exc)[:200],
+                        elapsed_s=time.monotonic() - unit_t0,
+                        node="run_reasoning_units.unit",
+                        unit_idx=unit_idx,
+                        total_units=len(units),
+                    )
+                    raise
                 unit_llm_events_local.append(llm_event)
-                doc_output = _parse_document_response(llm_response, unit, review_type, unit_idx)
+                doc_output = _parse_document_response(
+                    llm_response,
+                    unit,
+                    review_type,
+                    unit_idx,
+                    state=state,
+                    model_name=str(llm_event.get("model_name") or ""),
+                )
+                if doc_output is None:
+                    llm_event["parse_ok"] = False
+                    llm_event["error_code"] = "llm_output_parse_failed"
+                    llm_event["validation_error"] = "document_response_parse_failed"
                 if doc_output:
                     doc_output = _validate_document_completion(doc_output, unit, state)
+                _emit_reasoning_progress(
+                    state,
+                    status="done",
+                    label=unit_label,
+                    detail="文档型质控产物已生成" if doc_output else "未生成文档型质控产物",
+                    elapsed_s=time.monotonic() - unit_t0,
+                    node="run_reasoning_units.unit",
+                    unit_idx=unit_idx,
+                    total_units=len(units),
+                )
                 return [], doc_output, [], unit_llm_events_local
 
-        # Execute all units in parallel (max 4 concurrent)
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-        # Clinical workbench units are doctor-facing and currently rely on
-        # remote structured LLM calls. Favor determinism over latency here:
-        # concurrent unit execution has proven much more likely to produce
-        # backend/provider instability than meaningful wall-clock savings.
-        max_parallel = 1
+        max_parallel = _resolve_reasoning_max_parallel(reasoning_schema, state, review_type)
         if max_parallel > 1:
             logger.info("Executing %d units in parallel (max %d)", len(units), max_parallel)
             with ThreadPoolExecutor(max_workers=max_parallel) as executor:
@@ -1048,15 +1763,37 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                         all_unit_llm_events.extend(events)
                         if doc_output:
                             report_sections.append(doc_output)
+                    except ReviewRunCancelled:
+                        raise
                     except Exception as exc:
                         logger.error("Unit %d execution failed: %s", idx, exc)
                         _failed_unit = units[idx] if idx < len(units) else {}
-                        all_findings.extend(_make_unit_failure_findings(_failed_unit, review_type, idx, str(exc), state))
+                        _emit_reasoning_progress(
+                            state,
+                            status="error",
+                            label=_unit_progress_label(idx, len(units), str(_failed_unit.get("unit_name", idx))),
+                            detail=str(exc)[:200],
+                            node="run_reasoning_units.unit",
+                            unit_idx=idx,
+                            total_units=len(units),
+                        )
+                        error_code = str(getattr(exc, "code", "") or "reasoning_unit_execution_failed")
+                        _record_unit_failure_diagnostic(
+                            _failed_unit,
+                            review_type,
+                            idx,
+                            str(exc),
+                            state,
+                            code=error_code,
+                        )
                         # Emit error outcomes for all checkpoints in failed unit
                         for cp in (_failed_unit.get("checkpoints") or []):
+                            source = "llm_provider" if error_code.startswith("llm_provider_") or error_code == "llm_call_failed" else "exception"
                             all_checkpoint_outcomes.append(emit_outcome(
                                 unit=_failed_unit, checkpoint=cp,
-                                raw_result="exception", status="error", source="exception",
+                                raw_result=error_code if source == "llm_provider" else "exception",
+                                status="error",
+                                source=source,
                                 rationale=str(exc)[:200],
                             ))
                         state.setdefault("warnings", []).append({
@@ -1072,13 +1809,35 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     all_unit_llm_events.extend(events)
                     if doc_output:
                         report_sections.append(doc_output)
+                except ReviewRunCancelled:
+                    raise
                 except Exception as exc:
                     logger.error("Unit %d execution failed: %s", idx, exc)
-                    all_findings.extend(_make_unit_failure_findings(unit, review_type, idx, str(exc), state))
+                    _emit_reasoning_progress(
+                        state,
+                        status="error",
+                        label=_unit_progress_label(idx, len(units), str(unit.get("unit_name", idx))),
+                        detail=str(exc)[:200],
+                        node="run_reasoning_units.unit",
+                        unit_idx=idx,
+                        total_units=len(units),
+                    )
+                    error_code = str(getattr(exc, "code", "") or "reasoning_unit_execution_failed")
+                    _record_unit_failure_diagnostic(
+                        unit,
+                        review_type,
+                        idx,
+                        str(exc),
+                        state,
+                        code=error_code,
+                    )
                     for cp in (unit.get("checkpoints") or []):
+                        source = "llm_provider" if error_code.startswith("llm_provider_") or error_code == "llm_call_failed" else "exception"
                         all_checkpoint_outcomes.append(emit_outcome(
                             unit=unit, checkpoint=cp,
-                            raw_result="exception", status="error", source="exception",
+                            raw_result=error_code if source == "llm_provider" else "exception",
+                            status="error",
+                            source=source,
                             rationale=str(exc)[:200],
                         ))
                     state.setdefault("warnings", []).append({
@@ -1410,6 +2169,46 @@ def _build_unit_fact_pack(unit: dict, patient_facts: dict, clinical_facts: dict,
     return "\n\n".join(parts) if parts else ""
 
 
+def _format_json_stability_contract(raw: Any) -> str:
+    """Render optional per-unit JSON stability instructions."""
+    if raw is None:
+        return ""
+    if isinstance(raw, str):
+        return raw.strip()
+    if not isinstance(raw, dict):
+        return ""
+
+    lines: list[str] = []
+    reason = str(raw.get("observed_failure_mode") or "").strip()
+    if reason:
+        lines.append(f"触发原因：{reason}")
+
+    instructions = raw.get("instructions")
+    if isinstance(instructions, list):
+        for item in instructions:
+            text = str(item or "").strip()
+            if text:
+                lines.append(f"- {text}")
+    else:
+        text = str(instructions or "").strip()
+        if text:
+            lines.append(text)
+
+    limits: list[str] = []
+    for key, label in (
+        ("max_reasoning_chars", "reasoning 最大字数"),
+        ("max_recommendation_chars", "recommendation 最大字数"),
+        ("max_quote_chars", "单条病历摘录最大字数"),
+        ("max_kb_query_hints", "kb_query_hints 最大数量"),
+    ):
+        value = raw.get(key)
+        if value is not None and str(value).strip():
+            limits.append(f"{label}: {value}")
+    if limits:
+        lines.append("- " + "；".join(limits))
+    return "\n".join(lines).strip()
+
+
 def _assemble_prompt(
     *,
     unit: dict,
@@ -1494,6 +2293,13 @@ def _assemble_prompt(
             "  结论：[insufficient] 病历中未找到抑郁筛查相关记录，无法判定是否进行了评估\n"
             "  结论：[pass] 双联抗血小板方案（阿司匹林+氯吡格雷）使用21天后序贯单抗，符合指南\n"
             "  结论：[na] 患者非房颤，抗凝检查点不适用\n\n"
+            "## JSON 硬约束\n"
+            "- 顶层必须且只能是一个 JSON 对象，不得输出数组、Markdown、代码块、解释文字或第二个 JSON 对象\n"
+            '- 顶层对象必须形如 {"results":[...]}，results 必须覆盖本批次每一个检查点 id，且不得新增其他 id\n'
+            '- 每个 result 只能使用这些键："id", "result", "reasoning", "recommendation", "severity", "kb_query_hints"\n'
+            '- "result" 只能是 "issue", "pass", "insufficient", "na" 之一\n'
+            "- 字符串内部如需引用病历原文，只保留最短必要短句，并正确转义引号和换行\n"
+            "- 输出前自检：必须能被 json.loads 直接解析\n\n"
             "- 不得编造病历中不存在的信息\n"
             "- 不得将「未提及」等同于「确认缺失」\n"
             "- 只返回 JSON"
@@ -1525,6 +2331,14 @@ def _assemble_prompt(
             "语言通俗易懂。只返回 JSON。"
         )
 
+    json_stability_contract = _format_json_stability_contract(unit.get("json_stability_contract"))
+    if json_stability_contract:
+        parts.append(
+            "## 本单元 JSON 稳定性约束（优先于上方默认输出要求）\n"
+            f"{json_stability_contract}\n"
+            "- 如果本节约束与上方默认输出要求冲突，以本节更短、更保守的要求为准。"
+        )
+
     return "\n\n".join(parts)
 
 
@@ -1541,6 +2355,14 @@ def _call_llm(
     checkpoint_ids = [str(cp.get("id", "")) for cp in (unit.get("checkpoints") or [])]
     batch_id = str(unit.get("_batch_id", ""))
     unit_id = str(unit.get("unit_id", ""))
+    source_context = dict(source_context or {})
+    source_context.setdefault("unit_id", unit_id)
+    source_context.setdefault("unit_name", str(unit.get("unit_name") or ""))
+    if batch_id:
+        source_context.setdefault("batch_id", batch_id)
+    if checkpoint_ids:
+        source_context.setdefault("checkpoint_ids", checkpoint_ids)
+    audit_sink = "llm_call_audit+trace.llm_events" if _is_chart_qc_audit_context(source_context) else "trace.llm_events"
 
     # Template hash (unit config only, stable across cases)
     template_payload = json.dumps({
@@ -1584,6 +2406,7 @@ def _call_llm(
             "template_hash": template_hash,
             "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
             "parse_ok": True, "validation_error": None,
+            "audit_sink": "trace.llm_events",
         }
         return content, event
 
@@ -1621,6 +2444,7 @@ def _call_llm(
             "template_hash": template_hash,
             "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
             "parse_ok": True, "validation_error": None,
+            "audit_sink": "trace.llm_events",
         }
         return content, event
 
@@ -1630,6 +2454,7 @@ def _call_llm(
     t0 = time.monotonic()
     parse_ok = True
     validation_error = None
+    error_code = None
     content = ""
     try:
         response_json = post_chat_completion(
@@ -1642,19 +2467,23 @@ def _call_llm(
             temperature=0.0,
             max_tokens=4000,
             response_format={"type": "json_object"},
-            timeout=120.0,
+            timeout=float(getattr(settings, "llm_timeout_seconds", 90) or 90),
         )
         content = response_json["choices"][0]["message"]["content"]
-        import re
         content = content.strip()
-        if "```" in content:
-            content = re.sub(r"```(?:json)?\s*\n?", "", content).strip()
     except Exception as exc:
+        is_timeout = _is_timeout_exception(exc)
+        if is_timeout:
+            error_code = "llm_call_timeout"
+        else:
+            error_code = getattr(exc, "code", None) or "llm_call_failed"
         if getattr(settings, "model_registry_enabled", "false") == "true" and (source_context or {}).get("source_kind") in {"review_run", "qc_run"}:
+            if is_timeout:
+                raise ReasoningUnitLLMTimeout(str(exc)[:200]) from exc
             raise
         logger.error("Platform reasoning LLM call failed for unit '%s': %s",
                      unit.get("unit_name", ""), exc)
-        content = json.dumps({"_error": str(exc)[:200]}, ensure_ascii=False)
+        content = json.dumps({"_error": str(exc)[:200], "_error_code": error_code}, ensure_ascii=False)
         parse_ok = False
         validation_error = str(exc)[:200]
 
@@ -1667,7 +2496,10 @@ def _call_llm(
         "template_hash": template_hash,
         "rendered_prompt_hash": hashlib.sha256(prompt.encode()).hexdigest()[:16],
         "parse_ok": parse_ok, "validation_error": validation_error,
+        "audit_sink": audit_sink,
     }
+    if error_code:
+        event["error_code"] = error_code
     return content, event
 
 
@@ -1704,56 +2536,88 @@ def _parse_review_response(
     selected_section_ids: list[str] | None = None,
     qc_verifier_context: dict[str, Any] | None = None,
     state: dict[str, Any] | None = None,
+    model_name: str = "",
+    record_diagnostic: bool = True,
 ) -> dict[str, Any]:
     """Parse LLM response into normalized review results and emitted findings."""
     unit_name = unit.get("unit_name", "")
+    unit_id = str(unit.get("unit_id") or unit.get("id") or unit_name or "")
     checkpoint_lookup = {
         str(cp.get("id") or "").strip(): cp
         for cp in (checkpoints or [])
         if str(cp.get("id") or "").strip()
     }
 
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+    parsed_json = parse_chart_qc_json_output(raw)
+    if not parsed_json.ok:
         logger.warning("Failed to parse LLM response for unit '%s'", unit_name)
+        detail = {
+            "task": "run_reasoning_units",
+            "unit_id": unit_id,
+            "model_name": model_name,
+            **parsed_json.diagnostic_detail(),
+        }
+        if record_diagnostic:
+            _record_runtime_diagnostic(
+                state,
+                code=parsed_json.error_code or "llm_output_parse_failed",
+                message=f"模型输出无法解析，未完成检查单元：{unit_name}",
+                unit_name=str(unit_name),
+                unit_idx=unit_idx,
+                review_type=review_type,
+                detail=detail,
+            )
         return {
             "parsed_ok": False,
             "results": [],
-            "findings": [
-                record_unit_lineage(
-                    state,
-                    {
-                        "finding_type": "issue",
-                        "risk_level": "high",
-                        "title": f"[{unit_name}] LLM 输出解析失败",
-                        "reasoning_path": f"LLM 返回内容无法解析: {raw[:200]}",
-                        "review_type": review_type,
-                    },
-                    str(unit_name),
-                    unit_idx,
-                )
-            ],
+            "findings": [],
+            "error_code": parsed_json.error_code or "llm_output_parse_failed",
+            "validation_error": parsed_json.error_message or "JSON parse failed",
+            "parse_detail": detail,
         }
+    if parsed_json.object_count != 1:
+        detail = {
+            "task": "run_reasoning_units",
+            "unit_id": unit_id,
+            "model_name": model_name,
+            **parsed_json.diagnostic_detail(),
+        }
+        if record_diagnostic:
+            _record_runtime_diagnostic(
+                state,
+                code="unsupported_batched_response",
+                message=f"模型输出包含多个 JSON 对象，未完成检查单元：{unit_name}",
+                unit_name=str(unit_name),
+                unit_idx=unit_idx,
+                review_type=review_type,
+                detail=detail,
+            )
+        return {
+            "parsed_ok": False,
+            "results": [],
+            "findings": [],
+            "error_code": "unsupported_batched_response",
+            "validation_error": "Expected exactly one JSON object",
+            "parse_detail": detail,
+        }
+    data = parsed_json.objects[0]
 
     if isinstance(data, dict) and "_error" in data:
+        error_code = str(data.get("_error_code") or "llm_call_failed")
+        _record_runtime_diagnostic(
+            state,
+            code=error_code,
+            message=f"模型调用失败，未完成内涵质控单元：{unit_name}",
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            detail={"error": str(data.get("_error") or "")[:300]},
+        )
         return {
             "parsed_ok": False,
             "results": [],
-            "findings": [
-                record_unit_lineage(
-                    state,
-                    {
-                        "finding_type": "issue",
-                        "risk_level": "high",
-                        "title": f"[{unit_name}] LLM 调用失败",
-                        "reasoning_path": str(data["_error"]),
-                        "review_type": review_type,
-                    },
-                    str(unit_name),
-                    unit_idx,
-                )
-            ],
+            "findings": [],
+            "error_code": error_code,
         }
 
     # Extract results array from JSON object
@@ -1858,15 +2722,38 @@ def _default_platform_confidence(result: str, severity: str) -> float:
     return 0.65
 
 
-def _parse_document_response(raw: str, unit: dict, review_type: str, unit_idx: int) -> dict[str, Any] | None:
+def _parse_document_response(
+    raw: str,
+    unit: dict,
+    review_type: str,
+    unit_idx: int,
+    *,
+    state: dict[str, Any] | None = None,
+    model_name: str = "",
+) -> dict[str, Any] | None:
     """Parse LLM response for summary/education units into a report section."""
     unit_name = unit.get("unit_name", "")
+    unit_id = str(unit.get("unit_id") or unit.get("id") or unit_name or "")
     output_contract = unit.get("output_contract") if isinstance(unit.get("output_contract"), dict) else {}
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError:
+    parsed_json = parse_chart_qc_json_output(raw)
+    if not parsed_json.ok:
         logger.warning("Failed to parse document response for unit '%s'", unit_name)
+        _record_runtime_diagnostic(
+            state,
+            code=parsed_json.error_code or "llm_output_parse_failed",
+            message=f"模型输出无法解析，未完成文档型质控单元：{unit_name}",
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            detail={
+                "task": "run_reasoning_units",
+                "unit_id": unit_id,
+                "model_name": model_name,
+                **parsed_json.diagnostic_detail(),
+            },
+        )
         return None
+    data = parsed_json.objects[0]
 
     if isinstance(data, dict) and "_error" in data:
         logger.warning("LLM error for document unit '%s': %s", unit_name, data["_error"])
@@ -2007,6 +2894,11 @@ def _validate_completion(
     unit_name = unit.get("unit_name", "")
     findings = list(parsed_review.get("findings") or [])
     raw_results = list(parsed_review.get("results") or [])
+    failed_checkpoint_ids = {
+        str(item or "").strip()
+        for item in (parsed_review.get("failed_checkpoint_ids") or [])
+        if str(item or "").strip()
+    }
 
     if not parsed_review.get("parsed_ok", False):
         return findings
@@ -2042,6 +2934,8 @@ def _validate_completion(
         for cp in checkpoints:
             cp_id = str(cp.get("id") or "").strip()
             if not cp_id or cp_id in results_by_id:
+                continue
+            if cp_id in failed_checkpoint_ids:
                 continue
             missing_finding = _make_completion_finding(
                 unit_name=unit_name,
@@ -2204,56 +3098,30 @@ def _make_completion_finding(
     return record_unit_lineage(state, finding, str(unit_name), unit_idx)
 
 
-def _make_unit_failure_findings(
+def _record_unit_failure_diagnostic(
     unit: dict[str, Any],
     review_type: str,
     unit_idx: int,
     error_text: str,
     state: dict[str, Any] | None = None,
-) -> list[dict[str, Any]]:
-    """Convert a unit execution failure into explicit insufficient findings.
-
-    Without this, provider/runtime exceptions can be silently misread as
-    "the skill produced no findings", which is far more misleading for
-    clinician-facing authoring and debugging.
-    """
+    *,
+    code: str = "reasoning_unit_execution_failed",
+) -> None:
+    """Record unit execution failures as runtime diagnostics, not clinical findings."""
     unit_name = str(unit.get("unit_name") or f"unit_{unit_idx}")
-    checkpoints = list(unit.get("checkpoints") or [])
-    if checkpoints:
-        findings: list[dict[str, Any]] = []
-        for cp in checkpoints:
-            findings.append(
-                _make_completion_finding(
-                    unit_name=unit_name,
-                    review_type=review_type,
-                    unit_idx=unit_idx,
-                    checkpoint_id=str(cp.get("id") or "unit_error"),
-                    checkpoint_text=str(cp.get("check") or ""),
-                    severity=str(cp.get("severity") or ""),
-                    finding_type="insufficient_info",
-                    reasoning_path=f"推理单元执行失败：{error_text[:200]}",
-                    rule_ref=str(cp.get("rule_ref") or ""),
-                    reference=str(cp.get("reference") or ""),
-                    source=str(cp.get("source") or "inline"),
-                    state=state,
-                )
-            )
-        return findings
-
-    return [
-        record_unit_lineage(
-            state,
-            {
-                "finding_type": "insufficient_info",
-                "risk_level": "low",
-                "title": f"[{unit_name}] 推理单元执行失败",
-                "reasoning_path": f"推理单元执行失败：{error_text[:200]}",
-                "review_type": review_type,
-            },
-            unit_name,
-            unit_idx,
-        )
-    ]
+    if code in _LLM_FAILURE_ERROR_CODES:
+        message = f"模型调用失败，未完成内涵质控单元：{unit_name}"
+    else:
+        message = f"推理单元执行失败，未生成临床 finding：{unit_name}"
+    _record_runtime_diagnostic(
+        state,
+        code=code,
+        message=message,
+        unit_name=unit_name,
+        unit_idx=unit_idx,
+        review_type=review_type,
+        detail={"error": error_text[:300]},
+    )
 
 
 def _severity_to_risk(severity: str) -> str:

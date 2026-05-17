@@ -517,6 +517,7 @@ class TestListLibraryFiles(unittest.TestCase):
         result = list_library_files(conn, user_id="u1")
         sql_call = mock_one.call_args[0][1]
         self.assertIn("COALESCE(f.source_channel, '') <> 'sentinel'", sql_call)
+        self.assertIn("COALESCE(f.source_channel, '') <> 'external_facade'", sql_call)
         self.assertIn("f.lifecycle_status = 'active'", sql_call)
         self.assertEqual(result["total"], 0)
         self.assertEqual(result["items"], [])
