@@ -63,6 +63,7 @@ export default function AdminSettingsPage() {
   // KB upload approval mode
   const [kbApprovalMode, setKbApprovalMode] = useState<KbUploadApprovalMode>("disabled");
   const [savingKbMode, setSavingKbMode] = useState(false);
+  const modelRegistryMode = modelInfo?.model_registry_enabled ?? "false";
 
   const loadModelInfo = useCallback(async () => {
     try {
@@ -373,11 +374,19 @@ export default function AdminSettingsPage() {
                 <Badge variant={registry.key_mode === "temporary_mock" ? "warning" : "secondary"}>
                   {registry.key_mode}
                 </Badge>
+                <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
+                  runtime {modelRegistryMode}
+                </Badge>
                 {registry.temporary_key_data_volatile && (
                   <span className="text-xs text-amber-700">
                     临时密钥已启用，本次新增或修改的 provider 密钥重启后失效。
                   </span>
                 )}
+                {modelRegistryMode !== "true" ? (
+                  <span className="text-xs text-muted-foreground">
+                    Registry 当前不接管运行时路由；模型执行仍以环境默认配置为准。
+                  </span>
+                ) : null}
               </div>
 
               <div className="grid gap-2 md:grid-cols-[180px_minmax(0,1fr)]">

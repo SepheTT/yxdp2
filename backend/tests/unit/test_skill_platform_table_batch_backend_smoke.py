@@ -116,6 +116,10 @@ class SkillPlatformTableBatchBackendSmokeTests(unittest.TestCase):
                 self.assertTrue(features["product_registry_v1"])
                 self.assertTrue(features["clinical_table_batch"])
                 self.assertFalse(features["product_registry_llm_intent"])
+                self.assertIn("skill_market", features)
+                self.assertIn("general_engine", features)
+                self.assertFalse(features["skill_market"])
+                self.assertFalse(features["general_engine"])
 
                 products_response = list_skill_platform_products(current_user=user)
                 products = products_response["data"]["items"]
