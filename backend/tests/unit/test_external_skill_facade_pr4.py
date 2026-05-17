@@ -121,9 +121,13 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
             return_value={
                 "doctor_report": {
                     "headline": "ok",
-                    "counts": {"issue": 1},
+                    "counts": {"issue": 1, "ok": 1, "insufficient": 1},
                     "markdown": "report",
-                    "items": [{"finding_id": "f1", "problem": "p", "reason": "r", "recommendation": "rec"}],
+                    "items": [
+                        {"finding_id": "f1", "finding_type": "issue", "problem": "p", "reason": "r", "recommendation": "rec"},
+                        {"finding_id": "f-pass", "finding_type": "ok", "problem": "pass", "reason": "ok"},
+                        {"finding_id": "f-gap", "finding_type": "insufficient", "problem": "gap", "reason": "missing"},
+                    ],
                 },
                 "findings": [
                     {
@@ -132,6 +136,7 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                         "case_skill_run_id": "case-skill-run-1",
                         "finding_type": "issue",
                         "risk_level": "low",
+                        "checkpoint_id": "cp-1",
                         "recommendation": "rec",
                         "evidence": [
                             {
@@ -144,7 +149,21 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                                 "quote_text": "quote",
                             }
                         ],
-                    }
+                    },
+                    {
+                        "finding_id": "f-pass",
+                        "finding_type": "ok",
+                        "risk_level": "low",
+                        "conclusion_text": "passed",
+                        "evidence": [],
+                    },
+                    {
+                        "finding_id": "f-gap",
+                        "finding_type": "insufficient",
+                        "risk_level": "medium",
+                        "conclusion_text": "missing source",
+                        "evidence": [],
+                    },
                 ],
                 "artifacts": [
                     {
@@ -165,8 +184,13 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
             )
 
         self.assertEqual(result.status, "succeeded")
+        self.assertEqual(result.result_json["schema_version"], "case_review_report/v1")
+        self.assertNotIn("markdown", result.result_json["doctor_report"])
         self.assertEqual(result.result_json["doctor_report"]["headline"], "ok")
-        self.assertEqual(result.result_json["findings"][0]["finding_type"], "issue")
+        self.assertEqual([item["finding_type"] for item in result.result_json["doctor_report"]["items"]], ["issue", "insufficient"])
+        self.assertEqual([item["finding_type"] for item in result.result_json["actionable_findings"]], ["issue", "insufficient"])
+        self.assertEqual(result.result_json["findings"], result.result_json["actionable_findings"])
+        self.assertEqual(result.result_json["findings"][0]["checkpoint_id"], "cp-1")
         self.assertEqual(result.result_json["findings"][0]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
         self.assertEqual(result.result_json["artifacts"], [{"artifact_kind": "doctor_report", "title": "Report", "status": "published"}])
         self.assertNotIn("review_run_id", json.dumps(result.result_json))

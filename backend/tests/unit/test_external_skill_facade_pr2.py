@@ -276,6 +276,28 @@ class ExternalSkillFacadeCreateRunTests(unittest.TestCase):
         self.assertEqual(response["skills"][0]["display_name"], "Tenant General")
         self.assertIn("CASE WHEN tenant_id = %s THEN 0 ELSE 1 END", mock_fetch_all.call_args.args[1])
 
+    @patch("app.services.external_skill_facade_service.fetch_all")
+    def test_list_skills_projects_case_review_actionable_output_schema(self, mock_fetch_all):
+        from app.services.external_skill_facade_service import list_external_skills
+
+        row = self._general_exposure()
+        row.update(
+            {
+                "external_skill_id": "chart_qc_0516.v1",
+                "display_name": "病历质控0516",
+                "adapter_kind": "case_review_pdf",
+                "output_schema_json": '{"schema_version":"external-output/v1","result_shape":"case_review_report"}',
+            }
+        )
+        mock_fetch_all.return_value = [row]
+
+        response = list_external_skills(MagicMock(), self._ctx())
+
+        output_schema = response["skills"][0]["output_schema"]
+        self.assertEqual(output_schema["default_projection"], "actionable_findings")
+        self.assertFalse(output_schema["includes_markdown"])
+        self.assertIn("insufficient", output_schema["finding_filter"])
+
     @patch("app.services.external_skill_facade_service.execute")
     @patch("app.services.external_skill_facade_service.fetch_one")
     def test_default_max_file_size_is_enforced(self, mock_fetch_one, _mock_execute):

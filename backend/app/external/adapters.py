@@ -9,7 +9,11 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.core.database import dumps_json, execute, fetch_one, utc_now_iso
-from app.external.projection import INTERNAL_RESULT_PROJECTION_DENYLIST
+from app.external.projection import (
+    CASE_REVIEW_REPORT_SCHEMA_VERSION,
+    INTERNAL_RESULT_PROJECTION_DENYLIST,
+    is_case_review_actionable_finding,
+)
 from app.services.general_task_service import EXTERNAL_GENERAL_SKILL_OPTION_DENYLIST, create_general_task
 
 logger = logging.getLogger(__name__)
@@ -423,14 +427,20 @@ def _project_external_evidence(evidence: list[dict[str, Any]]) -> list[dict[str,
     return projected
 
 
-def _project_external_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _project_external_findings(findings: list[dict[str, Any]], *, actionable_only: bool = False) -> list[dict[str, Any]]:
     projected: list[dict[str, Any]] = []
     for finding in findings or []:
         if not isinstance(finding, dict):
             continue
+        if actionable_only and not is_case_review_actionable_finding(finding):
+            continue
         item = {
             key: finding.get(key)
             for key in (
+                "rule_id",
+                "checkpoint_id",
+                "source_unit_id",
+                "source_unit_label",
                 "finding_type",
                 "risk_level",
                 "medication_name",
@@ -450,17 +460,19 @@ def _project_external_findings(findings: list[dict[str, Any]]) -> list[dict[str,
     return projected
 
 
-def _project_external_doctor_report(report: Any) -> dict[str, Any] | None:
+def _project_external_doctor_report(report: Any, *, actionable_only: bool = False) -> dict[str, Any] | None:
     if not isinstance(report, dict):
         return None
     projected = {
         key: report.get(key)
-        for key in ("headline", "counts", "markdown")
+        for key in ("headline", "counts")
         if report.get(key) is not None
     }
     items: list[dict[str, Any]] = []
     for raw_item in report.get("items") or []:
         if not isinstance(raw_item, dict):
+            continue
+        if actionable_only and not is_case_review_actionable_finding(raw_item):
             continue
         items.append(
             {
@@ -583,12 +595,17 @@ class CaseReviewPdfAdapter:
                 current_user_id=str(review.get("owner_user_id") or "system"),
                 current_user_role="member",
             ) or {}
+            actionable_findings = _project_external_findings(detail.get("findings") or [], actionable_only=True)
             result = {
+                "schema_version": CASE_REVIEW_REPORT_SCHEMA_VERSION,
                 "final_outcome": review.get("final_outcome"),
                 "overall_risk_level": review.get("overall_risk_level"),
                 "overall_summary": review.get("overall_summary"),
-                "doctor_report": _project_external_doctor_report(detail.get("doctor_report")),
-                "findings": _project_external_findings(detail.get("findings") or []),
+                "counts": (detail.get("doctor_report") or {}).get("counts") if isinstance(detail.get("doctor_report"), dict) else {},
+                "doctor_report": _project_external_doctor_report(detail.get("doctor_report"), actionable_only=True),
+                "actionable_findings": actionable_findings,
+                # Backward-compatible alias. External case review V1 no longer returns pass/na rows here.
+                "findings": actionable_findings,
                 "artifacts": _project_external_artifacts(detail.get("artifacts") or []),
             }
             return AdapterSyncResult(status="succeeded", result_json=result, completed_at=review.get("ended_at"))
