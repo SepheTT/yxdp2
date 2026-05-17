@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, BookOpenText, ChevronDown, ChevronRight, Eye, FileSpreadsheet, FileText, Loader2, Network, RefreshCw, Upload, AlertTriangle } from "lucide-react";
 import {
@@ -65,6 +65,16 @@ type Props = {
 };
 
 type WorkbenchTab = "checkpoints" | "evidence" | "release" | "settings";
+
+const WORKBENCH_TABS: WorkbenchTab[] = ["checkpoints", "evidence", "release", "settings"];
+
+function isWorkbenchTab(value: string | null): value is WorkbenchTab {
+  return Boolean(value && WORKBENCH_TABS.includes(value as WorkbenchTab));
+}
+
+function parseWorkbenchTab(value: string | null): WorkbenchTab {
+  return isWorkbenchTab(value) ? value : "checkpoints";
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -558,7 +568,12 @@ function PackageBackedTableBatchPanel({
 
 export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const router = useRouter();
-  const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTab>("checkpoints");
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTab>(() =>
+    parseWorkbenchTab(searchParams.get("workbench_tab")),
+  );
+  const warnedInvalidWorkbenchTabRef = useRef<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -659,6 +674,28 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
 
   useEffect(() => { loadAuthoring(); }, [loadAuthoring]);
 
+  const handleWorkbenchTabChange = useCallback((value: string) => {
+    const nextTab = parseWorkbenchTab(value);
+    setActiveWorkbenchTab(nextTab);
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("workbench_tab", nextTab);
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  }, [pathname, router, searchParams]);
+
+  useEffect(() => {
+    const rawTab = searchParams.get("workbench_tab");
+    if (rawTab && !isWorkbenchTab(rawTab)) {
+      if (warnedInvalidWorkbenchTabRef.current !== rawTab) {
+        console.warn(`Unknown workbench_tab "${rawTab}", falling back to checkpoints.`);
+        warnedInvalidWorkbenchTabRef.current = rawTab;
+      }
+      handleWorkbenchTabChange("checkpoints");
+      return;
+    }
+    const nextTab = parseWorkbenchTab(rawTab);
+    setActiveWorkbenchTab((current) => (current === nextTab ? current : nextTab));
+  }, [handleWorkbenchTabChange, searchParams]);
+
   // Warn on page leave
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); };
@@ -755,7 +792,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       const readiness = getPublishGateReadinessFromError(err);
       if (readiness) {
         setPublishReadiness(readiness);
-        setActiveWorkbenchTab("release");
+        handleWorkbenchTabChange("release");
         toast.error(readiness.message_zh);
         return;
       }
@@ -770,7 +807,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     } finally {
       setPublishing(false);
     }
-  }, [skillId, authoring, dirty, loadAuthoring]);
+  }, [skillId, authoring, dirty, loadAuthoring, handleWorkbenchTabChange]);
 
   // ── Extension toggle ──
   const handleExtensionToggle = useCallback((extensionId: string, enabled: boolean) => {
@@ -951,7 +988,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         <div className="min-w-0 flex-1 overflow-hidden p-4">
           <Tabs
             value={activeWorkbenchTab}
-            onValueChange={(value) => setActiveWorkbenchTab(value as WorkbenchTab)}
+            onValueChange={handleWorkbenchTabChange}
             className="flex h-full min-h-0 flex-col gap-4"
           >
             <TabsList className="shrink-0 justify-start overflow-x-auto">
