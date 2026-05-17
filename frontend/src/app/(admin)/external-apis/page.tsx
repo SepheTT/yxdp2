@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -457,7 +458,15 @@ export default function ExternalApisPage(): JSX.Element {
             </div>
           </PageSectionCard>
 
-          <PageSectionCard title="Readiness 列表" description="列表数据来自 batch/list resolver；前端不复刻 readiness 规则。">
+          <Tabs defaultValue="readiness" className="w-full">
+            <TabsList className="w-full justify-start">
+              <TabsTrigger value="readiness">候选与阻断</TabsTrigger>
+              <TabsTrigger value="exposures">已开放配置</TabsTrigger>
+              <TabsTrigger value="runs">调用历史</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="readiness" className="mt-4">
+          <PageSectionCard title="候选与阻断" description="列表数据来自 batch/list resolver；前端不复刻 readiness 规则。">
             <ListToolbar>
               <div className="space-y-1.5">
                     <div className="text-badge text-muted-foreground">Tenant</div>
@@ -614,8 +623,10 @@ export default function ExternalApisPage(): JSX.Element {
               </div>
             )}
           </PageSectionCard>
+            </TabsContent>
 
-          <PageSectionCard title="Exposures" description="查看并维护已创建的 external exposures；key rotation 是 tenant 级操作。">
+            <TabsContent value="exposures" className="mt-4">
+          <PageSectionCard title="已开放配置" description="查看并维护已创建的 external exposures；key rotation 是 tenant 级操作。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">Status</div>
@@ -749,8 +760,10 @@ export default function ExternalApisPage(): JSX.Element {
               </div>
             </div>
           </PageSectionCard>
+            </TabsContent>
 
-          <PageSectionCard title="Recent runs" description="最近 50 条审计视图（最多 100 条）；按 tenant、skill、exposure、status 和时间范围过滤。">
+            <TabsContent value="runs" className="mt-4">
+          <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按 tenant、skill、exposure、status 和时间范围过滤。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">Run status</div>
@@ -994,6 +1007,8 @@ export default function ExternalApisPage(): JSX.Element {
               </div>
             </div>
           </PageSectionCard>
+            </TabsContent>
+          </Tabs>
 
           <PageSectionCard title="External facade ops" description="系统级 artifact janitor。先 dry-run，再 cleanup。">
             <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-6">
