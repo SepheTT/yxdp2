@@ -58,12 +58,17 @@ function requestPayload(
   clientReferenceId: string,
   adapterKind?: string | null,
   caseReviewInput?: { caseName: string; patientIdMasked: string; patientContextJson: string },
+  skillName?: string,
+  defaultClientReferenceId?: string,
 ): Record<string, unknown> {
+  if (!defaultClientReferenceId) {
+    throw new Error("defaultClientReferenceId is required for external request examples");
+  }
   const patientContext = parsePatientContextJson(caseReviewInput?.patientContextJson ?? "").context;
   const input =
     adapterKind === "case_review_pdf"
       ? {
-          case_name: caseReviewInput?.caseName || "外部病历质控病例",
+          case_name: caseReviewInput?.caseName || `${skillName || "病历质控"}测试病例`,
           patient_id_masked: caseReviewInput?.patientIdMasked || "masked-001",
           patient_context: patientContext,
         }
@@ -71,7 +76,7 @@ function requestPayload(
   return {
     external_skill_id: externalSkillId,
     input,
-    options: { mode: "production", client_reference_id: clientReferenceId || "case-001" },
+    options: { mode: "production", client_reference_id: clientReferenceId || defaultClientReferenceId },
   };
 }
 
@@ -188,19 +193,45 @@ function runStatusLabel(value: string | null | undefined): string {
   return value || "-";
 }
 
+function skillDisplayName(skill: SkillItem): string {
+  return (skill.skill_name || skill.skill_code || "当前技能").trim();
+}
+
+function skillExampleSlug(skill: SkillItem): string {
+  const raw = (skill.skill_code || skill.capability_type || "").toLowerCase();
+  return raw
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48) || `skill-${skill.skill_id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) || "example"}`;
+}
+
+function defaultInputTextForSkill(skill: SkillItem): string {
+  const name = skillDisplayName(skill);
+  if (skill.capability_type === "chart_qc" || name.includes("病历质控")) {
+    return `请基于上传病历材料执行「${name}」质控审查，并返回结构化结果。`;
+  }
+  return `请基于上传材料执行「${name}」，并返回结构化结果。`;
+}
+
+function defaultCaseNameForSkill(skill: SkillItem): string {
+  return `${skillDisplayName(skill)}测试病例`;
+}
+
 export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelProps) {
+  const exampleSlug = skillExampleSlug(skill);
+  const defaultIdempotencyKey = `${exampleSlug}-case-001`;
   const [tenantId, setTenantId] = useState("hospital-a");
   const [debouncedTenantId, setDebouncedTenantId] = useState("hospital-a");
   const [readiness, setReadiness] = useState<ExternalExposureReadiness | null>(null);
   const [loading, setLoading] = useState(false);
   const [readinessError, setReadinessError] = useState<string | null>(null);
   const [externalSkillId, setExternalSkillId] = useState("");
-  const [inputText, setInputText] = useState("请基于上传材料生成医保申诉要点。");
-  const [caseName, setCaseName] = useState("外部病历质控病例");
+  const [inputText, setInputText] = useState(() => defaultInputTextForSkill(skill));
+  const [caseName, setCaseName] = useState(() => defaultCaseNameForSkill(skill));
   const [patientIdMasked, setPatientIdMasked] = useState("masked-001");
   const [patientContextJson, setPatientContextJson] = useState("");
-  const [idempotencyKey, setIdempotencyKey] = useState("case-001");
-  const [clientReferenceId, setClientReferenceId] = useState("case-001");
+  const [idempotencyKey, setIdempotencyKey] = useState(defaultIdempotencyKey);
+  const [clientReferenceId, setClientReferenceId] = useState(defaultIdempotencyKey);
   const [filePolicyMaxFiles, setFilePolicyMaxFiles] = useState("");
   const [filePolicyAllowedTypes, setFilePolicyAllowedTypes] = useState("");
   const [filePolicyMaxSizeMb, setFilePolicyMaxSizeMb] = useState("");
@@ -219,6 +250,13 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [inspectingRun, setInspectingRun] = useState(false);
   const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
   const [failReason, setFailReason] = useState("管理员手动标记失败");
+
+  useEffect(() => {
+    setInputText(defaultInputTextForSkill(skill));
+    setCaseName(defaultCaseNameForSkill(skill));
+    setIdempotencyKey(defaultIdempotencyKey);
+    setClientReferenceId(defaultIdempotencyKey);
+  }, [defaultIdempotencyKey, skill.skill_code, skill.skill_id, skill.skill_name, skill.capability_type]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -292,21 +330,27 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
           patientIdMasked,
           patientContext: parsedPatientContext.error ? {} : parsedPatientContext.context,
         },
+        skillName: skillDisplayName(skill),
         clientReferenceId,
         apiKeyPlaceholder: apiKey ? "<shown-once-api-key>" : "<external-api-key>",
-        idempotencyKeyPlaceholder: idempotencyKey || "case-001",
+        idempotencyKeyPlaceholder: idempotencyKey || defaultIdempotencyKey,
       }),
     [
       adapterKind,
       apiKey,
       caseName,
       clientReferenceId,
+      defaultIdempotencyKey,
       externalSkillId,
       idempotencyKey,
       inputText,
       patientIdMasked,
       parsedPatientContext,
       readiness?.suggested_external_skill_id,
+      skill.skill_code,
+      skill.skill_id,
+      skill.skill_name,
+      skill.capability_type,
     ],
   );
 
@@ -418,7 +462,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
     try {
       const result = await validateAdminExternalExposureRequest(exposure.exposure_id, {
         idempotency_key: idempotencyKey,
-        request: requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind, caseReviewInput),
+        request: requestPayload(
+          externalSkillId,
+          inputText,
+          clientReferenceId,
+          adapterKind,
+          caseReviewInput,
+          skillDisplayName(skill),
+          defaultIdempotencyKey,
+        ),
         files: files.map((file, index) => ({
           client_file_id: `file_${index + 1}`,
           original_name: file.name,
@@ -457,7 +509,15 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       const result = await createExternalSkillRunMultipart(
         apiKey,
         idempotencyKey,
-        requestPayload(externalSkillId, inputText, clientReferenceId, adapterKind, caseReviewInput),
+        requestPayload(
+          externalSkillId,
+          inputText,
+          clientReferenceId,
+          adapterKind,
+          caseReviewInput,
+          skillDisplayName(skill),
+          defaultIdempotencyKey,
+        ),
         files,
       );
       setRunResult(result);
