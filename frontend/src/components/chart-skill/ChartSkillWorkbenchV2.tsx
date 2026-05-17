@@ -674,15 +674,6 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
 
   useEffect(() => { loadAuthoring(); }, [loadAuthoring]);
 
-  useEffect(() => {
-    const rawTab = searchParams.get("workbench_tab");
-    if (rawTab && !isWorkbenchTab(rawTab) && warnedInvalidWorkbenchTabRef.current !== rawTab) {
-      console.warn(`Unknown workbench_tab "${rawTab}", falling back to checkpoints.`);
-      warnedInvalidWorkbenchTabRef.current = rawTab;
-    }
-    setActiveWorkbenchTab(parseWorkbenchTab(rawTab));
-  }, [searchParams]);
-
   const handleWorkbenchTabChange = useCallback((value: string) => {
     const nextTab = parseWorkbenchTab(value);
     setActiveWorkbenchTab(nextTab);
@@ -690,6 +681,20 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     params.set("workbench_tab", nextTab);
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   }, [pathname, router, searchParams]);
+
+  useEffect(() => {
+    const rawTab = searchParams.get("workbench_tab");
+    if (rawTab && !isWorkbenchTab(rawTab)) {
+      if (warnedInvalidWorkbenchTabRef.current !== rawTab) {
+        console.warn(`Unknown workbench_tab "${rawTab}", falling back to checkpoints.`);
+        warnedInvalidWorkbenchTabRef.current = rawTab;
+      }
+      handleWorkbenchTabChange("checkpoints");
+      return;
+    }
+    const nextTab = parseWorkbenchTab(rawTab);
+    setActiveWorkbenchTab((current) => (current === nextTab ? current : nextTab));
+  }, [handleWorkbenchTabChange, searchParams]);
 
   // Warn on page leave
   useEffect(() => {
