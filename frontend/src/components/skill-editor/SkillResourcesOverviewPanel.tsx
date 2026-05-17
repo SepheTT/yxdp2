@@ -23,6 +23,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { getSkillResources } from "@/lib/api";
 import type {
@@ -171,12 +178,147 @@ function actionSummary(actions: Record<string, SkillResourceAction> | undefined)
   return Object.entries(actions).sort(([left], [right]) => left.localeCompare(right));
 }
 
+function itemIdentity(kind: string, item: SkillResourceItem, title: string): string | null {
+  const candidates = [
+    kind === "package_file" ? item.path : null,
+    kind === "rule_asset" ? item.rule_id : null,
+    kind === "kb_document" ? item.resource_id : null,
+    item.resource_id,
+  ];
+  for (const candidate of candidates) {
+    const value = valueText(candidate, "");
+    if (value && value !== title) return value;
+  }
+  return null;
+}
+
+function ResourceItemRow({
+  groupKind,
+  item,
+  index,
+  detailed = false,
+}: {
+  groupKind: string;
+  item: SkillResourceItem;
+  index: number;
+  detailed?: boolean;
+}) {
+  const readAction = item.actions?.read;
+  const title = itemTitle(groupKind, item);
+  const metaItems = itemMeta(groupKind, item);
+  const identity = itemIdentity(groupKind, item, title);
+  const actions = actionSummary(item.actions).filter(([name]) => !(detailed && name === "read"));
+
+  return (
+    <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="min-w-0">
+        <div className={cn("text-sm font-medium text-foreground", detailed ? "break-words" : "truncate")} title={title}>
+          {title}
+        </div>
+        {identity ? (
+          <div className="mt-1 break-all font-mono text-[11px] leading-4 text-muted-foreground">
+            {identity}
+          </div>
+        ) : null}
+        {metaItems.length > 0 ? (
+          <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            {metaItems.map((part) => (
+              <span key={`${index}-${part}`}>{part}</span>
+            ))}
+          </div>
+        ) : null}
+        {detailed && actions.length > 0 ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {actions.map(([name, action]) => {
+              const actionReason = reasonLabel(action.reason_code);
+              return (
+                <Badge
+                  key={name}
+                  variant={stateVariant(action.state)}
+                  className="text-[10px]"
+                  title={action.message || actionReason || undefined}
+                >
+                  {ACTION_LABELS[name] || name}: {stateLabel(action.state)}
+                </Badge>
+              );
+            })}
+          </div>
+        ) : null}
+      </div>
+      {readAction ? (
+        <div className="flex items-start justify-end">
+          <Badge variant={stateVariant(readAction.state)} className="text-[10px]">
+            {stateLabel(readAction.state)}
+          </Badge>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ResourcesGroupDialog({
+  group,
+  open,
+  onOpenChange,
+}: {
+  group: SkillResourceGroup | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const [lastGroup, setLastGroup] = useState<SkillResourceGroup | null>(group);
+
+  useEffect(() => {
+    if (group) setLastGroup(group);
+  }, [group]);
+
+  const renderedGroup = group || lastGroup;
+  if (!renderedGroup) return null;
+  const meta = GROUP_META[renderedGroup.kind] || {
+    label: renderedGroup.kind,
+    description: "Skill resource group.",
+    icon: Database,
+  };
+  const reason = reasonLabel(renderedGroup.reason_code);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1120px]">
+        <DialogHeader>
+          <DialogTitle className="text-base">{meta.label}</DialogTitle>
+          <DialogDescription>
+            {renderedGroup.message || reason || meta.description} 共 {renderedGroup.count} 项。
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 flex-1 overflow-auto rounded-md border border-border-faint">
+          {renderedGroup.items.length === 0 ? (
+            <div className="px-4 py-6 text-sm text-muted-foreground">该分组暂无可展示资源。</div>
+          ) : (
+            <div className="divide-y divide-border-faint">
+              {renderedGroup.items.map((item, index) => (
+                <ResourceItemRow
+                  key={String(item.resource_id || `${renderedGroup.kind}-${index}`)}
+                  groupKind={renderedGroup.kind}
+                  item={item}
+                  index={index}
+                  detailed
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function GroupRows({
   group,
   compact,
+  onOpenAll,
 }: {
   group: SkillResourceGroup;
   compact?: boolean;
+  onOpenAll: (group: SkillResourceGroup) => void;
 }) {
   const meta = GROUP_META[group.kind] || {
     label: group.kind,
@@ -212,6 +354,11 @@ function GroupRows({
           </div>
         </div>
         <div className="flex flex-wrap justify-end gap-1.5">
+          {group.items.length > 0 ? (
+            <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => onOpenAll(group)}>
+              查看全部
+            </Button>
+          ) : null}
           {actionSummary(group.actions).map(([name, action]) => {
             const actionReason = reasonLabel(action.reason_code);
             return (
@@ -229,37 +376,20 @@ function GroupRows({
         </div>
       ) : (
         <div className="divide-y divide-border-faint">
-          {shownItems.map((item, index) => {
-            const readAction = item.actions?.read;
-            const title = itemTitle(group.kind, item);
-            const metaItems = itemMeta(group.kind, item);
-            return (
-              <div key={String(item.resource_id || `${group.kind}-${index}`)} className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-foreground" title={title}>
-                    {title}
-                  </div>
-                  {metaItems.length > 0 ? (
-                    <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      {metaItems.map((part) => (
-                        <span key={part}>{part}</span>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-                {readAction ? (
-                  <div className="flex items-start justify-end">
-                    <Badge variant={stateVariant(readAction.state)} className="text-[10px]">
-                      {stateLabel(readAction.state)}
-                    </Badge>
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
+          {shownItems.map((item, index) => (
+            <ResourceItemRow
+              key={String(item.resource_id || `${group.kind}-${index}`)}
+              groupKind={group.kind}
+              item={item}
+              index={index}
+            />
+          ))}
           {hiddenCount > 0 ? (
-            <div className="px-4 py-2 text-xs text-muted-foreground">
-              还有 {hiddenCount} 项未展开展示。
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs text-muted-foreground">
+              <span>当前预览 {shownItems.length} 项，另有 {hiddenCount} 项可查看。</span>
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => onOpenAll(group)}>
+                查看全部 {group.count} 项
+              </Button>
             </div>
           ) : null}
         </div>
@@ -278,6 +408,7 @@ export function SkillResourcesOverviewPanel({
   const [resources, setResources] = useState<SkillResourcesResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<SkillResourceGroup | null>(null);
 
   const loadResources = useCallback(async () => {
     setLoading(true);
@@ -364,11 +495,23 @@ export function SkillResourcesOverviewPanel({
               </Badge>
               <span>共 {totalCount} 项资源，按分组只读展示。</span>
             </div>
-            <div className={cn("grid gap-3", compact ? "xl:grid-cols-1" : "xl:grid-cols-3")}>
+            <div className="grid gap-3">
               {resources.groups.map((group) => (
-                <GroupRows key={group.kind} group={group} compact={compact} />
+                <GroupRows
+                  key={group.kind}
+                  group={group}
+                  compact={compact}
+                  onOpenAll={setSelectedGroup}
+                />
               ))}
             </div>
+            <ResourcesGroupDialog
+              group={selectedGroup}
+              open={Boolean(selectedGroup)}
+              onOpenChange={(open) => {
+                if (!open) setSelectedGroup(null);
+              }}
+            />
           </>
         ) : null}
       </CardContent>

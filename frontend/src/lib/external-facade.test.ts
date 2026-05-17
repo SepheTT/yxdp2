@@ -213,6 +213,21 @@ test("skill editor invalid tab query falls back to prompt", () => {
   assert.match(source, /normalizeEditorTab/);
 });
 
+test("skill resources overview exposes full resource lists", () => {
+  const source = readFileSync(new URL("../components/skill-editor/SkillResourcesOverviewPanel.tsx", import.meta.url), "utf8");
+  assert.match(source, /ResourcesGroupDialog/);
+  assert.match(source, /查看全部/);
+  assert.match(source, /selectedGroup/);
+  assert.match(source, /lastGroup/);
+  assert.match(source, /共 \{renderedGroup\.count\} 项/);
+  assert.match(source, /detailed/);
+  assert.match(source, /max-h-\[90vh\]/);
+  assert.match(source, /sm:max-w-\[1120px\]/);
+  assert.match(source, /overflow-auto/);
+  assert.doesNotMatch(source, /xl:grid-cols-3/);
+  assert.doesNotMatch(source, /未展开展示/);
+});
+
 test("sidebar exposes the external api management page", () => {
   const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
   assert.match(source, /External APIs/);
