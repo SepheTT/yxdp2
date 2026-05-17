@@ -46,17 +46,18 @@ export function buildExternalCurlExample(params: {
     patientIdMasked?: string;
     patientContext?: Record<string, unknown>;
   };
+  skillName?: string;
   clientReferenceId?: string;
   apiKeyPlaceholder?: string;
-  idempotencyKeyPlaceholder?: string;
+  idempotencyKeyPlaceholder: string;
 }): string {
   const apiKey = params.apiKeyPlaceholder || "<external-api-key>";
-  const idempotencyKey = params.idempotencyKeyPlaceholder || "case-001";
+  const idempotencyKey = params.idempotencyKeyPlaceholder;
   const clientReferenceId = params.clientReferenceId || idempotencyKey;
   const input =
     params.adapterKind === "case_review_pdf"
       ? {
-          case_name: params.caseReviewInput?.caseName || "外部病历质控病例",
+          case_name: params.caseReviewInput?.caseName || `${params.skillName || "病历质控"}测试病例`,
           patient_id_masked: params.caseReviewInput?.patientIdMasked || "masked-001",
           patient_context: params.caseReviewInput?.patientContext ?? {},
         }

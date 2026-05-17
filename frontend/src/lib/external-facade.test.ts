@@ -54,6 +54,7 @@ test("file task curl uses multipart and timeout guidance", () => {
     adapterKind: "general_file_skill",
     inputText: "请生成医保申诉要点。",
     clientReferenceId: "case-123",
+    idempotencyKeyPlaceholder: "insurance-appeal-case-123",
   });
   assert.match(curl, /--max-time 300/);
   assert.match(curl, /-F 'request=/);
@@ -73,6 +74,7 @@ test("case review curl uses structured case fields instead of input_text", () =>
       patientContext: { department: "消化科" },
     },
     clientReferenceId: "case-456",
+    idempotencyKeyPlaceholder: "chart-qc-case-456",
   });
   assert.match(curl, /case_name/);
   assert.match(curl, /PPI medication QC/);
@@ -81,6 +83,24 @@ test("case review curl uses structured case fields instead of input_text", () =>
   assert.match(curl, /patient_id_masked/);
   assert.doesNotMatch(curl, /input_text/);
   assert.match(curl, /application\/pdf/);
+});
+
+test("case review curl falls back to the current skill name", () => {
+  const curl = buildExternalCurlExample({
+    externalSkillId: "chart_qc.v1",
+    adapterKind: "case_review_pdf",
+    inputText: "ignored free text",
+    caseReviewInput: {
+      patientIdMasked: "masked-001",
+      patientContext: {},
+    },
+    skillName: "病历质控0516",
+    clientReferenceId: "chart-qc-0516-case-001",
+    idempotencyKeyPlaceholder: "chart-qc-0516-case-001",
+  });
+  assert.match(curl, /病历质控0516测试病例/);
+  assert.doesNotMatch(curl, /外部病历质控病例/);
+  assert.doesNotMatch(curl, /医保申诉/);
 });
 
 test("case review setup controls collect kb_doc_ids into admin runtime_options", () => {
@@ -107,7 +127,14 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /visibleBlockers/);
   assert.match(source, /kbSetupSatisfiedInForm/);
   assert.match(source, /知识库范围已确认/);
+  assert.match(source, /defaultInputTextForSkill/);
+  assert.match(source, /defaultCaseNameForSkill/);
+  assert.match(source, /defaultClientReferenceId/);
+  assert.match(source, /测试病例/);
   assert.doesNotMatch(source, /客户端引用 ID/);
+  assert.doesNotMatch(source, /请基于上传材料生成医保申诉要点/);
+  assert.doesNotMatch(source, /外部病历质控病例/);
+  assert.doesNotMatch(source, /useState\(["']case-001["']\)/);
   assert.doesNotMatch(source, /<div className="font-semibold">\{blocker\.code\}<\/div>/);
   assert.match(source, /parsePatientContextJson/);
   assert.match(source, /hasFileContractError/);
