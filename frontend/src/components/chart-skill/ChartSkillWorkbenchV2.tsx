@@ -877,6 +877,20 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         <Button variant="ghost" size="sm" onClick={() => router.push(backHref || "/skill-studio")}>
           <ArrowLeft className="mr-1 h-4 w-4" />返回
         </Button>
+        <div className="min-w-[180px] flex-1">
+          <h1 className="text-lg font-semibold">{authoring.skill_name}</h1>
+          <p className="break-all text-xs text-muted-foreground">
+            {authoring.skill_code} &middot; {authoring.version.version_label}
+            {authoring.version.is_published && (
+              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
+                已发布
+              </span>
+            )}
+          </p>
+        </div>
+        {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
+        <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
+        <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Dialog>
           <DialogTrigger asChild>
             <Button size="sm" variant="outline">
@@ -896,20 +910,6 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
             </div>
           </DialogContent>
         </Dialog>
-        <div className="min-w-[180px] flex-1">
-          <h1 className="text-lg font-semibold">{authoring.skill_name}</h1>
-          <p className="break-all text-xs text-muted-foreground">
-            {authoring.skill_code} &middot; {authoring.version.version_label}
-            {authoring.version.is_published && (
-              <span className="ml-1.5 inline-flex items-center rounded-full bg-green-100 px-1.5 py-0.5 text-[10px] font-medium text-green-700">
-                已发布
-              </span>
-            )}
-          </p>
-        </div>
-        {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
-        <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
-        <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
         <Button
           size="sm"
           variant={dirty ? "default" : "outline"}

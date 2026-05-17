@@ -103,6 +103,12 @@ export const CAPABILITY_MATRIX_ITEM = {
 
 // ─── Admin-only items ─────────────────────────────────────────────
 
+export const EXTERNAL_APIS_ITEM = {
+  title: 'External APIs',
+  url: '/external-apis',
+  icon: Network,
+}
+
 export const ADMIN_ITEMS = [
   {
     title: '用户管理',
@@ -119,11 +125,7 @@ export const ADMIN_ITEMS = [
     url: '/skills',
     icon: BarChart3,
   },
-  {
-    title: 'External APIs',
-    url: '/external-apis',
-    icon: Network,
-  },
+  EXTERNAL_APIS_ITEM,
   {
     title: '知识库',
     url: '/kb',
@@ -240,7 +242,14 @@ export function buildSidebarData(flags: {
   // Approval sidebar group intentionally hidden — KB submissions can still be
   // reached directly at /kb-submissions until the feature is re-enabled.
 
-  // Admin management — no longer a sidebar group; entered via user menu → /platform-config
+  if (isAdmin) {
+    groups.push({
+      title: '平台配置',
+      items: [EXTERNAL_APIS_ITEM],
+    })
+  }
+
+  // Other admin management pages are entered via user menu → /platform-config.
 
   groups.push({
     title: '',
