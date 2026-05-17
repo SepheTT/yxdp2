@@ -262,6 +262,13 @@ class AdminExposureApiServiceTests(unittest.TestCase):
 
         self.assertEqual(result["exposure"]["adapter_kind"], "case_review_pdf")
         self.assertEqual(result["exposure"]["runtime_options"], sanitized_options)
+        self.assertEqual(result["exposure"]["output_schema"]["result_shape"], "case_review_report")
+        self.assertEqual(result["exposure"]["output_schema"]["default_projection"], "actionable_findings")
+        self.assertFalse(result["exposure"]["output_schema"]["includes_markdown"])
+        insert_params = mock_fetch_one.call_args_list[2].args[2]
+        inserted_output_schema = json.loads(insert_params[8])
+        self.assertEqual(inserted_output_schema["default_projection"], "actionable_findings")
+        self.assertFalse(inserted_output_schema["includes_markdown"])
         mock_validate_runtime_options.assert_called_once_with(
             ANY,
             adapter_kind="case_review_pdf",

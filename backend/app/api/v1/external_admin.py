@@ -311,16 +311,29 @@ def validate_external_exposure_request_endpoint(
 def list_external_skill_runs_endpoint(
     tenant_id: Optional[str] = Query(default=None),
     status: Optional[str] = Query(default=None),
+    external_skill_id: Optional[str] = Query(default=None),
+    skill_id: Optional[str] = Query(default=None),
+    exposure_id: Optional[str] = Query(default=None),
+    created_from: Optional[str] = Query(default=None),
+    created_to: Optional[str] = Query(default=None),
     limit: int = Query(default=50, ge=1, le=100),
     conn=Depends(get_db),
     _current_user: CurrentUser = Depends(require_role("admin")),
 ) -> dict[str, Any]:
-    return list_external_skill_runs(
-        conn,
-        tenant_id=tenant_id,
-        status=status,
-        limit=limit,
-    )
+    try:
+        return list_external_skill_runs(
+            conn,
+            tenant_id=tenant_id,
+            status=status,
+            external_skill_id=external_skill_id,
+            skill_id=skill_id,
+            exposure_id=exposure_id,
+            created_from=created_from,
+            created_to=created_to,
+            limit=limit,
+        )
+    except ExternalFacadeAdminError as exc:
+        raise _admin_error(exc) from exc
 
 
 @router.get("/skill-runs/{external_run_id}")

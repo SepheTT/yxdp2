@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { KeyRound, Loader2, RefreshCcw, Search, Settings2, ShieldAlert, Wrench } from "lucide-react";
 import { toast } from "sonner";
@@ -20,6 +21,7 @@ import {
   type AdminExternalRunSummary,
   type ExternalExposureReadiness,
 } from "@/lib/api";
+import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
 import { externalReadinessLabel, filePolicySummary } from "@/lib/external-facade";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
@@ -117,6 +119,21 @@ function formatJson(value: unknown): string {
   return JSON.stringify(value ?? {}, null, 2);
 }
 
+function fieldText(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "-";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+  return JSON.stringify(value);
+}
+
+function internalRunHref(internal: Record<string, unknown> | null | undefined): string | null {
+  const kind = String(internal?.kind || "");
+  const runId = String(internal?.run_id || "");
+  if (!runId) return null;
+  if (kind === "review_run") return `/reviews/${encodeURIComponent(runId)}`;
+  if (kind === "general_run") return `/skill-runs/${encodeURIComponent(runId)}`;
+  return null;
+}
+
 function parseJsonObject(value: string, label: string): Record<string, unknown> {
   const parsed = JSON.parse(value || "{}");
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -133,10 +150,19 @@ function formatExistingExposure(item: ExternalExposureReadiness): string {
 }
 
 export default function ExternalApisPage(): JSX.Element {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialTenantId = searchParams.get("tenant_id") ?? "";
+  const initialRunStatus = searchParams.get("status") ?? "__all__";
+  const initialExternalSkillId = searchParams.get("external_skill_id") ?? "";
+  const initialSkillId = searchParams.get("skill_id") ?? "";
+  const initialExposureId = searchParams.get("exposure_id") ?? "";
+  const initialCreatedFrom = searchParams.get("created_from") ?? "";
+  const initialCreatedTo = searchParams.get("created_to") ?? "";
   const [items, setItems] = useState<ExternalExposureReadiness[]>([]);
   const [loading, setLoading] = useState(false);
-  const [tenantId, setTenantId] = useState("");
-  const [tenantIdDraft, setTenantIdDraft] = useState("");
+  const [tenantId, setTenantId] = useState(initialTenantId);
+  const [tenantIdDraft, setTenantIdDraft] = useState(initialTenantId);
   const [capabilityType, setCapabilityType] = useState("__all__");
   const [status, setStatus] = useState("__all__");
   const [profile, setProfile] = useState("__all__");
@@ -155,7 +181,12 @@ export default function ExternalApisPage(): JSX.Element {
   const [rotatedKey, setRotatedKey] = useState<string | null>(null);
   const [runs, setRuns] = useState<AdminExternalRunSummary[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
-  const [runStatus, setRunStatus] = useState("__all__");
+  const [runStatus, setRunStatus] = useState(initialRunStatus || "__all__");
+  const [runExternalSkillId, setRunExternalSkillId] = useState(initialExternalSkillId);
+  const [runSkillId, setRunSkillId] = useState(initialSkillId);
+  const [runExposureId, setRunExposureId] = useState(initialExposureId);
+  const [runCreatedFrom, setRunCreatedFrom] = useState(initialCreatedFrom);
+  const [runCreatedTo, setRunCreatedTo] = useState(initialCreatedTo);
   const [selectedRun, setSelectedRun] = useState<AdminExternalRunInspection | null>(null);
   const [runActionLoading, setRunActionLoading] = useState<"inspect" | "fail" | "retry" | null>(null);
   const [failReason, setFailReason] = useState("marked failed by admin");
@@ -207,6 +238,11 @@ export default function ExternalApisPage(): JSX.Element {
       const result = await listAdminExternalRuns({
         tenant_id: tenantId.trim() || undefined,
         status: runStatus === "__all__" ? undefined : runStatus,
+        external_skill_id: runExternalSkillId.trim() || undefined,
+        skill_id: runSkillId.trim() || undefined,
+        exposure_id: runExposureId.trim() || undefined,
+        created_from: runCreatedFrom.trim() || undefined,
+        created_to: runCreatedTo.trim() || undefined,
         limit: 50,
       });
       setRuns(result.runs);
@@ -231,7 +267,20 @@ export default function ExternalApisPage(): JSX.Element {
 
   useEffect(() => {
     void loadRuns();
-  }, [tenantId, runStatus]);
+  }, [tenantId, runStatus, runExternalSkillId, runSkillId, runExposureId, runCreatedFrom, runCreatedTo]);
+
+  useEffect(() => {
+    const next = new URLSearchParams();
+    if (tenantId.trim()) next.set("tenant_id", tenantId.trim());
+    if (runStatus !== "__all__") next.set("status", runStatus);
+    if (runExternalSkillId.trim()) next.set("external_skill_id", runExternalSkillId.trim());
+    if (runSkillId.trim()) next.set("skill_id", runSkillId.trim());
+    if (runExposureId.trim()) next.set("exposure_id", runExposureId.trim());
+    if (runCreatedFrom.trim()) next.set("created_from", runCreatedFrom.trim());
+    if (runCreatedTo.trim()) next.set("created_to", runCreatedTo.trim());
+    const query = next.toString();
+    router.replace(query ? `/external-apis?${query}` : "/external-apis", { scroll: false });
+  }, [router, tenantId, runStatus, runExternalSkillId, runSkillId, runExposureId, runCreatedFrom, runCreatedTo]);
 
   useEffect(() => {
     if (!selectedExposure) return;
@@ -701,7 +750,7 @@ export default function ExternalApisPage(): JSX.Element {
             </div>
           </PageSectionCard>
 
-          <PageSectionCard title="Recent runs" description="按 tenant/status 查看最近 external runs，并执行 inspect、fail、retry 运维动作。">
+          <PageSectionCard title="Recent runs" description="最近 50 条审计视图（最多 100 条）；按 tenant、skill、exposure、status 和时间范围过滤。">
             <ListToolbar>
               <div className="space-y-1.5">
                 <div className="text-badge text-muted-foreground">Run status</div>
@@ -718,6 +767,67 @@ export default function ExternalApisPage(): JSX.Element {
                   </SelectContent>
                 </Select>
               </div>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">External skill ID</div>
+                <Input
+                  className="w-56"
+                  value={runExternalSkillId}
+                  onChange={(event) => setRunExternalSkillId(event.target.value)}
+                  placeholder="chart_qc_0516.v1"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">Skill ID</div>
+                <Input
+                  className="w-64"
+                  value={runSkillId}
+                  onChange={(event) => setRunSkillId(event.target.value)}
+                  placeholder="f1f6040f-..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">Exposure ID</div>
+                <Input
+                  className="w-56"
+                  value={runExposureId}
+                  onChange={(event) => setRunExposureId(event.target.value)}
+                  placeholder="optional"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">Created from</div>
+                <Input
+                  className="w-52"
+                  value={runCreatedFrom}
+                  onChange={(event) => setRunCreatedFrom(event.target.value)}
+                  placeholder="2026-05-01T00:00:00Z"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <div className="text-badge text-muted-foreground">Created to</div>
+                <Input
+                  className="w-52"
+                  value={runCreatedTo}
+                  onChange={(event) => setRunCreatedTo(event.target.value)}
+                  placeholder="2026-05-17T23:59:59Z"
+                />
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setTenantId("");
+                  setTenantIdDraft("");
+                  setRunStatus("__all__");
+                  setRunExternalSkillId("");
+                  setRunSkillId("");
+                  setRunExposureId("");
+                  setRunCreatedFrom("");
+                  setRunCreatedTo("");
+                }}
+              >
+                清空过滤
+              </Button>
               <Button variant="outline" size="sm" onClick={() => void loadRuns()} disabled={runsLoading}>
                 {runsLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
                 刷新 runs
@@ -796,9 +906,88 @@ export default function ExternalApisPage(): JSX.Element {
                   </p>
                 </div>
                 {selectedRun ? (
-                  <pre className="mt-4 max-h-[420px] overflow-auto rounded-md bg-muted p-3 text-xs">
-                    {JSON.stringify(selectedRun, null, 2)}
-                  </pre>
+                  <div className="mt-4 space-y-4">
+                    <div className="rounded-md border border-border-faint bg-background p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Run summary</h4>
+                      <div className="mt-2 grid gap-2 text-xs">
+                        <div className="break-all"><span className="text-muted-foreground">external_run_id: </span>{selectedRun.run.external_run_id}</div>
+                        <div><span className="text-muted-foreground">tenant: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
+                        <div><span className="text-muted-foreground">external_skill_id: </span>{selectedRun.run.external_skill_id || "-"}</div>
+                        <div><span className="text-muted-foreground">status: </span>{selectedRun.run.status}</div>
+                        <div><span className="text-muted-foreground">created_at: </span>{selectedRun.run.created_at || "-"}</div>
+                        <div><span className="text-muted-foreground">worker: </span>{selectedRun.run.worker_id || "-"} · attempts {selectedRun.run.worker_attempts ?? 0}</div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border border-border-faint bg-background p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Request summary</h4>
+                      {selectedRun.request_summary ? (
+                        <div className="mt-2 grid gap-2 text-xs">
+                          <div><span className="text-muted-foreground">external_skill_id: </span>{fieldText(selectedRun.request_summary.external_skill_id)}</div>
+                          <div><span className="text-muted-foreground">mode: </span>{fieldText(selectedRun.request_summary.mode)}</div>
+                          <div><span className="text-muted-foreground">client_reference_id: </span>{fieldText(selectedRun.request_summary.client_reference_id)}</div>
+                          <div><span className="text-muted-foreground">has_patient_context: </span>{fieldText(selectedRun.request_summary.has_patient_context)}</div>
+                          <div><span className="text-muted-foreground">file_count: </span>{fieldText(selectedRun.request_summary.file_count)}</div>
+                          <div><span className="text-muted-foreground">file_content_types: </span>{(selectedRun.request_summary.file_content_types ?? []).join(", ") || "-"}</div>
+                          <div><span className="text-muted-foreground">input_keys: </span>{(selectedRun.request_summary.input_keys ?? []).join(", ") || "-"}</div>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">没有 request summary。</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-md border border-border-faint bg-background p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Internal run</h4>
+                      {selectedRun.internal ? (
+                        <div className="mt-2 space-y-2 text-xs">
+                          <div><span className="text-muted-foreground">kind: </span>{fieldText(selectedRun.internal.kind)}</div>
+                          <div className="break-all"><span className="text-muted-foreground">run_id: </span>{fieldText(selectedRun.internal.run_id)}</div>
+                          {internalRunHref(selectedRun.internal) ? (
+                            <Button size="sm" variant="outline" asChild>
+                              <Link href={internalRunHref(selectedRun.internal) || "#"}>打开内部运行详情</Link>
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">没有 internal run 记录。</p>
+                      )}
+                    </div>
+
+                    <div className="rounded-md border border-border-faint bg-background p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Result</h4>
+                      <div className="mt-2">
+                        <ExternalRunResultView result={selectedRun.result} />
+                      </div>
+                    </div>
+
+                    <div className="rounded-md border border-border-faint bg-background p-3">
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Artifacts</h4>
+                      {selectedRun.artifacts.length ? (
+                        <div className="mt-2 space-y-2">
+                          {selectedRun.artifacts.map((artifact, index) => (
+                            <div key={`${artifact.artifact_id || index}`} className="rounded border border-border-faint bg-muted p-2 text-xs">
+                              <div className="font-medium text-foreground">{artifact.original_name || artifact.artifact_id || `artifact-${index + 1}`}</div>
+                              <div className="mt-1 text-muted-foreground">
+                                {artifact.content_type || "-"} · {artifact.size_bytes ?? "-"} bytes
+                              </div>
+                              {artifact.sha256 ? <div className="mt-1 break-all font-mono text-[11px] text-muted-foreground">{artifact.sha256}</div> : null}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">没有 artifact。</p>
+                      )}
+                    </div>
+
+                    {selectedRun.run.error_json ? (
+                      <div className="rounded-md border border-danger-border bg-danger-bg p-3">
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-danger-fg">Error</h4>
+                        <pre className="mt-2 max-h-[180px] overflow-auto rounded bg-background p-2 text-xs">
+                          {JSON.stringify(selectedRun.run.error_json, null, 2)}
+                        </pre>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : (
                   <p className="mt-3 text-sm text-muted-foreground">选择 Inspect 查看 run、artifacts 和 internal summary。</p>
                 )}

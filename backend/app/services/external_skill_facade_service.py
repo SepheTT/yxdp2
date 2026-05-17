@@ -18,6 +18,7 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
 from app.core.storage import StorageKeyError, build_storage_key
+from app.external.projection import normalize_external_output_schema
 from app.services.external_skill_facade_admin_service import (
     EXTERNAL_FACADE_ADAPTER_KINDS,
     facade_user_id_for_tenant,
@@ -190,7 +191,10 @@ def _public_exposure(row: dict[str, Any], allowed_modes: list[str]) -> dict[str,
         "display_name": row.get("display_name"),
         "adapter_kind": adapter_kind,
         "input_schema": _loads_json(row.get("input_schema_json"), {}),
-        "output_schema": _loads_json(row.get("output_schema_json"), {}),
+        "output_schema": normalize_external_output_schema(
+            _loads_json(row.get("output_schema_json"), {}),
+            adapter_kind=adapter_kind,
+        ),
         "file_policy": _loads_json(row.get("file_policy_json"), {}),
         "modes": allowed_modes,
         "cancel_guarantee": _cancel_guarantee(adapter_kind),

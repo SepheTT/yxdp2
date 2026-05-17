@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,22 @@ from app.core.storage import StorageKeyError, normalize_storage_key
 from app.services.external_skill_facade_service import _external_artifact_root
 
 logger = logging.getLogger(__name__)
+
+_JSON_PARSE_FAILED = object()
+_ADMIN_RESULT_BLACKLIST_KEYS = {"markdown", "storage_key", "stored_path"}
+_CASE_REVIEW_REPORT_SCHEMA_VERSION = "case_review_report/v1"
+
+
+def _validate_created_filter(raw: str | None, label: str) -> str | None:
+    value = str(raw or "").strip()
+    if not value:
+        return None
+    normalized = value[:-1] + "+00:00" if value.endswith("Z") else value
+    try:
+        datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ExternalFacadeAdminError(400, f"{label} must be ISO-8601 date or datetime") from exc
+    return value
 
 
 class ExternalFacadeAdminError(Exception):
@@ -32,6 +50,113 @@ def _loads_json(raw: Any, default: Any) -> Any:
         return default
 
 
+def _sanitize_admin_json(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        result: dict[str, Any] = {}
+        for key, item in value.items():
+            key_str = str(key)
+            if key_str.lower() in _ADMIN_RESULT_BLACKLIST_KEYS:
+                continue
+            result[key_str] = _sanitize_admin_json(item)
+        return result
+    if isinstance(value, list):
+        return [_sanitize_admin_json(item) for item in value]
+    return value
+
+
+def _project_case_review_report_v1(result: Mapping[str, Any]) -> dict[str, Any]:
+    sanitized = _sanitize_admin_json(result)
+    if not isinstance(sanitized, dict):
+        return {"schema_version": "unknown", "raw_unavailable": True}
+    projected: dict[str, Any] = {}
+    for key in (
+        "schema_version",
+        "final_outcome",
+        "overall_risk_level",
+        "overall_summary",
+        "counts",
+        "actionable_findings",
+        "findings",
+        "artifacts",
+    ):
+        if key in sanitized:
+            projected[key] = sanitized[key]
+    doctor_report = sanitized.get("doctor_report")
+    if isinstance(doctor_report, Mapping):
+        projected["doctor_report"] = {
+            key: doctor_report[key]
+            for key in ("headline", "counts", "items")
+            if key in doctor_report
+        }
+    return projected
+
+
+def _project_admin_external_result(result_json: Any) -> dict[str, Any] | None:
+    if result_json is None:
+        return None
+    if isinstance(result_json, str) and not result_json.strip():
+        return None
+    parsed = _loads_json(result_json, _JSON_PARSE_FAILED)
+    if parsed is _JSON_PARSE_FAILED:
+        return {"schema_version": "unknown", "raw_unavailable": True}
+    if parsed is None:
+        return None
+    if not isinstance(parsed, Mapping):
+        return {"schema_version": "unknown", "raw_unavailable": True}
+    try:
+        schema_version = str(parsed.get("schema_version") or "").strip()
+        if schema_version == _CASE_REVIEW_REPORT_SCHEMA_VERSION:
+            return _project_case_review_report_v1(parsed)
+        sanitized = _sanitize_admin_json(parsed)
+        if not isinstance(sanitized, dict):
+            return {"schema_version": "unknown", "raw_unavailable": True}
+        if not str(sanitized.get("schema_version") or "").strip():
+            sanitized["schema_version"] = "unversioned"
+        return sanitized
+    except Exception:
+        logger.warning("failed to project external admin result", exc_info=True)
+        return {"schema_version": "unknown", "raw_unavailable": True}
+
+
+def _project_admin_artifacts(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    allowed = ("artifact_id", "client_file_id", "original_name", "content_type", "sha256", "size_bytes", "created_at")
+    return [{key: row.get(key) for key in allowed} for row in rows]
+
+
+def _build_request_summary(
+    request_json: Any,
+    artifact_rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    request = _loads_json(request_json, None)
+    if not isinstance(request, Mapping):
+        return None
+    input_payload = request.get("input")
+    if not isinstance(input_payload, Mapping):
+        input_payload = {}
+    options = request.get("options")
+    if not isinstance(options, Mapping):
+        options = {}
+    patient_context = input_payload.get("patient_context")
+    if patient_context in (None, "", [], {}):
+        patient_context = options.get("patient_context")
+    content_types = sorted(
+        {
+            str(row.get("content_type") or "").strip()
+            for row in artifact_rows
+            if str(row.get("content_type") or "").strip()
+        }
+    )
+    return {
+        "external_skill_id": request.get("external_skill_id"),
+        "mode": options.get("mode"),
+        "client_reference_id": options.get("client_reference_id") or input_payload.get("client_reference_id"),
+        "has_patient_context": patient_context not in (None, "", [], {}),
+        "file_count": len(artifact_rows),
+        "file_content_types": content_types,
+        "input_keys": sorted(str(key) for key in input_payload.keys()),
+    }
+
+
 def _fetch_external_run(conn: Any, external_run_id: str) -> dict[str, Any]:
     row = fetch_one(
         conn,
@@ -39,7 +164,7 @@ def _fetch_external_run(conn: Any, external_run_id: str) -> dict[str, Any]:
         SELECT r.external_run_id, r.tenant_id, t.tenant_name,
                r.api_key_id, k.key_prefix,
                r.exposure_id, r.external_skill_id, e.adapter_kind, e.skill_id, e.skill_version_id,
-               r.mode, r.status, r.result_json, r.error_json, r.internal_run_ref_json,
+               r.mode, r.status, r.request_json, r.result_json, r.error_json, r.internal_run_ref_json,
                r.adapter_trace_json, r.request_fingerprint_json,
                r.worker_id, r.worker_claimed_at, r.worker_heartbeat_at, r.worker_attempts,
                r.cancel_requested_at, r.cancel_reason,
@@ -103,7 +228,7 @@ def inspect_external_skill_run(conn: Any, external_run_id: str) -> dict[str, Any
     artifacts = fetch_all(
         conn,
         """
-        SELECT artifact_id, client_file_id, original_name, storage_key, content_type,
+        SELECT artifact_id, client_file_id, original_name, content_type,
                sha256, size_bytes, created_at
         FROM external_run_artifacts
         WHERE external_run_id = %s
@@ -113,6 +238,7 @@ def inspect_external_skill_run(conn: Any, external_run_id: str) -> dict[str, Any
     )
     ref = _loads_json(run.get("internal_run_ref_json"), {})
     internal = _load_internal_summary(conn, ref if isinstance(ref, dict) else {})
+    projected_artifacts = _project_admin_artifacts(artifacts)
     return {
         "run": {
             "external_run_id": run.get("external_run_id"),
@@ -141,7 +267,9 @@ def inspect_external_skill_run(conn: Any, external_run_id: str) -> dict[str, Any
             "started_at": run.get("started_at"),
             "completed_at": run.get("completed_at"),
         },
-        "artifacts": [dict(row) for row in artifacts],
+        "result": _project_admin_external_result(run.get("result_json")),
+        "request_summary": _build_request_summary(run.get("request_json"), artifacts),
+        "artifacts": projected_artifacts,
         "internal": internal,
     }
 
@@ -180,16 +308,38 @@ def list_external_skill_runs(
     *,
     tenant_id: str | None = None,
     status: str | None = None,
+    external_skill_id: str | None = None,
+    skill_id: str | None = None,
+    exposure_id: str | None = None,
+    created_from: str | None = None,
+    created_to: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
     clauses = ["1 = 1"]
     params: list[Any] = []
+    created_from_value = _validate_created_filter(created_from, "created_from")
+    created_to_value = _validate_created_filter(created_to, "created_to")
     if tenant_id:
         clauses.append("r.tenant_id = %s")
         params.append(str(tenant_id).strip())
     if status:
         clauses.append("r.status = %s")
         params.append(str(status).strip())
+    if external_skill_id:
+        clauses.append("r.external_skill_id = %s")
+        params.append(str(external_skill_id).strip())
+    if skill_id:
+        clauses.append("e.skill_id = %s")
+        params.append(str(skill_id).strip())
+    if exposure_id:
+        clauses.append("r.exposure_id = %s")
+        params.append(str(exposure_id).strip())
+    if created_from_value:
+        clauses.append("r.created_at >= %s")
+        params.append(created_from_value)
+    if created_to_value:
+        clauses.append("r.created_at <= %s")
+        params.append(created_to_value)
     safe_limit = max(1, min(int(limit or 50), 100))
     rows = fetch_all(
         conn,

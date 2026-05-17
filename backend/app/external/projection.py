@@ -12,3 +12,63 @@ INTERNAL_RESULT_PROJECTION_DENYLIST = frozenset(
         "internal_error",
     }
 )
+
+CASE_REVIEW_REPORT_SCHEMA_VERSION = "case_review_report/v1"
+CASE_REVIEW_ACTIONABLE_FINDING_TYPES = frozenset(
+    {
+        "issue",
+        "unreasonable",
+        "needs_plan",
+        "to_verify",
+        "insufficient",
+        "insufficient_info",
+    }
+)
+
+
+def normalize_finding_type(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
+def is_case_review_actionable_finding(finding: dict) -> bool:
+    finding_type = normalize_finding_type(finding.get("finding_type"))
+    return finding_type in CASE_REVIEW_ACTIONABLE_FINDING_TYPES or bool(finding.get("blocked"))
+
+
+def external_output_schema_for_result_shape(result_shape: object, *, adapter_kind: str = "") -> dict:
+    shape = str(result_shape or "").strip()
+    if adapter_kind == "case_review_pdf" or shape == "case_review_report":
+        return {
+            "schema_version": "external-output/v1",
+            "result_shape": "case_review_report",
+            "result_schema_version": CASE_REVIEW_REPORT_SCHEMA_VERSION,
+            "default_projection": "actionable_findings",
+            "includes_markdown": False,
+            "finding_filter": sorted(CASE_REVIEW_ACTIONABLE_FINDING_TYPES),
+            "fields": {
+                "schema_version": CASE_REVIEW_REPORT_SCHEMA_VERSION,
+                "final_outcome": "string|null",
+                "overall_risk_level": "string|null",
+                "overall_summary": "string|null",
+                "counts": "object",
+                "actionable_findings": "array<object>",
+                "findings": "array<object>; compatibility alias of actionable_findings",
+                "doctor_report": "object|null; structured summary only, markdown omitted",
+                "artifacts": "array<object>",
+            },
+        }
+    return {
+        "schema_version": "external-output/v1",
+        "result_shape": shape or None,
+    }
+
+
+def normalize_external_output_schema(raw: object, *, adapter_kind: str = "") -> dict:
+    if isinstance(raw, dict):
+        result_shape = raw.get("result_shape")
+        if adapter_kind == "case_review_pdf" or result_shape == "case_review_report":
+            normalized = external_output_schema_for_result_shape(result_shape, adapter_kind=adapter_kind)
+            # Preserve unknown metadata while letting the current contract fix the public shape.
+            return {**raw, **normalized}
+        return raw
+    return external_output_schema_for_result_shape(None, adapter_kind=adapter_kind)

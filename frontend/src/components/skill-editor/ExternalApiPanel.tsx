@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, KeyRound, Loader2, Play, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -18,6 +19,7 @@ import {
   getExternalExposureReadiness,
   getAdminExternalExposure,
   inspectAdminExternalRun,
+  listAdminExternalRuns,
   retryAdminExternalRun,
   rotateAdminExternalExposureKey,
   updateAdminExternalExposure,
@@ -26,6 +28,7 @@ import {
 import type {
   AdminExternalExposure,
   AdminExternalRunInspection,
+  AdminExternalRunSummary,
   AdminExternalExposureValidationResult,
   ExternalExposureReadiness,
   SkillItem,
@@ -38,6 +41,7 @@ import {
   filePolicySummary,
   suggestedClientTimeoutSeconds,
 } from "@/lib/external-facade";
+import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
 
 type ExternalApiPanelProps = {
   skill: SkillItem;
@@ -51,6 +55,14 @@ function statusBadgeVariant(status: string | undefined): "default" | "secondary"
   if (status === "ready") return "default";
   if (status === "setup_required") return "secondary";
   if (status === "blocked") return "destructive";
+  return "outline";
+}
+
+function runBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "succeeded") return "default";
+  if (status === "failed") return "destructive";
+  if (status === "cancelled") return "outline";
+  if (status === "running") return "secondary";
   return "outline";
 }
 
@@ -257,6 +269,10 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [runResult, setRunResult] = useState<Record<string, unknown> | null>(null);
   const [runInspection, setRunInspection] = useState<AdminExternalRunInspection | null>(null);
   const [inspectingRun, setInspectingRun] = useState(false);
+  const [recentRuns, setRecentRuns] = useState<AdminExternalRunSummary[]>([]);
+  const [recentRunsLoading, setRecentRunsLoading] = useState(false);
+  const [recentRunInspection, setRecentRunInspection] = useState<AdminExternalRunInspection | null>(null);
+  const [recentRunInspectingId, setRecentRunInspectingId] = useState<string | null>(null);
   const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
   const [exposureStatusLoading, setExposureStatusLoading] = useState<"active" | "suspended" | "archived" | null>(null);
   const [failReason, setFailReason] = useState("管理员手动标记失败");
@@ -344,6 +360,33 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       cancelled = true;
     };
   }, [existingExposureId]);
+
+  async function loadRecentRuns(): Promise<void> {
+    setRecentRunsLoading(true);
+    try {
+      const result = await listAdminExternalRuns({ skill_id: skill.skill_id, limit: 10 });
+      setRecentRuns(result.runs);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "加载最近外部调用失败");
+    } finally {
+      setRecentRunsLoading(false);
+    }
+  }
+
+  async function inspectRecentRun(externalRunId: string): Promise<void> {
+    setRecentRunInspectingId(externalRunId);
+    try {
+      setRecentRunInspection(await inspectAdminExternalRun(externalRunId));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "检查最近外部调用失败");
+    } finally {
+      setRecentRunInspectingId(null);
+    }
+  }
+
+  useEffect(() => {
+    void loadRecentRuns();
+  }, [skill.skill_id]);
 
   const adapterKind = readiness?.interface?.adapter_kind ?? null;
   const caseReviewInput = { caseName, patientIdMasked, patientContextJson };
@@ -886,6 +929,76 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="rounded-lg border border-border-faint bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">最近外部调用</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  最近 10 条使用当前 skill 的外部 API run；这里展示的是安全投影后的 result。
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="outline" onClick={() => void loadRecentRuns()} disabled={recentRunsLoading}>
+                  {recentRunsLoading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  刷新
+                </Button>
+                <Button size="sm" variant="ghost" asChild>
+                  <Link href={`/external-apis?skill_id=${encodeURIComponent(skill.skill_id)}`}>查看全部</Link>
+                </Button>
+              </div>
+            </div>
+
+            {recentRuns.length ? (
+              <div className="mt-3 space-y-2">
+                {recentRuns.map((run) => (
+                  <div key={run.external_run_id} className="rounded-md border border-border-faint bg-card p-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="break-all font-mono text-xs text-foreground">{run.external_run_id}</div>
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {run.created_at || "-"} · {run.external_skill_id || "-"}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={runBadgeVariant(run.status)}>{run.status}</Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void inspectRecentRun(run.external_run_id)}
+                          disabled={recentRunInspectingId === run.external_run_id}
+                        >
+                          {recentRunInspectingId === run.external_run_id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                          Inspect
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-3 rounded-md border border-border-faint bg-muted p-4 text-sm text-muted-foreground">
+                {recentRunsLoading ? "正在加载最近外部调用..." : "暂无最近外部调用。"}
+              </div>
+            )}
+
+            {recentRunInspection ? (
+              <div className="mt-4 space-y-3 rounded-md border border-border-faint bg-background p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Inspect result</div>
+                    <div className="mt-1 break-all font-mono text-xs">{recentRunInspection.run.external_run_id}</div>
+                  </div>
+                  <Badge variant={runBadgeVariant(recentRunInspection.run.status)}>{recentRunInspection.run.status}</Badge>
+                </div>
+                <div className="grid gap-2 text-xs md:grid-cols-2">
+                  <div><span className="text-muted-foreground">request files: </span>{recentRunInspection.request_summary?.file_count ?? 0}</div>
+                  <div><span className="text-muted-foreground">has patient context: </span>{String(Boolean(recentRunInspection.request_summary?.has_patient_context))}</div>
+                </div>
+                <ExternalRunResultView result={recentRunInspection.result} />
+              </div>
+            ) : null}
           </div>
 
         </TabsContent>
