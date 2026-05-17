@@ -5,6 +5,7 @@ import uuid
 from typing import Any
 
 from app.core.database import execute, fetch_all, fetch_one, utc_now_iso
+from app.external.projection import external_output_schema_for_result_shape, normalize_external_output_schema
 from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
 from app.services.external_skill_facade_admin_service import (
     facade_user_id_for_tenant,
@@ -129,10 +130,10 @@ def create_admin_exposure(
         "interface": interface,
         "contract": readiness.get("contract"),
     }
-    output_schema = {
-        "schema_version": "external-output/v1",
-        "result_shape": (readiness.get("contract") or {}).get("result_shape"),
-    }
+    output_schema = external_output_schema_for_result_shape(
+        (readiness.get("contract") or {}).get("result_shape"),
+        adapter_kind=adapter_kind,
+    )
     row = fetch_one(
         conn,
         """
@@ -414,7 +415,10 @@ def _project_exposure(row: dict[str, Any]) -> dict[str, Any]:
         "adapter_kind": row.get("adapter_kind"),
         "status": row.get("status"),
         "input_schema": _loads_json(row.get("input_schema_json"), {}),
-        "output_schema": _loads_json(row.get("output_schema_json"), {}),
+        "output_schema": normalize_external_output_schema(
+            _loads_json(row.get("output_schema_json"), {}),
+            adapter_kind=str(row.get("adapter_kind") or ""),
+        ),
         "file_policy": _loads_json(row.get("file_policy_json"), {}),
         "runtime_options": _loads_json(row.get("runtime_options_json"), {}),
         "active_key_prefix": row.get("active_key_prefix"),
