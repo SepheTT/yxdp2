@@ -1,111 +1,108 @@
 #!/usr/bin/env bash
-# Smoke test for Docker Compose deployment.
+# Quick smoke test for the production offline docker-compose deployment.
+#
+# This is intentionally lighter than post-deploy-check.sh:
+# - verifies expected compose services are running/healthy
+# - verifies nginx-exposed backend and frontend endpoints
+# - verifies skill-runtime image exists
+#
 # Environment variables:
-#   SMOKE_BACKEND_URL    — backend base URL        (default: http://localhost:8000)
-#   SMOKE_PROXY_URL      — hmac-proxy base URL     (default: http://localhost:9000)
-#   SMOKE_FRONTEND_URL   — frontend base URL       (default: http://localhost:3000)
-#   SMOKE_PG_CONTAINER   — postgres container name (default: pharmacy_review_pg)
-#   SMOKE_REDIS_CONTAINER — redis container name   (default: pharmacy_review_redis)
-#   SMOKE_PROXY_CONTAINER — proxy container name   (default: yxdp2-hmac-proxy)
-#   SMOKE_ALLOW_UNBOUND=1 — tolerate IDENTITY_NOT_BOUND in MCP check (local dev only)
+#   SMOKE_BASE_URL        default: http://127.0.0.1
+#   SMOKE_ENV_FILE        default: .env.production
 set -euo pipefail
 
-BACKEND_URL="${SMOKE_BACKEND_URL:-http://localhost:8000}"
-PROXY_URL="${SMOKE_PROXY_URL:-http://localhost:9000}"
-FRONTEND_URL="${SMOKE_FRONTEND_URL:-http://localhost:3000}"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COMPOSE_FILE="$ROOT_DIR/docker-compose.prod.yml"
+ENV_FILE="${SMOKE_ENV_FILE:-$ROOT_DIR/.env.production}"
+BASE_URL="${SMOKE_BASE_URL:-http://127.0.0.1}"
 
-containers=(
-  "${SMOKE_PG_CONTAINER:-pharmacy_review_pg}"
-  "${SMOKE_REDIS_CONTAINER:-pharmacy_review_redis}"
-  "${SMOKE_PROXY_CONTAINER:-yxdp2-hmac-proxy}"
-)
+log() { printf '[smoke] %s\n' "$*"; }
+die() { printf '[smoke][error] %s\n' "$*" >&2; exit 1; }
 
-echo "=== 1) 核心容器健康状态 ==="
-for c in "${containers[@]}"; do
-  st=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$c")
-  echo "$c => $st"
-  if [[ "$st" != "healthy" ]]; then
-    echo "FAIL: $c is not healthy (got: $st)"
-    exit 1
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
+else
+  die "未找到环境文件: $ENV_FILE"
+fi
+
+compose() {
+  (
+    cd "$ROOT_DIR"
+    docker compose -f "$COMPOSE_FILE" --env-file "$ENV_FILE" "$@"
+  )
+}
+
+env_true() {
+  case "${1:-}" in
+    1|true|TRUE|True|yes|YES|on|ON) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+expected_services() {
+  local services=(postgres redis qdrant backend frontend worker kb-worker nginx)
+  if env_true "${FEATURE_SCHEDULER:-false}"; then
+    services+=(scheduler scheduled-worker)
   fi
-done
+  if env_true "${FEATURE_MCP:-false}"; then
+    services+=(hmac-proxy nanobot)
+  fi
+  if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
+    services+=(sandbox-build-worker)
+  fi
+  printf '%s\n' "${services[@]}"
+}
 
-# backend container name varies (docker compose generates it)
-backend_st=$(docker compose ps backend --format json | python3 -c "
-import json,sys
-data = json.loads(sys.stdin.read())
-# docker compose v2 may return a list or single object
-if isinstance(data, list): data = data[0]
-print(data.get('Health','unknown'))
-")
-echo "backend => $backend_st"
-if [[ "$backend_st" != "healthy" ]]; then
-  echo "FAIL: backend is not healthy (got: $backend_st)"
-  exit 1
-fi
+service_state() {
+  local service="$1"
+  local container_id
+  container_id="$(compose ps -q "$service" 2>/dev/null || true)"
+  if [[ -z "$container_id" ]]; then
+    printf 'not_created\n'
+    return 0
+  fi
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || printf 'unknown\n'
+}
 
-echo "=== 2) backend /health ==="
-curl -fsS "${BACKEND_URL}/health" | python3 -c "
-import json,sys; d=json.load(sys.stdin); assert d['status']=='ok', d
-"
-echo " ok"
+assert_service_ready() {
+  local service="$1"
+  local state
+  state="$(service_state "$service")"
+  log "$service => $state"
+  case "$service" in
+    postgres|redis|qdrant|backend|hmac-proxy)
+      [[ "$state" == "healthy" ]] || die "$service 未就绪，期望 healthy，实际 $state"
+      ;;
+    *)
+      [[ "$state" == "running" || "$state" == "healthy" ]] || die "$service 未运行，实际 $state"
+      ;;
+  esac
+}
 
-echo "=== 3) hmac-proxy /health ==="
-curl -fsS "${PROXY_URL}/health" | python3 -c "
-import json,sys; d=json.load(sys.stdin); assert d['status']=='ok', d
-"
-echo " ok"
+check_json_status_ok() {
+  local url="$1"
+  curl -fsS "$url" | python3 -c "import json,sys; d=json.load(sys.stdin); assert d.get('status') == 'ok', d"
+}
 
-echo "=== 4) MCP 真实链路（必须经 hmac-proxy + tools/call） ==="
-code=$(curl -sS -o /tmp/mcp_smoke.json -w '%{http_code}' \
-  -X POST "${PROXY_URL}/" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "jsonrpc":"2.0",
-    "id":1,
-    "method":"tools/call",
-    "params":{
-      "name":"search_kb",
-      "arguments":{"query":"阿司匹林","top_k":1}
-    }
-  }')
+log "1) 检查 compose 服务状态"
+while IFS= read -r service; do
+  [[ -n "$service" ]] || continue
+  assert_service_ready "$service"
+done < <(expected_services)
 
-if [[ "$code" != "200" ]]; then
-  echo "FAIL: MCP tools/call returned HTTP $code"
-  cat /tmp/mcp_smoke.json
-  exit 1
-fi
+log "2) 检查 backend /health via nginx"
+check_json_status_ok "$BASE_URL/health"
 
-python3 -c "
-import json,sys
-d = json.load(open('/tmp/mcp_smoke.json'))
-assert d.get('jsonrpc') == '2.0', f'bad jsonrpc: {d}'
-# Default: error = failure (strict). No errors are accepted unless explicitly opted in.
-# In local dev without im_binding rows, set SMOKE_ALLOW_UNBOUND=1 to tolerate
-# IDENTITY_NOT_BOUND (-32001) — the chain itself is healthy, just no binding row.
-import os
-ACCEPTABLE_ERRORS = set()
-if os.environ.get('SMOKE_ALLOW_UNBOUND') == '1':
-    ACCEPTABLE_ERRORS.add((-32001, 'IDENTITY_NOT_BOUND'))
-if 'error' in d:
-    ec = d['error'].get('code', 0)
-    err_code = d['error'].get('data', {}).get('error_code', '') if isinstance(d['error'].get('data'), dict) else ''
-    # Also check message for error_code (backend may embed it differently)
-    msg = d['error'].get('message', '')
-    pair = (ec, err_code or msg)
-    if pair not in ACCEPTABLE_ERRORS:
-        print(f'FAIL: MCP error not in whitelist: code={ec} error_code={err_code} msg={msg}', file=sys.stderr)
-        print(json.dumps(d, indent=2, ensure_ascii=False), file=sys.stderr)
-        sys.exit(1)
-    print(f'  note: accepted known-safe error ({ec}, {err_code or msg}) — chain is healthy', file=sys.stderr)
-else:
-    assert 'result' in d, f'no result or error: {d}'
-"
-echo " ok (HTTP $code, valid JSON-RPC response)"
+log "3) 检查 /api/v1/features via nginx"
+curl -fsS "$BASE_URL/api/v1/features" >/dev/null
 
-echo "=== 5) 前端可达性 ==="
-curl -fsS "${FRONTEND_URL}" >/dev/null
-echo " ok"
+log "4) 检查前端首页 via nginx"
+curl -fsS "$BASE_URL/" >/dev/null
 
-echo ""
-echo "=== Smoke test passed ==="
+log "5) 检查 skill-runtime 镜像"
+docker image inspect "${SANDBOX_IMAGE:-skill-runtime:latest}" >/dev/null
+
+log "Smoke test passed"

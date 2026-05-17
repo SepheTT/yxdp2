@@ -94,9 +94,37 @@ load_env() {
   # IMAGE_TAG 从 RELEASE.json 自动设置，不依赖 .env.production
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
   export IMAGE_PULL_POLICY=never
+
+  # Storage 2A: 用户数据由具名卷 storage_data 承载，绑定到主机
+  # STORAGE_HOST_PATH（默认 /var/yxdp2/storage）。这避免了
+  # `git clean -fdx` 类操作能触达 storage/uploads（参考 2026-04-18 incident）。
+  export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
+    export SANDBOX_HOST_STORAGE_ROOT="$STORAGE_HOST_PATH"
   fi
+}
+
+# 校验 STORAGE_HOST_PATH 已存在并由当前用户可写。当前镜像默认以 root
+# 运行；若未来切到非 root，需要同步调整宿主目录 owner。
+ensure_storage_host_path() {
+  local path="$STORAGE_HOST_PATH"
+  if [[ ! -d "$path" ]]; then
+    die "STORAGE_HOST_PATH 目录不存在: $path
+请在生产主机上先创建目录：
+  sudo mkdir -p '$path'
+若 backend 镜像已切换为非 root，再按实际容器 UID/GID 执行 chown，例如：
+  sudo chown -R 1000:1000 '$path'
+然后确认 .env.production 中 STORAGE_HOST_PATH=$path（或留空使用默认值）。"
+  fi
+  if [[ ! -w "$path" ]]; then
+    warn "STORAGE_HOST_PATH 在当前 shell 下不可写: $path（容器用户可能仍可写，继续）"
+  fi
+  # 子目录若已被 backend 容器初始化过则保留；首次安装时确保存在
+  mkdir -p \
+    "$path/uploads" \
+    "$path/parsed" \
+    "$path/reports" \
+    "$path/sandbox_staged" 2>/dev/null || true
 }
 
 load_image_tag_from_release() {
@@ -137,23 +165,41 @@ validate_required_env() {
   [[ "${AUTH_DEBUG_MODE:-false}" == "false" ]] || die "AUTH_DEBUG_MODE 必须为 false"
   [[ "${LLM_MOCK_MODE:-false}" == "false" ]] || die "LLM_MOCK_MODE 必须为 false"
 
+  # SETTINGS_ENCRYPTION_KEY: 非 mock 模式下 backend preflight 强制要求。
+  # 必须 base64 编码且解码后恰好 32 字节，否则 backend 启动会 exit(78)。
+  if [[ "${LLM_MOCK_MODE:-false}" == "false" ]]; then
+    [[ -n "${SETTINGS_ENCRYPTION_KEY:-}" ]] || \
+      die "SETTINGS_ENCRYPTION_KEY 不能为空（非 mock 模式必填）。生成方式：openssl rand -base64 32"
+    python3 - "$SETTINGS_ENCRYPTION_KEY" <<'PY' || die "SETTINGS_ENCRYPTION_KEY 格式错误：必须 base64 编码且解码后正好 32 字节"
+import base64, sys
+try:
+    raw = base64.b64decode(sys.argv[1], validate=True)
+except Exception:
+    raise SystemExit(1)
+sys.exit(0 if len(raw) == 32 else 1)
+PY
+  fi
+
+  # MODEL_REGISTRY_ENABLED: 三态枚举校验，避免拼写错误导致 backend silent fallback
+  case "${MODEL_REGISTRY_ENABLED:-false}" in
+    false|shadow|true) ;;
+    *) die "MODEL_REGISTRY_ENABLED 取值非法（允许 false / shadow / true）：${MODEL_REGISTRY_ENABLED}" ;;
+  esac
+
   if env_true "${FEATURE_SKILL_STUDIO:-false}" || env_true "${FEATURE_MCP:-false}"; then
     [[ -n "${MCP_HMAC_SECRET:-}" ]] || die "启用 Skill Studio 或 MCP 时，MCP_HMAC_SECRET 不能为空"
   fi
 }
 
 ensure_directories() {
-  local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
+  # storage/* 不再放在 repo 树下：由具名卷 storage_data → STORAGE_HOST_PATH 承载
   mkdir -p \
-    "$storage_host_root/uploads" \
-    "$storage_host_root/parsed" \
-    "$storage_host_root/reports" \
-    "$storage_host_root/sandbox_staged" \
     "$ROOT_DIR/infra/postgres" \
     "$ROOT_DIR/infra/redis" \
     "$ROOT_DIR/infra/qdrant" \
     "$ROOT_DIR/backups" \
     "$STATE_DIR"
+  ensure_storage_host_path
 }
 
 # ──────────────────────────────────────────
@@ -211,6 +257,7 @@ install_files() {
   if [[ "$first_install" == "true" && ! -f "$ENV_FILE" ]]; then
     if [[ -f "$ROOT_DIR/.env.production.template" ]]; then
       cp "$ROOT_DIR/.env.production.template" "$ENV_FILE"
+      chmod 600 "$ENV_FILE" 2>/dev/null || true
       warn "已从 template 创建 $ENV_FILE，请编辑填写必需配置后重新运行"
       die "请先编辑 $ENV_FILE"
     fi
@@ -224,27 +271,16 @@ load_images() {
   log "导入 Docker 镜像（这可能需要几分钟）"
   docker load -i "$images_tar"
 
-  # 验证关键镜像存在
+  # 验证当前配置会启动的全部镜像存在。不要只校验 backend/frontend：
+  # worker/kb-worker/可选服务缺镜像时，deploy 必须在启动前失败。
   local tag="${IMAGE_TAG:-latest}"
-  local required_images=(
-    "medai-backend:$tag"
-    "medai-worker:$tag"
-    "medai-frontend:$tag"
-    "postgres:16-alpine"
-    "redis:7-alpine"
-    "qdrant/qdrant:v1.11.0"
-    "nginx:1.27-alpine"
-    "skill-runtime:latest"
-  )
-  local img missing=()
-  for img in "${required_images[@]}"; do
-    if ! docker image inspect "$img" >/dev/null 2>&1; then
-      missing+=("$img")
-    fi
-  done
-  if ((${#missing[@]} > 0)); then
-    die "发布包缺少关键镜像: ${missing[*]}"
-  fi
+  local required_images=()
+  local img
+  while IFS= read -r img; do
+    [[ -n "$img" ]] || continue
+    required_images+=("$img")
+  done < <(required_image_refs_for_current_config "$tag")
+  check_images_present "发布包缺少当前配置所需镜像" "${required_images[@]}"
   log "镜像导入完成"
 }
 
@@ -297,6 +333,84 @@ application_layer_services() {
   printf '%s\n' "${services[@]}"
 }
 
+expected_services() {
+  local services=(postgres redis qdrant backend frontend worker kb-worker nginx)
+  if env_true "${FEATURE_SCHEDULER:-false}"; then
+    services+=(scheduler scheduled-worker)
+  fi
+  if env_true "${FEATURE_MCP:-false}"; then
+    services+=(hmac-proxy nanobot)
+  fi
+  if env_true "${ENABLE_SANDBOX_BUILD_WORKER:-false}"; then
+    services+=(sandbox-build-worker)
+  fi
+  printf '%s\n' "${services[@]}"
+}
+
+image_ref_for_service() {
+  local service="$1"
+  local tag="${2:-${IMAGE_TAG:-latest}}"
+  case "$service" in
+    postgres) printf 'postgres:16-alpine\n' ;;
+    redis) printf 'redis:7-alpine\n' ;;
+    qdrant) printf 'qdrant/qdrant:v1.11.0\n' ;;
+    backend) printf 'medai-backend:%s\n' "$tag" ;;
+    frontend) printf 'medai-frontend:%s\n' "$tag" ;;
+    worker) printf 'medai-worker:%s\n' "$tag" ;;
+    kb-worker) printf 'medai-kb-worker:%s\n' "$tag" ;;
+    scheduler) printf 'medai-scheduler:%s\n' "$tag" ;;
+    scheduled-worker) printf 'medai-scheduled-worker:%s\n' "$tag" ;;
+    sandbox-build-worker) printf 'medai-sandbox-build-worker:%s\n' "$tag" ;;
+    hmac-proxy) printf 'medai-hmac-proxy:%s\n' "$tag" ;;
+    nanobot) printf 'medai-nanobot:%s\n' "$tag" ;;
+    nginx) printf 'nginx:1.27-alpine\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+image_refs_for_services() {
+  local tag="$1"
+  shift
+  local service ref seen=" "
+  for service in "$@"; do
+    ref="$(image_ref_for_service "$service" "$tag" 2>/dev/null || true)"
+    [[ -n "$ref" ]] || continue
+    case "$seen" in
+      *" $ref "*) ;;
+      *)
+        printf '%s\n' "$ref"
+        seen="${seen}${ref} "
+        ;;
+    esac
+  done
+}
+
+required_image_refs_for_current_config() {
+  local tag="${1:-${IMAGE_TAG:-latest}}"
+  local services=()
+  local service
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    services+=("$service")
+  done < <(expected_services)
+  image_refs_for_services "$tag" "${services[@]}"
+  printf 'skill-runtime:latest\n'
+}
+
+check_images_present() {
+  local message="$1"
+  shift
+  local img missing=()
+  for img in "$@"; do
+    if ! docker image inspect "$img" >/dev/null 2>&1; then
+      missing+=("$img")
+    fi
+  done
+  if ((${#missing[@]} > 0)); then
+    die "$message: ${missing[*]}"
+  fi
+}
+
 wait_for_service_state() {
   local service="$1"
   local timeout="${2:-180}"
@@ -316,6 +430,44 @@ wait_for_service_state() {
   done
 
   die "等待服务 $service 就绪超时"
+}
+
+service_state() {
+  local service="$1"
+  local container_id status
+  container_id="$(compose ps -q "$service" 2>/dev/null || true)"
+  if [[ -z "$container_id" ]]; then
+    printf 'not_created\n'
+    return 0
+  fi
+  status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || true)"
+  printf '%s\n' "${status:-unknown}"
+}
+
+assert_service_ready() {
+  local service="$1"
+  local state
+  state="$(service_state "$service")"
+  log "服务 $service => $state"
+  case "$service" in
+    postgres|redis|qdrant|backend|hmac-proxy)
+      [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
+      ;;
+    frontend|worker|kb-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+      [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
+      ;;
+    *)
+      [[ "$state" != "not_created" ]] || die "服务 $service 未创建"
+      ;;
+  esac
+}
+
+verify_expected_services_ready() {
+  local service
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    assert_service_ready "$service"
+  done < <(expected_services)
 }
 
 wait_for_backend_http() {
@@ -374,10 +526,14 @@ start_stack() {
   if ((${#services[@]} > 0)); then
     log "启动应用层服务: ${services[*]}"
     compose up -d "${services[@]}"
+    for service in "${services[@]}"; do
+      wait_for_service_state "$service" 180
+    done
   fi
 
   log "启动 nginx"
   compose up -d nginx
+  wait_for_service_state nginx 60
 }
 
 run_acceptance_gates() {
@@ -385,6 +541,9 @@ run_acceptance_gates() {
   local username="${INITIAL_ADMIN_USERNAME:-admin}"
   local password="${INITIAL_ADMIN_PASSWORD:-}"
   local login_payload login_output
+
+  log "执行自动验收: 服务状态"
+  verify_expected_services_ready
 
   log "执行自动验收: /health"
   curl -fsS "$base_url/health" >/dev/null
@@ -418,6 +577,31 @@ PY
 
   log "执行自动验收: skill-runtime 镜像"
   docker image inspect skill-runtime:latest >/dev/null
+
+  log "执行自动验收: 服务状态复查"
+  verify_expected_services_ready
+
+  # bundle 完整性校验：DB 中已发布 skill 的 bundle 必须在磁盘上真实存在且非空。
+  # 这一步 warn-only：缺失不阻断 deploy，但醒目提示运维同步 bundle。
+  if [[ -x "$ROOT_DIR/scripts/validate-bundles.sh" ]]; then
+    log "执行自动验收: skill bundle 完整性"
+    if "$ROOT_DIR/scripts/validate-bundles.sh"; then
+      log "skill bundle 校验通过"
+    else
+      warn ""
+      warn "================================================================"
+      warn "⚠️  发现 skill bundle 残缺/缺失"
+      warn ""
+      warn "上面 validate-bundles 输出列出了具体问题。"
+      warn "deploy 不会因此终止，但相关 skill 在用户调用时无法产出真实文件。"
+      warn ""
+      warn "修复："
+      warn "  ./scripts/sync-bundles.sh <bundles.tar.gz>"
+      warn "  或"
+      warn "  ./scripts/sync-bundles.sh <data-export-dir>"
+      warn "================================================================"
+    fi
+  fi
 }
 
 # ──────────────────────────────────────────
@@ -489,6 +673,22 @@ payload["backup_dir"] = backup_dir or payload.get("backup_dir")
 target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
   fi
+}
+
+previous_release_services() {
+  python3 - "$PREVIOUS_RELEASE_FILE" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+if not path.exists():
+    raise SystemExit(0)
+payload = json.loads(path.read_text(encoding="utf-8"))
+for service in payload.get("services") or []:
+    if isinstance(service, str) and service:
+        print(service)
+PY
 }
 
 migrate_legacy_state() {
@@ -636,10 +836,27 @@ PY
   [[ -n "$previous_tag" ]] || die "previous_release 中缺少 image_tag"
   [[ -n "$backup_dir" && -d "$backup_dir" ]] || die "previous_release 中缺少可用备份目录: ${backup_dir:-<空>}"
 
-  # 验证旧版镜像存在
-  if ! docker image inspect "medai-backend:$previous_tag" >/dev/null 2>&1; then
-    die "本地缺少 medai-backend:$previous_tag 镜像，无法回滚。请重新导入对应版本的发布包镜像。"
+  # 验证旧版镜像存在。不能只检查 backend；frontend/worker/可选服务缺镜像时，
+  # restore 可能已改动数据后才在启动阶段失败。
+  local services=()
+  local service img image_refs=()
+  services+=(postgres redis qdrant)
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    services+=("$service")
+  done < <(previous_release_services)
+  if ((${#services[@]} == 3)); then
+    while IFS= read -r service; do
+      [[ -n "$service" ]] || continue
+      services+=("$service")
+    done < <(application_layer_services)
   fi
+  while IFS= read -r img; do
+    [[ -n "$img" ]] || continue
+    image_refs+=("$img")
+  done < <(image_refs_for_services "$previous_tag" "${services[@]}")
+  image_refs+=("skill-runtime:latest")
+  check_images_present "本地缺少回滚所需镜像，请先重新导入对应版本发布包" "${image_refs[@]}"
   export IMAGE_TAG="$previous_tag"
 
   log "回滚到 $previous_tag（备份: $backup_dir）"

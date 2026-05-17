@@ -148,14 +148,14 @@ build_images() {
     log "构建 medai-hmac-proxy:$tag ..."
     docker build -t "medai-hmac-proxy:$tag" -f "$ROOT_DIR/infra/hmac-proxy/Dockerfile" "$ROOT_DIR/infra/hmac-proxy"
   else
-    warn "infra/hmac-proxy/Dockerfile 不存在，跳过"
+    die "infra/hmac-proxy/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
   fi
 
   if [[ -f "$ROOT_DIR/infra/nanobot/Dockerfile" ]]; then
     log "构建 medai-nanobot:$tag ..."
     docker build -t "medai-nanobot:$tag" -f "$ROOT_DIR/infra/nanobot/Dockerfile" "$ROOT_DIR/infra/nanobot"
   else
-    warn "infra/nanobot/Dockerfile 不存在，跳过"
+    die "infra/nanobot/Dockerfile 不存在；中间机仓库不完整，先 git pull 再重试"
   fi
 
   # --- retag: 同镜像复用的服务别名 ---
@@ -211,20 +211,16 @@ save_images() {
   local tag="$SHA_SHORT"
   local -a all_images=()
 
-  # 业务镜像 (:sha + :latest)
+  # 业务镜像 (:sha + :latest) — 必须全部存在，缺一即 fail
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
-    medai-kb-worker medai-scheduler medai-scheduled-worker medai-sandbox-build-worker; do
+    medai-kb-worker medai-scheduler medai-scheduled-worker medai-sandbox-build-worker \
+    medai-hmac-proxy medai-nanobot; do
+    docker image inspect "$img:$tag" >/dev/null 2>&1 \
+      || die "缺少必需镜像: $img:$tag（build_images 应该已构建，可能 docker build 失败被忽略）"
     all_images+=("$img:$tag" "$img:latest")
   done
-
-  if docker image inspect "medai-hmac-proxy:$tag" >/dev/null 2>&1; then
-    all_images+=("medai-hmac-proxy:$tag" "medai-hmac-proxy:latest")
-  fi
-  if docker image inspect "medai-nanobot:$tag" >/dev/null 2>&1; then
-    all_images+=("medai-nanobot:$tag" "medai-nanobot:latest")
-  fi
 
   # 基础设施镜像
   all_images+=("${INFRA_IMAGES[@]}")
@@ -334,7 +330,7 @@ assemble_package() {
 
   # scripts/
   mkdir -p "$pkg_dir/scripts"
-  for script in deploy.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh; do
+  for script in deploy.sh backup.sh restore.sh healthcheck.sh post-deploy-check.sh smoke-test.sh validate-bundles.sh sync-bundles.sh; do
     if [[ -f "$ROOT_DIR/scripts/$script" ]]; then
       cp "$ROOT_DIR/scripts/$script" "$pkg_dir/scripts/"
     fi

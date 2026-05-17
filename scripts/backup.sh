@@ -46,8 +46,9 @@ load_env() {
   set +a
 
   export IMAGE_TAG="${IMAGE_TAG:-latest}"
+  export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
+    export SANDBOX_HOST_STORAGE_ROOT="$STORAGE_HOST_PATH"
   fi
 }
 
@@ -64,16 +65,12 @@ ensure_prereqs() {
 }
 
 ensure_directories() {
-  local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
+  # storage/* 由具名卷 storage_data → STORAGE_HOST_PATH 承载，不再创建在 repo 树下
   mkdir -p \
     "$ROOT_DIR/backups" \
     "$ROOT_DIR/infra/postgres" \
     "$ROOT_DIR/infra/redis" \
     "$ROOT_DIR/infra/qdrant" \
-    "$storage_host_root/uploads" \
-    "$storage_host_root/parsed" \
-    "$storage_host_root/reports" \
-    "$storage_host_root/sandbox_staged" \
     "$STATE_DIR"
 }
 
@@ -411,12 +408,15 @@ main() {
     backup_qdrant "$backup_dir/qdrant-snapshots"
     backup_redis "$backup_dir/redis.rdb"
 
-    local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
-    if [[ -d "$storage_host_root" ]]; then
-      log "打包 storage/ ($storage_host_root)"
-      tar -czf "$backup_dir/storage.tar.gz" -C "$storage_host_root" .
+    if [[ -d "$STORAGE_HOST_PATH" ]]; then
+      log "打包 storage/ (来自 $STORAGE_HOST_PATH)"
+      # tar 第一级是 STORAGE_HOST_PATH 的 basename（默认 storage），
+      # restore.sh 用 --strip-components=1 抹掉这层，兼容老的 ./storage/ 前缀格式
+      tar -czf "$backup_dir/storage.tar.gz" \
+        -C "$(dirname "$STORAGE_HOST_PATH")" \
+        "$(basename "$STORAGE_HOST_PATH")"
     else
-      warn "storage 根目录不存在，跳过: $storage_host_root"
+      warn "STORAGE_HOST_PATH 不存在，跳过 storage 备份: $STORAGE_HOST_PATH"
     fi
   fi
 

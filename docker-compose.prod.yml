@@ -17,7 +17,10 @@ x-backend-env: &backend-env
   LLM_MOCK_MODE: ${LLM_MOCK_MODE:-false}
   LLM_API_BASE: ${LLM_API_BASE:-}
   LLM_API_KEY: ${LLM_API_KEY:-}
-  LLM_MODEL_NAME: ${LLM_MODEL_NAME:-kimi-k2.5}
+  LLM_MODEL_NAME: ${LLM_MODEL_NAME:-MiniMax-M2.7}
+  # LLM Model Registry (2026-04-30): preflight 强校验，未透传会让 backend exit(78)
+  SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
+  MODEL_REGISTRY_ENABLED: ${MODEL_REGISTRY_ENABLED:-false}
   LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.1}
   LLM_TOP_P: ${LLM_TOP_P:-0.9}
   LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2000}
@@ -87,7 +90,9 @@ x-backend-env: &backend-env
   SANDBOX_BACKEND: ${SANDBOX_BACKEND:-docker}
   SANDBOX_IMAGE: ${SANDBOX_IMAGE:-skill-runtime:latest}
   SANDBOX_TIMEOUT_SECONDS: ${SANDBOX_TIMEOUT_SECONDS:-120}
-  SANDBOX_HOST_STORAGE_ROOT: ${SANDBOX_HOST_STORAGE_ROOT}
+  # 留空时回退到 STORAGE_HOST_PATH 默认值；backend 用这个值给 sandbox 容器
+  # 拼 host bind mount，空值会导致 skill bundle 挂不进 sandbox（"技能目录为空"）
+  SANDBOX_HOST_STORAGE_ROOT: ${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_HOST_PATH:-/var/yxdp2/storage}}
   SANDBOX_STAGED_DIR: ${SANDBOX_STAGED_DIR:-/data/storage/sandbox_staged}
   SANDBOX_NSJAIL_STRICT: ${SANDBOX_NSJAIL_STRICT:-false}
   SANDBOX_RUNTIME: ${SANDBOX_RUNTIME:-}
@@ -325,7 +330,7 @@ services:
     environment:
       LLM_API_BASE: ${LLM_API_BASE:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-kimi-k2.5}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-MiniMax-M2.7}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       NANOBOT_MCP_URL: http://hmac-proxy:9000/
       NANOBOT_LOG_LEVEL: ${NANOBOT_LOG_LEVEL:-INFO}

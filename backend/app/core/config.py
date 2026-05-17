@@ -266,6 +266,30 @@ def _path_is_inside(child: Path, parent: Path) -> bool:
         return False
 
 
+def _detect_repo_root(current_file: Path | None = None) -> Path:
+    """Find the project root in both monorepo checkouts and backend images."""
+    current = (current_file or Path(__file__)).resolve(strict=False)
+
+    for parent in current.parents:
+        if (parent / "backend" / "app").is_dir() and (
+            (parent / "frontend").is_dir()
+            or (parent / ".git").exists()
+            or (parent / "docker-compose.prod.yml").is_file()
+        ):
+            return parent
+
+    for parent in current.parents:
+        if (parent / "app").is_dir() and (
+            (parent / "pyproject.toml").is_file()
+            or (parent / "Dockerfile").is_file()
+        ):
+            return parent
+
+    # Fallback for the production image shape: /app/app/core/config.py -> /app.
+    # Avoid parents[3], which becomes "/" in the backend Docker image.
+    return current.parents[2] if len(current.parents) > 2 else current.parent
+
+
 def _resolve_storage_root(repo_root: Path) -> Path:
     """Resolve STORAGE_ROOT and reject git-tree storage unless explicitly allowed."""
     env_storage_root = os.getenv("STORAGE_ROOT", "").strip()
@@ -356,7 +380,7 @@ def _auto_jwt_secret() -> str:
 
 @lru_cache(maxsize=1)
 def _get_settings_cached() -> Settings:
-    repo_root = Path(__file__).resolve().parents[3]
+    repo_root = _detect_repo_root()
     _load_env_file(repo_root / ".env")
     _load_env_file(repo_root / "backend" / ".env")
 

@@ -44,8 +44,9 @@ load_env() {
   source "$ENV_FILE"
   set +a
 
+  export STORAGE_HOST_PATH="${STORAGE_HOST_PATH:-/var/yxdp2/storage}"
   if [[ -z "${SANDBOX_HOST_STORAGE_ROOT:-}" ]]; then
-    export SANDBOX_HOST_STORAGE_ROOT="${HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}"
+    export SANDBOX_HOST_STORAGE_ROOT="$STORAGE_HOST_PATH"
   fi
 }
 
@@ -213,15 +214,15 @@ parse_args() {
 }
 
 clear_storage_paths() {
-  local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
+  # storage 数据现在落在 STORAGE_HOST_PATH（具名卷 storage_data 的宿主路径）
+  [[ -d "$STORAGE_HOST_PATH" ]] || mkdir -p "$STORAGE_HOST_PATH"
   rm -rf \
-    "$storage_host_root/uploads" \
-    "$storage_host_root/parsed" \
-    "$storage_host_root/reports" \
-    "$storage_host_root/sandbox_staged" \
-    "$storage_host_root/artifacts" \
-    "$storage_host_root/bundles"
-  mkdir -p "$storage_host_root"
+    "$STORAGE_HOST_PATH/uploads" \
+    "$STORAGE_HOST_PATH/parsed" \
+    "$STORAGE_HOST_PATH/reports" \
+    "$STORAGE_HOST_PATH/sandbox_staged" \
+    "$STORAGE_HOST_PATH/artifacts" \
+    "$STORAGE_HOST_PATH/bundles"
 }
 
 clear_qdrant_runtime() {
@@ -390,19 +391,13 @@ main() {
   fi
 
   if [[ -f "$RESTORE_DIR/storage.tar.gz" ]]; then
-    local storage_host_root="${HOST_STORAGE_ROOT:-${SANDBOX_HOST_STORAGE_ROOT:-${STORAGE_ROOT:-$HOME/.yxdp2/storage}}}"
-    local storage_tmp
-    storage_tmp="$(mktemp -d)"
-    log "恢复 storage/ 到 $storage_host_root"
+    log "恢复 storage/ (-> $STORAGE_HOST_PATH)"
     clear_storage_paths
-    tar -xzf "$RESTORE_DIR/storage.tar.gz" -C "$storage_tmp"
-    mkdir -p "$storage_host_root"
-    if [[ -d "$storage_tmp/storage" ]]; then
-      cp -a "$storage_tmp/storage/." "$storage_host_root/"
-    else
-      cp -a "$storage_tmp/." "$storage_host_root/"
-    fi
-    rm -rf "$storage_tmp"
+    # 兼容两种 tar 格式：
+    #   - 老格式：tar 内 ./storage/uploads/...（来自 4-18 之前的 backup.sh）
+    #   - 新格式：tar 内 ./<basename($STORAGE_HOST_PATH)>/uploads/...
+    # --strip-components=1 一律抹掉首层，把内容直接落进 $STORAGE_HOST_PATH
+    tar -xzf "$RESTORE_DIR/storage.tar.gz" --strip-components=1 -C "$STORAGE_HOST_PATH"
   fi
 
   clear_qdrant_runtime
