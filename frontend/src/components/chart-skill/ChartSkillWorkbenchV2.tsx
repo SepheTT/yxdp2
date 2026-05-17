@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 // Unit-first components
 import { ReasoningUnitList, UnitNavigator, createEmptySchema, normalizeReasoningSchema } from "@/components/reasoning-unit";
@@ -62,6 +63,8 @@ type Props = {
   skillId: string;
   backHref?: string;
 };
+
+type WorkbenchTab = "checkpoints" | "evidence" | "release" | "settings";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -555,10 +558,12 @@ function PackageBackedTableBatchPanel({
 
 export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
   const router = useRouter();
+  const [activeWorkbenchTab, setActiveWorkbenchTab] = useState<WorkbenchTab>("checkpoints");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishReadiness, setPublishReadiness] = useState<PublishGateReadiness | null>(null);
+  const [externalApiOpen, setExternalApiOpen] = useState(false);
   const [authoring, setAuthoring] = useState<ChartAuthoringResponse | null>(null);
   const [validation, setValidation] = useState<ChartValidationResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -750,6 +755,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       const readiness = getPublishGateReadinessFromError(err);
       if (readiness) {
         setPublishReadiness(readiness);
+        setActiveWorkbenchTab("release");
         toast.error(readiness.message_zh);
         return;
       }
@@ -838,6 +844,14 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
     typeof chartCatalog?.rule_count === "number" ? chartCatalog.rule_count : authoring.version.rule_count;
   const tableBatchReadiness = asRecord(authoring.table_batch_readiness);
   const tableBatchPublishBlocked = isPackageBackedTableBatch && tableBatchReadiness?.approved !== true;
+  const isPackageBacked = Boolean(String(authoring.version.package_id || "").trim());
+  const publishReadinessSeverity = String(publishReadiness?.severity || "").toLowerCase();
+  const publishReadinessBadgeVariant: "destructive" | "warning" | "secondary" =
+    publishReadinessSeverity === "error"
+      ? "destructive"
+      : publishReadinessSeverity === "warning"
+        ? "warning"
+        : "secondary";
   const externalApiSkill = {
     skill_id: authoring.skill_id,
     skill_name: authoring.skill_name,
@@ -891,7 +905,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         {dirty && <span className="text-xs text-amber-600">● 未保存</span>}
         <ChartRulePreviewButton skillId={skillId} skillName={authoring.skill_name} />
         <ImportCheckpointsButton skillId={skillId} dirty={dirty} onImported={() => { void loadAuthoring(); }} />
-        <Dialog>
+        <Dialog open={externalApiOpen} onOpenChange={setExternalApiOpen}>
           <DialogTrigger asChild>
             <Button size="sm" variant="outline">
               <Network className="mr-1 h-3.5 w-3.5" />
@@ -927,267 +941,357 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         >
           {publishing && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
           {authoring.version.is_published ? "已发布" : "发布"}
+          {publishReadiness ? <AlertTriangle className="ml-1 h-3 w-3 text-amber-500" /> : null}
         </Button>
       </div>
 
-      {publishReadiness ? (
-        <div className="border-b border-border-faint bg-background px-4 py-3">
-          <PublishReadinessChecklistPanel
-            readiness={publishReadiness}
-            onDismiss={() => setPublishReadiness(null)}
-          />
-        </div>
-      ) : null}
-
-      {/* ── Unit navigator ── */}
-      {!isPackageBackedTableBatch && reasoningSchema.reasoning_units.length > 0 && (
-        <UnitNavigator
-          units={reasoningSchema.reasoning_units}
-          activeUnitId={activeUnitId}
-          issues={unitIssues}
-          onSelect={(id) => {
-            setActiveUnitId(id);
-            document.getElementById(`unit-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-        />
-      )}
-
       {/* ── Main content ── */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Left — 3 sections */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {isPackageBackedTableBatch ? (
-            <PackageBackedTableBatchPanel
-              authoring={authoring}
-              onDryRunPassed={() => {
-                void loadAuthoring();
-              }}
-            />
-          ) : null}
+        {/* Left — task-oriented workspace */}
+        <div className="min-w-0 flex-1 overflow-hidden p-4">
+          <Tabs
+            value={activeWorkbenchTab}
+            onValueChange={(value) => setActiveWorkbenchTab(value as WorkbenchTab)}
+            className="flex h-full min-h-0 flex-col gap-4"
+          >
+            <TabsList className="shrink-0 justify-start overflow-x-auto">
+              <TabsTrigger value="checkpoints">检查点</TabsTrigger>
+              <TabsTrigger value="evidence">规则依据</TabsTrigger>
+              <TabsTrigger value="release" className="gap-2">
+                发布与开放
+                {publishReadiness ? (
+                  <Badge variant={publishReadinessBadgeVariant} className="h-4 px-1.5 text-[10px] leading-none">
+                    待处理
+                  </Badge>
+                ) : null}
+              </TabsTrigger>
+              <TabsTrigger value="settings">技能设置</TabsTrigger>
+            </TabsList>
 
-          <SkillResourcesOverviewPanel
-            skillId={skillId}
-            compact
-            title="资源视图"
-            description="只读汇总此临床方法当前可见的 KB、package 文件与规则资产。"
-          />
-          <ClinicalOverlayGovernancePanel compact />
-
-          {/* ━━━ Section 1: 技能概要 ━━━ */}
-          <Card>
-            <CardHeader
-              className="py-3 px-4 cursor-pointer hover:bg-secondary"
-              onClick={() => setOverviewExpanded(!overviewExpanded)}
+            <TabsContent
+              forceMount
+              hidden={activeWorkbenchTab !== "checkpoints"}
+              value="checkpoints"
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
             >
-              <div className="flex items-center gap-2">
-                {overviewExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                <CardTitle className="text-base">技能概要</CardTitle>
-              </div>
-            </CardHeader>
-            {overviewExpanded && (
-              <CardContent className="space-y-4 pt-0">
-                <div className="space-y-1.5">
-                  <Label className="text-xs">临床意图</Label>
-                  <Textarea
-                    rows={2}
-                    className="text-sm resize-none"
-                    placeholder="这条技能要做什么？如：对脑卒中住院患者的用药方案进行合理性点评"
-                    value={clinicalIntent}
-                    disabled={isPackageBackedTableBatch}
-                    onChange={(e) => { setClinicalIntent(e.target.value); setDirty(true); }}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label className="text-xs">技能说明</Label>
-                  <Textarea
-                    rows={3}
-                    className="text-sm resize-y"
-                    placeholder="技能的详细说明，如重点审查的方向、覆盖的维度..."
-                    value={logicNotes}
-                    disabled={isPackageBackedTableBatch}
-                    onChange={(e) => { setLogicNotes(e.target.value); setDirty(true); }}
-                  />
-                </div>
-                {isPackageBackedTableBatch ? (
-                  <Alert className="border-info-border bg-info-bg text-info-fg">
-                    <FileSpreadsheet className="h-4 w-4" />
-                    <AlertTitle>Package-backed skill</AlertTitle>
-                    <AlertDescription className="text-xs">
-                      当前版本的点评维度、规则、解析映射和发布前试跑由上方 package 面板维护；旧 Chart Studio 的草稿保存不会改写 package。
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
-                {isClinicalEvent && (
-                  <ClinicalEventConfigPanel
-                    eventTrigger={eventTrigger}
-                    inputSchema={inputSchema}
-                    onEventTriggerChange={(next) => {
-                      setEventTrigger(next);
-                      setDirty(true);
-                    }}
-                    onInputSchemaChange={(next) => {
-                      setInputSchema(next);
-                      setDirty(true);
-                    }}
-                  />
-                )}
-                <InputAssetsPanel
-                  skillId={skillId}
-                  kbBindings={authoring.kb_bindings}
-                  onBindingsChanged={loadAuthoring}
+              {isPackageBackedTableBatch ? (
+                <PackageBackedTableBatchPanel
+                  authoring={authoring}
+                  onDryRunPassed={() => {
+                    void loadAuthoring();
+                  }}
                 />
-                {!isPackageBackedTableBatch ? (
-                  <DraftGeneratorCard
-                    skillId={skillId}
-                    clinicalIntent={clinicalIntent}
-                    skillDescription={logicNotes}
-                    onApplySuggestions={(draft, selectedItems) => {
-                      const draftAny = draft as Record<string, unknown>;
-                      const allUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
-                      if (allUnits.length > 0 && selectedItems) {
-                        // Filter units: keep only those whose category has selected items
-                        const filteredUnits = allUnits.filter((u) => {
-                          const unitName = String(u.unit_name || "");
-                          const selectedIds = selectedItems.get(unitName);
-                          return selectedIds && selectedIds.size > 0;
-                        }).map((u) => {
-                          // Also filter checkpoints within each unit
-                          const unitName = String(u.unit_name || "");
-                          const selectedIds = selectedItems.get(unitName);
-                          if (!selectedIds) return u;
-                          const allCps = (u.checkpoints || []) as Array<Record<string, unknown>>;
-                          const filteredCps = allCps.filter((cp) => selectedIds.has(String(cp.id || "")));
-                          return { ...u, checkpoints: filteredCps };
-                        });
-                        setReasoningSchema((prev) => ({
-                          ...prev,
-                          reasoning_units: filteredUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
-                        }));
-                        setDirty(true);
-                        const totalCps = filteredUnits.reduce((s, u) => s + ((u.checkpoints as unknown[]) || []).length, 0);
-                        toast.success(`已采纳 ${filteredUnits.length} 个审查单元（${totalCps} 个检查点）`);
-                      } else if (allUnits.length > 0) {
-                        // No selection info — adopt all
-                        setReasoningSchema((prev) => ({
-                          ...prev,
-                          reasoning_units: allUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
-                        }));
-                        setDirty(true);
-                        toast.success(`已采纳 ${allUnits.length} 个审查单元`);
-                      }
-                      if (draftAny.suggested_extensions) {
-                        setEnabledExtensions(draftAny.suggested_extensions as string[]);
-                      }
-                    }}
-                  />
-                ) : null}
-              </CardContent>
-            )}
-          </Card>
+              ) : isPackageBacked ? (
+                <Alert className="border-info-border bg-info-bg text-info-fg">
+                  <FileText className="h-4 w-4" />
+                  <AlertTitle>Package-backed skill</AlertTitle>
+                  <AlertDescription>
+                    当前版本带 package 来源；运行时以已发布版本和 package 快照为准。请在「规则依据」查看 package、KB 与规则资产。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
 
-          {/* ━━━ Section 2: 审查单元区 ━━━ */}
-          <div>
-            <h2 className="text-sm font-semibold text-muted-foreground mb-3 px-1">审查单元</h2>
-            {isPackageBackedTableBatch ? (
-              <Alert className="border-info-border bg-info-bg text-info-fg">
-                <FileSpreadsheet className="h-4 w-4" />
-                <AlertTitle>由 package 规则维度驱动</AlertTitle>
-                <AlertDescription>
-                  <p>
-                    当前 skill 使用 canonical PPI table-batch package；五维规则、bounded operators、解析映射和发布试跑请在上方 package 面板查看。
-                    旧审查单元编辑器不会改写 package 运行时。
-                  </p>
-                </AlertDescription>
-              </Alert>
-            ) : catalogId ? (
-              <Alert className="mb-3 bg-secondary/40">
-                <BookOpenText className="h-4 w-4" />
-                <AlertTitle>规则库驱动的质控 skill</AlertTitle>
-                <AlertDescription>
-                  <p>
-                    当前绑定 <span className="font-mono text-foreground">{catalogId}</span>
-                    {catalogRuleCount ? `，共 ${catalogRuleCount} 条结构化规则` : ""}。审查单元只负责把规则按临床工作流组织执行；
-                    完整规则请通过「规则依据/清单」查看，不需要、也不应该为每一条规则单独创建审查单元。
-                  </p>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {!isPackageBackedTableBatch ? (
-              <>
-                <ReasoningUnitList
-                  schema={reasoningSchema}
+              {isPackageBackedTableBatch ? (
+                <Alert className="border-info-border bg-info-bg text-info-fg">
+                  <FileSpreadsheet className="h-4 w-4" />
+                  <AlertTitle>由 package 规则维度驱动</AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      当前 skill 使用 canonical PPI table-batch package；五维规则、bounded operators、解析映射和发布试跑请在上方 package 面板查看。
+                      旧审查单元编辑器不会改写 package 运行时。
+                    </p>
+                  </AlertDescription>
+                </Alert>
+              ) : catalogId ? (
+                <Alert className="bg-secondary/40">
+                  <BookOpenText className="h-4 w-4" />
+                  <AlertTitle>规则库驱动的质控 skill</AlertTitle>
+                  <AlertDescription>
+                    <p>
+                      当前绑定 <span className="font-mono text-foreground">{catalogId}</span>
+                      {catalogRuleCount ? `，共 ${catalogRuleCount} 条结构化规则` : ""}。审查单元只负责把规则按临床工作流组织执行；
+                      完整规则请通过「规则依据/清单」查看，不需要、也不应该为每一条规则单独创建审查单元。
+                    </p>
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              {!isPackageBackedTableBatch && reasoningSchema.reasoning_units.length > 0 ? (
+                <UnitNavigator
+                  units={reasoningSchema.reasoning_units}
+                  activeUnitId={activeUnitId}
                   issues={unitIssues}
-                  onSchemaChange={handleSchemaChange}
+                  onSelect={(id) => {
+                    setActiveUnitId(id);
+                    document.getElementById(`unit-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
                 />
+              ) : null}
 
-                {/* Phase A.5: Unit dry-run */}
-                <UnitDryRunPanel
-                  skillId={skillId}
-                  versionId={authoring?.version?.version_id}
-                  units={reasoningSchema.reasoning_units.filter((u) => u.unit_type === "review")}
-                />
-              </>
-            ) : null}
-          </div>
+              {!isPackageBackedTableBatch ? (
+                <>
+                  <ReasoningUnitList
+                    schema={reasoningSchema}
+                    issues={unitIssues}
+                    onSchemaChange={handleSchemaChange}
+                  />
 
-          {/* ━━━ Section 3: 全局设置 ━━━ */}
-          <Card>
-            <CardHeader
-              className="py-3 px-4 cursor-pointer hover:bg-secondary"
-              onClick={() => setGlobalExpanded(!globalExpanded)}
+                  <UnitDryRunPanel
+                    skillId={skillId}
+                    versionId={authoring?.version?.version_id}
+                    units={reasoningSchema.reasoning_units.filter((u) => u.unit_type === "review")}
+                  />
+                </>
+              ) : null}
+            </TabsContent>
+
+            <TabsContent
+              forceMount
+              hidden={activeWorkbenchTab !== "evidence"}
+              value="evidence"
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
             >
-              <div className="flex items-center gap-2">
-                {globalExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                <CardTitle className="text-base">全局设置</CardTitle>
-              </div>
-            </CardHeader>
-            {globalExpanded && (
-              <CardContent className="space-y-4 pt-0">
-                {isPackageBackedTableBatch ? (
-                  <Alert className="border-info-border bg-info-bg text-info-fg">
-                    <FileSpreadsheet className="h-4 w-4" />
-                    <AlertDescription className="text-xs">
-                      表格解析、事实字典、规则组与输出面由 canonical package 提供；本版本不使用旧全局设置面板。
-                    </AlertDescription>
-                  </Alert>
-                ) : isClinicalEvent ? (
-                  <Alert>
-                    <AlertTriangle className="h-4 w-4" />
-                    <AlertDescription className="text-xs">
-                      事件触发型技能不使用病例切分与事实扩展配置；请在上方维护事件 trigger 与输入 schema。
-                    </AlertDescription>
-                  </Alert>
-                ) : (
-                  <>
-                    <CaseReadingPanel
-                      authoring={authoring.authoring}
-                      resolvedSources={authoring.resolved_sources}
-                      onSectionSchemaChange={(schema) => {
-                        setAuthoring((prev) =>
-                          prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev,
-                        );
-                        setDirty(true);
-                      }}
-                    />
-                    <FactBuildingPanel
-                      enabledExtensions={enabledExtensions}
-                      onToggle={handleExtensionToggle}
-                    />
-                  </>
-                )}
-              </CardContent>
-            )}
-          </Card>
+              <Alert className="bg-secondary/40">
+                <BookOpenText className="h-4 w-4" />
+                <AlertTitle>规则依据与医生审核材料</AlertTitle>
+                <AlertDescription>
+                  当前页展示运行时可见资源；医生审核包通过离线脚本
+                  <span className="mx-1 font-mono text-[11px]">scripts/export_chart_qc_0516_doctor_review_pack.py</span>
+                  导出，尚未接入页面下载。
+                </AlertDescription>
+              </Alert>
 
-          {/* ━━━ Section 4: 版本快照历史 ━━━ */}
-          <Card>
-            <CardHeader className="py-3 px-4">
-              <CardTitle className="text-base">版本快照</CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 pb-4 pt-0">
-              <VersionHistoryPanel skillId={skillId} />
-            </CardContent>
-          </Card>
+              {isPackageBacked ? (
+                <Alert className="border-info-border bg-info-bg text-info-fg">
+                  <FileText className="h-4 w-4" />
+                  <AlertTitle>Package source of truth</AlertTitle>
+                  <AlertDescription>
+                    该版本关联 package <span className="font-mono text-[11px]">{authoring.version.package_id}</span>。
+                    规则、KB 绑定和 package 文件请以发布版本快照为准；本页不展示本机 bundle 路径。
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
+              <SkillResourcesOverviewPanel
+                skillId={skillId}
+                compact
+                title="规则、知识库与资源"
+                description="只读汇总此临床方法当前可见的 KB、package 文件与规则资产，供技能维护者准备医生审核材料。"
+              />
+              <ClinicalOverlayGovernancePanel compact />
+            </TabsContent>
+
+            <TabsContent
+              forceMount
+              hidden={activeWorkbenchTab !== "release"}
+              value="release"
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
+            >
+              {publishReadiness ? (
+                <PublishReadinessChecklistPanel
+                  readiness={publishReadiness}
+                  onDismiss={() => setPublishReadiness(null)}
+                />
+              ) : (
+                <Card>
+                  <CardHeader className="py-3 px-4">
+                    <CardTitle className="text-base">发布就绪</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-2 text-sm text-muted-foreground">
+                    <p>当前没有待处理的发布门槛详情。点击发布后，如后端返回 readiness blocker，此处会显示完整检查清单。</p>
+                    <p>右侧侧栏仍保留校验、KB 绑定和配置摘要；完整发布阻断信息以本页清单为准。</p>
+                  </CardContent>
+                </Card>
+              )}
+
+              <Card>
+                <CardHeader className="py-3 px-4">
+                  <CardTitle className="text-base">开放 API</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3 text-sm">
+                  <p className="text-muted-foreground">
+                    配置外部调用、测试请求，并查看当前版本的最近外部调用记录。这里复用顶部工具栏同一个开放 API 面板。
+                  </p>
+                  <Button size="sm" onClick={() => setExternalApiOpen(true)}>
+                    <Network className="mr-1 h-3.5 w-3.5" />
+                    打开开放 API 面板
+                  </Button>
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            <TabsContent
+              forceMount
+              hidden={activeWorkbenchTab !== "settings"}
+              value="settings"
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1"
+            >
+              <Card>
+                <CardHeader
+                  className="cursor-pointer px-4 py-3 hover:bg-secondary"
+                  onClick={() => setOverviewExpanded(!overviewExpanded)}
+                >
+                  <div className="flex items-center gap-2">
+                    {overviewExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    <CardTitle className="text-base">技能概要</CardTitle>
+                  </div>
+                </CardHeader>
+                {overviewExpanded && (
+                  <CardContent className="space-y-4 pt-0">
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">临床意图</Label>
+                      <Textarea
+                        rows={2}
+                        className="resize-none text-sm"
+                        placeholder="这条技能要做什么？如：对脑卒中住院患者的用药方案进行合理性点评"
+                        value={clinicalIntent}
+                        disabled={isPackageBackedTableBatch}
+                        onChange={(e) => { setClinicalIntent(e.target.value); setDirty(true); }}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">技能说明</Label>
+                      <Textarea
+                        rows={3}
+                        className="resize-y text-sm"
+                        placeholder="技能的详细说明，如重点审查的方向、覆盖的维度..."
+                        value={logicNotes}
+                        disabled={isPackageBackedTableBatch}
+                        onChange={(e) => { setLogicNotes(e.target.value); setDirty(true); }}
+                      />
+                    </div>
+                    {isPackageBackedTableBatch ? (
+                      <Alert className="border-info-border bg-info-bg text-info-fg">
+                        <FileSpreadsheet className="h-4 w-4" />
+                        <AlertTitle>Package-backed skill</AlertTitle>
+                        <AlertDescription className="text-xs">
+                          当前版本的点评维度、规则、解析映射和发布前试跑由 package 面板维护；旧 Chart Studio 的草稿保存不会改写 package。
+                        </AlertDescription>
+                      </Alert>
+                    ) : null}
+                    {isClinicalEvent && (
+                      <ClinicalEventConfigPanel
+                        eventTrigger={eventTrigger}
+                        inputSchema={inputSchema}
+                        onEventTriggerChange={(next) => {
+                          setEventTrigger(next);
+                          setDirty(true);
+                        }}
+                        onInputSchemaChange={(next) => {
+                          setInputSchema(next);
+                          setDirty(true);
+                        }}
+                      />
+                    )}
+                    <InputAssetsPanel
+                      skillId={skillId}
+                      kbBindings={authoring.kb_bindings}
+                      onBindingsChanged={loadAuthoring}
+                    />
+                    {!isPackageBackedTableBatch ? (
+                      <DraftGeneratorCard
+                        skillId={skillId}
+                        clinicalIntent={clinicalIntent}
+                        skillDescription={logicNotes}
+                        onApplySuggestions={(draft, selectedItems) => {
+                          const draftAny = draft as Record<string, unknown>;
+                          const allUnits = (draftAny.suggested_reasoning_units || []) as Array<Record<string, unknown>>;
+                          if (allUnits.length > 0 && selectedItems) {
+                            const filteredUnits = allUnits.filter((u) => {
+                              const unitName = String(u.unit_name || "");
+                              const selectedIds = selectedItems.get(unitName);
+                              return selectedIds && selectedIds.size > 0;
+                            }).map((u) => {
+                              const unitName = String(u.unit_name || "");
+                              const selectedIds = selectedItems.get(unitName);
+                              if (!selectedIds) return u;
+                              const allCps = (u.checkpoints || []) as Array<Record<string, unknown>>;
+                              const filteredCps = allCps.filter((cp) => selectedIds.has(String(cp.id || "")));
+                              return { ...u, checkpoints: filteredCps };
+                            });
+                            setReasoningSchema((prev) => ({
+                              ...prev,
+                              reasoning_units: filteredUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                            }));
+                            setDirty(true);
+                            const totalCps = filteredUnits.reduce((s, u) => s + ((u.checkpoints as unknown[]) || []).length, 0);
+                            toast.success(`已采纳 ${filteredUnits.length} 个审查单元（${totalCps} 个检查点）`);
+                          } else if (allUnits.length > 0) {
+                            setReasoningSchema((prev) => ({
+                              ...prev,
+                              reasoning_units: allUnits as unknown as import("@/components/reasoning-unit").ReasoningUnit[],
+                            }));
+                            setDirty(true);
+                            toast.success(`已采纳 ${allUnits.length} 个审查单元`);
+                          }
+                          if (draftAny.suggested_extensions) {
+                            setEnabledExtensions(draftAny.suggested_extensions as string[]);
+                          }
+                        }}
+                      />
+                    ) : null}
+                  </CardContent>
+                )}
+              </Card>
+
+              <Card>
+                <CardHeader
+                  className="cursor-pointer px-4 py-3 hover:bg-secondary"
+                  onClick={() => setGlobalExpanded(!globalExpanded)}
+                >
+                  <div className="flex items-center gap-2">
+                    {globalExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    <CardTitle className="text-base">全局设置</CardTitle>
+                  </div>
+                </CardHeader>
+                {globalExpanded && (
+                  <CardContent className="space-y-4 pt-0">
+                    {isPackageBackedTableBatch ? (
+                      <Alert className="border-info-border bg-info-bg text-info-fg">
+                        <FileSpreadsheet className="h-4 w-4" />
+                        <AlertDescription className="text-xs">
+                          表格解析、事实字典、规则组与输出面由 canonical package 提供；本版本不使用旧全局设置面板。
+                        </AlertDescription>
+                      </Alert>
+                    ) : isClinicalEvent ? (
+                      <Alert>
+                        <AlertTriangle className="h-4 w-4" />
+                        <AlertDescription className="text-xs">
+                          事件触发型技能不使用病例切分与事实扩展配置；请在上方维护事件 trigger 与输入 schema。
+                        </AlertDescription>
+                      </Alert>
+                    ) : (
+                      <>
+                        <CaseReadingPanel
+                          authoring={authoring.authoring}
+                          resolvedSources={authoring.resolved_sources}
+                          onSectionSchemaChange={(schema) => {
+                            setAuthoring((prev) =>
+                              prev ? { ...prev, authoring: { ...prev.authoring, section_schema: schema } } : prev,
+                            );
+                            setDirty(true);
+                          }}
+                        />
+                        <FactBuildingPanel
+                          enabledExtensions={enabledExtensions}
+                          onToggle={handleExtensionToggle}
+                        />
+                      </>
+                    )}
+                  </CardContent>
+                )}
+              </Card>
+
+              <Card>
+                <CardHeader className="px-4 py-3">
+                  <CardTitle className="text-base">版本快照</CardTitle>
+                </CardHeader>
+                <CardContent className="px-4 pb-4 pt-0">
+                  <VersionHistoryPanel skillId={skillId} />
+                </CardContent>
+              </Card>
+            </TabsContent>
+          </Tabs>
         </div>
 
         {/* Right sidebar */}
