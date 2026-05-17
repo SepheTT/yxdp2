@@ -24,6 +24,37 @@ class TestStorageRootDefault(unittest.TestCase):
         from app.core import config as cfg
         cfg._get_settings_cached.cache_clear()
 
+    def test_detect_repo_root_uses_monorepo_root(self):
+        from app.core.config import _detect_repo_root
+
+        repo_root = Path(__file__).resolve().parents[3]
+        module_path = repo_root / "backend" / "app" / "core" / "config.py"
+
+        self.assertEqual(_detect_repo_root(module_path), repo_root)
+
+    def test_detect_repo_root_handles_backend_image_layout(self):
+        from app.core.config import _detect_repo_root
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            image_root = Path(tmp_dir)
+            module_path = image_root / "app" / "core" / "config.py"
+            module_path.parent.mkdir(parents=True)
+            module_path.write_text("# image-layout config placeholder\n", encoding="utf-8")
+            (image_root / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+
+            self.assertEqual(_detect_repo_root(module_path), image_root.resolve(strict=False))
+
+    def test_detect_repo_root_fallback_does_not_return_filesystem_root_for_image_path(self):
+        from app.core.config import _detect_repo_root
+
+        self.assertEqual(_detect_repo_root(Path("/app/app/core/config.py")), Path("/app"))
+
+    def test_container_storage_root_is_allowed_outside_image_root(self):
+        from app.core.config import _resolve_storage_root
+
+        with patch.dict(os.environ, {"STORAGE_ROOT": "/data/storage"}, clear=True):
+            self.assertEqual(_resolve_storage_root(Path("/app")), Path("/data/storage"))
+
     def test_env_override_wins_when_outside_repo(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             override = Path(tmp_dir) / "explicit"

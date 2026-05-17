@@ -17,7 +17,7 @@ x-backend-env: &backend-env
   LLM_MOCK_MODE: ${LLM_MOCK_MODE:-false}
   LLM_API_BASE: ${LLM_API_BASE:-}
   LLM_API_KEY: ${LLM_API_KEY:-}
-  LLM_MODEL_NAME: ${LLM_MODEL_NAME:-kimi-k2.5}
+  LLM_MODEL_NAME: ${LLM_MODEL_NAME:-MiniMax-M2.7}
   # LLM Model Registry (2026-04-30): preflight 强校验，未透传会让 backend exit(78)
   SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
   MODEL_REGISTRY_ENABLED: ${MODEL_REGISTRY_ENABLED:-false}
@@ -330,7 +330,7 @@ services:
     environment:
       LLM_API_BASE: ${LLM_API_BASE:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-kimi-k2.5}
+      LLM_MODEL_NAME: ${LLM_MODEL_NAME:-MiniMax-M2.7}
       MCP_HMAC_SECRET: ${MCP_HMAC_SECRET:-}
       NANOBOT_MCP_URL: http://hmac-proxy:9000/
       NANOBOT_LOG_LEVEL: ${NANOBOT_LOG_LEVEL:-INFO}
