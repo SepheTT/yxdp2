@@ -2903,6 +2903,48 @@ export type AdminExternalExposure = {
   updated_at?: string | null;
 };
 
+export type CaseReviewReportV1 = {
+  schema_version: "case_review_report/v1";
+  final_outcome?: string | null;
+  overall_risk_level?: string | null;
+  overall_summary?: string | null;
+  counts?: Record<string, unknown> | null;
+  actionable_findings?: Array<Record<string, unknown>>;
+  findings?: Array<Record<string, unknown>>;
+  artifacts?: Array<Record<string, unknown>>;
+  doctor_report?: {
+    headline?: string | null;
+    counts?: Record<string, unknown> | null;
+    items?: Array<Record<string, unknown>>;
+  } | null;
+};
+
+export type ExternalRunResult =
+  | CaseReviewReportV1
+  | { schema_version: "unknown"; raw_unavailable: true }
+  | { schema_version: "unversioned"; [key: string]: unknown }
+  | { schema_version: string; [key: string]: unknown };
+
+export type AdminExternalRequestSummary = {
+  external_skill_id?: string | null;
+  mode?: string | null;
+  client_reference_id?: string | null;
+  has_patient_context?: boolean;
+  file_count?: number;
+  file_content_types?: string[];
+  input_keys?: string[];
+};
+
+export type AdminExternalRunArtifact = {
+  artifact_id?: string | null;
+  client_file_id?: string | null;
+  original_name?: string | null;
+  content_type?: string | null;
+  sha256?: string | null;
+  size_bytes?: number | null;
+  created_at?: string | null;
+};
+
 export type AdminExternalRunInspection = {
   run: {
     external_run_id: string;
@@ -2931,7 +2973,9 @@ export type AdminExternalRunInspection = {
     started_at?: string | null;
     completed_at?: string | null;
   };
-  artifacts: Array<Record<string, unknown>>;
+  result?: ExternalRunResult | null;
+  request_summary?: AdminExternalRequestSummary | null;
+  artifacts: AdminExternalRunArtifact[];
   internal?: Record<string, unknown> | null;
 };
 
@@ -3106,12 +3150,22 @@ export async function inspectAdminExternalRun(externalRunId: string): Promise<Ad
 export async function listAdminExternalRuns(params?: {
   tenant_id?: string;
   status?: string;
+  external_skill_id?: string;
+  skill_id?: string;
+  exposure_id?: string;
+  created_from?: string;
+  created_to?: string;
   limit?: number;
 }): Promise<{ runs: AdminExternalRunSummary[]; count: number; limit: number }> {
   return requestJson<{ runs: AdminExternalRunSummary[]; count: number; limit: number }>(
     withQuery("/admin/external/skill-runs", {
       tenant_id: params?.tenant_id,
       status: params?.status,
+      external_skill_id: params?.external_skill_id,
+      skill_id: params?.skill_id,
+      exposure_id: params?.exposure_id,
+      created_from: params?.created_from,
+      created_to: params?.created_to,
       limit: params?.limit,
     }),
   );

@@ -7,6 +7,11 @@ import {
   filePolicySummary,
   suggestedClientTimeoutSeconds,
 } from "./external-facade";
+import {
+  caseReviewActionableFindings,
+  caseReviewCountEntries,
+  externalResultDebugString,
+} from "../components/external-runs/result-utils";
 
 let passed = 0;
 let failed = 0;
@@ -177,6 +182,11 @@ test("api client exposes admin run operations for external facade support", () =
   assert.match(source, /getAdminExternalExposure/);
   assert.match(source, /updateAdminExternalExposure/);
   assert.match(source, /cancelExternalSkillRun/);
+  assert.match(source, /external_skill_id: params\?\.external_skill_id/);
+  assert.match(source, /skill_id: params\?\.skill_id/);
+  assert.match(source, /exposure_id: params\?\.exposure_id/);
+  assert.match(source, /created_from: params\?\.created_from/);
+  assert.match(source, /created_to: params\?\.created_to/);
 });
 
 test("external api management surfaces exposures, recent runs, and ops actions", () => {
@@ -189,6 +199,12 @@ test("external api management surfaces exposures, recent runs, and ops actions",
   assert.match(source, /External facade ops/);
   assert.match(source, /janitorDryRunDone/);
   assert.match(source, /ALL exposures of this tenant/);
+  assert.match(source, /useSearchParams/);
+  assert.match(source, /ExternalRunResultView/);
+  assert.match(source, /Request summary/);
+  assert.match(source, /recent-only|最近 50 条审计视图/);
+  assert.match(source, /runExternalSkillId/);
+  assert.match(source, /runCreatedFrom/);
 });
 
 test("skill detail external api panel wires current-run repair and caller cancel", () => {
@@ -196,8 +212,34 @@ test("skill detail external api panel wires current-run repair and caller cancel
   assert.match(source, /failAdminExternalRun/);
   assert.match(source, /retryAdminExternalRun/);
   assert.match(source, /cancelExternalSkillRun/);
+  assert.match(source, /listAdminExternalRuns/);
+  assert.match(source, /ExternalRunResultView/);
+  assert.match(source, /最近外部调用/);
+  assert.match(source, /\/external-apis\?skill_id=/);
   assert.match(source, /标记失败/);
   assert.match(source, /所有开放配置/);
+});
+
+test("external run result debug string strips unsafe keys at any depth", () => {
+  const output = externalResultDebugString({
+    schema_version: "unversioned",
+    doctor_report: { markdown: "LEAKED" },
+    nested: { storage_key: "runs/internal", stored_path: "/tmp/internal", safe: true },
+  });
+  assert.doesNotMatch(output, /LEAKED/);
+  assert.doesNotMatch(output, /storage_key/);
+  assert.doesNotMatch(output, /stored_path/);
+  assert.match(output, /safe/);
+});
+
+test("case review helpers do not assume risk bucket keys or non-empty findings", () => {
+  const result = {
+    schema_version: "case_review_report/v1" as const,
+    counts: { issue: 1, needs_plan: 0 },
+    actionable_findings: [],
+  };
+  assert.deepEqual(caseReviewCountEntries(result).map(([key]) => key), ["issue", "needs_plan"]);
+  assert.deepEqual(caseReviewActionableFindings(result), []);
 });
 
 test("chart skill workbench exposes external api setup dialog", () => {
