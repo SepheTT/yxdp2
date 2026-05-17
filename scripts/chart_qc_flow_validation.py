@@ -37,6 +37,9 @@ DEFAULT_MEDICATION_SKILL_ID = "0b87c2d0-8688-428b-9754-72faddb2ae45"
 TERMINAL_STATUSES = {"success", "failed", "cancelled", "partial_failed"}
 LONG_EVENT_GAP_WARNING_SECONDS = 240.0
 LONG_EVENT_GAP_WARNING_CODE = "chart_qc_long_event_gap_observed"
+PHI_BOUNDARY_OPERATOR_NOTE = (
+    "PHI boundary: local source PDF path and real patient identifiers are not written to output artifacts."
+)
 
 
 def _default_json_output() -> Path:
@@ -51,6 +54,15 @@ def _default_markdown_output() -> Path:
 
 def _json_default(value: Any) -> str:
     return str(value)
+
+
+def _operator_notes(validation_notes: list[str] | tuple[str, ...] | None) -> list[str]:
+    notes = [PHI_BOUNDARY_OPERATOR_NOTE]
+    for note in validation_notes or []:
+        note_text = str(note or "").strip()
+        if note_text and note_text not in notes:
+            notes.append(note_text)
+    return notes
 
 
 def _http_json(
@@ -763,7 +775,7 @@ def build_snapshot(args: argparse.Namespace) -> dict[str, Any]:
                 else None
             ),
         },
-        "operator_notes": list(args.validation_note or []),
+        "operator_notes": _operator_notes(args.validation_note),
         "chart_qc": chart_qc,
         "cross_skill_smoke": cross_skill,
         "verdict": verdict,

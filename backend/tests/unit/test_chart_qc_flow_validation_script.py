@@ -107,6 +107,17 @@ class ChartQcFlowValidationVerdictTest(unittest.TestCase):
             },
         )
 
+    def test_operator_notes_include_default_phi_boundary_note(self) -> None:
+        notes = flow_validation._operator_notes(["Fresh validation after publish."])
+
+        self.assertEqual(notes[0], flow_validation.PHI_BOUNDARY_OPERATOR_NOTE)
+        self.assertIn("Fresh validation after publish.", notes)
+
+    def test_operator_notes_do_not_duplicate_default_phi_note(self) -> None:
+        notes = flow_validation._operator_notes([flow_validation.PHI_BOUNDARY_OPERATOR_NOTE])
+
+        self.assertEqual(notes, [flow_validation.PHI_BOUNDARY_OPERATOR_NOTE])
+
 
 if __name__ == "__main__":
     unittest.main()

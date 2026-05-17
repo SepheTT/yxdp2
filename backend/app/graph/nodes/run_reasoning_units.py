@@ -62,6 +62,7 @@ _FORMAL_QC_REVIEW_FAIL_REASONS = frozenset({
 _FORMAL_QC_UNSAFE_PASS_REASONS = frozenset({
     "value_present",
 })
+_FORMAL_RULE_LOOKUP_MISSING_CODE = "formal_rule_lookup_missing"
 _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_call_failed",
     "llm_provider_insufficient_balance",
@@ -519,6 +520,26 @@ def _formal_rule_id_for_checkpoint(checkpoint: dict[str, Any]) -> str:
     return str(checkpoint.get("formal_rule_id") or "").strip()
 
 
+def _requires_formal_rule_lookup(checkpoint: dict[str, Any]) -> bool:
+    source = str(checkpoint.get("source") or "").strip()
+    return bool(
+        _formal_rule_id_for_checkpoint(checkpoint)
+        or str(checkpoint.get("formal_rules_ref") or "").strip()
+        or source == "formal_rules"
+    )
+
+
+def _mark_formal_rule_lookup_missing(
+    checkpoint: dict[str, Any],
+    *,
+    reason: str,
+) -> dict[str, Any]:
+    marked = dict(checkpoint)
+    marked["_formal_rule_lookup_missing"] = True
+    marked["_formal_rule_lookup_missing_reason"] = reason
+    return marked
+
+
 def _formal_rule_for_checkpoint(
     checkpoint: dict[str, Any],
     formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None,
@@ -575,10 +596,18 @@ def _expand_formal_checkpoint(
 ) -> dict[str, Any]:
     rule = _formal_rule_for_checkpoint(checkpoint, formal_rules_by_checkpoint)
     if rule is None:
+        if _requires_formal_rule_lookup(checkpoint):
+            return _mark_formal_rule_lookup_missing(
+                checkpoint,
+                reason="formal rule id/ref was present but no matching formal_rules entry was loaded",
+            )
         return checkpoint
     expanded = _checkpoint_from_formal_rule(rule)
     if not expanded.get("id"):
-        return checkpoint
+        return _mark_formal_rule_lookup_missing(
+            checkpoint,
+            reason="matching formal_rules entry did not contain a usable checkpoint id",
+        )
     return expanded
 
 
@@ -600,6 +629,66 @@ def _formal_rules_by_checkpoint(reasoning_schema: dict[str, Any] | None) -> dict
         if checkpoint_id:
             result[checkpoint_id] = rule
     return result
+
+
+def _formal_rule_lookup_missing_outcomes(
+    *,
+    unit: dict[str, Any],
+    unit_name: str,
+    unit_idx: int,
+    review_type: str,
+    checkpoints: list[dict[str, Any]],
+    selected_section_ids: list[str],
+    state: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    outcomes: list[dict[str, Any]] = []
+    for checkpoint in checkpoints:
+        cp_id = str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip()
+        formal_rule_id = _formal_rule_id_for_checkpoint(checkpoint)
+        reason = str(checkpoint.get("_formal_rule_lookup_missing_reason") or "formal rule lookup failed")
+        message = (
+            "形式质控代码规则未能展开，已按信息不足处理："
+            f"checkpoint={cp_id or 'unknown'}, formal_rule_id={formal_rule_id or 'unknown'}"
+        )
+        detail = {
+            "checkpoint_id": cp_id,
+            "formal_rule_id": formal_rule_id,
+            "reason": reason,
+        }
+        _record_runtime_diagnostic(
+            state,
+            code=_FORMAL_RULE_LOOKUP_MISSING_CODE,
+            message=message,
+            unit_name=str(unit_name),
+            unit_idx=unit_idx,
+            review_type=review_type,
+            severity="warning",
+            detail=detail,
+        )
+        audit_logger.warning(
+            "formal_rule_lookup_missing %s",
+            {
+                "unit_name": str(unit_name),
+                "unit_idx": unit_idx,
+                "review_type": review_type,
+                **detail,
+            },
+        )
+        outcomes.append(
+            emit_outcome(
+                unit=unit,
+                checkpoint=checkpoint,
+                raw_result=_FORMAL_RULE_LOOKUP_MISSING_CODE,
+                status="insufficient",
+                source="formal_rules",
+                rationale=message,
+                selected_section_ids=selected_section_ids,
+                missing_required_inputs=[
+                    f"formal_rule:{formal_rule_id or cp_id or 'unknown'}",
+                ],
+            )
+        )
+    return outcomes
 
 
 def _pick_deterministic_hint_for_checkpoint(
@@ -1167,6 +1256,31 @@ def execute_review_unit_standalone(
     checkpoint_outcomes: list[dict] = []
     batch_id_map: dict[str, str] = {}
 
+    lookup_missing_cps = [
+        cp for cp in all_cp
+        if isinstance(cp, dict) and cp.get("_formal_rule_lookup_missing") is True
+    ]
+    if lookup_missing_cps:
+        checkpoint_outcomes.extend(
+            _formal_rule_lookup_missing_outcomes(
+                unit=unit,
+                unit_name=str(unit_name),
+                unit_idx=unit_idx,
+                review_type=review_type,
+                checkpoints=lookup_missing_cps,
+                selected_section_ids=section_ids,
+                state=state,
+            )
+        )
+        missing_ids = {
+            str(cp.get("id") or cp.get("checkpoint_id") or "")
+            for cp in lookup_missing_cps
+        }
+        all_cp = [
+            cp for cp in all_cp
+            if str(cp.get("id") or cp.get("checkpoint_id") or "") not in missing_ids
+        ]
+
     llm_checkpoints = list(all_cp)
     if bool(deterministic_policy.get("enabled")):
         deterministic_results, deterministic_findings, deterministic_by_id = (
@@ -1193,6 +1307,21 @@ def execute_review_unit_standalone(
                 "  [%s] hybrid deterministic resolved %d/%d checkpoints before LLM",
                 unit_name[:10], len(deterministic_results), len(all_cp),
             )
+
+    if llm_checkpoints and any(_explicit_formal_qc_engine(cp) for cp in all_cp):
+        _emit_reasoning_progress(
+            state,
+            status="progress",
+            label=unit_label,
+            detail=(
+                f"形式质控规则阶段已完成，"
+                f"剩余 {len(llm_checkpoints)} 个质控点进入 LLM 语义判断"
+            ),
+            elapsed_s=time.monotonic() - unit_t0,
+            node="run_reasoning_units.unit",
+            unit_idx=unit_idx,
+            total_units=total_units,
+        )
 
     batch_list = [
         llm_checkpoints[i:i + _MAX_CPS_PER_BATCH]
@@ -1411,7 +1540,8 @@ def execute_review_unit_standalone(
         "findings": merged_findings,
         "failed_checkpoint_ids": sorted(failed_checkpoint_ids),
     }
-    unit_findings = _validate_completion(merged_parsed, unit, review_type, unit_idx, state)
+    completion_unit = dict(unit, checkpoints=all_cp)
+    unit_findings = _validate_completion(merged_parsed, completion_unit, review_type, unit_idx, state)
 
     # Completion policy outcomes for checkpoints missing from LLM response (and not already error)
     outcome_cp_ids = {str(o.get("checkpoint_id", "")) for o in checkpoint_outcomes}
