@@ -198,6 +198,7 @@ export const SCHEDULED_TASKS_ITEM = {
 export function buildSidebarData(flags: {
   chatEnabled: boolean
   studioEnabled: boolean
+  marketEnabled?: boolean
   schedulerEnabled?: boolean
   productRegistryEnabled?: boolean
   role?: string  // "admin" | "member" | "viewer"
@@ -226,7 +227,7 @@ export function buildSidebarData(flags: {
   if (isMember) {
     const labItems = [
       MY_SKILLS_ITEM,
-      MARKET_ITEM,
+      ...(flags.marketEnabled ? [MARKET_ITEM] : []),
       ...(flags.studioEnabled ? [SKILL_STUDIO_ITEM] : []),
       ...(flags.productRegistryEnabled ? [CAPABILITY_MATRIX_ITEM] : []),
     ]
