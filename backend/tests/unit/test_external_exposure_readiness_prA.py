@@ -73,6 +73,99 @@ def _admin_user():
 
 
 class ExternalExposureReadinessResolverTests(unittest.TestCase):
+    @patch("app.services.external_skill_exposure_readiness_service._attach_existing_exposures")
+    @patch("app.services.external_skill_exposure_readiness_service._resolve_external_exposure_readiness_from_row")
+    @patch("app.services.external_skill_exposure_readiness_service._load_skill_version_interface")
+    def test_single_readiness_attaches_existing_exposure_for_tenant(
+        self,
+        mock_load_interface,
+        mock_resolve_row,
+        mock_attach_existing,
+    ):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness
+
+        response = {"skill_id": "skill-1", "skill_version_id": "version-1", "blockers": []}
+        mock_load_interface.return_value = {"skill_id": "skill-1"}
+        mock_resolve_row.return_value = response
+
+        def attach_existing(_conn, *, tenant_id, responses):
+            self.assertEqual(tenant_id, "hospital-a")
+            responses[0]["existing_exposure"] = {"exposure_id": "exposure-1", "status": "active"}
+
+        mock_attach_existing.side_effect = attach_existing
+
+        result = resolve_external_exposure_readiness(
+            MagicMock(),
+            skill_id="skill-1",
+            skill_version_id="version-1",
+            tenant_id="hospital-a",
+        )
+
+        self.assertEqual(result["existing_exposure"]["exposure_id"], "exposure-1")
+        mock_attach_existing.assert_called_once()
+
+    @patch("app.services.external_skill_exposure_readiness_service._attach_existing_exposures")
+    @patch("app.services.external_skill_exposure_readiness_service._tenant_setup_blockers_batch")
+    @patch("app.services.external_skill_exposure_readiness_service._resolve_external_exposure_readiness_from_row")
+    @patch("app.services.external_skill_exposure_readiness_service._load_skill_version_interfaces")
+    def test_batch_readiness_attaches_existing_exposure_for_tenant(
+        self,
+        mock_load_interfaces,
+        mock_resolve_row,
+        mock_tenant_blockers_batch,
+        mock_attach_existing,
+    ):
+        from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness_batch
+
+        mock_load_interfaces.return_value = [{"skill_id": "skill-1", "skill_version_id": "version-1"}]
+        mock_resolve_row.return_value = {
+            "skill_id": "skill-1",
+            "skill_version_id": "version-1",
+            "status": "ready",
+            "contract_source": "explicit",
+            "interface": {"adapter_kind": "case_review_pdf", "implemented": True},
+            "suggested_external_skill_id": "chart_qc.v1",
+            "blockers": [],
+        }
+        mock_tenant_blockers_batch.return_value = {}
+
+        result = resolve_external_exposure_readiness_batch(
+            MagicMock(),
+            items=[{"skill_id": "skill-1", "skill_version_id": "version-1"}],
+            tenant_id="hospital-a",
+        )
+
+        self.assertEqual(result["count"], 1)
+        mock_attach_existing.assert_called_once()
+        self.assertEqual(mock_attach_existing.call_args.kwargs["tenant_id"], "hospital-a")
+        self.assertEqual(mock_attach_existing.call_args.kwargs["responses"][0]["skill_version_id"], "version-1")
+
+    @patch("app.services.external_skill_exposure_readiness_service.fetch_all")
+    def test_attach_existing_exposures_prefers_active_and_excludes_archived(self, mock_fetch_all):
+        from app.services.external_skill_exposure_readiness_service import _attach_existing_exposures
+
+        mock_fetch_all.return_value = [
+            {
+                "exposure_id": "active-exposure",
+                "external_skill_id": "chart_qc_0516.v1",
+                "display_name": "病历质控0516",
+                "skill_version_id": "version-1",
+                "adapter_kind": "case_review_pdf",
+                "status": "active",
+                "active_key_prefix": "esk_active",
+                "updated_at": "2026-05-17T10:00:00+00:00",
+            }
+        ]
+        responses = [{"skill_version_id": "version-1"}]
+
+        _attach_existing_exposures(MagicMock(), tenant_id="hospital-a", responses=responses)
+
+        sql = mock_fetch_all.call_args.args[1]
+        self.assertIn("e.status IN ('active', 'suspended')", sql)
+        self.assertIn("CASE e.status WHEN 'active' THEN 0 WHEN 'suspended' THEN 1 ELSE 2 END", sql)
+        self.assertEqual(responses[0]["existing_exposure"]["exposure_id"], "active-exposure")
+        self.assertEqual(responses[0]["existing_exposure"]["status"], "active")
+
     @patch("app.services.external_skill_exposure_readiness_service.fetch_one")
     def test_text_only_general_contract_maps_to_ready_text_json_api(self, mock_fetch_one):
         from app.services.external_skill_exposure_readiness_service import resolve_external_exposure_readiness

@@ -127,6 +127,17 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /visibleBlockers/);
   assert.match(source, /kbSetupSatisfiedInForm/);
   assert.match(source, /知识库范围已确认/);
+  assert.match(source, /已开放配置/);
+  assert.match(source, /当前开放配置已生效/);
+  assert.match(source, /exposureStatusLabel/);
+  assert.match(source, /停用开放/);
+  assert.match(source, /归档并释放 ID/);
+  assert.match(source, /getAdminExternalExposure/);
+  assert.match(source, /updateAdminExternalExposure/);
+  assert.match(source, /hasCurrentExposure/);
+  assert.match(source, /setExposure\(null\)/);
+  assert.match(source, /usesCustomExternalSkillId/);
+  assert.match(source, /EXTERNAL_SKILL_ID_ALREADY_EXPOSED/);
   assert.match(source, /defaultInputTextForSkill/);
   assert.match(source, /defaultCaseNameForSkill/);
   assert.match(source, /defaultClientReferenceId/);
