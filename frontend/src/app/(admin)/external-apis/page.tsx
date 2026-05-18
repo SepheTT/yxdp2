@@ -23,6 +23,7 @@ import {
 } from "@/lib/api";
 import { ExternalRunResultView } from "@/components/external-runs/ExternalRunResultView";
 import { externalReadinessLabel, filePolicySummary } from "@/lib/external-facade";
+import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
@@ -53,26 +54,26 @@ import {
 
 const STATUS_OPTIONS = [
   { value: "__all__", label: "全部状态" },
-  { value: "ready", label: "Ready" },
-  { value: "setup_required", label: "Setup required" },
-  { value: "blocked", label: "Blocked" },
-  { value: "unsupported", label: "Unsupported" },
+  { value: "ready", label: "可开放" },
+  { value: "setup_required", label: "需配置" },
+  { value: "blocked", label: "已阻断" },
+  { value: "unsupported", label: "暂不支持" },
 ];
 
 const EXPOSURE_STATUS_OPTIONS = [
-  { value: "__all__", label: "全部 exposure" },
-  { value: "active", label: "Active" },
-  { value: "suspended", label: "Suspended" },
-  { value: "archived", label: "Archived" },
+  { value: "__all__", label: "全部配置" },
+  { value: "active", label: "已启用" },
+  { value: "suspended", label: "已暂停" },
+  { value: "archived", label: "已归档" },
 ];
 
 const RUN_STATUS_OPTIONS = [
-  { value: "__all__", label: "全部 run" },
-  { value: "accepted", label: "Accepted" },
-  { value: "running", label: "Running" },
-  { value: "succeeded", label: "Succeeded" },
-  { value: "failed", label: "Failed" },
-  { value: "cancelled", label: "Cancelled" },
+  { value: "__all__", label: "全部运行" },
+  { value: "accepted", label: "已受理" },
+  { value: "running", label: "运行中" },
+  { value: "succeeded", label: "已完成" },
+  { value: "failed", label: "失败" },
+  { value: "cancelled", label: "已取消" },
 ];
 
 function readinessBadgeVariant(status: string | null | undefined): "default" | "secondary" | "destructive" | "outline" | "success" {
@@ -110,7 +111,7 @@ function blockerText(item: ExternalExposureReadiness): string {
   if (!blockers.length) return "-";
   return blockers
     .map((blocker) => {
-      const setup = blocker.setup_fields?.length ? ` Setup: ${blocker.setup_fields.join(", ")}.` : "";
+      const setup = blocker.setup_fields?.length ? ` 需配置：${blocker.setup_fields.join(", ")}。` : "";
       return `${blocker.code}: ${blocker.message}${setup}`;
     })
     .join("\n");
@@ -138,16 +139,24 @@ function internalRunHref(internal: Record<string, unknown> | null | undefined): 
 function parseJsonObject(value: string, label: string): Record<string, unknown> {
   const parsed = JSON.parse(value || "{}");
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error(`${label} must be a JSON object.`);
+    throw new Error(`${label} 必须是 JSON 对象。`);
   }
   return parsed as Record<string, unknown>;
+}
+
+function safeParseJsonObject(value: string): Record<string, unknown> {
+  try {
+    return parseJsonObject(value, "JSON");
+  } catch {
+    return {};
+  }
 }
 
 function formatExistingExposure(item: ExternalExposureReadiness): string {
   const exposure = item.existing_exposure;
   if (!exposure) return "-";
-  const key = exposure.active_key_prefix ? ` · key ${exposure.active_key_prefix}` : "";
-  return `${exposure.status || "-"} · ${exposure.external_skill_id || "-"}${key}`;
+  const key = exposure.active_key_prefix ? ` · 密钥 ${exposure.active_key_prefix}` : "";
+  return `${getStatusLabel(exposure.status || "")} · ${exposure.external_skill_id || "-"}${key}`;
 }
 
 export default function ExternalApisPage(): JSX.Element {
@@ -190,10 +199,11 @@ export default function ExternalApisPage(): JSX.Element {
   const [runCreatedTo, setRunCreatedTo] = useState(initialCreatedTo);
   const [selectedRun, setSelectedRun] = useState<AdminExternalRunInspection | null>(null);
   const [runActionLoading, setRunActionLoading] = useState<"inspect" | "fail" | "retry" | null>(null);
-  const [failReason, setFailReason] = useState("marked failed by admin");
+  const [failReason, setFailReason] = useState("管理员手动标记失败");
   const [janitorRunning, setJanitorRunning] = useState(false);
   const [janitorDryRunDone, setJanitorDryRunDone] = useState(false);
   const [janitorResult, setJanitorResult] = useState<Record<string, unknown> | null>(null);
+  const filePolicyDraft = useMemo(() => safeParseJsonObject(exposureFilePolicyJson), [exposureFilePolicyJson]);
 
   async function load(): Promise<void> {
     setLoading(true);
@@ -208,7 +218,7 @@ export default function ExternalApisPage(): JSX.Element {
       });
       setItems(result.items);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 External API readiness 失败");
+      toast.error(error instanceof Error ? error.message : "加载外部 API 候选失败");
     } finally {
       setLoading(false);
     }
@@ -227,7 +237,7 @@ export default function ExternalApisPage(): JSX.Element {
         return result.exposures.find((item) => item.exposure_id === current.exposure_id) ?? null;
       });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 exposures 失败");
+      toast.error(error instanceof Error ? error.message : "加载开放配置失败");
     } finally {
       setExposuresLoading(false);
     }
@@ -248,7 +258,7 @@ export default function ExternalApisPage(): JSX.Element {
       });
       setRuns(result.runs);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 external runs 失败");
+      toast.error(error instanceof Error ? error.message : "加载调用历史失败");
     } finally {
       setRunsLoading(false);
     }
@@ -297,7 +307,7 @@ export default function ExternalApisPage(): JSX.Element {
       setSelectedExposure(result.exposure);
       setRotatedKey(null);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 exposure 详情失败");
+      toast.error(error instanceof Error ? error.message : "加载开放配置详情失败");
     }
   }
 
@@ -305,8 +315,8 @@ export default function ExternalApisPage(): JSX.Element {
     if (!selectedExposure) return;
     setSavingExposure(true);
     try {
-      const filePolicy = parseJsonObject(exposureFilePolicyJson, "File policy");
-      const runtimeOptions = parseJsonObject(exposureRuntimeOptionsJson, "Runtime options");
+      const filePolicy = parseJsonObject(exposureFilePolicyJson, "文件限制");
+      const runtimeOptions = parseJsonObject(exposureRuntimeOptionsJson, "运行选项");
       const result = await updateAdminExternalExposure(selectedExposure.exposure_id, {
         display_name: exposureDisplayName,
         status: exposureEditStatus,
@@ -315,18 +325,41 @@ export default function ExternalApisPage(): JSX.Element {
       });
       setSelectedExposure(result.exposure);
       await loadExposures();
-      toast.success("Exposure 已更新");
+      toast.success("开放配置已更新");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "更新 exposure 失败");
+      toast.error(error instanceof Error ? error.message : "更新开放配置失败");
     } finally {
       setSavingExposure(false);
     }
   }
 
+  function updateFilePolicyField(key: "max_files" | "max_file_size_bytes" | "allowed_content_types", value: string): void {
+    const next = { ...safeParseJsonObject(exposureFilePolicyJson) };
+    if (key === "allowed_content_types") {
+      const values = value
+        .split(/[,，\n]+/)
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean);
+      if (values.length) {
+        next[key] = values;
+      } else {
+        delete next[key];
+      }
+    } else {
+      const numeric = Number(value);
+      if (Number.isFinite(numeric) && numeric > 0) {
+        next[key] = Math.floor(numeric);
+      } else {
+        delete next[key];
+      }
+    }
+    setExposureFilePolicyJson(formatJson(next));
+  }
+
   async function handleRotateExposureKey(exposure: AdminExternalExposure): Promise<void> {
     if (
       !window.confirm(
-        `Rotate the API key for tenant "${exposure.tenant_id || "-"}"? This revokes the active key for ALL exposures of this tenant.`,
+        `确认轮换租户“${exposure.tenant_id || "-"}”的 API 密钥？这会撤销该租户当前所有开放配置正在使用的密钥。`,
       )
     ) return;
     setRotatingExposureId(exposure.exposure_id);
@@ -334,9 +367,9 @@ export default function ExternalApisPage(): JSX.Element {
       const result = await rotateAdminExternalExposureKey(exposure.exposure_id);
       setRotatedKey(result.api_key.plain_key || null);
       await loadExposures();
-      toast.success("Tenant API key rotated");
+      toast.success("租户 API 密钥已轮换");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "轮换 API key 失败");
+      toast.error(error instanceof Error ? error.message : "轮换 API 密钥失败");
     } finally {
       setRotatingExposureId(null);
     }
@@ -347,37 +380,37 @@ export default function ExternalApisPage(): JSX.Element {
     try {
       setSelectedRun(await inspectAdminExternalRun(externalRunId));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "检查 external run 失败");
+      toast.error(error instanceof Error ? error.message : "检查调用记录失败");
     } finally {
       setRunActionLoading(null);
     }
   }
 
   async function handleFailRun(externalRunId: string): Promise<void> {
-    if (!window.confirm(`Mark external run ${externalRunId} as failed?`)) return;
+    if (!window.confirm(`确认将调用记录 ${externalRunId} 标记为失败？`)) return;
     setRunActionLoading("fail");
     try {
-      const result = await failAdminExternalRun(externalRunId, failReason.trim() || "marked failed by admin");
+      const result = await failAdminExternalRun(externalRunId, failReason.trim() || "管理员手动标记失败");
       setSelectedRun(result);
       await loadRuns();
-      toast.success("External run marked failed");
+      toast.success("调用记录已标记为失败");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "标记 external run 失败");
+      toast.error(error instanceof Error ? error.message : "标记调用记录失败");
     } finally {
       setRunActionLoading(null);
     }
   }
 
   async function handleRetryRun(externalRunId: string): Promise<void> {
-    if (!window.confirm(`Retry external run ${externalRunId}?`)) return;
+    if (!window.confirm(`确认重试调用记录 ${externalRunId}？`)) return;
     setRunActionLoading("retry");
     try {
       const result = await retryAdminExternalRun(externalRunId);
       setSelectedRun(result);
       await loadRuns();
-      toast.success("External run retried");
+      toast.success("调用记录已重试");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "重试 external run 失败");
+      toast.error(error instanceof Error ? error.message : "重试调用记录失败");
     } finally {
       setRunActionLoading(null);
     }
@@ -385,18 +418,18 @@ export default function ExternalApisPage(): JSX.Element {
 
   async function handleArtifactJanitor(dryRun: boolean): Promise<void> {
     if (!dryRun && !janitorDryRunDone) {
-      toast.error("Run dry-run first before cleanup.");
+      toast.error("请先执行预检查，再进行清理。");
       return;
     }
-    if (!dryRun && !window.confirm("Delete the artifact orphan candidates from disk?")) return;
+    if (!dryRun && !window.confirm("确认从磁盘删除候选孤立产物？")) return;
     setJanitorRunning(true);
     try {
       const result = await cleanupExternalArtifactOrphans({ dry_run: dryRun });
       setJanitorResult(result);
       if (dryRun) setJanitorDryRunDone(true);
-      toast.success(dryRun ? "Artifact janitor dry-run completed" : "Artifact janitor cleanup completed");
+      toast.success(dryRun ? "产物清理预检查已完成" : "产物清理已完成");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "运行 artifact janitor 失败");
+      toast.error(error instanceof Error ? error.message : "运行产物清理失败");
     } finally {
       setJanitorRunning(false);
     }
@@ -425,12 +458,12 @@ export default function ExternalApisPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "External APIs" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "外部 API" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard
-            title="External APIs"
-            description="集中查看可开放 skill version、推荐外部接口、阻塞原因和已有 exposure。"
+            title="外部 API"
+            description="集中查看可开放技能版本、推荐外部接口、阻断原因和已开放配置。"
             action={
               <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading || exposuresLoading || runsLoading}>
                 <RefreshCcw className="size-4" />
@@ -444,15 +477,15 @@ export default function ExternalApisPage(): JSX.Element {
                 <div className="mt-2 text-2xl font-semibold text-foreground">{items.length}</div>
               </div>
               <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">Ready</div>
+                <div className="text-xs font-medium text-muted-foreground">可开放</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{readyCount}</div>
               </div>
               <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">Needs setup</div>
+                <div className="text-xs font-medium text-muted-foreground">需配置</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{setupCount}</div>
               </div>
               <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">Blocked</div>
+                <div className="text-xs font-medium text-muted-foreground">已阻断</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{blockedCount}</div>
               </div>
             </div>
@@ -466,10 +499,10 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsList>
 
             <TabsContent value="readiness" className="mt-4">
-          <PageSectionCard title="候选与阻断" description="列表数据来自 batch/list resolver；前端不复刻 readiness 规则。">
+          <PageSectionCard title="候选与阻断" description="展示可开放的技能版本，以及当前还需要补齐的配置。">
             <ListToolbar>
               <div className="space-y-1.5">
-                    <div className="text-badge text-muted-foreground">Tenant</div>
+                    <div className="text-badge text-muted-foreground">租户</div>
                     <Input
                       className="w-56"
                       placeholder="hospital-a"
@@ -479,7 +512,7 @@ export default function ExternalApisPage(): JSX.Element {
                     />
               </div>
               <div className="space-y-1.5">
-                    <div className="text-badge text-muted-foreground">Capability</div>
+                    <div className="text-badge text-muted-foreground">能力</div>
                     <Select value={capabilityType} onValueChange={setCapabilityType}>
                       <SelectTrigger className="w-52">
                         <SelectValue />
@@ -495,7 +528,7 @@ export default function ExternalApisPage(): JSX.Element {
                     </Select>
               </div>
               <div className="space-y-1.5">
-                    <div className="text-badge text-muted-foreground">Readiness</div>
+                    <div className="text-badge text-muted-foreground">开放状态</div>
                     <Select value={status} onValueChange={setStatus}>
                       <SelectTrigger className="w-48">
                         <SelectValue />
@@ -510,13 +543,13 @@ export default function ExternalApisPage(): JSX.Element {
                     </Select>
               </div>
               <div className="space-y-1.5">
-                    <div className="text-badge text-muted-foreground">Profile</div>
+                    <div className="text-badge text-muted-foreground">接口档案</div>
                     <Select value={profile} onValueChange={setProfile}>
                       <SelectTrigger className="w-64">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="__all__">全部 profile</SelectItem>
+                        <SelectItem value="__all__">全部接口档案</SelectItem>
                         {profileOptions.map((value) => (
                           <SelectItem key={value} value={value}>
                             {value}
@@ -534,12 +567,12 @@ export default function ExternalApisPage(): JSX.Element {
                     }}
               >
                     <div className="space-y-1.5">
-                      <div className="text-badge text-muted-foreground">Search</div>
+                      <div className="text-badge text-muted-foreground">搜索</div>
                       <Input
                         className="w-64"
                         value={searchDraft}
                         onChange={(event) => setSearchDraft(event.target.value)}
-                        placeholder="skill name / code"
+                        placeholder="技能名称或标识"
                       />
                     </div>
                     <Button type="submit" variant="outline" size="sm">
@@ -556,8 +589,8 @@ export default function ExternalApisPage(): JSX.Element {
             ) : items.length === 0 ? (
               <div className="px-6 py-10">
                 <EmptyState
-                  title="暂无 External API 候选"
-                  description="调整筛选条件，或先发布一个匹配 profile 的 skill version。"
+                  title="暂无外部 API 候选"
+                  description="调整筛选条件，或先发布一个匹配接口档案的技能版本。"
                 />
               </div>
             ) : (
@@ -565,13 +598,13 @@ export default function ExternalApisPage(): JSX.Element {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead>Skill</TableHead>
-                      <TableHead>Profile / API</TableHead>
-                      <TableHead>Readiness</TableHead>
-                      <TableHead>Policy</TableHead>
-                      <TableHead>Exposure</TableHead>
-                      <TableHead>Blockers</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
+                      <TableHead>技能</TableHead>
+                      <TableHead>接口档案</TableHead>
+                      <TableHead>开放状态</TableHead>
+                      <TableHead>文件限制</TableHead>
+                      <TableHead>已开放配置</TableHead>
+                      <TableHead>阻断原因</TableHead>
+                      <TableHead className="text-right">操作</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -626,10 +659,10 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
 
             <TabsContent value="exposures" className="mt-4">
-          <PageSectionCard title="已开放配置" description="查看并维护已创建的 external exposures；key rotation 是 tenant 级操作。">
+          <PageSectionCard title="已开放配置" description="查看并维护已创建的开放配置；密钥轮换是租户级操作。">
             <ListToolbar>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">Status</div>
+                <div className="text-badge text-muted-foreground">状态</div>
                 <Select value={exposureStatus} onValueChange={setExposureStatus}>
                   <SelectTrigger className="w-48">
                     <SelectValue />
@@ -645,12 +678,12 @@ export default function ExternalApisPage(): JSX.Element {
               </div>
               <Button variant="outline" size="sm" onClick={() => void loadExposures()} disabled={exposuresLoading}>
                 {exposuresLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
-                刷新 exposures
+                刷新配置
               </Button>
             </ListToolbar>
             {rotatedKey ? (
               <div className="mx-6 mt-4 rounded-md border border-warning-border bg-warning-bg p-3 text-xs text-warning-fg">
-                <div className="font-semibold">New tenant API key is shown once</div>
+                <div className="font-semibold">新的租户 API 密钥仅显示一次</div>
                 <code className="mt-2 block break-all rounded bg-background px-2 py-2 text-xs">{rotatedKey}</code>
               </div>
             ) : null}
@@ -659,16 +692,16 @@ export default function ExternalApisPage(): JSX.Element {
                 {exposuresLoading ? (
                   <SectionSkeleton rows={4} />
                 ) : exposures.length === 0 ? (
-                  <EmptyState title="暂无 exposures" description="创建 exposure 后会显示在这里。" />
+                  <EmptyState title="暂无开放配置" description="创建开放配置后会显示在这里。" />
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Exposure</TableHead>
-                        <TableHead>Skill</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Key</TableHead>
-                        <TableHead className="text-right">Action</TableHead>
+                        <TableHead>开放配置</TableHead>
+                        <TableHead>技能</TableHead>
+                        <TableHead>状态</TableHead>
+                        <TableHead>密钥</TableHead>
+                        <TableHead className="text-right">操作</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -684,7 +717,7 @@ export default function ExternalApisPage(): JSX.Element {
                             <div className="mt-1 text-xs">{exposure.version_label || exposure.skill_version_id}</div>
                           </TableCell>
                           <TableCell className="align-top">
-                            <Badge variant={exposure.status === "active" ? "success" : "outline"}>{exposure.status}</Badge>
+                            <Badge variant={exposure.status === "active" ? "success" : "outline"}>{getStatusLabel(exposure.status)}</Badge>
                           </TableCell>
                           <TableCell className="align-top text-sm text-muted-foreground">
                             {exposure.active_key_prefix || "-"}
@@ -702,7 +735,7 @@ export default function ExternalApisPage(): JSX.Element {
                                 disabled={rotatingExposureId === exposure.exposure_id || !exposure.tenant_id}
                               >
                                 {rotatingExposureId === exposure.exposure_id ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />}
-                                Rotate
+                                轮换密钥
                               </Button>
                             </div>
                           </TableCell>
@@ -713,15 +746,15 @@ export default function ExternalApisPage(): JSX.Element {
                 )}
               </div>
               <div className="rounded-md border border-border-faint bg-card p-4">
-                <h3 className="text-sm font-semibold text-foreground">Exposure editor</h3>
+                <h3 className="text-sm font-semibold text-foreground">开放配置编辑</h3>
                 {selectedExposure ? (
                   <div className="mt-4 space-y-3">
                     <div className="space-y-1.5">
-                      <Label htmlFor="exposure-display-name">Display name</Label>
+                      <Label htmlFor="exposure-display-name">显示名称</Label>
                       <Input id="exposure-display-name" value={exposureDisplayName} onChange={(event) => setExposureDisplayName(event.target.value)} />
                     </div>
                     <div className="space-y-1.5">
-                      <Label>Status</Label>
+                      <Label>状态</Label>
                       <Select value={exposureEditStatus} onValueChange={setExposureEditStatus}>
                         <SelectTrigger>
                           <SelectValue />
@@ -735,27 +768,60 @@ export default function ExternalApisPage(): JSX.Element {
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="exposure-file-policy">File policy JSON</Label>
-                      <p className="text-xs text-muted-foreground">
-                        May only tighten the pinned version contract; widening is rejected by the backend.
-                      </p>
-                      <Textarea id="exposure-file-policy" rows={5} value={exposureFilePolicyJson} onChange={(event) => setExposureFilePolicyJson(event.target.value)} />
+                    <div className="space-y-3 rounded-md border border-border-faint bg-secondary/40 p-3">
+                      <div>
+                        <Label>文件限制</Label>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          只能向更严格方向调整版本范围；放宽限制会被后端拒绝。
+                        </p>
+                      </div>
+                      <div className="grid gap-3 md:grid-cols-3">
+                        <label className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">最大文件数</span>
+                          <Input
+                            inputMode="numeric"
+                            value={String(filePolicyDraft.max_files ?? "")}
+                            placeholder="例如 1"
+                            onChange={(event) => updateFilePolicyField("max_files", event.target.value)}
+                          />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">单文件大小上限（字节）</span>
+                          <Input
+                            inputMode="numeric"
+                            value={String(filePolicyDraft.max_file_size_bytes ?? "")}
+                            placeholder="例如 10485760"
+                            onChange={(event) => updateFilePolicyField("max_file_size_bytes", event.target.value)}
+                          />
+                        </label>
+                        <label className="space-y-1.5">
+                          <span className="text-xs font-medium text-muted-foreground">允许类型</span>
+                          <Input
+                            value={Array.isArray(filePolicyDraft.allowed_content_types) ? filePolicyDraft.allowed_content_types.join(", ") : ""}
+                            placeholder="application/pdf"
+                            onChange={(event) => updateFilePolicyField("allowed_content_types", event.target.value)}
+                          />
+                        </label>
+                      </div>
+                      <details className="rounded-md border border-border-faint bg-background px-3 py-2">
+                        <summary className="cursor-pointer text-xs font-medium text-foreground">高级 JSON</summary>
+                        <Textarea id="exposure-file-policy" className="mt-2" rows={5} value={exposureFilePolicyJson} onChange={(event) => setExposureFilePolicyJson(event.target.value)} />
+                      </details>
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="exposure-runtime-options">Runtime options JSON</Label>
+                      <Label htmlFor="exposure-runtime-options">运行选项（高级 JSON）</Label>
                       <p className="text-xs text-muted-foreground">
-                        Admin-fixed fields stay pinned to this exposure. For case_review_pdf, keep selected_skill_ids fixed and edit kb_doc_ids only when changing the tenant KB allowlist.
+                        管理员固定字段会绑定到该开放配置。调整租户知识库白名单时，只修改相应文档 ID。
                       </p>
                       <Textarea id="exposure-runtime-options" rows={5} value={exposureRuntimeOptionsJson} onChange={(event) => setExposureRuntimeOptionsJson(event.target.value)} />
                     </div>
                     <Button size="sm" onClick={() => void handleSaveExposure()} disabled={savingExposure}>
                       {savingExposure ? <Loader2 className="size-4 animate-spin" /> : null}
-                      保存 exposure
+                      保存开放配置
                     </Button>
                   </div>
                 ) : (
-                  <p className="mt-3 text-sm text-muted-foreground">选择一条 exposure 以编辑 status、file_policy 或 runtime_options。</p>
+                  <p className="mt-3 text-sm text-muted-foreground">选择一条开放配置以编辑状态、文件限制或运行选项。</p>
                 )}
               </div>
             </div>
@@ -763,10 +829,10 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
 
             <TabsContent value="runs" className="mt-4">
-          <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按 tenant、skill、exposure、status 和时间范围过滤。">
+          <PageSectionCard title="调用历史" description="最近 50 条审计视图（最多 100 条）；按租户、技能、开放配置、状态和时间范围过滤。">
             <ListToolbar>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">Run status</div>
+                <div className="text-badge text-muted-foreground">运行状态</div>
                 <Select value={runStatus} onValueChange={setRunStatus}>
                   <SelectTrigger className="w-48">
                     <SelectValue />
@@ -781,7 +847,7 @@ export default function ExternalApisPage(): JSX.Element {
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">External skill ID</div>
+                <div className="text-badge text-muted-foreground">外部技能标识</div>
                 <Input
                   className="w-56"
                   value={runExternalSkillId}
@@ -790,7 +856,7 @@ export default function ExternalApisPage(): JSX.Element {
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">Skill ID</div>
+                <div className="text-badge text-muted-foreground">技能 ID</div>
                 <Input
                   className="w-64"
                   value={runSkillId}
@@ -799,7 +865,7 @@ export default function ExternalApisPage(): JSX.Element {
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">Exposure ID</div>
+                <div className="text-badge text-muted-foreground">开放配置 ID</div>
                 <Input
                   className="w-56"
                   value={runExposureId}
@@ -808,7 +874,7 @@ export default function ExternalApisPage(): JSX.Element {
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">Created from</div>
+                <div className="text-badge text-muted-foreground">开始时间</div>
                 <Input
                   className="w-52"
                   value={runCreatedFrom}
@@ -817,7 +883,7 @@ export default function ExternalApisPage(): JSX.Element {
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="text-badge text-muted-foreground">Created to</div>
+                <div className="text-badge text-muted-foreground">结束时间</div>
                 <Input
                   className="w-52"
                   value={runCreatedTo}
@@ -843,7 +909,7 @@ export default function ExternalApisPage(): JSX.Element {
               </Button>
               <Button variant="outline" size="sm" onClick={() => void loadRuns()} disabled={runsLoading}>
                 {runsLoading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCcw className="size-4" />}
-                刷新 runs
+                刷新历史
               </Button>
             </ListToolbar>
             <div className="grid gap-4 px-6 py-6 xl:grid-cols-[1.2fr_0.8fr]">
@@ -851,15 +917,15 @@ export default function ExternalApisPage(): JSX.Element {
                 {runsLoading ? (
                   <SectionSkeleton rows={5} />
                 ) : runs.length === 0 ? (
-                  <EmptyState title="暂无 recent runs" description="真实外部调用或测试运行后会显示在这里。" />
+                  <EmptyState title="暂无调用历史" description="真实外部调用或测试运行后会显示在这里。" />
                 ) : (
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>Run</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Worker</TableHead>
-                        <TableHead className="text-right">Action</TableHead>
+                        <TableHead>调用记录</TableHead>
+                        <TableHead>状态</TableHead>
+                        <TableHead>执行信息</TableHead>
+                        <TableHead className="text-right">操作</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -871,16 +937,16 @@ export default function ExternalApisPage(): JSX.Element {
                             <div className="mt-1 text-xs text-muted-foreground">{run.created_at || "-"}</div>
                           </TableCell>
                           <TableCell className="align-top">
-                            <Badge variant={runBadgeVariant(run.status)}>{run.status}</Badge>
+                            <Badge variant={runBadgeVariant(run.status)}>{getStatusLabel(run.status)}</Badge>
                           </TableCell>
                           <TableCell className="align-top text-xs text-muted-foreground">
-                            attempts {run.worker_attempts ?? 0}
-                            <div className="mt-1">heartbeat {run.worker_heartbeat_at || "-"}</div>
+                            尝试 {run.worker_attempts ?? 0}
+                            <div className="mt-1">最近心跳 {run.worker_heartbeat_at || "-"}</div>
                           </TableCell>
                           <TableCell className="align-top text-right">
                             <div className="flex justify-end gap-2">
                               <Button variant="ghost" size="sm" onClick={() => void handleInspectRun(run.external_run_id)}>
-                                Inspect
+                                查看
                               </Button>
                               <Button
                                 variant="outline"
@@ -888,7 +954,7 @@ export default function ExternalApisPage(): JSX.Element {
                                 onClick={() => void handleFailRun(run.external_run_id)}
                                 disabled={["succeeded", "failed", "cancelled"].includes(run.status)}
                               >
-                                Fail
+                                标记失败
                               </Button>
                               <Button
                                 variant="outline"
@@ -896,7 +962,7 @@ export default function ExternalApisPage(): JSX.Element {
                                 onClick={() => void handleRetryRun(run.external_run_id)}
                                 disabled={!(run.status === "failed" || run.status === "cancelled")}
                               >
-                                Retry
+                                重试
                               </Button>
                             </div>
                           </TableCell>
@@ -908,53 +974,53 @@ export default function ExternalApisPage(): JSX.Element {
               </div>
               <div className="rounded-md border border-border-faint bg-card p-4">
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">Run inspection</h3>
+                  <h3 className="text-sm font-semibold text-foreground">调用详情</h3>
                   {runActionLoading ? <Loader2 className="size-4 animate-spin text-muted-foreground" /> : null}
                 </div>
                 <div className="mt-3 space-y-2">
-                  <Label htmlFor="run-fail-reason">Fail reason</Label>
+                  <Label htmlFor="run-fail-reason">失败原因</Label>
                   <Textarea id="run-fail-reason" rows={2} value={failReason} onChange={(event) => setFailReason(event.target.value)} />
                   <p className="text-xs text-muted-foreground">
-                    Fail marks facade DB state only; in-flight worker compute may continue until the runtime observes cancellation or finishes.
+                    标记失败只会更新开放接口记录状态；已经开始的后台计算可能会继续到运行时观察到取消，或自然结束。
                   </p>
                 </div>
                 {selectedRun ? (
                   <div className="mt-4 space-y-4">
                     <div className="rounded-md border border-border-faint bg-background p-3">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Run summary</h4>
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">运行摘要</h4>
                       <div className="mt-2 grid gap-2 text-xs">
-                        <div className="break-all"><span className="text-muted-foreground">external_run_id: </span>{selectedRun.run.external_run_id}</div>
-                        <div><span className="text-muted-foreground">tenant: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
-                        <div><span className="text-muted-foreground">external_skill_id: </span>{selectedRun.run.external_skill_id || "-"}</div>
-                        <div><span className="text-muted-foreground">status: </span>{selectedRun.run.status}</div>
-                        <div><span className="text-muted-foreground">created_at: </span>{selectedRun.run.created_at || "-"}</div>
-                        <div><span className="text-muted-foreground">worker: </span>{selectedRun.run.worker_id || "-"} · attempts {selectedRun.run.worker_attempts ?? 0}</div>
+                        <div className="break-all"><span className="text-muted-foreground">调用记录 ID: </span>{selectedRun.run.external_run_id}</div>
+                        <div><span className="text-muted-foreground">租户: </span>{selectedRun.run.tenant_id || "-"} · {selectedRun.run.tenant_name || "-"}</div>
+                        <div><span className="text-muted-foreground">外部技能标识: </span>{selectedRun.run.external_skill_id || "-"}</div>
+                        <div><span className="text-muted-foreground">状态: </span>{getStatusLabel(selectedRun.run.status)}</div>
+                        <div><span className="text-muted-foreground">创建时间: </span>{selectedRun.run.created_at || "-"}</div>
+                        <div><span className="text-muted-foreground">执行器: </span>{selectedRun.run.worker_id || "-"} · 尝试 {selectedRun.run.worker_attempts ?? 0}</div>
                       </div>
                     </div>
 
                     <div className="rounded-md border border-border-faint bg-background p-3">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Request summary</h4>
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">请求摘要</h4>
                       {selectedRun.request_summary ? (
                         <div className="mt-2 grid gap-2 text-xs">
-                          <div><span className="text-muted-foreground">external_skill_id: </span>{fieldText(selectedRun.request_summary.external_skill_id)}</div>
-                          <div><span className="text-muted-foreground">mode: </span>{fieldText(selectedRun.request_summary.mode)}</div>
-                          <div><span className="text-muted-foreground">client_reference_id: </span>{fieldText(selectedRun.request_summary.client_reference_id)}</div>
-                          <div><span className="text-muted-foreground">has_patient_context: </span>{fieldText(selectedRun.request_summary.has_patient_context)}</div>
-                          <div><span className="text-muted-foreground">file_count: </span>{fieldText(selectedRun.request_summary.file_count)}</div>
-                          <div><span className="text-muted-foreground">file_content_types: </span>{(selectedRun.request_summary.file_content_types ?? []).join(", ") || "-"}</div>
-                          <div><span className="text-muted-foreground">input_keys: </span>{(selectedRun.request_summary.input_keys ?? []).join(", ") || "-"}</div>
+                          <div><span className="text-muted-foreground">外部技能标识: </span>{fieldText(selectedRun.request_summary.external_skill_id)}</div>
+                          <div><span className="text-muted-foreground">模式: </span>{fieldText(selectedRun.request_summary.mode)}</div>
+                          <div><span className="text-muted-foreground">客户端引用: </span>{fieldText(selectedRun.request_summary.client_reference_id)}</div>
+                          <div><span className="text-muted-foreground">含病例上下文: </span>{fieldText(selectedRun.request_summary.has_patient_context)}</div>
+                          <div><span className="text-muted-foreground">文件数: </span>{fieldText(selectedRun.request_summary.file_count)}</div>
+                          <div><span className="text-muted-foreground">文件类型: </span>{(selectedRun.request_summary.file_content_types ?? []).join(", ") || "-"}</div>
+                          <div><span className="text-muted-foreground">输入字段: </span>{(selectedRun.request_summary.input_keys ?? []).join(", ") || "-"}</div>
                         </div>
                       ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">没有 request summary。</p>
+                        <p className="mt-2 text-xs text-muted-foreground">没有请求摘要。</p>
                       )}
                     </div>
 
                     <div className="rounded-md border border-border-faint bg-background p-3">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Internal run</h4>
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">内部运行</h4>
                       {selectedRun.internal ? (
                         <div className="mt-2 space-y-2 text-xs">
-                          <div><span className="text-muted-foreground">kind: </span>{fieldText(selectedRun.internal.kind)}</div>
-                          <div className="break-all"><span className="text-muted-foreground">run_id: </span>{fieldText(selectedRun.internal.run_id)}</div>
+                          <div><span className="text-muted-foreground">类型: </span>{fieldText(selectedRun.internal.kind)}</div>
+                          <div className="break-all"><span className="text-muted-foreground">运行 ID: </span>{fieldText(selectedRun.internal.run_id)}</div>
                           {internalRunHref(selectedRun.internal) ? (
                             <Button size="sm" variant="outline" asChild>
                               <Link href={internalRunHref(selectedRun.internal) || "#"}>打开内部运行详情</Link>
@@ -962,24 +1028,24 @@ export default function ExternalApisPage(): JSX.Element {
                           ) : null}
                         </div>
                       ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">没有 internal run 记录。</p>
+                        <p className="mt-2 text-xs text-muted-foreground">没有内部运行记录。</p>
                       )}
                     </div>
 
                     <div className="rounded-md border border-border-faint bg-background p-3">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Result</h4>
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">结果</h4>
                       <div className="mt-2">
                         <ExternalRunResultView result={selectedRun.result} />
                       </div>
                     </div>
 
                     <div className="rounded-md border border-border-faint bg-background p-3">
-                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Artifacts</h4>
+                      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">产物</h4>
                       {selectedRun.artifacts.length ? (
                         <div className="mt-2 space-y-2">
                           {selectedRun.artifacts.map((artifact, index) => (
                             <div key={`${artifact.artifact_id || index}`} className="rounded border border-border-faint bg-muted p-2 text-xs">
-                              <div className="font-medium text-foreground">{artifact.original_name || artifact.artifact_id || `artifact-${index + 1}`}</div>
+                              <div className="font-medium text-foreground">{artifact.original_name || artifact.artifact_id || `产物-${index + 1}`}</div>
                               <div className="mt-1 text-muted-foreground">
                                 {artifact.content_type || "-"} · {artifact.size_bytes ?? "-"} bytes
                               </div>
@@ -988,13 +1054,13 @@ export default function ExternalApisPage(): JSX.Element {
                           ))}
                         </div>
                       ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">没有 artifact。</p>
+                        <p className="mt-2 text-xs text-muted-foreground">没有产物。</p>
                       )}
                     </div>
 
                     {selectedRun.run.error_json ? (
                       <div className="rounded-md border border-danger-border bg-danger-bg p-3">
-                        <h4 className="text-xs font-semibold uppercase tracking-wide text-danger-fg">Error</h4>
+                        <h4 className="text-xs font-semibold uppercase tracking-wide text-danger-fg">错误详情</h4>
                         <pre className="mt-2 max-h-[180px] overflow-auto rounded bg-background p-2 text-xs">
                           {JSON.stringify(selectedRun.run.error_json, null, 2)}
                         </pre>
@@ -1002,7 +1068,7 @@ export default function ExternalApisPage(): JSX.Element {
                     ) : null}
                   </div>
                 ) : (
-                  <p className="mt-3 text-sm text-muted-foreground">选择 Inspect 查看 run、artifacts 和 internal summary。</p>
+                  <p className="mt-3 text-sm text-muted-foreground">选择一条调用记录查看运行、产物和内部摘要。</p>
                 )}
               </div>
             </div>
@@ -1010,25 +1076,25 @@ export default function ExternalApisPage(): JSX.Element {
             </TabsContent>
           </Tabs>
 
-          <PageSectionCard title="External facade ops" description="系统级 artifact janitor。先 dry-run，再 cleanup。">
+          <PageSectionCard title="外部 API 运维" description="系统级产物清理工具。先做预检查，再执行清理。">
             <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-6">
               <div className="flex items-start gap-3">
                 <Wrench className="mt-1 size-5 text-muted-foreground" />
                 <div>
-                  <div className="text-sm font-medium text-foreground">Artifact janitor</div>
+                  <div className="text-sm font-medium text-foreground">产物清理</div>
                   <div className="mt-1 text-xs text-muted-foreground">
-                    Scans external facade artifact storage across tenants. Cleanup is disabled until a dry-run succeeds in this session, then cleanup rescans before deleting.
+                    跨租户扫描外部 API 产物存储。本次会话内预检查成功后才允许清理，正式清理前会重新扫描。
                   </div>
                 </div>
               </div>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={() => void handleArtifactJanitor(true)} disabled={janitorRunning}>
                   {janitorRunning ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />}
-                  Dry-run
+                  预检查
                 </Button>
                 <Button size="sm" variant="outline" onClick={() => void handleArtifactJanitor(false)} disabled={janitorRunning || !janitorDryRunDone}>
                   <ShieldAlert className="size-4" />
-                  Cleanup
+                  清理
                 </Button>
               </div>
             </div>

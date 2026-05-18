@@ -53,12 +53,12 @@ export function EntryShellPolicyPanel({
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        决定这个 Skill 的正式入口壳。`auto` 会按当前 scope、runtime mode 和 launch contract 自动解析；显式策略会覆盖默认分流。
+        决定这个技能的正式入口。自动模式会根据当前技能配置选择入口；显式策略会覆盖默认分流。
       </p>
 
       <div className="space-y-1.5">
         <Label htmlFor="entry-shell-policy" className="text-xs font-medium text-muted-foreground">
-          Entry Shell Policy
+          入口策略
         </Label>
         <Select value={value} onValueChange={(next) => onChange(next as EntryShellPolicy)} disabled={saving}>
           <SelectTrigger id="entry-shell-policy" className="text-sm">

@@ -46,6 +46,7 @@ import { CAPABILITY_TYPE_SUGGESTIONS } from "@/components/skill-editor/types";
 import PromptEditor from "@/components/skill-editor/PromptEditor";
 import SchemaEditor from "@/components/skill-editor/SchemaEditor";
 import ModelConfigPanel from "@/components/skill-editor/ModelConfigPanel";
+import { AgentPolicyEditor } from "@/components/skill-editor/AgentPolicyEditor";
 import FormPreview from "@/components/skill-editor/FormPreview";
 import TestRunner from "@/components/skill-editor/TestRunner";
 import { PlatformAuthoringPanel } from "@/components/skill-editor/PlatformAuthoringPanel";
@@ -493,31 +494,15 @@ export default function PromptNewPage() {
                             </Select>
                           </div>
                           {draft.runtime_mode === "deep_agent" && (
-                            <div className="space-y-1.5">
-                              <label className="text-badge font-medium text-muted-foreground">
-                                Agent Policy (JSON)
-                              </label>
-                              <Textarea
-                                className="resize-none font-mono text-sm"
-                                rows={6}
-                                placeholder='{"sandbox_image": "skill-runtime:latest", "allow_code_execution": true, "allowed_paths": ["/input", "/work", "/output"], "max_steps": 20, "timeout_seconds": 300}'
-                                value={draft.agent_policy_text ?? ""}
-                                onChange={(e) =>
-                                  dispatch({
-                                    type: "SET_AGENT_POLICY_TEXT",
-                                    payload: e.target.value,
-                                  })
-                                }
-                                onBlur={(e) => {
-                                  try {
-                                    const parsed = JSON.parse(e.target.value);
-                                    dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
-                                  } catch {
-                                    // invalid JSON — user can fix and re-blur
-                                  }
-                                }}
-                              />
-                            </div>
+                            <AgentPolicyEditor
+                              value={draft.agent_policy_text ?? ""}
+                              onTextChange={(text) =>
+                                dispatch({ type: "SET_AGENT_POLICY_TEXT", payload: text })
+                              }
+                              onPolicyChange={(policy) =>
+                                dispatch({ type: "SET_AGENT_POLICY", payload: policy })
+                              }
+                            />
                           )}
                         </CardContent>
                       </Card>

@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
+import { getStatusLabel } from "@/lib/i18n/status-map";
 import { Activity, Archive, BrainCircuit, Check, KeyRound, Power, PowerOff, Route, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
@@ -359,8 +360,8 @@ export default function AdminSettingsPage() {
         </PageSectionCard>
 
         <PageSectionCard
-          title="LLM Registry"
-          description="集中管理 provider、模型和任务路由。"
+          title="模型服务"
+          description="集中管理模型供应商、模型和任务路由。"
         >
           {!registry ? (
             <p className="text-sm text-muted-foreground">Registry 未加载或尚未初始化。</p>
@@ -368,14 +369,14 @@ export default function AdminSettingsPage() {
             <div className="space-y-6">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant={registry.phase0_runtime_check_passed ? "success" : "destructive"}>
-                  Phase 0 {registry.phase0_runtime_check_passed ? "通过" : "未通过"}
+                  基础检查 {registry.phase0_runtime_check_passed ? "通过" : "未通过"}
                 </Badge>
-                <Badge variant="outline">version {registry.global_config_version}</Badge>
+                <Badge variant="outline">配置版本 {registry.global_config_version}</Badge>
                 <Badge variant={registry.key_mode === "temporary_mock" ? "warning" : "secondary"}>
                   {registry.key_mode}
                 </Badge>
                 <Badge variant={modelRegistryMode === "true" ? "success" : modelRegistryMode === "shadow" ? "warning" : "secondary"}>
-                  runtime {modelRegistryMode}
+                  运行路由 {modelRegistryMode === "true" ? "已接管" : modelRegistryMode === "shadow" ? "观察中" : "未接管"}
                 </Badge>
                 {registry.temporary_key_data_volatile && (
                   <span className="text-xs text-amber-700">
@@ -384,21 +385,21 @@ export default function AdminSettingsPage() {
                 )}
                 {modelRegistryMode !== "true" ? (
                   <span className="text-xs text-muted-foreground">
-                    Registry 当前不接管运行时路由；模型执行仍以环境默认配置为准。
+                  模型服务当前不接管运行时路由；模型执行仍以环境默认配置为准。
                   </span>
                 ) : null}
               </div>
 
               <div className="grid gap-2 md:grid-cols-[180px_minmax(0,1fr)]">
                 <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  fallback default
+                  兜底默认模型
                 </div>
                 <select
                   className="rounded-md border bg-background px-3 py-2 text-sm"
                   value={fallbackModelId}
                   onChange={(event) => setFallbackModelId(event.target.value)}
                 >
-                  <option value="">选择禁用/归档默认模型时的 fallback</option>
+                  <option value="">选择禁用或归档默认模型时的兜底模型</option>
                   {registry.models.filter((model) => model.status === "enabled").map((model) => (
                     <option key={model.model_id} value={model.model_id}>
                       {model.model_alias}{model.is_default_chat ? "（当前默认）" : ""}
@@ -408,25 +409,36 @@ export default function AdminSettingsPage() {
               </div>
 
               <div className="grid gap-3 md:grid-cols-4">
-                <Input
-                  placeholder="provider name"
-                  value={providerForm.provider_name}
-                  onChange={(event) => setProviderForm((prev) => ({ ...prev, provider_name: event.target.value }))}
-                />
-                <Input
-                  placeholder="display name"
-                  value={providerForm.display_name}
-                  onChange={(event) => setProviderForm((prev) => ({ ...prev, display_name: event.target.value }))}
-                />
-                <Input
-                  placeholder="https://example.com/v1"
-                  value={providerForm.api_base}
-                  onChange={(event) => setProviderForm((prev) => ({ ...prev, api_base: event.target.value }))}
-                />
-                <div className="flex gap-2">
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">供应商标识</span>
+                  <Input
+                    placeholder="例如 openai_compatible"
+                    value={providerForm.provider_name}
+                    onChange={(event) => setProviderForm((prev) => ({ ...prev, provider_name: event.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">显示名称</span>
+                  <Input
+                    placeholder="例如 院内大模型代理"
+                    value={providerForm.display_name}
+                    onChange={(event) => setProviderForm((prev) => ({ ...prev, display_name: event.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">接口地址</span>
+                  <Input
+                    placeholder="例如 https://api.example.com/v1"
+                    value={providerForm.api_base}
+                    onChange={(event) => setProviderForm((prev) => ({ ...prev, api_base: event.target.value }))}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">访问密钥</span>
+                  <div className="flex gap-2">
                   <Input
                     type="password"
-                    placeholder="api key"
+                    placeholder="输入 API Key"
                     value={providerForm.api_key}
                     onChange={(event) => setProviderForm((prev) => ({ ...prev, api_key: event.target.value }))}
                   />
@@ -434,7 +446,8 @@ export default function AdminSettingsPage() {
                     <KeyRound className="mr-2 size-4" />
                     新增
                   </Button>
-                </div>
+                  </div>
+                </label>
               </div>
 
               <div className="space-y-2">
@@ -445,13 +458,13 @@ export default function AdminSettingsPage() {
                       <div className="text-xs text-muted-foreground">{provider.provider_name} · {provider.api_base}</div>
                       {providerHealth[provider.provider_id] && (
                         <div className="mt-1 text-xs text-muted-foreground">
-                          health: {providerHealth[provider.provider_id].cases.map((item) => `${item.name}:${item.passed ? "ok" : "fail"}`).join(" / ")}
+                          连接测试：{providerHealth[provider.provider_id].cases.map((item) => `${item.name}:${item.passed ? "通过" : "失败"}`).join(" / ")}
                         </div>
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant={provider.status === "enabled" ? "success" : "secondary"}>{provider.status}</Badge>
-                      {provider.is_bootstrap && <Badge variant="outline">bootstrap</Badge>}
+                      <Badge variant={provider.status === "enabled" ? "success" : "secondary"}>{getStatusLabel(provider.status)}</Badge>
+                      {provider.is_bootstrap && <Badge variant="outline">内置</Badge>}
                       <Button
                         type="button"
                         variant="outline"
@@ -460,7 +473,7 @@ export default function AdminSettingsPage() {
                         disabled={testingProviderId === provider.provider_id}
                       >
                         <Activity className="mr-2 size-4" />
-                        Health
+                        测试连接
                       </Button>
                       {provider.status === "enabled" ? (
                         <>
@@ -514,17 +527,17 @@ export default function AdminSettingsPage() {
                   ))}
                 </select>
                 <Input
-                  placeholder="model alias"
+                  placeholder="模型别名"
                   value={modelForm.model_alias}
                   onChange={(event) => setModelForm((prev) => ({ ...prev, model_alias: event.target.value }))}
                 />
                 <Input
-                  placeholder="model name"
+                  placeholder="模型名称"
                   value={modelForm.model_name}
                   onChange={(event) => setModelForm((prev) => ({ ...prev, model_name: event.target.value }))}
                 />
                 <Input
-                  placeholder="chat,reasoning"
+                  placeholder="能力，例如 chat,reasoning"
                   value={modelForm.capabilities}
                   onChange={(event) => setModelForm((prev) => ({ ...prev, capabilities: event.target.value }))}
                 />
@@ -542,9 +555,9 @@ export default function AdminSettingsPage() {
                       <div className="text-xs text-muted-foreground">{model.model_alias} · {model.capabilities.join(", ")}</div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Badge variant={model.status === "enabled" ? "success" : "secondary"}>{model.status}</Badge>
+                      <Badge variant={model.status === "enabled" ? "success" : "secondary"}>{getStatusLabel(model.status)}</Badge>
                       {model.is_default_chat ? (
-                        <Badge variant="success">default</Badge>
+                        <Badge variant="success">默认</Badge>
                       ) : (
                         <Button size="sm" variant="outline" onClick={() => handlePromoteModel(model.model_id)} disabled={saving || model.status !== "enabled"}>
                           设为默认
@@ -589,7 +602,7 @@ export default function AdminSettingsPage() {
 
               <div className="grid gap-3 md:grid-cols-4">
                 <Input
-                  placeholder="task name"
+                  placeholder="任务名称"
                   value={routeForm.task_name}
                   onChange={(event) => setRouteForm((prev) => ({ ...prev, task_name: event.target.value }))}
                 />

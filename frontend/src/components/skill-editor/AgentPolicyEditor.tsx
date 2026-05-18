@@ -1,0 +1,142 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+
+type AgentPolicyEditorProps = {
+  value: string;
+  onTextChange: (next: string) => void;
+  onPolicyChange: (policy: Record<string, unknown>) => void;
+};
+
+function parsePolicy(value: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(value || "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function stringifyPolicy(value: Record<string, unknown>): string {
+  return JSON.stringify(value, null, 2);
+}
+
+export function AgentPolicyEditor({
+  value,
+  onTextChange,
+  onPolicyChange,
+}: AgentPolicyEditorProps): JSX.Element {
+  const [error, setError] = useState<string | null>(null);
+  const policy = useMemo(() => parsePolicy(value), [value]);
+
+  function updatePolicy(next: Record<string, unknown>): void {
+    const text = stringifyPolicy(next);
+    onTextChange(text);
+    onPolicyChange(next);
+    setError(null);
+  }
+
+  function updateNumber(key: string, raw: string): void {
+    const next = { ...policy };
+    const numeric = Number(raw);
+    if (Number.isFinite(numeric) && numeric > 0) {
+      next[key] = Math.floor(numeric);
+    } else {
+      delete next[key];
+    }
+    updatePolicy(next);
+  }
+
+  function updatePaths(raw: string): void {
+    const paths = raw
+      .split(/[\n,，]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    updatePolicy({ ...policy, allowed_paths: paths });
+  }
+
+  return (
+    <div className="space-y-3 rounded-md border border-border-faint bg-secondary/40 p-3">
+      <div>
+        <div className="text-xs font-medium text-foreground">Agent Policy</div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          常用运行限制可以直接填写；需要保留的其它字段会留在高级 JSON 中。
+        </p>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="space-y-1.5">
+          <span className="text-xs font-medium text-muted-foreground">运行镜像</span>
+          <Input
+            value={typeof policy.sandbox_image === "string" ? policy.sandbox_image : ""}
+            placeholder="skill-runtime:latest"
+            onChange={(event) => updatePolicy({ ...policy, sandbox_image: event.target.value })}
+          />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-xs font-medium text-muted-foreground">最大步骤数</span>
+          <Input
+            inputMode="numeric"
+            value={typeof policy.max_steps === "number" ? String(policy.max_steps) : ""}
+            placeholder="20"
+            onChange={(event) => updateNumber("max_steps", event.target.value)}
+          />
+        </label>
+        <label className="space-y-1.5">
+          <span className="text-xs font-medium text-muted-foreground">超时时间（秒）</span>
+          <Input
+            inputMode="numeric"
+            value={typeof policy.timeout_seconds === "number" ? String(policy.timeout_seconds) : ""}
+            placeholder="300"
+            onChange={(event) => updateNumber("timeout_seconds", event.target.value)}
+          />
+        </label>
+        <div className="flex items-center justify-between rounded-md border border-border-faint bg-background px-3 py-2">
+          <span className="text-xs font-medium text-muted-foreground">允许代码执行</span>
+          <Switch
+            checked={policy.allow_code_execution === true}
+            onCheckedChange={(checked) => updatePolicy({ ...policy, allow_code_execution: checked })}
+          />
+        </div>
+      </div>
+      <label className="space-y-1.5">
+        <span className="text-xs font-medium text-muted-foreground">允许访问路径</span>
+        <Textarea
+          rows={2}
+          value={Array.isArray(policy.allowed_paths) ? policy.allowed_paths.join("\n") : ""}
+          placeholder={"/input\n/work\n/output"}
+          onChange={(event) => updatePaths(event.target.value)}
+        />
+      </label>
+      <details className="rounded-md border border-border-faint bg-background px-3 py-2">
+        <summary className="cursor-pointer text-xs font-medium text-foreground">高级 JSON</summary>
+        <Textarea
+          className="mt-2 resize-none font-mono text-sm"
+          rows={6}
+          value={value}
+          onChange={(event) => {
+            onTextChange(event.target.value);
+            setError(null);
+          }}
+          onBlur={(event) => {
+            try {
+              const parsed = JSON.parse(event.target.value || "{}");
+              if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+                throw new Error("Agent Policy 必须是 JSON 对象");
+              }
+              onPolicyChange(parsed as Record<string, unknown>);
+              setError(null);
+            } catch {
+              setError("Agent Policy JSON 格式无效");
+            }
+          }}
+        />
+      </details>
+      {error ? <p className="text-xs text-danger-fg">{error}</p> : null}
+    </div>
+  );
+}

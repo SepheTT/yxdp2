@@ -130,7 +130,7 @@ function inspectCarryForwardDraft(
       return {
         label,
         state: "默认/继承",
-        notes: ["当前版本也没有独立真源，保存时会继续不传，由平台 preset 或兼容逻辑兜底。"],
+        notes: ["当前版本也没有独立来源配置，保存时会继续不传，由平台 preset 或兼容逻辑兜底。"],
       };
     }
     if (inheritedValue === null) {
@@ -164,7 +164,7 @@ function inspectCarryForwardDraft(
     return {
       label,
       state: "显式清空",
-      notes: [`会把当前版本中的对象真源清空为 null（当前版本：${inheritedSummary}）。`],
+      notes: [`会把当前版本中的对象来源配置清空为 null（当前版本：${inheritedSummary}）。`],
     };
   }
   const currentSummary = formatStructuredDraftSummary(value, preferredArrayKeys);
@@ -179,14 +179,14 @@ function inspectCarryForwardDraft(
     return {
       label,
       state: "新增覆盖",
-      notes: [`当前版本原本未独立存储，本次保存会新增独立真源（${currentSummary}）。`],
+      notes: [`当前版本原本未独立存储，本次保存会新增独立来源配置（${currentSummary}）。`],
     };
   }
   if (inheritedValue === null) {
     return {
       label,
       state: "覆盖 null",
-      notes: [`当前版本是 null，本次保存会恢复为对象真源（${currentSummary}）。`],
+      notes: [`当前版本是 null，本次保存会恢复为对象来源配置（${currentSummary}）。`],
     };
   }
   return {
@@ -1141,10 +1141,10 @@ export function PlatformAuthoringPanel({
     <div className="space-y-4">
       <Card>
         <CardHeader className="py-3">
-          <CardTitle className="text-sm">平台化真源编辑</CardTitle>
+          <CardTitle className="text-sm">平台化来源配置</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-muted-foreground">
-          <p>这里直接编辑当前版本的四类 authoring 真源。保存时会作为独立字段进入新版本，不会再只靠透传。</p>
+          <p>这里直接编辑当前版本的四类 authoring 来源配置。保存时会作为独立字段进入新版本，不会再只靠透传。</p>
           <p>需要保留继承语义时可留空；需要显式清空时填 <code>null</code>；需要覆盖时填 JSON 对象。</p>
         </CardContent>
       </Card>

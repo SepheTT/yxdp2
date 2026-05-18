@@ -159,7 +159,7 @@ export default function EditorHeader({
         className="h-8 text-sm font-semibold w-48 border-transparent hover:border-border focus:border-border transition-colors"
         value={skillName}
         onChange={(e) => onNameChange(e.target.value)}
-        placeholder="Skill 名称"
+        placeholder="技能名称"
       />
 
       {/* Profile badge */}

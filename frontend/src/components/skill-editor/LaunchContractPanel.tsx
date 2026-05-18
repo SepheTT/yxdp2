@@ -86,13 +86,13 @@ export function LaunchContractPanel({
   return (
     <div className="space-y-4">
       <p className="text-xs text-muted-foreground">
-        正式配置 Skill 的运行入口。Phase 3 之后，发布时的 launch contract 以这里的显式配置为准。
+        配置技能的运行入口。发布时会以这里的显式配置为准。
       </p>
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="launch-contract-mode" className="text-xs font-medium text-muted-foreground">
-            Launch Mode
+            启动方式
           </Label>
           <Select
             value={value.mode}

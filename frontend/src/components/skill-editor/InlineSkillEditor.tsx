@@ -33,6 +33,7 @@ import type { EditorDraft } from "./types";
 import PromptEditor from "./PromptEditor";
 import SchemaEditor from "./SchemaEditor";
 import ModelConfigPanel from "./ModelConfigPanel";
+import { AgentPolicyEditor } from "./AgentPolicyEditor";
 import FormPreview from "./FormPreview";
 import TestRunner from "./TestRunner";
 import FileBindingsPanel from "./FileBindingsPanel";
@@ -640,31 +641,15 @@ export default function InlineSkillEditor({
                     </div>
 
                     {draft.runtime_mode === "deep_agent" && (
-                      <div className="space-y-1.5">
-                        <label className="text-xs font-medium text-muted-foreground">
-                          Agent Policy (JSON)
-                        </label>
-                        <Textarea
-                          className="text-sm font-mono resize-none"
-                          rows={6}
-                          placeholder='{"sandbox_image": "skill-runtime:latest", ...}'
-                          value={draft.agent_policy_text ?? ""}
-                          onChange={(e) =>
-                            dispatch({
-                              type: "SET_AGENT_POLICY_TEXT",
-                              payload: e.target.value,
-                            })
-                          }
-                          onBlur={(e) => {
-                            try {
-                              const parsed = JSON.parse(e.target.value);
-                              dispatch({ type: "SET_AGENT_POLICY", payload: parsed });
-                            } catch {
-                              // invalid JSON
-                            }
-                          }}
-                        />
-                      </div>
+                      <AgentPolicyEditor
+                        value={draft.agent_policy_text ?? ""}
+                        onTextChange={(text) =>
+                          dispatch({ type: "SET_AGENT_POLICY_TEXT", payload: text })
+                        }
+                        onPolicyChange={(policy) =>
+                          dispatch({ type: "SET_AGENT_POLICY", payload: policy })
+                        }
+                      />
                     )}
 
                     {/* Deep Agent guidance */}

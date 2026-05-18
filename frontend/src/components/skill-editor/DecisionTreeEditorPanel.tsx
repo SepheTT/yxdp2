@@ -1046,7 +1046,7 @@ export default function DecisionTreeEditorPanel({
       </CardHeader>
       <CardContent className="space-y-5">
         <div className="rounded-md border border-warning-border bg-warning-bg px-3 py-2 text-xs text-warning-fg">
-          Phase 3b-lite 是受限编辑器，不是拖拽画布。保存会创建新的已发布版本，旧版本不会被原地改写。
+          当前是受限编辑器，不是拖拽画布。保存会创建新的已发布版本，旧版本不会被原地改写。
         </div>
         <div className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">草稿差异：</span>
