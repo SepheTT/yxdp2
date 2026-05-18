@@ -71,16 +71,16 @@ function MetricCard({
 }) {
   return (
     <div
+      title={hint}
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-badge font-medium tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
     </div>
   );
 }
@@ -335,27 +335,18 @@ export default function AdminMarketPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "市场条目管理" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">市场管理</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">市场条目管理</h1>
-                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
-                  管理市场展示项、GitHub 候选版本和发布状态。
-                </p>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">市场条目管理</h1>
               </div>
-              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">条目总数 {listings.length}</Badge>
-                <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount}</Badge>
-                <Badge variant="secondary" className="bg-background/80">GitHub 来源 {githubCount}</Badge>
-              </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="全部条目" value={String(listings.length)} hint="包含草稿、已发布和已归档。" />
-              <MetricCard label="线上可见" value={String(publishedCount)} hint="当前对外可安装的市场项。" tone="success" />
-              <MetricCard label="GitHub 同步" value={String(githubCount)} hint="支持刷新候选版本与运行校验。" />
+              <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
+                <MetricCard label="全部条目" value={String(listings.length)} hint="包含草稿、已发布和已归档。" />
+                <MetricCard label="线上可见" value={String(publishedCount)} hint="当前对外可安装的市场项。" tone="success" />
+                <MetricCard label="GitHub 同步" value={String(githubCount)} hint="支持刷新候选版本与运行校验。" />
+              </div>
             </div>
           </div>
         </section>

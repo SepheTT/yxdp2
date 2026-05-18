@@ -981,42 +981,30 @@ export default function AuditsPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理" }, { label: "运行审计" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Audit Center</Badge>
-              <div className="space-y-2">
-                <h1 className="text-section-heading text-foreground">运行审计</h1>
-                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
-                  集中查看技能分析、通用任务、MCP 调用和原文访问记录。
-                </p>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">运行审计</h1>
               </div>
-              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">技能分析 / 通用任务 / MCP / 原文访问四类日志统一查看</Badge>
-                <Badge variant="secondary" className="bg-background/80">支持日期、状态、技能、工具名与原文来源筛选</Badge>
-              </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-badge tracking-wide text-muted-foreground">技能分析</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Evidence Audit</div>
-                <div className="mt-1 text-badge text-muted-foreground">支持证据链接率、发现数和展开元数据。</div>
-              </div>
-              <div className="rounded-2xl border border-border-faint bg-background/80 px-4 py-4 shadow-sm">
-                <div className="text-badge tracking-wide text-muted-foreground">通用任务</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Task Trace</div>
-                <div className="mt-1 text-badge text-muted-foreground">查看运行模式、耗时和错误摘要。</div>
-              </div>
-              <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-badge tracking-wide text-muted-foreground">MCP 调用</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Tool Access</div>
-                <div className="mt-1 text-badge text-muted-foreground">观察工具调用状态、来源技能和平台信息。</div>
-              </div>
-              <div className="rounded-2xl border border-info-border/60 bg-info-bg/60 px-4 py-4 shadow-sm">
-                <div className="text-badge tracking-wide text-muted-foreground">原文访问</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">Document Access</div>
-                <div className="mt-1 text-badge text-muted-foreground">追踪谁在什么时间查看了哪份 KB 或 case 原文。</div>
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-4">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">技能分析</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Evidence</div>
+                </div>
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">通用任务</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Trace</div>
+                </div>
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border/60 bg-success-bg/60 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">MCP 调用</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Tools</div>
+                </div>
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-info-border/60 bg-info-bg/60 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">原文访问</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">Docs</div>
+                </div>
               </div>
             </div>
           </div>

@@ -139,40 +139,29 @@ export default function NanobotConfigPage(): JSX.Element {
             IM 助手配置保存后会影响助手容器的运行配置。请确认当前操作已获授权。
           </AlertDescription>
         </Alert>
-        <section className="rounded-lg border border-border bg-card px-6 py-6">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-card">IM 助手</Badge>
-              <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">IM 助手配置</h1>
-                <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  统一查看助手容器状态、环境变量与 Agent 配置文本，保持现有保存与重启行为。
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-card">容器 {status?.container_name || "未读取"}</Badge>
-                <Badge variant={status?.running ? "success" : "secondary"} className="bg-card">
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">IM 助手配置</h1>
+                <Badge variant={status?.running ? "success" : "secondary"} className="bg-background/80">
                   {status?.running ? "运行中" : "已停止"}
                 </Badge>
-                <Badge variant="secondary" className="bg-card">环境变量 {envData.length} 项</Badge>
               </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-border-faint bg-card px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">容器状态</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">{status?.running ? "正常运行" : "等待启动"}</div>
-                <div className="mt-1 text-xs text-muted-foreground">可直接应用并重启配置。</div>
-              </div>
-              <div className="rounded-lg border border-border-faint bg-card px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">环境变量</div>
-                <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{envData.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">支持逐项内联编辑与保存。</div>
-              </div>
-              <div className="rounded-lg border border-success-border bg-success-bg px-4 py-4 shadow-sm">
-                <div className="text-xs font-medium tracking-wide text-muted-foreground">配置方式</div>
-                <div className="mt-2 text-lg font-semibold tracking-tight text-foreground">文本直改</div>
-                <div className="mt-1 text-xs text-muted-foreground">Agent Markdown 与 MCP YAML 分区管理。</div>
+              <div className="grid gap-1.5 sm:grid-cols-3 xl:min-w-[456px]">
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">容器状态</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{status?.running ? "正常" : "待启动"}</div>
+                </div>
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-background/80 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">环境变量</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{envData.length}</div>
+                </div>
+                <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-success-border/60 bg-success-bg/60 px-2 py-1 shadow-sm">
+                  <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">配置方式</div>
+                  <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">文本直改</div>
+                </div>
               </div>
             </div>
           </div>

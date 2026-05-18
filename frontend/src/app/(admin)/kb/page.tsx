@@ -77,8 +77,9 @@ function MetricCard({
 }) {
   return (
     <div
+      title={hint}
       className={[
-        "rounded-2xl border px-4 py-4 shadow-sm backdrop-blur",
+        "flex min-h-[38px] items-center justify-between gap-2 rounded-md border px-2 py-1 shadow-sm backdrop-blur",
         tone === "success"
           ? "border-success-border/60 bg-success-bg/60"
           : tone === "danger"
@@ -86,9 +87,8 @@ function MetricCard({
             : "border-border-faint bg-background/80",
       ].join(" ")}
     >
-      <div className="text-badge tracking-wide text-muted-foreground">{label}</div>
-      <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{value}</div>
-      <div className="mt-1 text-badge leading-relaxed text-muted-foreground">{hint}</div>
+      <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">{label}</div>
+      <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{value}</div>
     </div>
   );
 }
@@ -282,54 +282,43 @@ export default function KbPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "知识库" }]} />
       <Main className="space-y-6">
-        <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
-            <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Knowledge Base</Badge>
-              <div className="space-y-2">
-                <h1 className="text-section-heading text-foreground">知识库文档中心</h1>
-                <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
-                  集中管理 PDF 解析引擎、文档入库和重建索引任务。
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">
-                  当前文档 {documents.length} 份
-                </Badge>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">知识库文档中心</h1>
                 <Badge variant="secondary" className="bg-background/80">
                   默认引擎 {engineInfo ? STRATEGY_LABELS[engineInfo.default_engine] || engineInfo.default_engine : "读取中"}
                 </Badge>
                 {selectedFiles.length > 0 ? (
-                  <Badge variant="warning" className="bg-background/80">
-                    待上传 {selectedFiles.length} 份文件
-                  </Badge>
+                  <Badge variant="warning" className="bg-background/80">待上传 {selectedFiles.length} 份</Badge>
                 ) : null}
               </div>
-            </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <MetricCard
-                label="已可检索"
-                value={String(readyCount)}
-                hint="解析和索引都成功，适合直接绑定到 Skill。"
-                tone="success"
-              />
-              <MetricCard
-                label="处理中"
-                value={String(processingCount)}
-                hint="仍在解析或索引，建议先观察队列进度。"
-              />
-              <MetricCard
-                label="需要修复"
-                value={String(failedCount)}
-                hint="解析或索引失败，可在下方触发重解析或重建索引。"
-                tone="danger"
-              />
-              <MetricCard
-                label="已绑定 Skill"
-                value={String(boundCount)}
-                hint="至少已和一个 Skill 建立引用关系。"
-              />
+              <div className="grid gap-1.5 sm:grid-cols-2 xl:min-w-[608px] xl:grid-cols-4">
+                <MetricCard
+                  label="已可检索"
+                  value={String(readyCount)}
+                  hint="解析和索引都成功，适合直接绑定到 Skill。"
+                  tone="success"
+                />
+                <MetricCard
+                  label="处理中"
+                  value={String(processingCount)}
+                  hint="仍在解析或索引，建议先观察队列进度。"
+                />
+                <MetricCard
+                  label="需要修复"
+                  value={String(failedCount)}
+                  hint="解析或索引失败，可在下方触发重解析或重建索引。"
+                  tone="danger"
+                />
+                <MetricCard
+                  label="已绑定 Skill"
+                  value={String(boundCount)}
+                  hint="至少已和一个 Skill 建立引用关系。"
+                />
+              </div>
             </div>
           </div>
         </section>

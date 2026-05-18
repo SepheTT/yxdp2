@@ -427,19 +427,15 @@ export default function SkillStudioPage() {
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <Header breadcrumbs={[{ label: "创作中心" }]} />
       <Main className="flex-none space-y-6 overflow-visible">
-        <section className="rounded-lg border border-border-faint bg-background px-6 py-4 shadow-sm">
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Badge variant="outline" className="bg-background">技能创作</Badge>
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground">创作中心</h1>
-              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                创建新技能，或继续上次未完成的工作。
-              </p>
-            </div>
+        <section className="overflow-hidden rounded-2xl border border-border-faint shadow-sm">
+          <div className="bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-4 py-3">
+            <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h1 className="text-[23px] font-semibold tracking-tight text-foreground">创作中心</h1>
+                <Badge variant="outline" className="bg-background/80">技能创作</Badge>
+              </div>
 
-            <div className="flex flex-col gap-2 border-t border-border-faint pt-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="text-xs font-medium tracking-wide text-muted-foreground">快捷直达</div>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {STUDIO_SHORTCUTS.map((shortcut) => (
                   <Link key={shortcut.title} href={resolveStudioHref(shortcut.href, "studio-shortcut")}>
                     <Button variant="ghost" size="sm" className="h-8 rounded-md px-3 text-xs">

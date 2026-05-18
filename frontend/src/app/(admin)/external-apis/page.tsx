@@ -464,6 +464,7 @@ export default function ExternalApisPage(): JSX.Element {
           <PageSectionCard
             title="外部 API"
             description="集中查看可开放技能版本、推荐外部接口、阻断原因和已开放配置。"
+            headerClassName="py-3"
             action={
               <Button variant="outline" size="sm" onClick={() => void loadAll()} disabled={loading || exposuresLoading || runsLoading}>
                 <RefreshCcw className="size-4" />
@@ -471,22 +472,22 @@ export default function ExternalApisPage(): JSX.Element {
               </Button>
             }
           >
-            <div className="grid gap-4 px-6 py-6 md:grid-cols-4">
-              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">候选版本</div>
-                <div className="mt-2 text-2xl font-semibold text-foreground">{items.length}</div>
+            <div className="grid gap-1.5 px-4 py-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">候选版本</div>
+                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{items.length}</div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">可开放</div>
-                <div className="mt-2 text-2xl font-semibold text-foreground">{readyCount}</div>
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">可开放</div>
+                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{readyCount}</div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">需配置</div>
-                <div className="mt-2 text-2xl font-semibold text-foreground">{setupCount}</div>
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">需配置</div>
+                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{setupCount}</div>
               </div>
-              <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
-                <div className="text-xs font-medium text-muted-foreground">已阻断</div>
-                <div className="mt-2 text-2xl font-semibold text-foreground">{blockedCount}</div>
+              <div className="flex min-h-[38px] items-center justify-between gap-2 rounded-md border border-border-faint bg-card px-2 py-1 shadow-sm">
+                <div className="min-w-0 text-[9px] font-medium tracking-wide text-muted-foreground">已阻断</div>
+                <div className="shrink-0 text-sm font-semibold tracking-tight text-foreground">{blockedCount}</div>
               </div>
             </div>
           </PageSectionCard>
