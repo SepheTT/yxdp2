@@ -1,4 +1,5 @@
 import type { RunStatus } from "@/lib/api";
+import { getStatusLabelMeta } from "@/lib/i18n/status-map";
 
 export type SkillRunStatusMeta = {
   badge: "secondary" | "info" | "success" | "danger" | "warning";
@@ -76,9 +77,14 @@ export const SKILL_RUN_STATUS_OPTIONS = (Object.entries(SKILL_RUN_STATUS_META) a
 
 export function getSkillRunStatusMeta(status: string | null | undefined): SkillRunStatusMeta {
   const key = String(status || "").trim() as RunStatus;
-  return SKILL_RUN_STATUS_META[key] ?? {
-    ...DEFAULT_STATUS_META,
-    label: key || DEFAULT_STATUS_META.label,
+  if (SKILL_RUN_STATUS_META[key]) {
+    return SKILL_RUN_STATUS_META[key];
+  }
+  const fallback = getStatusLabelMeta(key);
+  return {
+    badge: fallback.badge,
+    label: fallback.label || DEFAULT_STATUS_META.label,
+    order: DEFAULT_STATUS_META.order,
   };
 }
 
@@ -108,9 +114,13 @@ export function getReviewDetailStatusMeta(status: string | null | undefined): {
 
 export function getSkillRunEventStatusMeta(status: string | null | undefined): SkillRunEventStatusMeta {
   const key = String(status || "").trim().toLowerCase();
-  return SKILL_RUN_EVENT_STATUS_META[key] ?? {
-    badge: "secondary",
-    label: key || "未知状态",
+  if (SKILL_RUN_EVENT_STATUS_META[key]) {
+    return SKILL_RUN_EVENT_STATUS_META[key];
+  }
+  const fallback = getStatusLabelMeta(key);
+  return {
+    badge: fallback.badge,
+    label: fallback.label,
   };
 }
 

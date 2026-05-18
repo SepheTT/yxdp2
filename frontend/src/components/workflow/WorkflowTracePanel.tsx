@@ -16,6 +16,7 @@ import {
   GitBranch,
   Link2,
 } from "lucide-react";
+import { getStatusLabelMeta } from "@/lib/i18n/status-map";
 
 export type WorkflowTraceArtifact = {
   name?: string | null;
@@ -47,30 +48,12 @@ function formatDuration(ms?: number | null): string {
 }
 
 function getStatusVariant(status?: string | null): "success" | "danger" | "info" | "secondary" {
-  switch (status) {
-    case "success":
-      return "success";
-    case "failed":
-    case "error":
-      return "danger";
-    case "running":
-      return "info";
-    default:
-      return "secondary";
-  }
+  const variant = getStatusLabelMeta(status).badge;
+  return variant === "warning" ? "secondary" : variant;
 }
 
 function getStatusLabel(status?: string | null): string {
-  switch (status) {
-    case "success":
-      return "成功";
-    case "failed":
-      return "失败";
-    case "running":
-      return "执行中";
-    default:
-      return status || "未知";
-  }
+  return getStatusLabelMeta(status).label;
 }
 
 function clipText(value?: string | null, limit = 240): string {
