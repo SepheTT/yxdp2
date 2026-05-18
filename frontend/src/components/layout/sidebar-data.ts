@@ -1,7 +1,5 @@
 import {
-  Plus,
   FileText,
-  ShoppingCart,
   FolderOpen,
   MessageSquare,
   Layers,
@@ -12,7 +10,6 @@ import {
   Bot,
   Home,
   Settings,
-  Component,
   Users,
   Clock,
   Container,
@@ -22,6 +19,7 @@ import {
   Search,
   Boxes,
   Network,
+  Wrench,
 } from 'lucide-react'
 import type { SidebarData } from './types'
 
@@ -78,15 +76,15 @@ export const WRITING_ITEM = {
 }
 
 export const MY_SKILLS_ITEM = {
-  title: '我的 Skills',
+  title: '我的技能',
   url: '/my-skills',
-  icon: Component,
+  icon: Briefcase,
 }
 
 export const MARKET_ITEM = {
-  title: 'Skills 广场',
+  title: '技能广场',
   url: '/market',
-  icon: ShoppingCart,
+  icon: BookOpen,
 }
 
 export const SKILL_STUDIO_ITEM = {
@@ -104,12 +102,19 @@ export const CAPABILITY_MATRIX_ITEM = {
 // ─── Admin-only items ─────────────────────────────────────────────
 
 export const EXTERNAL_APIS_ITEM = {
-  title: 'External APIs',
+  title: '外部 API',
   url: '/external-apis',
   icon: Network,
 }
 
+export const PLATFORM_CONFIG_ITEM = {
+  title: '平台配置',
+  url: '/platform-config',
+  icon: Wrench,
+}
+
 export const ADMIN_ITEMS = [
+  PLATFORM_CONFIG_ITEM,
   {
     title: '用户管理',
     url: '/users',
@@ -121,7 +126,7 @@ export const ADMIN_ITEMS = [
     icon: Building2,
   },
   {
-    title: 'Skill 管理',
+    title: '技能管理',
     url: '/skills',
     icon: BarChart3,
   },
@@ -142,7 +147,7 @@ export const ADMIN_ITEMS = [
     icon: Settings,
   },
   {
-    title: '沙箱环境',
+    title: '运行时镜像',
     url: '/sandbox-settings',
     icon: Container,
   },
@@ -162,7 +167,7 @@ export const ADMIN_ITEMS = [
 
 export const MEMBER_MGMT_ITEMS = [
   {
-    title: 'KB 审批',
+    title: '资料审批',
     url: '/kb-submissions',
     icon: ClipboardCheck,
   },
@@ -212,13 +217,14 @@ export function buildSidebarData(flags: {
   // ── 工作台 ──
   const workspaceBase = isMember ? [...MEMBER_ITEMS] : [...VIEWER_ITEMS]
   const workspaceItems = [
+    HOME_ITEM,
     ...(flags.chatEnabled ? [CHAT_ITEM, SEARCH_ITEM] : []),
     ...(isMember ? [WRITING_ITEM] : []),
     ...workspaceBase,
     ...(isMember && flags.schedulerEnabled ? [SCHEDULED_TASKS_ITEM] : []),
   ]
 
-  const groups = [
+  const groups: SidebarData['navGroups'] = [
     {
       title: '工作台',
       items: workspaceItems,
@@ -244,17 +250,16 @@ export function buildSidebarData(flags: {
 
   if (isAdmin) {
     groups.push({
-      title: '平台配置',
-      items: [EXTERNAL_APIS_ITEM],
+      title: '管理',
+      items: [
+        {
+          title: '平台管理',
+          icon: Settings,
+          items: ADMIN_ITEMS,
+        },
+      ],
     })
   }
-
-  // Other admin management pages are entered via user menu → /platform-config.
-
-  groups.push({
-    title: '',
-    items: [HOME_ITEM],
-  })
 
   return { navGroups: groups }
 }

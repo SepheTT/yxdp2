@@ -29,6 +29,15 @@ function titles(data: ReturnType<typeof buildSidebarData>): string[] {
   return data.navGroups.flatMap((group) => group.items.map((item) => item.title));
 }
 
+function nestedTitles(data: ReturnType<typeof buildSidebarData>): string[] {
+  return data.navGroups.flatMap((group) =>
+    group.items.flatMap((item) => [
+      item.title,
+      ...("items" in item && Array.isArray(item.items) ? item.items.map((child) => child.title) : []),
+    ]),
+  );
+}
+
 console.log("sidebar-data feature gate tests:");
 
 test("market item is hidden when skill market flag is off", () => {
@@ -39,7 +48,7 @@ test("market item is hidden when skill market flag is off", () => {
     productRegistryEnabled: true,
     role: "member",
   });
-  assert(!titles(data).includes("Skills 广场"));
+  assert(!titles(data).includes("技能广场"));
 });
 
 test("market item is shown when skill market flag is on", () => {
@@ -50,7 +59,7 @@ test("market item is shown when skill market flag is on", () => {
     productRegistryEnabled: true,
     role: "member",
   });
-  assert(titles(data).includes("Skills 广场"));
+  assert(titles(data).includes("技能广场"));
 });
 
 test("external APIs item is shown for admins in platform config group", () => {
@@ -59,9 +68,15 @@ test("external APIs item is shown for admins in platform config group", () => {
     studioEnabled: true,
     role: "admin",
   });
-  const platformConfig = data.navGroups.find((group) => group.title === "平台配置");
-  assert(Boolean(platformConfig), "expected platform config group");
-  assert(platformConfig?.items.some((item) => item.title === "External APIs" && item.url === "/external-apis"));
+  const management = data.navGroups.find((group) => group.title === "管理");
+  assert(Boolean(management), "expected management group");
+  const platformManagement = management?.items.find((item) => item.title === "平台管理");
+  assert(Boolean(platformManagement), "expected platform management item");
+  assert(
+    "items" in platformManagement! &&
+      Array.isArray(platformManagement!.items) &&
+      platformManagement!.items.some((item) => item.title === "外部 API" && item.url === "/external-apis"),
+  );
 });
 
 test("external APIs item is hidden for members", () => {
@@ -70,7 +85,7 @@ test("external APIs item is hidden for members", () => {
     studioEnabled: true,
     role: "member",
   });
-  assert(!titles(data).includes("External APIs"));
+  assert(!nestedTitles(data).includes("外部 API"));
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
