@@ -606,6 +606,23 @@ const ACTION_LABELS: Record<LifecycleAction, { title: string; verb: string; tone
   uninstall: { title: "卸载技能",   verb: "卸载",   tone: "warning" },
 };
 
+function buildLifecycleImpactSentence(action: LifecycleAction, impact: SkillLifecycleImpact): string {
+  const parts = [
+    impact.historical_run_count ? `${impact.historical_run_count} 次历史运行` : "",
+    impact.pinned_session_count ? `${impact.pinned_session_count} 个置顶对话` : "",
+    impact.active_install_count || impact.archived_install_count
+      ? `${impact.active_install_count + impact.archived_install_count} 个安装记录`
+      : "",
+    impact.scheduled_task_count ? `${impact.scheduled_task_count} 个定时任务` : "",
+    impact.listing_count ? `${impact.listing_count} 个市场上架记录` : "",
+  ].filter(Boolean);
+
+  if (parts.length === 0) {
+    return "当前没有相关运行、对话或安装记录。";
+  }
+  return `${action === "delete" ? "删除" : "操作"}后将影响 ${parts.join("、")}。`;
+}
+
 function LifecycleConfirmDialog({
   op,
   executing,
@@ -650,11 +667,7 @@ function LifecycleConfirmDialog({
                     <p className="text-xs text-muted-foreground">正在加载影响面…</p>
                   ) : impact ? (
                     <div className="rounded-md border border-border-faint bg-muted/40 p-2 text-xs text-muted-foreground space-y-0.5">
-                      <div>历史运行记录: {impact.historical_run_count}（保留只读）</div>
-                      <div>关联会话: {impact.pinned_session_count}</div>
-                      <div>已安装实例: {impact.active_install_count}（active）/ {impact.archived_install_count}（archived）</div>
-                      <div>定时任务: {impact.scheduled_task_count}</div>
-                      <div>市场上架: {impact.listing_count}</div>
+                      <div>{buildLifecycleImpactSentence(op.action, impact)}</div>
                       {blocked && !isAdmin ? (
                         <div className="mt-1 text-danger-fg">
                           不可删除：{impact.delete_block_reasons.join("、") || "存在阻塞依赖"}

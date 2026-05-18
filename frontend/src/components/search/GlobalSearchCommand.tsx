@@ -110,14 +110,14 @@ export function GlobalSearchCommand() {
       open={open}
       onOpenChange={setOpen}
       title="全局搜索"
-      description="搜索对话、文件和 Skills"
+      description="搜索对话、文件和技能"
       className="max-h-[calc(100vh-2rem)] sm:max-w-2xl"
       showCloseButton={false}
     >
       <CommandInput
         value={query}
         onValueChange={setQuery}
-        placeholder="搜索对话标题、文件名、Skill 名称或 code"
+        placeholder="搜索对话标题、文件名、技能名称或标识"
       />
       <CommandList className="max-h-[min(420px,calc(100vh-8rem))] py-2">
         {!hasTypedQuery ? (
@@ -138,7 +138,7 @@ export function GlobalSearchCommand() {
               </CommandItem>
               <CommandItem value="go-skills" onSelect={() => navigateTo("/my-skills")}>
                 <Sparkles className="size-4" />
-                打开我的 Skills
+                打开我的技能
               </CommandItem>
             </CommandGroup>
           </>
@@ -150,7 +150,7 @@ export function GlobalSearchCommand() {
               <CommandGroup heading="搜索中">
                 <CommandItem disabled value="search-loading">
                   <Search className="size-4" />
-                  正在搜索对话、文件和 Skills...
+                  正在搜索对话、文件和技能...
                 </CommandItem>
               </CommandGroup>
             ) : null}
@@ -200,7 +200,7 @@ export function GlobalSearchCommand() {
             ) : null}
 
             {skillBucket.items.length > 0 ? (
-              <CommandGroup heading="Skills">
+              <CommandGroup heading="技能">
                 {skillBucket.items.map((skill) => (
                   <CommandItem
                     key={skill.skill_id}

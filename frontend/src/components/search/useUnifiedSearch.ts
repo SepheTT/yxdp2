@@ -181,7 +181,7 @@ export function useUnifiedSearch(
         setSkillBucket({
           items: [],
           loading: false,
-          error: error instanceof Error ? error.message : "加载 Skill 结果失败",
+          error: error instanceof Error ? error.message : "加载技能结果失败",
         });
       });
 

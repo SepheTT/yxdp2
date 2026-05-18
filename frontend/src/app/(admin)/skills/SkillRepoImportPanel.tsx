@@ -237,7 +237,7 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
               <Info className="h-4 w-4" />
               <AlertDescription>
                 <p className="font-medium">技能市场功能未启用</p>
-                <p className="text-sm">后端未配置 FEATURE_SKILL_MARKET=true，仓库导入不可用。</p>
+                <p className="text-sm">当前环境暂未开放仓库导入，请联系管理员启用后再使用。</p>
               </AlertDescription>
             </Alert>
           ) : (
@@ -359,20 +359,20 @@ export default function SkillRepoImportPanel({ open, onClose, onImportSuccess }:
                           href={`/skill-packages/${lastImportResult.package_id}`}
                           className="text-info-fg hover:underline"
                         >
-                          查看 Package
+                          查看技能包
                         </Link>
                       ) : null}
                       <Link
                         href="/admin-market"
                         className="text-info-fg hover:underline"
                       >
-                        查看 Listing 管理
+                        查看市场条目
                       </Link>
                       <Link
                         href={`/skills/${lastImportResult.skill_id}/edit`}
                         className="text-info-fg hover:underline"
                       >
-                        打开 Skill
+                        打开技能
                       </Link>
                     </div>
                   </AlertDescription>

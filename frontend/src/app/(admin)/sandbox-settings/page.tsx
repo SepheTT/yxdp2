@@ -12,6 +12,7 @@ import {
 } from "@/lib/api";
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -370,11 +371,17 @@ export default function SandboxSettingsPage() {
       <Header fixed breadcrumbs={[{ label: "沙箱环境管理" }]} />
       <Main>
         <div className="mx-auto max-w-5xl space-y-6">
+          <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+            <AlertTriangle className="h-4 w-4" />
+            <AlertDescription>
+              平台运维工具，保存和重建镜像会影响后续技能运行环境。请确认当前操作已获授权。
+            </AlertDescription>
+          </Alert>
           <section className="rounded-lg border border-border bg-card px-6 py-6">
             <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
               <div className="space-y-4">
                 <div className="flex flex-wrap gap-2">
-                  <Badge variant="outline" className="bg-card">Sandbox Runtime</Badge>
+                  <Badge variant="outline" className="bg-card">平台运维</Badge>
                   <Badge variant={state.management_enabled ? "success" : "secondary"} className="bg-card">
                     {state.management_enabled ? "Docker 后端可管理" : `后端 ${state.backend}`}
                   </Badge>

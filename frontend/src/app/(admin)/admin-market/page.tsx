@@ -92,10 +92,10 @@ function canonicalBadges(item: {
   capability_family?: string | null;
 }): string[] {
   return [
-    item.skill_kind ? `kind:${item.skill_kind}` : null,
-    item.domain_engine ? `domain:${item.domain_engine}` : null,
-    item.runtime_adapter ? `runtime:${item.runtime_adapter}` : null,
-    item.capability_family ? `family:${item.capability_family}` : null,
+    item.skill_kind ? `类型:${item.skill_kind}` : null,
+    item.domain_engine ? `领域:${item.domain_engine}` : null,
+    item.runtime_adapter ? `运行:${item.runtime_adapter}` : null,
+    item.capability_family ? `能力:${item.capability_family}` : null,
   ].filter((value): value is string => Boolean(value));
 }
 
@@ -181,7 +181,7 @@ export default function AdminMarketPage(): JSX.Element {
   async function handleCreate(e: React.FormEvent): Promise<void> {
     e.preventDefault();
     if (!formSkillId) {
-      toast.error("请选择 Skill");
+      toast.error("请选择技能");
       return;
     }
     setCreating(true);
@@ -312,10 +312,10 @@ export default function AdminMarketPage(): JSX.Element {
     try {
       const result = await revalidateListing(listingId);
       if (result.runtime_status === "ready") {
-        toast.success("Runtime 校验通过");
+        toast.success("运行校验通过");
       } else {
         toast.warning(
-          `Runtime 状态：${result.runtime_status}${result.runtime_error_text ? ` — ${result.runtime_error_text}` : ""}`,
+          `运行状态：${result.runtime_status}${result.runtime_error_text ? ` — ${result.runtime_error_text}` : ""}`,
         );
       }
       await loadListings();
@@ -333,36 +333,36 @@ export default function AdminMarketPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "Listing 管理" }]} />
+      <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "市场条目管理" }]} />
       <Main className="space-y-6">
         <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">Admin Marketplace</Badge>
+              <Badge variant="outline" className="bg-background/70">市场管理</Badge>
               <div className="space-y-2">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">Listing 管理</h1>
+                <h1 className="text-3xl font-semibold tracking-tight text-foreground">市场条目管理</h1>
                 <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
                   管理市场展示项、GitHub 候选版本和发布状态。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">Listing 总数 {listings.length}</Badge>
+                <Badge variant="secondary" className="bg-background/80">条目总数 {listings.length}</Badge>
                 <Badge variant="secondary" className="bg-background/80">已发布 {publishedCount}</Badge>
                 <Badge variant="secondary" className="bg-background/80">GitHub 来源 {githubCount}</Badge>
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="全部 Listing" value={String(listings.length)} hint="包含 draft、published 和 archived。" />
+              <MetricCard label="全部条目" value={String(listings.length)} hint="包含草稿、已发布和已归档。" />
               <MetricCard label="线上可见" value={String(publishedCount)} hint="当前对外可安装的市场项。" tone="success" />
-              <MetricCard label="GitHub 同步" value={String(githubCount)} hint="支持刷新候选版本与 runtime 校验。" />
+              <MetricCard label="GitHub 同步" value={String(githubCount)} hint="支持刷新候选版本与运行校验。" />
             </div>
           </div>
         </section>
 
         <PageSectionCard
-          title="Listing 列表"
-          description="集中查看各个 Listing 的状态、来源与可执行操作。"
+          title="市场条目"
+          description="集中查看各个市场条目的状态、来源与可执行操作。"
           action={(
             <div className="flex gap-2">
               <Button variant="outline" size="sm" onClick={() => void loadListings()}>
@@ -370,7 +370,7 @@ export default function AdminMarketPage(): JSX.Element {
                 刷新
               </Button>
               <Button size="sm" onClick={() => setModalOpen(true)}>
-                创建 Listing
+                创建条目
               </Button>
             </div>
           )}
@@ -385,9 +385,9 @@ export default function AdminMarketPage(): JSX.Element {
             <div className="px-6 py-6">
               <EmptyState
                 icon={<Store className="h-10 w-10" />}
-                title="还没有市场 Listing"
-                description="创建第一条 Listing 后，就可以在市场中发布、校验和管理技能展示项。"
-                action={<Button onClick={() => setModalOpen(true)}>创建 Listing</Button>}
+                title="还没有市场条目"
+                description="创建第一条条目后，就可以在市场中发布、校验和管理技能展示项。"
+                action={<Button onClick={() => setModalOpen(true)}>创建条目</Button>}
               />
             </div>
           ) : (
@@ -418,7 +418,7 @@ export default function AdminMarketPage(): JSX.Element {
                     </div>
                     <div className="text-badge text-muted-foreground">
                       {lastRefreshResult.postCommitError
-                        ? `候选版本已落库，但 bundle/runtime 尚未就绪：${lastRefreshResult.postCommitError}`
+                        ? `候选版本已落库，但运行环境尚未就绪：${lastRefreshResult.postCommitError}`
                         : "候选版本已写入 latest_imported_version_id，发布候选后才会正式生效。"}
                     </div>
                     {lastRefreshResult.missingDependencies?.length ? (
@@ -432,17 +432,17 @@ export default function AdminMarketPage(): JSX.Element {
                           href={`/skill-packages/${lastRefreshResult.packageId}`}
                           className="text-info-fg hover:underline"
                         >
-                          查看 Package
+                          查看技能包
                         </Link>
                       ) : null}
                       <Link href="/admin-market" className="text-info-fg hover:underline">
-                        查看 Listing
+                        查看条目
                       </Link>
                       <Link
                         href={`/skills/${lastRefreshResult.skillId}/edit`}
                         className="text-info-fg hover:underline"
                       >
-                        打开 Skill
+                        打开技能
                       </Link>
                     </div>
                   </AlertDescription>
@@ -484,7 +484,7 @@ export default function AdminMarketPage(): JSX.Element {
                                 ))}
                                 {getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract) ? (
                                   <Badge variant="outline">
-                                    entry:{getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract)}
+                                    入口:{getSkillEntryShellLabel(record.preferred_entry_shell ?? null, record.launch_contract)}
                                   </Badge>
                                 ) : null}
                               </div>
@@ -535,7 +535,7 @@ export default function AdminMarketPage(): JSX.Element {
                                 href={`/skill-packages/${record.package_id}`}
                                 className="inline-flex text-badge text-info-fg hover:underline"
                               >
-                                Package {record.package_id.slice(0, 8)}…
+                                技能包 {record.package_id.slice(0, 8)}…
                               </Link>
                             ) : null}
                           </div>
@@ -619,14 +619,14 @@ export default function AdminMarketPage(): JSX.Element {
         <Dialog open={modalOpen} onOpenChange={setModalOpen}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>创建 Listing</DialogTitle>
+              <DialogTitle>创建市场条目</DialogTitle>
             </DialogHeader>
             <form onSubmit={handleCreate} className="flex flex-col gap-4">
               <div>
-                <label className="mb-1.5 block text-caption font-medium">选择 Skill</label>
+                <label className="mb-1.5 block text-caption font-medium">选择技能</label>
                 <Select value={formSkillId} onValueChange={setFormSkillId}>
                   <SelectTrigger>
-                    <SelectValue placeholder="选择一个 Skill" />
+                    <SelectValue placeholder="选择一个技能" />
                   </SelectTrigger>
                   <SelectContent>
                     {skills.map((skill) => (
@@ -640,7 +640,7 @@ export default function AdminMarketPage(): JSX.Element {
               <div>
                 <label className="mb-1.5 block text-caption font-medium">展示名称</label>
                 <Input
-                  placeholder="留空则使用 Skill 名称"
+                  placeholder="留空则使用技能名称"
                   value={formDisplayName}
                   onChange={(e) => setFormDisplayName(e.target.value)}
                 />

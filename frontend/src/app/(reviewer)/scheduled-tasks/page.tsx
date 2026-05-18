@@ -91,9 +91,9 @@ const STATUS_META: Record<
     description: string;
   }
 > = {
-  active: { variant: "success", label: "运行中", description: "会按计划持续调度" },
+  active: { variant: "success", label: "已启用", description: "会按计划持续调度" },
   paused: { variant: "secondary", label: "已暂停", description: "任务被手动停用" },
-  executing: { variant: "info", label: "执行中", description: "已有实例在运行" },
+  executing: { variant: "info", label: "本次执行中", description: "当前有一次任务实例正在运行" },
   error: { variant: "danger", label: "配置异常", description: "技能版本或运行条件异常" },
 };
 
@@ -455,8 +455,8 @@ export default function ScheduledTasksPage() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">全部状态</SelectItem>
-                  <SelectItem value="active">运行中</SelectItem>
-                  <SelectItem value="executing">执行中</SelectItem>
+                  <SelectItem value="active">已启用</SelectItem>
+                  <SelectItem value="executing">本次执行中</SelectItem>
                   <SelectItem value="paused">已暂停</SelectItem>
                   <SelectItem value="error">配置异常</SelectItem>
                 </SelectContent>

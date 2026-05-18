@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   FolderOpen,
@@ -25,6 +25,7 @@ import {
   getSkillHref,
   useUnifiedSearch,
 } from "@/components/search/useUnifiedSearch";
+import { getStatusLabel } from "@/lib/i18n/status-map";
 
 function ResultSection({
   title,
@@ -81,7 +82,6 @@ export default function SearchPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const searchParamString = searchParams.toString();
-  const inputRef = useRef<HTMLInputElement>(null);
   const urlQuery = searchParams.get("q") ?? "";
   const [query, setQuery] = useState(urlQuery);
   const {
@@ -94,10 +94,6 @@ export default function SearchPage() {
     hasLoading,
     hasError,
   } = useUnifiedSearch(query);
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
 
   useEffect(() => {
     setQuery(urlQuery);
@@ -131,9 +127,12 @@ export default function SearchPage() {
                 统一搜索入口
               </div>
               <div className="space-y-1">
-                <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索对话、文件和 Skills</h1>
+                <h1 className="text-2xl font-semibold tracking-tight text-foreground">搜索技能、资料或对话</h1>
                 <p className="text-sm leading-6 text-muted-foreground">
-                  当前版本只做对象入口搜索，不搜索正文内容。对话仅覆盖最近 50 条标题。
+                  输入标题、名称或标识，快速找到常用入口和相关内容。
+                </p>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  只搜索对话标题、文件名、技能名称和标识，不搜索正文内容；对话范围为最近 50 条。
                 </p>
               </div>
             </div>
@@ -141,7 +140,8 @@ export default function SearchPage() {
             <div className="relative">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                ref={inputRef}
+                id="search-page-input"
+                autoFocus
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onKeyDown={(event) => {
@@ -150,15 +150,15 @@ export default function SearchPage() {
                     router.push(firstHref);
                   }
                 }}
-                placeholder="搜索对话标题、文件名、Skill 名称或 code"
+                placeholder="搜索技能、资料或对话"
                 className="h-11 rounded-[12px] border-border bg-white pl-10 text-sm"
               />
             </div>
 
             <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <Badge variant="outline">最近 50 条对话</Badge>
+              <Badge variant="outline">对话标题</Badge>
               <Badge variant="outline">文件名搜索</Badge>
-              <Badge variant="outline">Skill 名称 / code</Badge>
+              <Badge variant="outline">技能名称 / 标识</Badge>
             </div>
           </div>
         </section>
@@ -167,21 +167,21 @@ export default function SearchPage() {
           <EmptyState
             icon={<Search className="size-10" />}
             title="输入关键词开始搜索"
-            description="这里会按分组展示对话、资料库文件和 Skills，回车会优先打开第一条结果。"
+            description="这里会按分组展示对话标题、资料库文件和技能，回车会优先打开第一条结果。"
             className="rounded-[16px] border border-dashed border-border bg-white"
           />
         ) : !hasLoading && !hasError && totalResults === 0 ? (
           <EmptyState
             icon={<Search className="size-10" />}
             title={`没有找到“${query.trim()}”`}
-            description="可以试试缩短关键词，或者换成文件名、Skill 名称、对话标题中的核心词。"
+            description="可以试试缩短关键词，或者换成文件名、技能名称、对话标题中的核心词。"
             className="rounded-[16px] border border-dashed border-border bg-white"
           />
         ) : (
           <div className="grid gap-4">
             <ResultSection
               title="对话"
-              description="仅搜索最近 50 条对话标题，点击后继续在原会话里查看上下文。"
+              description="搜索对话标题，点击后继续在原会话里查看上下文。"
               count={chatBucket.items.length}
               loading={chatBucket.loading}
               error={chatBucket.error}
@@ -249,15 +249,15 @@ export default function SearchPage() {
             </ResultSection>
 
             <ResultSection
-              title="Skills"
-              description="按 Skill 名称或 code 搜索，点击后直接进入运行入口。"
+              title="技能"
+              description="按技能名称或代码搜索，点击后直接进入运行入口。"
               count={skillBucket.items.length}
               loading={skillBucket.loading}
               error={skillBucket.error}
             >
               {skillBucket.items.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-border px-3 py-4 text-sm text-muted-foreground">
-                  没有匹配的 Skills
+                  没有匹配的技能
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -275,7 +275,7 @@ export default function SearchPage() {
                         <div className="text-xs text-muted-foreground">
                           {skill.skill_code}
                           {skill.current_version ? ` · v${skill.current_version}` : ""}
-                          {skill.status ? ` · ${skill.status}` : ""}
+                          {skill.status ? ` · ${getStatusLabel(skill.status)}` : ""}
                         </div>
                       </div>
                     </Link>

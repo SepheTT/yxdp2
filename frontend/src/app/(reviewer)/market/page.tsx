@@ -337,8 +337,8 @@ export default function MarketPage(): JSX.Element {
         <Main>
           <EmptyState
             icon={<Store className="h-10 w-10" />}
-            title="Skills 广场未启用"
-            description="后端 FEATURE_SKILL_MARKET 当前关闭，因此该入口不会加载或安装市场技能。"
+            title="技能广场未启用"
+            description="当前环境暂未开放技能广场，因此这里不会加载或安装市场技能。"
           />
         </Main>
       </>

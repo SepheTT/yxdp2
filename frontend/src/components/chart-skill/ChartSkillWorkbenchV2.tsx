@@ -53,6 +53,7 @@ import { DraftPipelineSidebar } from "./DraftPipelineSidebar";
 import { ClinicalEventConfigPanel } from "./ClinicalEventConfigPanel";
 import { UnitDryRunPanel } from "./UnitDryRunPanel";
 import { ChartRulePreviewButton } from "./ChartRulePreviewButton";
+import { DebugInfoPanel } from "@/components/shared/DebugInfoPanel";
 import { VersionHistoryPanel } from "@/components/observation/VersionHistoryPanel";
 import SkillResourcesOverviewPanel from "@/components/skill-editor/SkillResourcesOverviewPanel";
 import ClinicalOverlayGovernancePanel from "@/components/skill-editor/ClinicalOverlayGovernancePanel";
@@ -84,11 +85,6 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function asRecords(value: unknown): Array<Record<string, unknown>> {
   return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => !!asRecord(item)) : [];
-}
-
-function shortHash(value?: string | null): string {
-  const text = String(value || "").trim();
-  return text.length > 22 ? `${text.slice(0, 14)}...${text.slice(-6)}` : text || "-";
 }
 
 function textValue(value: unknown, fallback = "-"): string {
@@ -178,7 +174,7 @@ function PackageBackedTableBatchPanel({
       const result = await listSkillPackageFiles(packageId);
       setPackageFiles(result.files || []);
     } catch (err) {
-      setPackageFilesError(err instanceof Error ? err.message : "读取 package 资源文件失败");
+      setPackageFilesError(err instanceof Error ? err.message : "读取随包资源文件失败");
     } finally {
       setPackageFilesLoading(false);
     }
@@ -196,7 +192,7 @@ function PackageBackedTableBatchPanel({
       const result = await readSkillPackageFile(packageId, file.path);
       setPackageFilePreview(result);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "读取 package 文件失败");
+      toast.error(err instanceof Error ? err.message : "读取随包文件失败");
     } finally {
       setPackageFilePreviewLoading(false);
     }
@@ -212,11 +208,11 @@ function PackageBackedTableBatchPanel({
       const [fileId] = await uploadFiles([selectedFile]);
       if (!fileId) throw new Error("测试文件上传失败");
       const result = await chartStudioRunTableBatchDryRun(authoring.skill_id, { file_id: fileId });
-      toast.success(`table-batch 试跑通过：${String(result.run_id || "").slice(0, 8)}`);
+      toast.success("表格批量试跑通过");
       setSelectedFile(null);
       onDryRunPassed();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "table-batch 试跑失败");
+      toast.error(err instanceof Error ? err.message : "表格批量试跑失败");
     } finally {
       setRunning(false);
     }
@@ -225,7 +221,7 @@ function PackageBackedTableBatchPanel({
   async function loadDryRunReport(runId = latestRunId): Promise<void> {
     const normalizedRunId = String(runId || "").trim();
     if (!normalizedRunId) {
-      toast.warning("还没有可查看的 table-batch 试跑记录");
+      toast.warning("还没有可查看的表格批量试跑记录");
       return;
     }
     setReportOpen(true);
@@ -234,7 +230,7 @@ function PackageBackedTableBatchPanel({
       const result = await chartStudioGetTableBatchDryRunReport(authoring.skill_id, normalizedRunId);
       setDryRunReport(result);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "读取 table-batch 试跑报告失败");
+      toast.error(err instanceof Error ? err.message : "读取表格批量试跑报告失败");
     } finally {
       setReportLoading(false);
     }
@@ -246,7 +242,7 @@ function PackageBackedTableBatchPanel({
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <FileSpreadsheet className="h-4 w-4 text-info-fg" />
-            <CardTitle className="text-base">Package-backed 表格批量点评</CardTitle>
+            <CardTitle className="text-base">随包表格批量点评</CardTitle>
           </div>
           <Badge variant={approved ? "default" : "secondary"}>{approved ? "试跑已通过" : "发布前需试跑"}</Badge>
         </div>
@@ -254,20 +250,20 @@ function PackageBackedTableBatchPanel({
       <CardContent className="space-y-4">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-lg border bg-background px-3 py-2 text-xs">
-            <div className="text-muted-foreground">Package</div>
-            <div className="mt-1 break-all font-mono">{authoring.version.package_id || "-"}</div>
+            <div className="text-muted-foreground">点评维度</div>
+            <div className="mt-1 text-lg font-semibold">{dimensions.length}</div>
           </div>
           <div className="rounded-lg border bg-background px-3 py-2 text-xs">
-            <div className="text-muted-foreground">Method</div>
-            <div className="mt-1">{authoring.version.method_version || "-"}</div>
+            <div className="text-muted-foreground">规则数量</div>
+            <div className="mt-1 text-lg font-semibold">{rules.length}</div>
           </div>
           <div className="rounded-lg border bg-background px-3 py-2 text-xs">
-            <div className="text-muted-foreground">Compile hash</div>
-            <div className="mt-1 font-mono">{shortHash(authoring.version.method_compile_hash)}</div>
+            <div className="text-muted-foreground">参考文献</div>
+            <div className="mt-1 text-lg font-semibold">{authoring.kb_bindings.length}</div>
           </div>
           <div className="rounded-lg border bg-background px-3 py-2 text-xs">
-            <div className="text-muted-foreground">Support status</div>
-            <div className="mt-1">{authoring.version.support_status || "pilot"}</div>
+            <div className="text-muted-foreground">资源文件</div>
+            <div className="mt-1 text-lg font-semibold">{packageFiles.length}</div>
           </div>
         </div>
 
@@ -332,7 +328,7 @@ function PackageBackedTableBatchPanel({
             </div>
             <div className="rounded-lg border bg-background px-3 py-3 text-xs">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <div className="text-sm font-medium">Package 资源文件</div>
+                <div className="text-sm font-medium">随包资源文件</div>
                 <Button
                   type="button"
                   size="sm"
@@ -349,7 +345,7 @@ function PackageBackedTableBatchPanel({
                 </Button>
               </div>
               <div className="mb-2 text-muted-foreground">
-                这里展示当前 package-backed skill 随包携带的规则、词典、编译产物和签署模板。
+                这里展示当前技能随包携带的规则、词典、编译产物和签署模板。
               </div>
               {packageFilesError ? (
                 <div className="rounded-md bg-destructive/10 px-2 py-2 text-destructive">{packageFilesError}</div>
@@ -359,7 +355,7 @@ function PackageBackedTableBatchPanel({
                   正在读取资源文件...
                 </div>
               ) : packageFiles.length === 0 ? (
-                <div className="py-3 text-muted-foreground">暂无可显示的 package 文件。</div>
+                <div className="py-3 text-muted-foreground">暂无可显示的资源文件。</div>
               ) : (
                 <div className="max-h-72 space-y-3 overflow-y-auto pr-1">
                   {packageFileGroups.map((group) => (
@@ -395,8 +391,8 @@ function PackageBackedTableBatchPanel({
               <div className="space-y-2">
                 <div className="text-muted-foreground">
                   {approved
-                    ? `最近通过：${String(readiness.run_id || "").slice(0, 12)}`
-                    : "发布前需用真实表格跑通 table-batch workflow。"}
+                    ? "最近一次试跑已通过"
+                    : "发布前需用真实表格跑通表格批量流程。"}
                 </div>
                 <input
                   type="file"
@@ -424,13 +420,25 @@ function PackageBackedTableBatchPanel({
             </div>
           </div>
         </div>
+        <DebugInfoPanel
+          title="高级信息"
+          description="用于排障和发布核对的版本标识，默认不影响日常编辑。"
+          items={[
+            { label: "Package ID", value: authoring.version.package_id, copyable: true },
+            { label: "Method version", value: authoring.version.method_version },
+            { label: "Compile hash", value: authoring.version.method_compile_hash, copyable: true },
+            { label: "Support status", value: authoring.version.support_status || "pilot" },
+            { label: "Runtime adapter", value: authoring.version.runtime_adapter || authoring.runtime_adapter },
+            { label: "最近试跑 Run ID", value: latestRunId, copyable: true },
+          ]}
+        />
       </CardContent>
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
         <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1280px]">
           <DialogHeader>
-            <DialogTitle>table-batch 试跑报告</DialogTitle>
+            <DialogTitle>表格批量试跑报告</DialogTitle>
             <DialogDescription>
-              {dryRunReport?.run_id ? `Run ID: ${dryRunReport.run_id}` : "读取最近一次发布前试跑的业务摘要和命中明细。"}
+              读取最近一次发布前试跑的业务摘要和命中明细。
             </DialogDescription>
           </DialogHeader>
           {reportLoading ? (
@@ -543,11 +551,11 @@ function PackageBackedTableBatchPanel({
       <Dialog open={!!packageFilePreview || packageFilePreviewLoading} onOpenChange={(open) => { if (!open) setPackageFilePreview(null); }}>
         <DialogContent className="flex max-h-[90vh] w-[96vw] max-w-none flex-col overflow-hidden sm:max-w-[1100px]">
           <DialogHeader>
-            <DialogTitle className="break-all text-base">{packageFilePreview?.path || "Package 文件"}</DialogTitle>
+            <DialogTitle className="break-all text-base">{packageFilePreview?.path || "随包文件"}</DialogTitle>
             <DialogDescription>
               {packageFilePreview
                 ? `${packageDirectoryLabel(packageFilePreview.directory)} · ${formatPackageFileSize(packageFilePreview.size_bytes)}`
-                : "正在读取 package 文件内容。"}
+                : "正在读取随包文件内容。"}
             </DialogDescription>
           </DialogHeader>
           {packageFilePreviewLoading && !packageFilePreview ? (
@@ -666,7 +674,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       setOverviewExpanded(!hasContent);
       setGlobalExpanded(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load authoring data");
+      setError(err instanceof Error ? err.message : "加载编辑数据失败");
     } finally {
       setLoading(false);
     }
@@ -709,7 +717,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       authoring?.version.runtime_adapter === "clinical_table_batch" &&
       Boolean(String(authoring.version.package_id || "").trim())
     ) {
-      toast.info("Package-backed 表格批量点评当前由 package 管理；本页仅支持 KB 绑定和发布前试跑。");
+      toast.info("随包表格批量点评当前由随包资源管理；本页仅支持知识库绑定和发布前试跑。");
       return;
     }
     setSaving(true);
@@ -798,7 +806,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
       }
       const message = err instanceof Error ? err.message : "发布失败";
       if (message.includes("dryrun_not_approved")) {
-        toast.error("发布被拒绝：请先用真实表格完成 table-batch 试跑。");
+        toast.error("发布被拒绝：请先用真实表格完成表格批量试跑。");
       } else if (message.includes("sandbox") && message.includes("pass")) {
         toast.error("发布被拒绝：当前版本尚未通过发布前验证。");
       } else {
@@ -965,7 +973,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
           size="sm"
           variant={dirty ? "default" : "outline"}
           disabled={!dirty || saving || isPackageBackedTableBatch}
-          title={isPackageBackedTableBatch ? "Package-backed table-batch 当前不通过旧 Chart Studio 保存" : undefined}
+          title={isPackageBackedTableBatch ? "随包表格批量点评当前不通过旧编辑器保存" : undefined}
           onClick={handleSave}
         >
           {saving && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}保存草稿
@@ -973,7 +981,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
         <Button
           size="sm"
           disabled={dirty || saving || publishing || authoring.version.is_published || tableBatchPublishBlocked}
-          title={tableBatchPublishBlocked ? "请先完成 table-batch 发布前试跑" : undefined}
+          title={tableBatchPublishBlocked ? "请先完成表格批量发布前试跑" : undefined}
           onClick={handlePublish}
         >
           {publishing && <Loader2 className="mr-1 h-3 w-3 animate-spin" />}
@@ -1021,9 +1029,9 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
               ) : isPackageBacked ? (
                 <Alert className="border-info-border bg-info-bg text-info-fg">
                   <FileText className="h-4 w-4" />
-                  <AlertTitle>Package-backed skill</AlertTitle>
+                  <AlertTitle>随包技能</AlertTitle>
                   <AlertDescription>
-                    当前版本带 package 来源；运行时以已发布版本和 package 快照为准。请在「规则依据」查看 package、KB 与规则资产。
+                    当前版本带随包来源；运行时以已发布版本和资源快照为准。请在「规则依据」查看资源、知识库与规则资产。
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -1031,11 +1039,11 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
               {isPackageBackedTableBatch ? (
                 <Alert className="border-info-border bg-info-bg text-info-fg">
                   <FileSpreadsheet className="h-4 w-4" />
-                  <AlertTitle>由 package 规则维度驱动</AlertTitle>
+                  <AlertTitle>由随包规则维度驱动</AlertTitle>
                   <AlertDescription>
                     <p>
-                      当前 skill 使用 canonical PPI table-batch package；五维规则、bounded operators、解析映射和发布试跑请在上方 package 面板查看。
-                      旧审查单元编辑器不会改写 package 运行时。
+                      当前技能使用 PPI 表格批量规则包；五维规则、运算条件、解析映射和发布试跑请在上方随包面板查看。
+                      旧审查单元编辑器不会改写随包运行时。
                     </p>
                   </AlertDescription>
                 </Alert>
@@ -1092,19 +1100,16 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 <BookOpenText className="h-4 w-4" />
                 <AlertTitle>规则依据与医生审核材料</AlertTitle>
                 <AlertDescription>
-                  当前页展示运行时可见资源；医生审核包通过离线脚本
-                  <span className="mx-1 font-mono text-[11px]">scripts/export_chart_qc_0516_doctor_review_pack.py</span>
-                  导出，尚未接入页面下载。
+                  当前页展示运行时可见资源；医生审核材料暂未接入页面下载。
                 </AlertDescription>
               </Alert>
 
               {isPackageBacked ? (
                 <Alert className="border-info-border bg-info-bg text-info-fg">
                   <FileText className="h-4 w-4" />
-                  <AlertTitle>Package source of truth</AlertTitle>
+                  <AlertTitle>随包资源</AlertTitle>
                   <AlertDescription>
-                    该版本关联 package <span className="font-mono text-[11px]">{authoring.version.package_id}</span>。
-                    规则、KB 绑定和 package 文件请以发布版本快照为准；本页不展示本机 bundle 路径。
+                    该版本关联随包资源。规则、知识库绑定和资源文件请以发布版本快照为准；本页不展示本机资源路径。
                   </AlertDescription>
                 </Alert>
               ) : null}
@@ -1113,7 +1118,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                 skillId={skillId}
                 compact
                 title="规则、知识库与资源"
-                description="只读汇总此临床方法当前可见的 KB、package 文件与规则资产，供技能维护者准备医生审核材料。"
+                description="只读汇总此临床方法当前可见的知识库、随包文件与规则资产，供技能维护者准备医生审核材料。"
               />
               <ClinicalOverlayGovernancePanel compact />
             </TabsContent>
@@ -1135,7 +1140,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                     <CardTitle className="text-base">发布就绪</CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2 text-sm text-muted-foreground">
-                    <p>当前没有待处理的发布门槛详情。点击发布后，如后端返回 readiness blocker，此处会显示完整检查清单。</p>
+                    <p>当前没有待处理的发布门槛详情。点击发布后，如后端返回阻断原因，此处会显示完整检查清单。</p>
                     <p>右侧侧栏仍保留校验、KB 绑定和配置摘要；完整发布阻断信息以本页清单为准。</p>
                   </CardContent>
                 </Card>
@@ -1200,9 +1205,9 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                     {isPackageBackedTableBatch ? (
                       <Alert className="border-info-border bg-info-bg text-info-fg">
                         <FileSpreadsheet className="h-4 w-4" />
-                        <AlertTitle>Package-backed skill</AlertTitle>
+                        <AlertTitle>随包技能</AlertTitle>
                         <AlertDescription className="text-xs">
-                          当前版本的点评维度、规则、解析映射和发布前试跑由 package 面板维护；旧 Chart Studio 的草稿保存不会改写 package。
+                          当前版本的点评维度、规则、解析映射和发布前试跑由随包面板维护；旧编辑器的草稿保存不会改写随包资源。
                         </AlertDescription>
                       </Alert>
                     ) : null}
@@ -1287,7 +1292,7 @@ export function ChartSkillWorkbenchV2({ skillId, backHref }: Props) {
                       <Alert className="border-info-border bg-info-bg text-info-fg">
                         <FileSpreadsheet className="h-4 w-4" />
                         <AlertDescription className="text-xs">
-                          表格解析、事实字典、规则组与输出面由 canonical package 提供；本版本不使用旧全局设置面板。
+                          表格解析、事实字典、规则组与输出面由随包资源提供；本版本不使用旧全局设置面板。
                         </AlertDescription>
                       </Alert>
                     ) : isClinicalEvent ? (

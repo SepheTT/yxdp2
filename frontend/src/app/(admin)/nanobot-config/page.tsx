@@ -133,10 +133,16 @@ export default function NanobotConfigPage(): JSX.Element {
     <>
       <Header breadcrumbs={[{ label: "管理", href: "/skills" }, { label: "IM 助手配置" }]} />
       <Main className="space-y-6">
+        <Alert className="border-warning-border bg-warning-bg text-warning-fg">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertDescription>
+            IM 助手配置保存后会影响助手容器的运行配置。请确认当前操作已获授权。
+          </AlertDescription>
+        </Alert>
         <section className="rounded-lg border border-border bg-card px-6 py-6">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
-              <Badge variant="outline" className="bg-card">Nanobot Config</Badge>
+              <Badge variant="outline" className="bg-card">IM 助手</Badge>
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">IM 助手配置</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">

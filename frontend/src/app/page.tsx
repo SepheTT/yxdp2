@@ -47,7 +47,7 @@ const ROLE_LABEL: Record<AppRole, string> = {
 const QUICK_LINKS: DashboardLink[] = [
   {
     title: "开始任务",
-    desc: "先选择 Skill，再进入对应正式入口壳运行分析",
+    desc: "先选择技能，再进入对应正式入口运行分析",
     href: "/my-skills",
     icon: ClipboardList,
     minRole: "member",
@@ -60,7 +60,7 @@ const QUICK_LINKS: DashboardLink[] = [
     minRole: "viewer",
   },
   {
-    title: "Skill 管理",
+    title: "技能管理",
     desc: "创建和管理分析技能",
     href: "/skills",
     icon: Settings,
@@ -152,7 +152,7 @@ export default function HomePage() {
               <Button size="sm" asChild>
                 <Link href="/my-skills">
                   <ClipboardList className="size-4" />
-                  选择 Skill
+                  选择技能
                 </Link>
               </Button>
             ) : null}
@@ -214,7 +214,7 @@ export default function HomePage() {
                 action={
                   ROLE_LEVELS[role] >= ROLE_LEVELS.member ? (
                       <Button variant="accent" size="sm" asChild>
-                      <Link href="/my-skills">选择 Skill</Link>
+                      <Link href="/my-skills">选择技能</Link>
                     </Button>
                   ) : null
                 }

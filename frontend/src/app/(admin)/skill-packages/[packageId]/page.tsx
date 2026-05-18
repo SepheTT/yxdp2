@@ -388,7 +388,7 @@ export default function SkillPackageDetailPage(): JSX.Element {
 
                 <PageSectionCard
                   title="Compatibility Report"
-                  description="Track A compatibility scan 的原始输出。"
+                  description="导入兼容性检查的原始输出。"
                   className="border-border-faint"
                 >
                   <div className="px-6 py-6">

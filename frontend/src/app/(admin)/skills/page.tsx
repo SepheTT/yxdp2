@@ -144,7 +144,7 @@ export default function SkillsPage(): JSX.Element {
       setSkills(result);
       setCurrentPage(1);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "加载 Skills 失败");
+      toast.error(error instanceof Error ? error.message : "加载技能失败");
     } finally {
       setLoading(false);
     }
@@ -213,7 +213,7 @@ export default function SkillsPage(): JSX.Element {
         validation_result: result.validation_result,
       });
       toast.success(
-        `已导入 Skill：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`,
+        `已导入技能：${result.skill_name}（${result.skill_category}），校验：${result.validation_result}`,
       );
       await load();
     } catch (error) {
@@ -239,7 +239,7 @@ export default function SkillsPage(): JSX.Element {
       const result = await importLocalSkillPackage(files, { relative_paths: relativePaths });
       setLastLocalImportResult(result);
       toast.success(
-        `已注册本地 Package：${result.package_id}（${result.pack_format} / ${result.compatibility_status}）`,
+        `已注册本地技能包：${result.package_id}（${result.pack_format} / ${result.compatibility_status}）`,
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "本地导入失败");
@@ -262,12 +262,12 @@ export default function SkillsPage(): JSX.Element {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: "管理" }, { label: "Skill 管理" }]} />
+      <Header breadcrumbs={[{ label: "管理" }, { label: "技能管理" }]} />
       <Main>
         <div className="flex flex-col gap-6">
           <PageSectionCard
             title="导入技能"
-            description="支持 URL、仓库和本地 Package 三种导入路径，统一进入 Package substrate。"
+            description="支持 URL、仓库和本地技能包三种导入路径，导入后统一进入技能包管理。"
           >
             <div className="grid grid-cols-1 gap-0 px-6 py-6 xl:grid-cols-[1fr_auto_1fr_auto_1fr]">
               <div id="import-url" className="rounded-md border border-border-faint bg-secondary p-4">
@@ -352,14 +352,14 @@ export default function SkillsPage(): JSX.Element {
               <div id="import-repo" className="rounded-md border border-border-faint bg-secondary p-4">
                 <h4 className="mb-2 text-caption font-medium text-foreground">从仓库导入</h4>
                 <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
-                  浏览已配置的 GitHub 仓库，选择技能并按 bundle/runtime 兼容性导入。
+                  浏览已配置的 GitHub 仓库，选择技能并按运行兼容性导入。
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" size="sm" onClick={() => setRepoDrawerOpen(true)}>
                     浏览仓库
                   </Button>
                   <Button variant="ghost" size="sm" asChild>
-                    <Link href="/skill-packages">查看 Packages</Link>
+                    <Link href="/skill-packages">查看技能包</Link>
                   </Button>
                 </div>
               </div>
@@ -370,9 +370,9 @@ export default function SkillsPage(): JSX.Element {
               <div className="my-4 border-t border-border md:hidden" />
 
               <div id="import-local" className="rounded-md border border-border-faint bg-secondary p-4">
-                <h4 className="mb-2 text-caption font-medium text-foreground">本地 Package 导入</h4>
+                <h4 className="mb-2 text-caption font-medium text-foreground">本地技能包导入</h4>
                 <p className="mb-3 text-badge leading-relaxed text-muted-foreground">
-                  支持单文件、ZIP 包和浏览器目录上传。导入后进入 Package Studio，再决定是否 materialize 成 Skill。
+                  支持单文件、ZIP 包和浏览器目录上传。导入后进入技能包详情，再决定是否生成可发布技能。
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <input
@@ -430,10 +430,10 @@ export default function SkillsPage(): JSX.Element {
                           href={`/skill-packages/${lastLocalImportResult.package_id}`}
                           className="text-info-fg hover:underline"
                         >
-                          打开 Package Studio
+                          打开技能包详情
                         </Link>
                         <Link href="/skill-packages" className="text-info-fg hover:underline">
-                          查看 Package 列表
+                          查看技能包列表
                         </Link>
                       </div>
                     </AlertDescription>
@@ -444,7 +444,7 @@ export default function SkillsPage(): JSX.Element {
           </PageSectionCard>
 
           <PageSectionCard
-            title="Skill 列表"
+            title="技能列表"
             description="保持现有导入与编辑流程，统一列表页工具栏、空态和分页风格。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
@@ -502,7 +502,7 @@ export default function SkillsPage(): JSX.Element {
 
               <ToolbarField label="名称搜索" className="min-w-[240px] flex-1">
                 <Input
-                  placeholder="输入 Skill 名称关键词"
+                  placeholder="输入技能名称关键词"
                   value={keyword}
                   onChange={(event) => setKeyword(event.target.value)}
                   onKeyDown={(event) => {
@@ -519,11 +519,11 @@ export default function SkillsPage(): JSX.Element {
             ) : paginatedSkills.length === 0 ? (
               <div className="px-6 py-6">
                 <EmptyState
-                  title={activeFilterCount > 0 ? "没有匹配的 Skill" : "还没有 Skill"}
+                  title={activeFilterCount > 0 ? "没有匹配的技能" : "还没有技能"}
                   description={
                     activeFilterCount > 0
-                      ? "试试调整筛选条件，或者清空筛选后查看全部 Skill。"
-                      : "你可以先从 URL 或仓库导入 Skill，再进行编辑和发布。"
+                      ? "试试调整筛选条件，或者清空筛选后查看全部技能。"
+                      : "你可以先从 URL 或仓库导入技能，再进行编辑和发布。"
                   }
                   action={
                     activeFilterCount > 0 ? (
@@ -539,8 +539,8 @@ export default function SkillsPage(): JSX.Element {
                 <Table className="min-w-[1040px]">
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
-                      <TableHead className="w-[260px]">Skill 名称</TableHead>
-                      <TableHead className="w-[220px]">Skill Code</TableHead>
+                      <TableHead className="w-[260px]">技能名称</TableHead>
+                      <TableHead className="w-[220px]">技能标识</TableHead>
                       <TableHead className="w-[140px]">分类</TableHead>
                       <TableHead className="w-[120px]">当前版本</TableHead>
                       <TableHead className="w-[120px]">状态</TableHead>
@@ -699,7 +699,7 @@ export default function SkillsPage(): JSX.Element {
                                           historical_run_exists: `${impact.historical_run_count} 条历史运行`,
                                           pinned_session_exists: "存在关联会话",
                                           scheduled_task_exists: `${impact.scheduled_task_count} 个定时任务`,
-                                          replacement_target_exists: `${impact.replacement_of_count} 个旧 Skill 指向它`,
+                                          replacement_target_exists: `${impact.replacement_of_count} 个旧技能指向它`,
                                         };
                                         return labels[r] || r;
                                       }).join("、")}`);

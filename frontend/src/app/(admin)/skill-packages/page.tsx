@@ -128,12 +128,12 @@ export default function SkillPackagesPage(): JSX.Element {
               <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">总包数</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{packages.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">Track A 当前识别到的导入包对象。</div>
+                <div className="mt-1 text-xs text-muted-foreground">当前识别到的导入包。</div>
               </div>
               <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">已 materialize</div>
                 <div className="mt-2 text-2xl font-semibold text-foreground">{materializedCount}</div>
-                <div className="mt-1 text-xs text-muted-foreground">已经成功落成 Skill / Version 的包。</div>
+                <div className="mt-1 text-xs text-muted-foreground">已经成功生成技能版本的包。</div>
               </div>
               <div className="rounded-lg border border-border-faint bg-card px-4 py-4">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">活跃来源类型</div>

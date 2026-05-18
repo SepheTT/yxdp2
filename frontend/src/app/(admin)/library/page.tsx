@@ -212,6 +212,9 @@ export default function LibraryPage() {
         : canManage
           ? "先在左侧选择个人目录，再开始上传。"
           : "当前账号为只读模式，可浏览但不能上传或修改。";
+  const libraryIntro = isAdmin
+    ? "管理个人资料、系统知识库与存储健康。系统级写入和完整性扫描只对管理员开放。"
+    : "管理个人资料与可访问资料。系统知识库可浏览使用，维护操作由管理员处理。";
 
   const detailPanel = selectedFile ? (
     <FileDetailPanel
@@ -227,12 +230,13 @@ export default function LibraryPage() {
 
   return (
     <>
-      <Header breadcrumbs={[{ label: '管理', href: '/skills' }, { label: '文件库' }]} />
+      <Header breadcrumbs={[{ label: "资料库" }]} />
       <Main fixed className="max-w-none gap-5 px-6 py-5 xl:px-8 [&>*+*]:mt-5">
         <section className="library-hero">
           <div className="library-hero-copy">
             <div className="space-y-1">
-              <h1 className="library-hero-title">文件库</h1>
+              <h1 className="library-hero-title">资料库</h1>
+              <p className="library-hero-description">{libraryIntro}</p>
             </div>
             <Tabs
               value={activeCategory}
@@ -288,7 +292,7 @@ export default function LibraryPage() {
                   </div>
                   {Number(storageOverview.latest_scan?.notes?.["strict_incompatible_rows"] ?? 0) > 0 ? (
                     <div className="library-chip">
-                      strict 不兼容 {String(storageOverview.latest_scan?.notes?.["strict_incompatible_rows"] ?? 0)}
+                      需处理记录 {String(storageOverview.latest_scan?.notes?.["strict_incompatible_rows"] ?? 0)}
                     </div>
                   ) : null}
                   <div className="library-chip">

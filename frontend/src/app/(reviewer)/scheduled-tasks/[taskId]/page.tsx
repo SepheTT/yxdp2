@@ -340,7 +340,7 @@ export default function ScheduledTaskDetailPage() {
   const successRate = task.total_runs > 0
     ? `${Math.max(0, Math.round(((task.total_runs - task.total_failures) / task.total_runs) * 100))}%`
     : "—";
-  const currentRunLabel = task.current_run_id ? "执行中" : task.is_active ? "待命中" : "已暂停";
+  const currentRunLabel = task.current_run_id ? "本次执行中" : task.is_active ? "已启用" : "已暂停";
 
   return (
     <>

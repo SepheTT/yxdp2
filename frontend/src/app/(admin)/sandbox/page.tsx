@@ -89,7 +89,7 @@ export default function SandboxPage(): JSX.Element {
       return;
     }
     if (!skillVersionId) {
-      toast.warning("请选择 Skill Version");
+      toast.warning("请选择技能版本");
       return;
     }
 
@@ -122,11 +122,11 @@ export default function SandboxPage(): JSX.Element {
               <div className="space-y-2">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">沙箱测试</h1>
                 <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
-                  发布前可在这里对 Skill Version 做一次受控试跑，继续沿用原有上传文件与 createSandboxRun 调用。
+                  发布前可在这里对技能版本做一次受控试跑，并按现有沙箱流程创建运行记录。
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">可选 Skill {skills.length} 个</Badge>
+                <Badge variant="secondary" className="bg-background/80">可选技能 {skills.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">可选版本 {versions.length} 个</Badge>
                 <Badge variant="secondary" className="bg-background/80">运行模式 {runMode}</Badge>
               </div>
@@ -136,12 +136,12 @@ export default function SandboxPage(): JSX.Element {
               <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">技能池</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{skills.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">从已存在 Skill 列表中选择。</div>
+                <div className="mt-1 text-xs text-muted-foreground">从已存在技能列表中选择。</div>
               </div>
               <div className="rounded-2xl border border-border bg-background/80 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">版本池</div>
                 <div className="mt-2 text-2xl font-semibold tracking-tight text-foreground">{versions.length}</div>
-                <div className="mt-1 text-xs text-muted-foreground">切换 Skill 后会同步刷新版本。</div>
+                <div className="mt-1 text-xs text-muted-foreground">切换技能后会同步刷新版本。</div>
               </div>
               <div className="rounded-2xl border border-success-border/60 bg-success-bg/60 px-4 py-4 shadow-sm">
                 <div className="text-xs font-medium tracking-wide text-muted-foreground">门禁建议</div>
@@ -154,7 +154,7 @@ export default function SandboxPage(): JSX.Element {
 
         <PageSectionCard
           title="沙箱试跑"
-          description="先选 Skill Version，再上传测试文档并执行 quick / full 试跑。"
+          description="先选技能版本，再上传测试文档并执行快速或完整试跑。"
         >
           <div className="space-y-5 px-6 py-5">
             <Alert className="border-info-border bg-info-bg text-info-fg">
@@ -167,10 +167,10 @@ export default function SandboxPage(): JSX.Element {
             <form className="flex flex-col gap-4" onSubmit={(e) => void onRun(e)}>
               <div className="flex flex-wrap gap-3 items-start">
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium">Skill</label>
+                  <label className="mb-1.5 block text-sm font-medium">技能</label>
                   <Select value={skillId || undefined} onValueChange={(value) => void onSkillChange(value)}>
                     <SelectTrigger className="w-[320px]">
-                      <SelectValue placeholder="选择 Skill" />
+                      <SelectValue placeholder="选择技能" />
                     </SelectTrigger>
                     <SelectContent>
                       {skills.map((item) => (
@@ -183,7 +183,7 @@ export default function SandboxPage(): JSX.Element {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium">Skill Version</label>
+                  <label className="mb-1.5 block text-sm font-medium">技能版本</label>
                   <Select value={skillVersionId || undefined} onValueChange={setSkillVersionId}>
                     <SelectTrigger className="w-[420px]">
                       <SelectValue placeholder="选择版本" />
@@ -212,7 +212,7 @@ export default function SandboxPage(): JSX.Element {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium">KB Snapshot ID</label>
+                  <label className="mb-1.5 block text-sm font-medium">知识库快照 ID</label>
                   <Input
                     className="w-[220px]"
                     placeholder="可选"
