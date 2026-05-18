@@ -212,7 +212,16 @@ export function SkillRunsBoardPage(): JSX.Element {
   async function onRetry(runId: string): Promise<void> {
     try {
       const result = await retryReview(runId);
-      toast.success(`重跑已创建：${result.run_id}`);
+      if (result.run_id) {
+        toast.success("重跑已创建", {
+          action: {
+            label: "查看新运行",
+            onClick: () => router.push(`/skill-runs/${result.run_id}`),
+          },
+        });
+      } else {
+        toast.success("重跑已创建");
+      }
       await load();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "重跑失败");
@@ -308,7 +317,7 @@ export function SkillRunsBoardPage(): JSX.Element {
           <Button size="sm" asChild>
             <Link href="/my-skills">
               <ClipboardList className="size-4" />
-              选择 Skill
+              选择技能
             </Link>
           </Button>
         </div>
@@ -317,7 +326,7 @@ export function SkillRunsBoardPage(): JSX.Element {
         <div className="mx-auto flex max-w-[1400px] flex-col gap-6">
           <PageSectionCard
             title="分析任务"
-            description="按状态、类型与时间范围筛选运行任务，并快速回到详情或导出 case 报告。"
+            description="按状态、类型与时间范围筛选运行任务，并快速回到详情或导出病例报告。"
             action={
               <div className="flex flex-wrap items-center justify-end gap-2">
                 <Badge variant="secondary">共 {total} 条</Badge>
@@ -376,7 +385,7 @@ export function SkillRunsBoardPage(): JSX.Element {
 
               <ToolbarField label="关键词" className="min-w-[240px] flex-1">
                 <Input
-                  placeholder="Run ID / 案例名称 / 标识 / Skill 名称"
+                  placeholder="运行 ID / 案例名称 / 标识 / 技能名称"
                   value={keywordInput}
                   onChange={(event) => setKeywordInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -425,7 +434,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                       </Button>
                     ) : (
                       <Button variant="accent" size="sm" asChild>
-                        <Link href="/my-skills">选择 Skill</Link>
+                        <Link href="/my-skills">选择技能</Link>
                       </Button>
                     )
                   }
@@ -455,7 +464,7 @@ export function SkillRunsBoardPage(): JSX.Element {
                   <Table className="min-w-[1180px]">
                     <TableHeader>
                       <TableRow className="hover:bg-transparent">
-                        <TableHead className="w-[240px]">Run ID</TableHead>
+                        <TableHead className="w-[240px]">运行编号</TableHead>
                         <TableHead className="w-[280px]">
                           <SortHeaderButton
                             label="案例 / 运行"
@@ -575,7 +584,8 @@ export function SkillRunsBoardPage(): JSX.Element {
                                     <Button
                                       variant="ghost"
                                       size="icon"
-                                      className="size-8 text-muted-foreground opacity-0 transition-all hover:bg-secondary hover:text-foreground group-hover:opacity-100"
+                                      className="size-8 text-muted-foreground transition-all hover:bg-secondary hover:text-foreground"
+                                      aria-label="更多操作"
                                     >
                                       <MoreHorizontal className="size-4" />
                                     </Button>

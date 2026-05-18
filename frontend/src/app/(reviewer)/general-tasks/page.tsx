@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Loader2, Orbit, Sparkles } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +15,7 @@ import {
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { DebugInfoPanel } from "@/components/shared/DebugInfoPanel";
 import { PageSectionCard } from "@/components/shared/PageSectionCard";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,13 +28,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
+import { getStatusLabelMeta } from "@/lib/i18n/status-map";
 
-const STATUS_BADGE_VARIANT: Record<string, "secondary" | "info" | "success" | "danger"> = {
-  queued: "secondary",
-  running: "info",
-  success: "success",
-  failed: "danger",
-};
+function formatDateTime(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString("zh-CN", { hour12: false });
+}
+
+function formatDuration(ms?: number | null): string {
+  if (typeof ms !== "number") return "进行中";
+  return `${(ms / 1000).toFixed(1)}s`;
+}
 
 function MetricCard({
   label,
@@ -69,6 +77,7 @@ export default function GeneralTasksPage(): JSX.Element {
   const [taskDetail, setTaskDetail] = useState<GeneralTaskDetail | null>(null);
   const [generalEngineEnabled, setGeneralEngineEnabled] = useState<boolean | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const taskStatusMeta = getStatusLabelMeta(taskDetail?.status);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +105,20 @@ export default function GeneralTasksPage(): JSX.Element {
       setInstalls(general);
     } catch {
       // ignore — feature may be off
+    }
+  }
+
+  async function copyOutput(): Promise<void> {
+    const output = String(taskDetail?.output || "").trim();
+    if (!output) {
+      toast.warning("当前没有可复制的结果");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(output);
+      toast.success("结果已复制");
+    } catch {
+      toast.error("复制失败");
     }
   }
 
@@ -183,8 +206,8 @@ export default function GeneralTasksPage(): JSX.Element {
         <Main>
           <EmptyState
             icon={<Orbit />}
-            title="通用任务未启用"
-            description="后端 FEATURE_GENERAL_ENGINE 当前关闭，因此该入口不会发起运行。请先在环境配置中启用后再使用。"
+            title="通用任务暂未开放"
+            description="该入口暂未开放，请联系管理员开启或选择其他技能入口。"
           />
         </Main>
       </>
@@ -198,7 +221,7 @@ export default function GeneralTasksPage(): JSX.Element {
         <section className="rounded-2xl border border-border-faint bg-[radial-gradient(circle_at_top_left,rgba(8,145,178,0.08),transparent_36%),linear-gradient(135deg,hsl(var(--card)),hsl(var(--muted)))] px-6 py-6 shadow-sm">
           <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr] lg:items-end">
             <div className="space-y-4">
-              <Badge variant="outline" className="bg-background/70">General Task</Badge>
+              <Badge variant="outline" className="bg-background/70">通用任务</Badge>
               <div className="space-y-2">
                 <h1 className="text-section-heading text-foreground">通用任务面板</h1>
                 <p className="max-w-2xl text-caption-light leading-6 text-muted-foreground">
@@ -206,19 +229,19 @@ export default function GeneralTasksPage(): JSX.Element {
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 text-badge text-muted-foreground">
-                <Badge variant="secondary" className="bg-background/80">可用通用技能 {installs.length} 个</Badge>
+                  <Badge variant="secondary" className="bg-background/80">可用通用技能 {installs.length} 个</Badge>
                 {taskDetail ? (
-                  <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"} className="bg-background/80">
-                    当前任务 {taskDetail.status}
+                  <Badge variant={taskStatusMeta.badge} className="bg-background/80">
+                    当前任务 {taskStatusMeta.label}
                   </Badge>
                 ) : null}
               </div>
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
-              <MetricCard label="可运行技能" value={String(installs.length)} hint="仅显示已安装且 execution_profile 为 general_flexible 的技能。" />
+              <MetricCard label="可运行技能" value={String(installs.length)} hint="仅显示适合通用任务的已安装技能。" />
               <MetricCard label="当前输入字数" value={String(inputText.trim().length)} hint="写得越清楚，任务输出越稳定。" />
-              <MetricCard label="运行状态" value={taskDetail ? taskDetail.status : "待提交"} hint={taskDetail ? `Run ID ${taskDetail.run_id.slice(0, 8)}...` : "提交后会自动轮询最新状态。"} tone={taskDetail?.status === "success" ? "success" : "default"} />
+              <MetricCard label="运行状态" value={taskDetail ? taskStatusMeta.label : "待提交"} hint={taskDetail ? "提交后会自动刷新最新状态。" : "提交后会自动轮询最新状态。"} tone={taskDetail?.status === "success" ? "success" : "default"} />
             </div>
           </div>
         </section>
@@ -273,30 +296,37 @@ export default function GeneralTasksPage(): JSX.Element {
         {taskDetail ? (
           <PageSectionCard
             title="执行结果"
-            description="任务提交后会按原逻辑自动轮询，结果、产出文件和 trace 都在这里汇总展示。"
+            description="任务提交后会自动刷新，结果和产出文件会在这里汇总展示。"
           >
             <div className="space-y-4 px-6 py-5">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={STATUS_BADGE_VARIANT[taskDetail.status] ?? "secondary"}>{taskDetail.status}</Badge>
-                {taskDetail.runtime_mode === "deep_agent" ? <Badge variant="info">Deep Agent</Badge> : null}
-                {taskDetail.runtime_mode === "workflow" ? <Badge variant="info">Workflow</Badge> : null}
-                {taskDetail.runtime_mode === "deep_agent" ? (
-                  <Badge variant="outline">{taskDetail.execution_protocol || "code_block_v1"}</Badge>
-                ) : null}
+                <Badge variant={taskStatusMeta.badge}>{taskStatusMeta.label}</Badge>
                 {(taskDetail.status === "queued" || taskDetail.status === "running") ? (
                   <span className="text-badge text-muted-foreground">自动刷新中...</span>
                 ) : null}
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
+              <div className="grid gap-4 md:grid-cols-4">
                 <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
-                  <div className="text-badge text-muted-foreground">Run ID</div>
-                  <code className="mt-2 block text-caption-light text-foreground">{taskDetail.run_id}</code>
+                  <div className="text-badge text-muted-foreground">状态</div>
+                  <div className="mt-2 font-medium text-foreground">{taskStatusMeta.label}</div>
                 </div>
                 <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
                   <div className="text-badge text-muted-foreground">耗时</div>
                   <div className="mt-2 font-medium text-foreground">
-                    {taskDetail.duration_ms != null ? `${(taskDetail.duration_ms / 1000).toFixed(1)}s` : "进行中"}
+                    {formatDuration(taskDetail.duration_ms)}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                  <div className="text-badge text-muted-foreground">完成时间</div>
+                  <div className="mt-2 font-medium text-foreground">
+                    {formatDateTime(taskDetail.ended_at)}
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-caption-light">
+                  <div className="text-badge text-muted-foreground">产物数</div>
+                  <div className="mt-2 font-medium text-foreground">
+                    {taskDetail.artifacts.length}
                   </div>
                 </div>
               </div>
@@ -349,27 +379,44 @@ export default function GeneralTasksPage(): JSX.Element {
               ) : null}
 
               {taskDetail.workflow_trace && taskDetail.workflow_trace.length > 0 ? (
-                <WorkflowTracePanel trace={taskDetail.workflow_trace} mode="detail" defaultOpen />
+                <WorkflowTracePanel trace={taskDetail.workflow_trace} mode="detail" defaultOpen={false} />
               ) : null}
 
-              {taskDetail.trace ? (
-                <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4">
-                  <div className="flex items-center gap-2 text-caption font-medium text-foreground">
-                    <Orbit className="h-4 w-4 text-muted-foreground" />
-                    执行轨迹
-                  </div>
-                  <p className="mt-2 text-caption-light text-muted-foreground">
-                    {taskDetail.trace.total_llm_calls} 次 LLM 调用，{taskDetail.trace.steps.length} 步代码执行，
-                    总耗时 {(taskDetail.trace.total_duration_ms / 1000).toFixed(1)}s
-                  </p>
+              {taskDetail.status === "success" ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button asChild variant="outline" size="sm">
+                    <Link href={`/skill-runs/${taskDetail.run_id}`}>查看运行详情</Link>
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={copyOutput} disabled={!taskDetail.output}>
+                    复制结果
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/skill-runs">返回任务看板</Link>
+                  </Button>
                 </div>
               ) : null}
+
+              <DebugInfoPanel
+                title="运行信息"
+                items={[
+                  { label: "Run ID", value: taskDetail.run_id, copyable: true },
+                  { label: "Skill ID", value: taskDetail.skill_id, copyable: true },
+                  { label: "Runtime mode", value: taskDetail.runtime_mode },
+                  { label: "Execution protocol", value: taskDetail.execution_protocol },
+                  { label: "Trace version", value: taskDetail.trace_version },
+                ]}
+                rawItems={[
+                  { label: "trace", value: taskDetail.trace },
+                  { label: "workflow_trace", value: taskDetail.workflow_trace },
+                  { label: "events", value: taskDetail.events },
+                ]}
+              />
             </div>
           </PageSectionCard>
         ) : (
           <PageSectionCard
             title="执行结果"
-            description="提交任务后，运行状态、输出文本和 trace 会显示在这里。"
+            description="提交任务后，运行状态、输出文本和执行过程会显示在这里。"
           >
             <div className="px-6 py-6">
               <EmptyState

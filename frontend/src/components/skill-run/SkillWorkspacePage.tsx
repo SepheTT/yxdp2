@@ -166,7 +166,7 @@ export function SkillChatShellPage({ skillId }: { skillId: string }) {
                 <Alert className="mt-4">
                   <FolderOpen className="h-4 w-4" />
                   <AlertDescription>
-                    当前 skill 的正式入口不是对话壳，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
+                    当前技能的正式入口不是对话壳，这里提供的是兼容工作台视图；默认入口仍建议走统一运行页。
                   </AlertDescription>
                 </Alert>
               ) : null}

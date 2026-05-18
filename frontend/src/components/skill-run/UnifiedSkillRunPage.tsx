@@ -35,6 +35,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DebugInfoPanel } from "@/components/shared/DebugInfoPanel";
+import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -61,6 +63,22 @@ import {
 } from "./skillRunStatus";
 
 type GeneralInputValue = string | boolean;
+
+const PIPELINE_STEP_LABELS: Record<string, string> = {
+  ingest_case: "接收病例",
+  parse_pdf: "解析文件",
+  chunk_and_index: "整理文本",
+  extract_patient_facts: "提取病例事实",
+  load_skill_version: "加载技能版本",
+  gate_rules: "筛选规则",
+  pre_retrieve_kb: "检索知识库",
+  run_skill_reasoning: "执行技能推理",
+  aggregate_findings: "汇总发现",
+  strategy_review: "复核策略",
+  apply_guardrails: "应用安全校验",
+  generate_report: "生成报告",
+  finalize: "完成运行",
+};
 
 function isObjectRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -182,28 +200,6 @@ function formatJson(value: unknown): string {
   }
 }
 
-function statusBadgeVariant(
-  status?: string | null,
-): "secondary" | "success" | "warning" | "danger" | "info" | "outline" {
-  switch (status) {
-    case "success":
-    case "ready":
-      return "success";
-    case "failed":
-      return "danger";
-    case "blocked":
-    case "partial":
-      return "warning";
-    case "running":
-      return "info";
-    case "queued":
-    case "skipped":
-      return "secondary";
-    default:
-      return "outline";
-  }
-}
-
 function outcomeBadgeVariant(
   outcome?: string | null,
 ): "secondary" | "success" | "warning" | "danger" | "info" | "outline" {
@@ -260,6 +256,15 @@ function listLabel(items: string[], emptyLabel: string): JSX.Element {
       ))}
     </div>
   );
+}
+
+function pipelineStepLabel(step: string): string {
+  const key = String(step || "").trim();
+  return PIPELINE_STEP_LABELS[key] ?? key;
+}
+
+function pipelineScopeLabel(scope: string): string {
+  return scope === "shared" ? "共享" : "当前技能";
 }
 
 function canonicalBadgeValues(config: SkillRunConfigV2 | null): string[] {
@@ -964,7 +969,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         </div>
         <p className="text-xs leading-5 text-muted-foreground">
           {config?.skill_scope === "case"
-            ? "可选填。若不选，后端会按当前 skill 的默认规则解析逻辑兜底；如果同时填写 rule_id，后端会优先按显式 rule_id 收窄。"
+            ? "可选填。若不选，后端会按当前技能的默认规则解析逻辑兜底；如果同时填写规则 ID，后端会优先按显式规则 ID 收窄。"
             : "可选填。用于把当前 general 运行收窄到指定规则集或指定 rule_id，便于 deep_agent / 精确引用链只加载本次需要的规则。"}
         </p>
       </div>
@@ -1173,7 +1178,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
         <p className="text-sm text-destructive">{dataTablesError}</p>
       ) : dataTables.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          当前 skill 还没有启用的数据表。
+          当前技能还没有启用的数据表。
         </p>
       ) : (
         <div className="space-y-2">
@@ -1295,6 +1300,51 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
   const unitOutcomes = runTrace && Array.isArray(runTrace.unit_outcomes) ? runTrace.unit_outcomes as CheckpointOutcome[] : null;
   const outcomeSummary = runTrace && isObjectRecord(runTrace.outcome_summary) ? runTrace.outcome_summary as unknown as OutcomeSummary : null;
   const runPrefersWorkspace = config.preferred_entry_shell === "chat";
+  const configDebugItems = [
+    { label: "技能代码", value: config.skill_code },
+    { label: "能力类型", value: config.capability_type },
+    { label: "能力家族", value: config.capability_family },
+    { label: "技能类型", value: config.skill_kind },
+    { label: "领域引擎", value: config.domain_engine },
+    { label: "运行适配器", value: config.runtime_adapter },
+    { label: "启动模式", value: config.launch_contract?.mode },
+    { label: "结果视图", value: config.launch_contract?.result_surface },
+    { label: "Package ID", value: config.package_id, copyable: true },
+    { label: "Package 来源", value: packageSource },
+    { label: "Package 位置", value: packageLocation },
+    { label: "Package 格式", value: config.package_pack_format },
+    { label: "Package 导入状态", value: config.package_import_status },
+    { label: "Package 分支", value: config.package_source_branch },
+    { label: "Package 引用", value: config.package_source_ref, copyable: true },
+    { label: "Canonical badges", value: canonicalBadges.join(", ") },
+  ];
+  const configRawItems = [
+    { label: "output_schema_json", value: config.output_schema_json },
+    { label: "input_schema", value: config.input_schema },
+    { label: "launch_contract", value: config.launch_contract },
+  ];
+  const runDebugItems = [
+    { label: "Run ID", value: activeRunId, copyable: true },
+    { label: "Runner scope", value: runDetail?.runner_scope },
+    { label: "Primary Skill ID", value: runDetail?.primary_skill_id, copyable: true },
+    { label: "Skill scope", value: runDetail?.skill_scope },
+    { label: "Capability type", value: runDetail?.capability_type },
+    { label: "Runtime mode", value: runTrace && typeof runTrace.runtime_mode === "string" ? runTrace.runtime_mode : null },
+    { label: "Run type", value: runTrace && typeof runTrace.run_type === "string" ? runTrace.run_type : null },
+    { label: "Trace version", value: traceVersion },
+    { label: "Trace steps", value: traceSteps.length || null },
+    { label: "Retrieval traces", value: retrievalTrace.length || null },
+    { label: "LLM events", value: llmEvents.length || null },
+    { label: "Trace warnings", value: traceWarnings.length || null },
+    { label: "Trace errors", value: traceErrors.length || null },
+  ];
+  const runRawItems = [
+    { label: "analysis_result", value: runDetail?.analysis_result },
+    { label: "derived_views", value: runDetail?.derived_views },
+    { label: "trace", value: runTrace },
+    { label: "trace_flags", value: traceFlags },
+    { label: "workflow_trace", value: workflowTrace },
+  ];
 
   return (
     <>
@@ -1310,35 +1360,25 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     variant={config.skill_scope === "case" ? "warning" : "info"}
                     data-testid="skill-scope-badge"
                   >
-                    {config.skill_scope === "case" ? "Case Runner" : "General Runner"}
+                    {config.skill_scope === "case" ? "病例运行" : "通用运行"}
                   </Badge>
-                  {config.capability_family ? (
-                    <Badge variant="outline">{config.capability_family}</Badge>
-                  ) : config.capability_type ? (
-                    <Badge variant="outline">{config.capability_type}</Badge>
-                  ) : null}
                   {config.selected_version_label ? (
                     <Badge variant="outline">版本 {config.selected_version_label}</Badge>
                   ) : null}
-                  {canonicalBadges.map((badge) => (
-                    <Badge key={badge} variant="outline">
-                      {badge}
-                    </Badge>
-                  ))}
                   {isTableBatchPilot ? <PilotStatusBanner compact /> : null}
                 </div>
                 <div>
                   <h1 className="text-2xl font-semibold tracking-tight">{config.skill_name}</h1>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {config.skill_code} · 统一入口走 `run-config-v2` + `/skill-runs`
+                    选择输入和资源，创建运行并查看结果。
                   </p>
                 </div>
                 <p className="max-w-3xl text-sm leading-6 text-muted-foreground">
-                  这页先做 `V1.5` 的最小前端闭环：按新真源读取运行配置，用统一入口创建 run，并在页内轮询状态与结果。
+                  这里会根据当前技能的运行要求展示必要输入，提交后可在本页跟踪状态，也可以打开运行详情查看完整结果。
                 </p>
                 {runPrefersWorkspace ? (
                   <div className="flex flex-wrap items-center gap-3 rounded-[12px] border border-border-faint bg-secondary px-4 py-3 text-caption text-muted-foreground">
-                    <span>当前 Skill 的正式入口是对话壳，统一运行页保留为调试/兼容入口。</span>
+                    <span>当前技能更适合通过对话入口使用。</span>
                     <Link href={`/skills/${skillId}/chat`}>
                       <Button size="sm" variant="outline">
                         打开对话入口
@@ -1349,7 +1389,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {isTableBatchPilot ? <PilotStatusBanner /> : null}
               </div>
               <div className="min-w-[240px] rounded-[12px] border border-border-faint bg-secondary px-4 py-4">
-                <div className="text-sm font-medium">运行契约摘要</div>
+                <div className="text-sm font-medium">运行需求</div>
                 <div className="mt-3 space-y-2 text-sm text-muted-foreground">
                   <div className="flex items-center justify-between gap-3">
                     <span>需要病例</span>
@@ -1370,23 +1410,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span>启动模式</span>
-                    <Badge variant="outline">{config.launch_contract?.mode ?? "job"}</Badge>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>结果视图</span>
-                    <Badge variant="outline">{config.launch_contract?.result_surface ?? "review_detail"}</Badge>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
                     <span>文件类型</span>
                     <Badge variant="outline">
                       {acceptsFileTypes.length > 0 ? acceptsFileTypes.join(", ") : "-"}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span>输出对象</span>
-                    <Badge variant="outline">
-                      {(config.output_object_types ?? []).join(", ") || "-"}
                     </Badge>
                   </div>
                 </div>
@@ -1399,7 +1425,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
               <CardHeader>
                 <CardTitle>资源与配置</CardTitle>
                 <CardDescription>
-                  展示从 `skill_config_json` 解析出的最小运行约束，不把 `V1.5` 的 derived views 下沉到公共真源。
+                  根据当前技能声明的要求选择病例、资料和数据表。
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
@@ -1421,9 +1447,9 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {pipelineSteps.length > 0 ? (
                   <div className="space-y-3">
                     <div className="flex items-center justify-between gap-3">
-                      <Label className="m-0">Pipeline</Label>
+                      <Label className="m-0">执行步骤</Label>
                       <Badge variant={pipelinePlanStatus === "valid" ? "success" : "warning"}>
-                        {pipelinePlanStatus || "unknown"}
+                        {pipelinePlanStatus === "valid" ? "可运行" : "需检查"}
                       </Badge>
                     </div>
                     <div className="grid gap-2">
@@ -1436,10 +1462,10 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                             <span className="w-6 shrink-0 text-xs tabular-nums text-muted-foreground">
                               {step.sequenceNo + 1}
                             </span>
-                            <span className="truncate font-mono text-xs">{step.step}</span>
+                            <span className="truncate text-sm">{pipelineStepLabel(step.step)}</span>
                           </div>
                           <Badge variant={step.scope === "shared" ? "secondary" : "outline"}>
-                            {step.scope}
+                            {pipelineScopeLabel(step.scope)}
                           </Badge>
                         </div>
                       ))}
@@ -1447,47 +1473,12 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                 ) : null}
 
-                <div className="space-y-3 rounded-[12px] border border-border-faint bg-secondary p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Label className="m-0">来源 Package</Label>
-                    {config.package_id ? (
-                      <>
-                        <Badge variant="secondary" className="font-mono text-[10px]">
-                          {config.package_id}
-                        </Badge>
-                        {packageSource ? <Badge variant="outline">{packageSource}</Badge> : null}
-                        {config.package_pack_format ? (
-                          <Badge variant="outline">{config.package_pack_format}</Badge>
-                        ) : null}
-                        {config.package_import_status ? (
-                          <Badge variant="outline">{config.package_import_status}</Badge>
-                        ) : null}
-                      </>
-                    ) : null}
-                  </div>
-                  {config.package_id ? (
-                    <div className="space-y-1 text-sm text-muted-foreground">
-                      <div>{packageLocation || "当前版本已关联 package，但未记录 repo/path 摘要。"}</div>
-                      {config.package_source_branch ? (
-                        <div>分支：{config.package_source_branch}</div>
-                      ) : null}
-                      {config.package_source_ref ? (
-                        <div className="break-all">来源引用：{config.package_source_ref}</div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <div className="text-sm text-muted-foreground">
-                      当前版本没有绑定 package，说明它不是通过 Track A package substrate materialize 的版本。
-                    </div>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label>输出 Schema</Label>
-                  <pre className="max-h-[260px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
-                    {formatJson(config.output_schema_json) || "{}"}
-                  </pre>
-                </div>
+                <DebugInfoPanel
+                  title="高级配置"
+                  description="技能代码、package、schema 等排障信息默认收起。"
+                  items={configDebugItems}
+                  rawItems={configRawItems}
+                />
               </CardContent>
             </Card>
 
@@ -1496,8 +1487,8 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 <CardTitle>发起运行</CardTitle>
                 <CardDescription>
                   {config.skill_scope === "case"
-                    ? "支持已有 case_id 复用，或上传新病例文件创建 case run。"
-                    : "直接按 `run-config-v2` 的 input schema 渲染 general 输入表单，并通过统一 `/skill-runs` 提交。"}
+                    ? "可以复用已有病例，也可以上传新病例文件。"
+                    : "填写必要输入后创建通用任务运行。"}
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-5">
@@ -1617,7 +1608,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                         <div>
                           <div className="text-sm font-medium text-foreground">组合运行技能</div>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            当前 skill 会作为主 skill 运行；可额外选择同一病例上串行执行的 case skill。
+                            当前技能会作为主技能运行；可额外选择同一病例上串行执行的病例技能。
                           </p>
                         </div>
                         <Badge variant="outline">{1 + selectedCompanionSkillIds.length} 个 skill</Badge>
@@ -1825,7 +1816,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   <div className="space-y-2">
                     <CardTitle>运行状态</CardTitle>
                     <CardDescription>
-                      run_id: <span className="font-mono text-xs">{activeRunId}</span>
+                      运行已创建，可在这里查看进度和结果。
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1910,9 +1901,13 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 {runDetail?.runner_scope === "general" && hasGeneralOutput ? (
                   <div className="space-y-2">
                     <Label>输出结果</Label>
-                    <pre className="max-h-[360px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-sm leading-6">
-                      {formatJson(generalOutput)}
-                    </pre>
+                    {typeof generalOutput === "string" ? (
+                      <pre className="max-h-[360px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-sm leading-6">
+                        {generalOutput}
+                      </pre>
+                    ) : (
+                      <StructuredResultPreview value={generalOutput} />
+                    )}
                   </div>
                 ) : null}
 
@@ -1949,7 +1944,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                 ) : null}
 
                 {workflowTrace.length > 0 ? (
-                  <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen />
+                  <WorkflowTracePanel trace={workflowTrace} mode="detail" defaultOpen={false} />
                 ) : null}
 
                 {unitOutcomes && unitOutcomes.length > 0 ? (
@@ -1963,49 +1958,7 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                 ) : null}
 
-                {runTrace ? (
-                  <div className="space-y-3">
-                    <Label>统一 Trace / Observability</Label>
-                    <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-4 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge variant="outline">{traceVersion || "trace"}</Badge>
-                        {typeof runTrace.run_type === "string" ? (
-                          <Badge variant="outline">{runTrace.run_type}</Badge>
-                        ) : null}
-                        {typeof runTrace.runtime_mode === "string" ? (
-                          <Badge variant="outline">{runTrace.runtime_mode}</Badge>
-                        ) : null}
-                        {traceSteps.length > 0 ? (
-                          <Badge variant="secondary">{traceSteps.length} steps</Badge>
-                        ) : null}
-                        {retrievalTrace.length > 0 ? (
-                          <Badge variant="secondary">{retrievalTrace.length} retrieval traces</Badge>
-                        ) : null}
-                        {llmEvents.length > 0 ? (
-                          <Badge variant="secondary">{llmEvents.length} llm events</Badge>
-                        ) : null}
-                        {traceWarnings.length > 0 ? (
-                          <Badge variant="warning">{traceWarnings.length} warnings</Badge>
-                        ) : null}
-                        {traceErrors.length > 0 ? (
-                          <Badge variant="danger">{traceErrors.length} errors</Badge>
-                        ) : null}
-                      </div>
-                      {traceFlags ? (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {Object.entries(traceFlags).map(([key, value]) => (
-                            <Badge key={key} variant="outline">
-                              {key}:{String(value)}
-                            </Badge>
-                          ))}
-                        </div>
-                      ) : null}
-                      <pre className="mt-3 max-h-[320px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
-                        {formatJson(runTrace)}
-                      </pre>
-                    </div>
-                  </div>
-                ) : null}
+                <DebugInfoPanel title="运行信息" items={runDebugItems} />
 
                 {runDetail?.runner_scope === "case" && platformDocumentOutputs.length > 0 ? (
                   <div className="space-y-3">
@@ -2165,29 +2118,11 @@ export function UnifiedSkillRunPage({ skillId }: { skillId: string }): JSX.Eleme
                   </div>
                 ) : null}
 
-                {runDetail?.runner_scope === "case" && runDetail.analysis_result ? (
-                  <div className="space-y-2">
-                    <Label>分析结果快照</Label>
-                    <pre className="max-h-[360px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
-                      {formatJson(runDetail.analysis_result)}
-                    </pre>
-                  </div>
-                ) : null}
-
-                {runDetail?.derived_views ? (
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Label>Derived Views</Label>
-                      <Badge variant="secondary">AI 推断结果</Badge>
-                      <Badge variant={statusBadgeVariant(runDetail.derived_views_status)}>
-                        {runDetail.derived_views_status || "skipped"}
-                      </Badge>
-                    </div>
-                    <pre className="max-h-[300px] overflow-auto rounded-[12px] border border-border-faint bg-secondary p-4 text-xs leading-6 text-muted-foreground">
-                      {formatJson(runDetail.derived_views)}
-                    </pre>
-                  </div>
-                ) : null}
+                <DebugInfoPanel
+                  title="原始数据"
+                  description="分析结果、推断视图和 trace 数据默认收起，需要排障时再展开。"
+                  rawItems={runRawItems}
+                />
 
                 {runDetail?.platform_context && (
                   <PlatformContextSection context={runDetail.platform_context} />

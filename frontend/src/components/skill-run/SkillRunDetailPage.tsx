@@ -11,6 +11,8 @@ import {
 import { Header } from "@/components/layout/header";
 import { Main } from "@/components/layout/main";
 import { RunReportTableBatch } from "@/components/RunReportTableBatch";
+import { DebugInfoPanel } from "@/components/shared/DebugInfoPanel";
+import { StructuredResultPreview } from "@/components/shared/StructuredResultPreview";
 import { ReviewDetailPageView } from "@/components/review-detail/ReviewDetailPageView";
 import { PlatformContextSection } from "@/components/review-detail/PlatformContextSection";
 import { WorkflowTracePanel } from "@/components/workflow/WorkflowTracePanel";
@@ -64,14 +66,6 @@ function formatDuration(ms?: number | null): string {
   return `${minutes}分${seconds % 60}秒`;
 }
 
-function formatJson(value: unknown): string {
-  try {
-    return JSON.stringify(value ?? null, null, 2);
-  } catch {
-    return String(value ?? "");
-  }
-}
-
 function GeneralSkillRunDetailView({
   detail,
   events,
@@ -92,6 +86,24 @@ function GeneralSkillRunDetailView({
     ? analysisResult.warnings.map((item) => String(item))
     : [];
   const traceSummary = detail.trace && typeof detail.trace === "object" ? recordValue(detail.trace) : null;
+  const statusMeta = getSkillRunStatusMeta(detail.status);
+  const hasStructuredOutput = output !== undefined && typeof output !== "string";
+  const runInfoItems = [
+    { label: "Run ID", value: detail.run_id, copyable: true },
+    { label: "Primary Skill ID", value: detail.primary_skill_id, copyable: true },
+    { label: "技能范围", value: detail.skill_scope },
+    { label: "能力类型", value: detail.capability_type },
+    { label: "运行类型", value: detail.runner_scope },
+    { label: "结果 schema", value: detail.result_schema_version },
+    { label: "病例快照版本", value: detail.case_snapshot_version },
+    { label: "Trace version", value: detail.trace_version },
+  ];
+  const rawInfoItems = [
+    { label: "analysis_result", value: detail.analysis_result },
+    { label: "derived_views", value: detail.derived_views },
+    { label: "trace", value: detail.trace },
+    { label: "workflow_trace", value: detail.workflow_trace },
+  ];
 
   return (
     <>
@@ -103,18 +115,13 @@ function GeneralSkillRunDetailView({
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="info">General Run</Badge>
-                    <Badge variant={getSkillRunStatusMeta(detail.status).badge}>
-                      {getSkillRunStatusMeta(detail.status).label}
-                    </Badge>
-                    {detail.primary_skill_id ? <Badge variant="outline">{detail.primary_skill_id}</Badge> : null}
-                    {detail.skill_scope ? <Badge variant="outline">{detail.skill_scope}</Badge> : null}
-                    {detail.capability_type ? <Badge variant="outline">{detail.capability_type}</Badge> : null}
+                    <Badge variant="info">通用运行</Badge>
+                    <Badge variant={statusMeta.badge}>{statusMeta.label}</Badge>
                   </div>
                   <div>
                     <CardTitle className="text-2xl">技能运行详情</CardTitle>
                     <p className="mt-1 text-sm text-muted-foreground">
-                      统一详情壳下的 general run 结果页，优先展示输出、产物、工作流轨迹与运行事件。
+                      查看本次运行的结果、产出文件、执行轨迹与运行事件。
                     </p>
                   </div>
                 </div>
@@ -128,8 +135,10 @@ function GeneralSkillRunDetailView({
             <CardContent className="space-y-6">
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
-                  <div className="text-xs text-muted-foreground">Run ID</div>
-                  <code className="mt-2 block break-all text-foreground">{detail.run_id}</code>
+                  <div className="text-xs text-muted-foreground">运行类型</div>
+                  <div className="mt-2 text-foreground">
+                    {detail.runner_scope === "case" ? "病例工作流" : "通用运行"}
+                  </div>
                 </div>
                 <div className="rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-sm">
                   <div className="text-xs text-muted-foreground">创建时间</div>
@@ -201,23 +210,25 @@ function GeneralSkillRunDetailView({
               {output !== undefined ? (
                 <div className="space-y-2">
                   <div className="text-sm font-medium">输出结果</div>
-                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
-                    {typeof output === "string" ? output : formatJson(output)}
-                  </pre>
+                  {hasStructuredOutput ? (
+                    <StructuredResultPreview value={output} />
+                  ) : (
+                    <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
+                      {output}
+                    </pre>
+                  )}
                 </div>
               ) : detail.analysis_result ? (
                 <div className="space-y-2">
-                  <div className="text-sm font-medium">分析结果快照</div>
-                  <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-2xl border border-border-faint bg-secondary px-4 py-4 text-xs leading-6 text-muted-foreground">
-                    {formatJson(detail.analysis_result)}
-                  </pre>
+                  <div className="text-sm font-medium">分析结果</div>
+                  <StructuredResultPreview value={detail.analysis_result} label="分析结果" />
                 </div>
               ) : null}
 
               {detail.platform_context ? <PlatformContextSection context={detail.platform_context} /> : null}
 
               {detail.workflow_trace && detail.workflow_trace.length > 0 ? (
-                <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen />
+                <WorkflowTracePanel trace={detail.workflow_trace} mode="detail" defaultOpen={false} />
               ) : null}
 
               {traceSummary && traceSummary.total_llm_calls != null ? (
@@ -225,11 +236,17 @@ function GeneralSkillRunDetailView({
                   <div className="font-medium text-foreground">执行轨迹摘要</div>
                   <p className="mt-2 text-muted-foreground">
                     {String(traceSummary.total_llm_calls)} 次 LLM 调用，
-                    {Array.isArray(traceSummary.steps) ? traceSummary.steps.length : 0} 步执行，
-                    trace version: {detail.trace_version || "unknown"}
+                    {Array.isArray(traceSummary.steps) ? traceSummary.steps.length : 0} 步执行。
                   </p>
                 </div>
               ) : null}
+
+              <DebugInfoPanel title="运行信息" items={runInfoItems} />
+              <DebugInfoPanel
+                title="原始数据"
+                description="结构化结果、轨迹和调试数据默认收起，需要核查时再展开。"
+                rawItems={rawInfoItems}
+              />
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">

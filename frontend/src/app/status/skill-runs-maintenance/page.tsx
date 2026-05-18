@@ -57,7 +57,7 @@ export default function SkillRunsMaintenanceStatusPage(): JSX.Element {
                     </AlertDescription>
                   </Alert>
                   <div className="rounded-[12px] border border-border-faint bg-secondary px-4 py-4 text-sm text-muted-foreground">
-                    <div>影响范围：`/skills/[skillId]/run`、`/skills/[skillId]/chat`、`/skills/[skillId]/case` 的新建运行。</div>
+                    <div>影响范围：从技能详情、对话和病例入口发起的新运行。</div>
                     <div className="mt-2">不受影响：已有运行详情查看、历史报告访问、技能配置浏览。</div>
                   </div>
                 </>
