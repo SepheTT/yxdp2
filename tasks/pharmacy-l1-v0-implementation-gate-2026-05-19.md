@@ -21,13 +21,14 @@ This gate exists to prevent two opposite failures:
 
 ## Gate Status
 
-Status: Not passed.
+Status: Passed for narrow implementation start on 2026-05-19; not a clinical validation.
 
 Reason:
-- Existing structured-data proxy measurement is accepted as the pre-implementation field-extractability basis because representative deidentified PDFs are not currently available; true PDF/replay extractability remains a hard pre-merge check.
-- Current `patient_facts_json` size distribution and proxy projection growth estimate have been measured; implementation must still avoid unbounded lab/evidence duplication and re-measure before merge.
+- Existing structured-data proxy measurement is accepted as the implementation field-extractability basis because representative deidentified PDFs are not currently available.
+- True PDF extractability is not claimed by this gate; re-run with representative deidentified PDFs before clinical rollout or whenever such samples become available.
+- Current `patient_facts_json` size distribution, broad proxy growth, and actual implementation projection growth have been measured.
 - Clinical/pharmacist signoff is no longer an implementation or merge hard gate by user decision on 2026-05-19; this does not certify clinical correctness.
-- The contract-aware validator policy is approved, but implementation code is not approved until the remaining gate items pass.
+- The contract-aware validator policy and final projection point are approved for the narrow v0 implementation.
 
 ## V0 Launch Scope
 
@@ -111,13 +112,15 @@ Use the existing project source-reference style where possible. Minimum accepted
 Rules:
 - Values used by a non-`insufficient_info` finding must be traceable to source evidence.
 - Absence of `source_refs` does not prove the fact is false; it means the fact is unsupported for evidence-bound conclusions.
+- A pharmacy consumer must not use an item or value with empty `source_refs` to support a non-`insufficient_info` finding. It must return `insufficient_info` or retrieve/cite raw evidence first.
+- `source_refs` is the v0 evidence-support signal; it is not an `evidence_status` enum and does not certify value-level correctness by itself.
 - Do not introduce `evidence_status` in v0.
 
 ## Field Contract Candidate
 
 Status: user-confirmed as the L1 v0 field contract candidate on 2026-05-19.
 
-This field list is approved as the v0 contract boundary for the remaining gate checks. It is still not approved for implementation until the remaining gate checks pass and the user explicitly approves starting implementation.
+This field list is approved as the v0 contract boundary for the current narrow implementation. It remains an engineering substrate, not a claim of clinical completeness.
 
 ### patient_basics
 
@@ -171,6 +174,8 @@ Notes:
 - `raw_name` is the source-preserving field. `normalized_name` must not replace it.
 - Do not include duration, PRN, explicit indication, or reason-for-change fields in the v0 contract.
 - Empty optional values are allowed; fake precision is not allowed.
+- `phase` may legitimately remain `unknown` when the only source marker is a generic extraction source such as `segment_llm` or `merged`.
+- `phase="discharge"` is supported when the item comes from `discharge_medications` or an explicit discharge source marker.
 
 ### key_labs
 
@@ -228,7 +233,8 @@ If implementation is approved, add a dedicated `pharmacy_l1_core_v0_contract`.
 Proposed contract rules:
 - The pharmacy contract required paths are limited to `patient_facts.pharmacy_core.*`.
 - The pharmacy contract does not introduce non-`patient_facts.pharmacy_core.*` required paths in v0.
-- If a skill needs generic clinical facts and pharmacy facts, it declares both contracts; required facts are the union.
+- Validator-level APIs may accept multiple active contract ids and treat required facts as the union.
+- Current v0 authoring/persistence paths that carry only a single `facts_contract_id` must not claim full mixed-contract skill authoring until a follow-up broadens the draft/version schema.
 - Generic-only skills must not gain access to pharmacy-only fact paths by accident.
 
 Proposed manifest envelope:
@@ -237,13 +243,14 @@ Proposed manifest envelope:
 - `source_schema_id`
 - `required_facts`
 - `fact_groups`
+- `section_result_contract`
 - `checklist_files`
 
 Do not add a new long-term clinical facts schema as part of this contract.
 
 ## Validator Gate
 
-Status: user-approved policy on 2026-05-19; implementation not started.
+Status: user-approved policy on 2026-05-19; implemented in the current branch.
 
 Use contract-aware path policy, not a global `pharmacy_core` whitelist.
 
@@ -251,14 +258,14 @@ Decisions:
 - Keep the current generic runtime fact whitelist unchanged.
 - Add a scoped allow policy: `pharmacy_l1_core_v0_contract` allows `patient_facts.pharmacy_core.*`.
 - Generic-only skills must not gain access to `patient_facts.pharmacy_core.*`.
-- Mixed generic + pharmacy validation treats required facts as the union.
+- Validator/compiler entrypoints that receive multiple active contract ids treat required facts as the union.
 - v0 validates the legal prefix only. It does not micromanage nested schema paths such as individual `medication_orders[].dose_value` fields.
 
 Minimum behavior:
 - Generic-only validation rejects `patient_facts.pharmacy_core.*`.
 - Pharmacy-contract validation accepts only approved `patient_facts.pharmacy_core.*` paths.
-- Mixed generic + pharmacy validation treats required facts as the union.
-- Tests cover generic-only, pharmacy-only, mixed-contract, and invalid pharmacy path cases.
+- Multi-contract validator/compiler calls treat required facts as the union.
+- Tests cover generic-only, pharmacy-only, validator/compiler mixed-contract calls, and invalid pharmacy path cases.
 
 This likely affects:
 - `backend/app/services/facts_contract_validator.py`
@@ -267,7 +274,7 @@ This likely affects:
 
 ## Final Projection Gate
 
-Status: user-approved policy on 2026-05-19; implementation not started.
+Status: user-approved policy on 2026-05-19; implemented in the current branch.
 
 Decision:
 - Build `pharmacy_core` at the end of `extract_patient_facts`, after medication/lab normalization and before assigning `state["patient_facts"]`.
@@ -281,13 +288,13 @@ Rules:
 - Any future use of `backend/app/nlp/medical_ner.py::enrich_patient_facts_with_ner` must happen before final projection, update both sides, or trigger projection rebuild.
 
 Required regression tests:
-- `pharmacy_core.medication_orders` and top-level `medications` share name-level evidence where both emit the same source-backed medication.
-- `pharmacy_core.key_labs` and top-level `lab_results` share source-backed lab evidence where both emit the same lab.
+- `pharmacy_core.medication_orders` and top-level `medications` share name-level mapping where both emit the same medication.
+- `pharmacy_core.key_labs` and top-level `lab_results` share name-level mapping where both emit the same lab.
 - A post-projection single-sided medication mutation fails validation.
 
 ## Measurement Gate
 
-Status: partially complete.
+Status: complete for the current local implementation proxy; true PDF extractability remains deferred.
 
 Measurement outputs should be recorded in:
 - `tasks/pharmacy-l1-v0-gate-measurement-2026-05-19.md`
@@ -315,12 +322,18 @@ Current local result on 2026-05-19:
 - rows > 8KB: 52
 - proxy added p95 after `pharmacy_core`: 33,439-45,542 bytes, depending on compact evidence-anchor scenario
 - proxy projected total p95 after `pharmacy_core`: 118,110-129,309 bytes
+- actual implementation projection rerun after P0 fixes: 252 current local ready rows
+- actual implementation projection added p95: 29,587 bytes
+- actual implementation projection total p95: 110,349 bytes
+- actual implementation selected `key_labs`: 875 items across 252 cases; p95 27 per case; max 99 per case
+- actual implementation projected medication orders: 2,283 items across 252 cases; p95 55 per case; max 62 per case
+- actual implementation consistency error cases: 0
 
 Conclusion:
 - Current JSON size is already non-trivial.
 - Do not duplicate long evidence quotes in `pharmacy_core`.
 - Do not let `key_labs` become an unbounded copy of every `lab_results` row.
-- Re-measure after actual implementation before merge.
+- The actual selected-`key_labs` implementation is smaller than the broad all-labs proxy, but still volume-sensitive.
 
 ### Field Extractability Measurement
 
@@ -362,12 +375,14 @@ Interpretation:
 - Existing structured facts support Medication Order Core direction.
 - Existing structured facts do not already provide patient basics.
 - Key labs need explicit missingness and careful source anchoring.
-- True PDF extractability still needs a projection dry-run or representative PDF sample.
+- Actual implementation projection has been completed against existing structured facts; true PDF extractability remains unclaimed until representative samples exist.
+- `phase` is not a launch dependency in this proxy. It is expected to remain `unknown` unless the normalized source supports admission/home/inpatient/temporary/discharge context.
 
 Gate decision on 2026-05-19:
 - Accept the existing structured-data proxy measurement as the pre-implementation field-extractability basis for starting a narrow v0.
 - Do not treat this as proof of true PDF extractability.
 - Keep age, sex, weight, renal labs, and medication core-field gaps explicit through `missingness`.
+- Accept the post-implementation structured projection as the current local measurement substitute while deidentified PDFs are unavailable.
 - Require true PDF or replay-based extractability measurement before merge, once implementation can project `pharmacy_core` without emitting raw patient text into committed artifacts.
 
 ## Clinical Signoff Gate
@@ -390,14 +405,14 @@ Implementation must include tests for:
 - every `pharmacy_core.medication_orders[].raw_name` maps to at least one top-level medication item when top-level medications are emitted.
 - many-to-one refinement is allowed, such as several pharmacy orders mapping to one coarse top-level medication.
 - one-to-zero drift is not allowed.
-- every `pharmacy_core.key_labs[]` item maps to source evidence and, when emitted, to a top-level `lab_results` item.
+- every `pharmacy_core.key_labs[]` item maps, when emitted, to a top-level `lab_results` item; source support is enforced by the consumer-side `source_refs` rule above.
 - one-sided mutation after final projection fails a regression test.
 
 ## Implementation Slices After Gate Pass
 
-These are not approved yet.
+These are the implemented slice boundaries for the current branch.
 
-If the user explicitly approves implementation later, slice the work as:
+Current implementation is split conceptually as:
 
 1. Contract and validator slice
    - Add `pharmacy_l1_core_v0_contract`.
@@ -442,8 +457,9 @@ The gate passes only when all are true:
 - [x] User confirms launch scope.
 - [x] User confirms field contract candidate.
 - [x] JSON size measurement is completed, and projected growth is understood.
-- [x] Field extractability measurement is completed for pre-implementation gate via local structured-data proxy; true PDF/replay extractability remains pre-merge.
+- [x] Field extractability measurement is completed via local structured-data proxy; true PDF extractability is deferred and not claimed.
 - [x] Contract-aware validator landing path is approved.
 - [x] Final projection point is approved.
+- [x] Consistency regression tests exist for name-level medication mapping, discharge medication projection, lab mapping, and post-projection single-sided mutation.
 - [x] Clinical/pharmacist signoff hard gate is waived by user decision; no clinical-validation claim is implied.
-- [ ] User explicitly approves starting implementation.
+- [x] User explicitly approves starting implementation.

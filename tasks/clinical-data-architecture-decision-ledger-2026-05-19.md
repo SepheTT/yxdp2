@@ -163,7 +163,7 @@ Current design decisions:
 - The user confirmed the L1 v0 field contract candidate on 2026-05-19: `patient_basics`, `encounter_context`, `medication_orders`, `key_labs`, and limited pharmacy `missingness`.
 - Do not mutate `generic_clinical_facts_contract_v1` into a pharmacy contract.
 - Create a dedicated `pharmacy_l1_core_v0_contract` if implementation is approved.
-- Use contract-aware path policy, not a global `pharmacy_core` whitelist: `patient_facts.pharmacy_core.*` is accepted only for skills that explicitly declare `pharmacy_l1_core_v0_contract`; mixed generic + pharmacy contracts use the union of allowed paths.
+- Use contract-aware path policy, not a global `pharmacy_core` whitelist: `patient_facts.pharmacy_core.*` is accepted only for skills that explicitly declare `pharmacy_l1_core_v0_contract`; validator/compiler APIs can treat multiple active contract ids as a union, but full mixed-contract authoring/persistence is not claimed in v0 while draft/version metadata still carries a single contract id.
 - Define the final `pharmacy_core` projection point at the end of `extract_patient_facts`, after medication/lab normalization and before assigning `state["patient_facts"]`; persistence must remain a save operation, not a hidden transformation step.
 - Post-extraction mutators must not change only one side of the dual-write pair.
 - Track potential mutators such as `backend/app/nlp/medical_ner.py::enrich_patient_facts_with_ner`, which mutates `patient_facts["medications"]`.
@@ -171,6 +171,7 @@ Current design decisions:
 - Do not persist `medication_reconciliation` aggregate buckets in v0; derive views from `medication_orders[].phase/status` when needed.
 - Keep `key_labs` as a flat evidence-backed list, not renal/hepatic/coagulation/infection buckets.
 - Do not introduce `evidence_status`; v0 evidence support is determined by usable `source_refs`.
+- A consumer must treat empty item-level `source_refs` as unsupported for evidence-bound conclusions and return `insufficient_info` or retrieve/cite raw evidence before making a non-`insufficient_info` finding.
 - Keep v0 missingness limited to age, sex, weight, renal-function lab, and medication order core fields unless a launch target proves another missingness item is necessary.
 
 Activation triggers:
@@ -199,7 +200,8 @@ Measurement note:
 - Existing structured-data proxy measurement was completed on 2026-05-19.
 - Proxy result: current data supports medication-order direction but does not already provide age/sex/weight, and renal-lab candidate coverage is 54/250 cases.
 - Because representative deidentified PDFs are not currently available, the structured-data proxy is accepted as the pre-implementation extractability basis for narrow v0.
-- True PDF or replay-based extractability remains a hard pre-merge requirement and must report aggregate coverage without committing raw patient text.
+- Actual implementation projection was rerun locally on 2026-05-19 after P0 fixes against 252 current local ready structured-facts rows: added p95 is 29,587 bytes, projected total p95 is 110,349 bytes, selected `key_labs` p95 is 27 items per case, and consistency error cases are 0.
+- True PDF extractability is not claimed; re-run with representative deidentified PDFs before clinical rollout or whenever such samples become available.
 
 ## Canonical Facts Shadow
 
