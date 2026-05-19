@@ -20,6 +20,7 @@ import {
   getAdminExternalExposure,
   inspectAdminExternalRun,
   listAdminExternalRuns,
+  materializeExternalExposureProfile,
   retryAdminExternalRun,
   rotateAdminExternalExposureKey,
   updateAdminExternalExposure,
@@ -156,7 +157,7 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
   SKILL_NOT_PUBLISHED: "这个技能还没有发布或未处于可用状态。",
   RUNTIME_NOT_READY: "这个技能版本的运行时还没有准备好。",
   BUNDLE_NOT_READY: "这个技能版本的 bundle 还没有准备好。",
-  EXTERNAL_PROFILE_NOT_MATERIALIZED: "已匹配到开放 API profile，但还没有物化到版本元数据；需要先运行 profile backfill 或重新发布。",
+  EXTERNAL_PROFILE_NOT_MATERIALIZED: "系统已识别该技能可以开放为 API，但还需要先准备开放契约。",
   EXTERNAL_INPUT_CONTRACT_MISSING: "这个技能版本还没有开放 API 输入契约。",
   EXTERNAL_INPUT_CONTRACT_INVALID: "这个技能版本的开放 API 输入契约无效。",
   EXTERNAL_INTERFACE_PROFILE_DRIFT: "已物化的开放 API 契约和当前 profile 不一致，请先检查 drift 报告再修改开放配置。",
@@ -172,6 +173,7 @@ const BLOCKER_MESSAGE_CN: Record<string, string> = {
 };
 
 const BLOCKER_TITLE_CN: Record<string, string> = {
+  EXTERNAL_PROFILE_NOT_MATERIALIZED: "需要准备开放 API",
   CASE_REVIEW_KB_ALLOWLIST_REQUIRED: "需要确认开放 API 可用知识库文档",
 };
 
@@ -275,6 +277,7 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const [recentRunInspectingId, setRecentRunInspectingId] = useState<string | null>(null);
   const [adminRunActionLoading, setAdminRunActionLoading] = useState<"cancel" | "fail" | "retry" | null>(null);
   const [exposureStatusLoading, setExposureStatusLoading] = useState<"active" | "suspended" | "archived" | null>(null);
+  const [materializingProfile, setMaterializingProfile] = useState(false);
   const [failReason, setFailReason] = useState("管理员手动标记失败");
 
   useEffect(() => {
@@ -395,6 +398,9 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
   const needsKbSetup = Boolean(
     readiness?.blockers?.some((blocker) => blocker.setup_fields?.includes("kb_doc_ids")),
   );
+  const hasProfileMaterializationBlocker = Boolean(
+    readiness?.blockers?.some((blocker) => blocker.code === "EXTERNAL_PROFILE_NOT_MATERIALIZED"),
+  );
   const kbDocOptions = readiness?.setup_options?.kb_doc_ids ?? [];
   const kbDocOptionIdsKey = kbDocOptions.map((item) => item.doc_id).filter(Boolean).join("\u001f");
   const selectedKbDocIdSet = useMemo(() => new Set(selectedKbDocIds), [selectedKbDocIds]);
@@ -472,7 +478,12 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       && !((hasCurrentExposure || usesCustomExternalSkillId) && blocker.code === "EXTERNAL_SKILL_ID_ALREADY_EXPOSED"),
   );
   const effectiveCreateDisabled =
-    hasCurrentExposure || !selectedVersion || creating || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
+    hasCurrentExposure
+    || !selectedVersion
+    || creating
+    || materializingProfile
+    || hasProfileMaterializationBlocker
+    || (!canCreateExternalExposure(readiness) && !creatableWithSetup);
   const maxFiles = readiness?.suggested_file_policy?.max_files ?? null;
   const maxFileSizeBytes = readiness?.suggested_file_policy?.max_file_size_bytes ?? null;
   const allowedContentTypes = readiness?.suggested_file_policy?.allowed_content_types ?? [];
@@ -538,6 +549,35 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
       toast.error(error instanceof Error ? error.message : "创建开放配置失败");
     } finally {
       setCreating(false);
+    }
+  }
+
+  async function handleMaterializeProfile(): Promise<void> {
+    if (!selectedVersion) return;
+    setMaterializingProfile(true);
+    setReadinessError(null);
+    try {
+      const result = await materializeExternalExposureProfile(
+        skill.skill_id,
+        selectedVersion.skill_version_id,
+        tenantId.trim() || undefined,
+      );
+      if (!result.readiness) {
+        const message = "开放契约已准备完成，但状态刷新失败，请稍后刷新本页面。";
+        console.warn("External API readiness refresh failed after materialization", result.readiness_error);
+        setReadiness(null);
+        setReadinessError(message);
+        toast.warning(message);
+        return;
+      }
+      const refreshedReadiness = result.readiness;
+      setReadiness(refreshedReadiness);
+      setExternalSkillId((current) => current || refreshedReadiness.suggested_external_skill_id || "");
+      toast.success("开放 API 已准备好，请继续确认知识库范围并创建开放配置");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "准备开放 API 失败");
+    } finally {
+      setMaterializingProfile(false);
     }
   }
 
@@ -902,6 +942,26 @@ export function ExternalApiPanel({ skill, selectedVersion }: ExternalApiPanelPro
                       <div>{blockerMessage(blocker)}</div>
                       {blocker.setup_fields?.length ? (
                         <div className="mt-1">需要配置：{setupFieldLabels(blocker.setup_fields)}</div>
+                      ) : null}
+                      {blocker.code === "EXTERNAL_PROFILE_NOT_MATERIALIZED" ? (
+                        <div className="mt-2 space-y-2">
+                          <div className="text-danger-fg/80">
+                            点击后会为当前已发布版本生成开放契约；完成后即可在本弹窗里选择知识库并创建开放配置。
+                          </div>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleMaterializeProfile()}
+                            disabled={!selectedVersion || materializingProfile}
+                          >
+                            {materializingProfile ? (
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                            ) : (
+                              <ShieldCheck className="mr-2 h-4 w-4" />
+                            )}
+                            准备开放 API
+                          </Button>
+                        </div>
                       ) : null}
                     </div>
                   </div>

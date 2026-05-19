@@ -2990,6 +2990,24 @@ export type AdminExposureApiKey = {
   message?: string;
 };
 
+export type ExternalProfileMaterializationReport = {
+  schema_version?: string;
+  profile_id?: string | null;
+  source?: string | null;
+  dry_run?: boolean;
+  scope?: Record<string, unknown>;
+  candidate_count?: number;
+  inserted?: Array<Record<string, unknown>>;
+  existing?: Array<Record<string, unknown>>;
+  skipped?: Array<Record<string, unknown>>;
+};
+
+export type MaterializeExternalProfileResult = {
+  materialization: ExternalProfileMaterializationReport;
+  readiness: ExternalExposureReadiness | null;
+  readiness_error?: { error?: string; message?: string; status_code?: number } | null;
+};
+
 export type CreateAdminExternalExposurePayload = {
   tenant_id?: string | null;
   skill_id: string;
@@ -3036,6 +3054,20 @@ export async function getExternalExposureReadiness(
       skill_version_id: skillVersionId,
       tenant_id: tenantId,
     }),
+  );
+}
+
+export async function materializeExternalExposureProfile(
+  skillId: string,
+  skillVersionId: string,
+  tenantId?: string,
+): Promise<MaterializeExternalProfileResult> {
+  return requestJson<MaterializeExternalProfileResult>(
+    withQuery(
+      `/admin/external/skills/${encodeURIComponent(skillId)}/versions/${encodeURIComponent(skillVersionId)}/materialize-profile`,
+      { tenant_id: tenantId },
+    ),
+    { method: "POST" },
   );
 }
 

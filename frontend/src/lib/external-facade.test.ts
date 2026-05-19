@@ -128,6 +128,13 @@ test("case review setup controls collect kb_doc_ids into admin runtime_options",
   assert.match(source, /防重复请求键/);
   assert.match(source, /客户端业务单号（可选）/);
   assert.match(source, /需要确认开放 API 可用知识库文档/);
+  assert.match(source, /需要准备开放 API/);
+  assert.match(source, /handleMaterializeProfile/);
+  assert.match(source, /materializingProfile/);
+  assert.match(source, /materializeExternalExposureProfile/);
+  assert.match(source, /readiness_error/);
+  assert.match(source, /开放契约已准备完成，但状态刷新失败/);
+  assert.match(source, /EXTERNAL_PROFILE_NOT_MATERIALIZED/);
   assert.match(source, /需要配置：\{setupFieldLabels/);
   assert.match(source, /visibleBlockers/);
   assert.match(source, /kbSetupSatisfiedInForm/);
@@ -161,12 +168,15 @@ test("external api management page uses batch list readiness instead of per-row 
   assert.match(source, /listExternalExposureReadiness/);
   assert.doesNotMatch(source, /getExternalExposureReadiness\(/);
   assert.match(source, /tab=external-api/);
-  assert.match(source, /External APIs/);
+  assert.match(source, /外部 API/);
 });
 
 test("api client exposes batch readiness endpoints", () => {
   const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
   assert.match(source, /getExternalExposureReadinessBatch/);
+  assert.match(source, /materializeExternalExposureProfile/);
+  assert.match(source, /readiness: ExternalExposureReadiness \| null/);
+  assert.match(source, /\/admin\/external\/skills\/\$\{encodeURIComponent\(skillId\)\}\/versions\/\$\{encodeURIComponent\(skillVersionId\)\}\/materialize-profile/);
   assert.match(source, /\/admin\/external\/skills\/exposure-readiness:batch/);
   assert.match(source, /\/admin\/external\/skills\/exposure-readiness-list/);
 });
@@ -201,12 +211,12 @@ test("external api management surfaces exposures, recent runs, and ops actions",
   assert.match(source, /候选与阻断/);
   assert.match(source, /已开放配置/);
   assert.match(source, /调用历史/);
-  assert.match(source, /External facade ops/);
+  assert.match(source, /外部 API 运维/);
   assert.match(source, /janitorDryRunDone/);
-  assert.match(source, /ALL exposures of this tenant/);
+  assert.match(source, /所有开放配置正在使用的密钥/);
   assert.match(source, /useSearchParams/);
   assert.match(source, /ExternalRunResultView/);
-  assert.match(source, /Request summary/);
+  assert.match(source, /请求摘要/);
   assert.match(source, /recent-only|最近 50 条审计视图/);
   assert.match(source, /runExternalSkillId/);
   assert.match(source, /runCreatedFrom/);
@@ -278,7 +288,7 @@ test("skill resources overview exposes full resource lists", () => {
 
 test("sidebar exposes the external api management page", () => {
   const source = readFileSync(new URL("../components/layout/sidebar-data.ts", import.meta.url), "utf8");
-  assert.match(source, /External APIs/);
+  assert.match(source, /外部 API/);
   assert.match(source, /\/external-apis/);
   const authSource = readFileSync(new URL("./auth-context.tsx", import.meta.url), "utf8");
   assert.match(authSource, /"\/external-apis"/);

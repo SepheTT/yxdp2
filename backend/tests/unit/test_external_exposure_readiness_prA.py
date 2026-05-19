@@ -488,6 +488,106 @@ class ExternalExposureReadinessApiTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         mock_resolve.assert_not_called()
 
+    @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
+    @patch("app.api.v1.external_admin.materialize_matching_external_interface_profile_for_version")
+    def test_materialize_profile_endpoint_returns_updated_readiness(self, mock_materialize, mock_resolve):
+        from app.api.v1.external_admin import external_skill_profile_materialization_endpoint
+
+        mock_materialize.return_value = {
+            "schema_version": "external-interface/v1",
+            "profile_id": "chart_qc.clinical_case.single_pdf.v1",
+            "inserted": [{"skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529"}],
+            "existing": [],
+            "skipped": [],
+        }
+        mock_resolve.return_value = {"status": "setup_required", "blockers": []}
+
+        result = external_skill_profile_materialization_endpoint(
+            "a7f7744b-5129-43ff-9d76-d363a891b529",
+            "6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+            tenant_id="hospital-a",
+            conn=MagicMock(),
+            _current_user=_admin_user(),
+        )
+
+        self.assertEqual(result["materialization"]["profile_id"], "chart_qc.clinical_case.single_pdf.v1")
+        self.assertEqual(result["readiness"]["status"], "setup_required")
+        self.assertIsNone(result["readiness_error"])
+        mock_materialize.assert_called_once()
+        self.assertEqual(
+            mock_materialize.call_args.kwargs["skill_id"],
+            "a7f7744b-5129-43ff-9d76-d363a891b529",
+        )
+        self.assertEqual(
+            mock_materialize.call_args.kwargs["skill_version_id"],
+            "6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+        )
+        mock_resolve.assert_called_once()
+        self.assertEqual(mock_resolve.call_args.kwargs["tenant_id"], "hospital-a")
+
+    @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
+    @patch("app.api.v1.external_admin.materialize_matching_external_interface_profile_for_version")
+    def test_materialize_profile_endpoint_rejects_skipped_materialization(self, mock_materialize, mock_resolve):
+        from fastapi import HTTPException
+
+        from app.api.v1.external_admin import external_skill_profile_materialization_endpoint
+
+        mock_materialize.return_value = {
+            "schema_version": "external-interface/v1",
+            "inserted": [],
+            "existing": [],
+            "skipped": [{"reason": "profile_not_matched"}],
+        }
+
+        with self.assertRaises(HTTPException) as ctx:
+            external_skill_profile_materialization_endpoint(
+                "a7f7744b-5129-43ff-9d76-d363a891b529",
+                "6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+                conn=MagicMock(),
+                _current_user=_admin_user(),
+            )
+
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(ctx.exception.detail["error"], "EXTERNAL_PROFILE_MATERIALIZATION_SKIPPED")
+        mock_resolve.assert_not_called()
+
+    @patch("app.api.v1.external_admin.resolve_external_exposure_readiness")
+    @patch("app.api.v1.external_admin.materialize_matching_external_interface_profile_for_version")
+    def test_materialize_profile_endpoint_returns_materialization_when_readiness_refresh_fails(
+        self,
+        mock_materialize,
+        mock_resolve,
+    ):
+        from app.services.external_skill_exposure_readiness_service import ExternalExposureReadinessError
+        from app.api.v1.external_admin import external_skill_profile_materialization_endpoint
+
+        mock_materialize.return_value = {
+            "schema_version": "external-interface/v1",
+            "profile_id": "chart_qc.clinical_case.single_pdf.v1",
+            "inserted": [{"skill_id": "a7f7744b-5129-43ff-9d76-d363a891b529"}],
+            "existing": [],
+            "skipped": [],
+        }
+        mock_resolve.side_effect = ExternalExposureReadinessError(
+            503,
+            "READINESS_REFRESH_FAILED",
+            "readiness refresh failed",
+        )
+
+        result = external_skill_profile_materialization_endpoint(
+            "a7f7744b-5129-43ff-9d76-d363a891b529",
+            "6e8a66e5-ebc1-4b34-b3ee-cf14018f2b20",
+            conn=MagicMock(),
+            _current_user=_admin_user(),
+        )
+
+        self.assertEqual(result["materialization"]["profile_id"], "chart_qc.clinical_case.single_pdf.v1")
+        self.assertIsNone(result["readiness"])
+        self.assertEqual(result["readiness_error"]["error"], "READINESS_REFRESH_FAILED")
+        self.assertEqual(result["readiness_error"]["status_code"], 503)
+        mock_materialize.assert_called_once()
+        mock_resolve.assert_called_once()
+
 
 class ExternalInterfaceBoundaryGuardTests(unittest.TestCase):
     def test_runtime_paths_do_not_read_external_interface_metadata(self):

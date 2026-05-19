@@ -14,6 +14,9 @@ from app.services.external_skill_exposure_readiness_service import (
     resolve_external_exposure_readiness,
     resolve_external_exposure_readiness_batch,
 )
+from app.services.external_interface_profile_materialization_service import (
+    materialize_matching_external_interface_profile_for_version,
+)
 from app.services.external_skill_exposure_admin_service import (
     ExternalExposureAdminError,
     create_admin_exposure,
@@ -166,6 +169,63 @@ def external_skill_exposure_readiness_endpoint(
         )
     except ExternalExposureReadinessError as exc:
         raise _readiness_error(exc) from exc
+
+
+@router.post("/skills/{skill_id}/versions/{skill_version_id}/materialize-profile")
+def external_skill_profile_materialization_endpoint(
+    skill_id: str,
+    skill_version_id: str,
+    tenant_id: Optional[str] = Query(default=None),
+    conn=Depends(get_db),
+    _current_user: CurrentUser = Depends(require_role("admin")),
+) -> dict[str, Any]:
+    """Materialize a version-scoped external interface row.
+
+    tenant_id only scopes the post-materialization readiness response; the
+    materialized interface itself is version-scoped, not tenant-scoped.
+    """
+    normalized_skill_id = _normalize_uuid_path(
+        skill_id,
+        code="SKILL_NOT_FOUND",
+        message="skill not found",
+    )
+    normalized_version_id = _normalize_uuid_path(
+        skill_version_id,
+        code="SKILL_VERSION_NOT_FOUND",
+        message="skill version not found",
+    )
+    report = materialize_matching_external_interface_profile_for_version(
+        conn,
+        skill_id=normalized_skill_id,
+        skill_version_id=normalized_version_id,
+    )
+    if not (report.get("inserted") or report.get("existing")):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "error": "EXTERNAL_PROFILE_MATERIALIZATION_SKIPPED",
+                "message": "No certified external API profile could be prepared for this skill version.",
+                "details": report,
+            },
+        )
+    try:
+        readiness = resolve_external_exposure_readiness(
+            conn,
+            skill_id=normalized_skill_id,
+            skill_version_id=normalized_version_id,
+            tenant_id=tenant_id,
+        )
+    except ExternalExposureReadinessError as exc:
+        return {
+            "materialization": report,
+            "readiness": None,
+            "readiness_error": {
+                "error": exc.code,
+                "message": exc.message,
+                "status_code": exc.status_code,
+            },
+        }
+    return {"materialization": report, "readiness": readiness, "readiness_error": None}
 
 
 @router.post("/skills/exposure-readiness:batch")
