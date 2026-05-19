@@ -159,9 +159,12 @@ build_images() {
   fi
 
   # --- retag: 同镜像复用的服务别名 ---
+  # external-worker 是无 HTTP 入口的常驻 worker（python -m app.external.worker），
+  # 与 worker/kb-worker/scheduler 一类，所以从 medai-worker retag。
   log "创建 retag 别名..."
   docker tag "medai-worker:$tag"  "medai-kb-worker:$tag"
   docker tag "medai-worker:$tag"  "medai-scheduler:$tag"
+  docker tag "medai-worker:$tag"  "medai-external-worker:$tag"
   docker tag "medai-backend:$tag" "medai-scheduled-worker:$tag"
   docker tag "medai-backend:$tag" "medai-sandbox-build-worker:$tag"
 
@@ -169,7 +172,7 @@ build_images() {
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
-    medai-kb-worker medai-scheduler medai-scheduled-worker medai-sandbox-build-worker; do
+    medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker; do
     docker tag "$img:$tag" "$img:latest"
   done
 
@@ -215,7 +218,7 @@ save_images() {
   local img
   for img in \
     medai-backend medai-worker medai-frontend \
-    medai-kb-worker medai-scheduler medai-scheduled-worker medai-sandbox-build-worker \
+    medai-kb-worker medai-scheduler medai-external-worker medai-scheduled-worker medai-sandbox-build-worker \
     medai-hmac-proxy medai-nanobot; do
     docker image inspect "$img:$tag" >/dev/null 2>&1 \
       || die "缺少必需镜像: $img:$tag（build_images 应该已构建，可能 docker build 失败被忽略）"
@@ -270,6 +273,7 @@ if has_nanobot:
 retagged = {
     "medai-kb-worker": "medai-worker",
     "medai-scheduler": "medai-worker",
+    "medai-external-worker": "medai-worker",
     "medai-scheduled-worker": "medai-backend",
     "medai-sandbox-build-worker": "medai-backend",
 }

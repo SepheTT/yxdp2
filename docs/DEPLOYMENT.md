@@ -184,7 +184,7 @@ deploy.sh 内部执行顺序：
 9. `stop_optional_services_if_disabled` — 关闭按 feature flag 禁用的可选服务
 10. `start_stack` — 依次拉起 postgres → redis → qdrant → backend → 应用层 → nginx
 11. `run_acceptance_gates` — 自动验收：
-    - 当前期望服务状态（postgres / redis / qdrant / backend / frontend / worker / kb-worker / nginx，以及按 feature flag 启用的可选服务）
+    - 当前期望服务状态（postgres / redis / qdrant / backend / frontend / worker / kb-worker / external-worker / nginx，以及按 feature flag 启用的可选服务）
     - `GET /health`
     - `GET /api/v1/features`
     - `POST /api/v1/auth/login`（用 env 里的 admin 密码）
@@ -195,7 +195,7 @@ deploy.sh 内部执行顺序：
 
 首次部署成功后，backend 启动会自动 bootstrap：创建默认管理员（用户名/密码取自 env）+ 创建默认 skills。
 
-> **重要：可选服务不是 compose profile。** `docker-compose.prod.yml` 文件里定义了全部 13 个服务（含 scheduler / sandbox-build-worker / hmac-proxy / nanobot 等）。直接跑 `docker compose up -d` 会**启动全部服务**；只有通过 `deploy.sh` 的 service gating 才会按 feature flag 选择性启停。运维若手动 `docker compose` 操作请按 deploy.sh 的列表手动选。
+> **重要：可选服务不是 compose profile。** `docker-compose.prod.yml` 文件里定义了全部 14 个服务（含 external-worker / scheduler / sandbox-build-worker / hmac-proxy / nanobot 等）。直接跑 `docker compose up -d` 会**启动全部服务**；只有通过 `deploy.sh` 的 service gating 才会按 feature flag 选择性启停。运维若手动 `docker compose` 操作请按 deploy.sh 的列表手动选。
 
 ### 2.6 部署后验收
 
@@ -437,7 +437,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production logs -f --t
 
 # 多服务一起看
 docker compose -f docker-compose.prod.yml --env-file .env.production logs -f \
-  --tail=100 backend worker kb-worker
+  --tail=100 backend worker kb-worker external-worker
 
 # 容器全部日志的物理位置（root 权限）
 docker inspect --format='{{.LogPath}}' <container-id>
@@ -730,11 +730,78 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec backen
 
 按 6.6 / 6.7 / 6.8 三个 runbook 逐项排查（日志 / 磁盘 / OOM）。
 
+### 10.10 外部 API 调用一直停留 `status=accepted`
+
+**症状：** 调用方 POST `/api/v1/external/skill-runs` 拿到 `external_run_id` 后轮询 `/api/v1/external/skill-runs/{id}` 一直返回：
+
+```json
+{ "status": "accepted", "started_at": null, "completed_at": null, "result": null, "error": null }
+```
+
+**根因优先级：external-worker 没起。** `POST` 端点只 `INSERT status='accepted'`；真正把 run 从 `accepted` 认领为 `running` 并提交内部 review/general worker 的是 `python -m app.external.worker`（compose 服务名 `external-worker`），且**没有 feature flag 控制**，必须常驻。
+
+第一步检查 worker 是否存活：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production ps external-worker
+docker compose -f docker-compose.prod.yml --env-file .env.production logs --tail=200 external-worker
+```
+
+定位 stuck run（`accepted` 超 10 分钟未认领）：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec backend python - <<'PY'
+from app.core.database import fetch_all, get_conn
+
+with get_conn() as conn:
+    rows = fetch_all(conn, """
+        SELECT external_run_id, external_skill_id, status, created_at, started_at,
+               worker_id, worker_claimed_at, worker_heartbeat_at, worker_attempts
+        FROM external_skill_runs
+        WHERE status IN ('accepted', 'running')
+        ORDER BY created_at
+        LIMIT 20
+    """)
+for row in rows:
+    print(row)
+PY
+```
+
+如果上面查询返回 `status='running' AND internal_run_ref_json IS NULL` 的行，说明 worker 在 `claim_one_external_run` 后、`_store_internal_ref` 前被 SIGKILL（compose 重启 / OOM）——这是孤儿 running，应由 `janitor_cleanup_stale_external_runs` 周期清理：
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production exec backend python - <<'PY'
+from app.core.database import fetch_all, get_conn
+
+with get_conn() as conn:
+    rows = fetch_all(conn, """
+        SELECT external_run_id, status, worker_id, worker_claimed_at, worker_heartbeat_at
+        FROM external_skill_runs
+        WHERE status = 'running' AND internal_run_ref_json IS NULL
+        ORDER BY created_at
+        LIMIT 20
+    """)
+for row in rows:
+    print(row)
+PY
+```
+
+**临时救援（新版本部署前的应急，非长期方案）：**
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production \
+  exec -d backend python -m app.external.worker
+```
+
+⚠️ 这是 backend 容器内的后台子进程，**backend 一旦重启 / `docker compose down` 救援进程随之消失**，并且无 healthcheck / restart 策略；尽快走正常发布流程让 compose 的 `external-worker` 接管。
+
+**根本修复：** 确认 `docker-compose.prod.yml` 含 `external-worker:`，`deploy.sh` 的 `runtime_services` / `application_layer_services` / `expected_services` 都含 `external-worker`，`scripts/build.sh` 有 `medai-external-worker` retag。`post-deploy-check.sh` 会自动 FAIL 在 `external_skill_runs.status='accepted' AND created_at < now()-interval '10 minutes'` 上，避免「服务全绿但 worker 未消费」状态被发布。
+
 ---
 
 ## 11. 附录
 
-### 11.1 服务清单（`docker-compose.prod.yml` 共 13 个 service）
+### 11.1 服务清单（`docker-compose.prod.yml` 共 14 个 service）
 
 | 类型 | 服务名 | 镜像 | 启用条件 |
 |---|---|---|---|
@@ -744,6 +811,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec backen
 | 应用 | `backend` | `medai-backend:${IMAGE_TAG}` | 必需 |
 | 应用 | `worker` | `medai-worker:${IMAGE_TAG}` | 必需 |
 | 应用 | `kb-worker` | `medai-kb-worker:${IMAGE_TAG}` | 必需 |
+| 应用 | `external-worker` | `medai-external-worker:${IMAGE_TAG}` | 必需（External Facade run 消费者） |
 | 应用 | `frontend` | `medai-frontend:${IMAGE_TAG}` | 必需 |
 | 可选 | `scheduler` | `medai-scheduler:${IMAGE_TAG}` | `FEATURE_SCHEDULER=true` |
 | 可选 | `scheduled-worker` | `medai-scheduled-worker:${IMAGE_TAG}` | `FEATURE_SCHEDULER=true` |
@@ -752,7 +820,9 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec backen
 | 可选 | `nanobot` | `medai-nanobot:${IMAGE_TAG}` | `FEATURE_MCP=true` |
 | 网关 | `nginx` | `nginx:1.27-alpine` | 必需 |
 
-可选服务**没有用 compose profile 隔离**。直接 `docker compose up -d` 会启动全部 13 个；只有通过 `deploy.sh` 才会按 feature flag 选择性启停。
+可选服务**没有用 compose profile 隔离**。直接 `docker compose up -d` 会启动全部 14 个；只有通过 `deploy.sh` 才会按 feature flag 选择性启停。
+
+> `external-worker` 跑 `python -m app.external.worker`，是把 `external_skill_runs.status='accepted'` 认领为 `running` 并提交给内部 review/general worker 的唯一消费者。**缺这个 worker，外部调用会永远停在 `accepted`。** 没有 feature flag 开关：只要 external facade 路由可用，worker 就必须常驻。
 
 ### 11.2 脚本清单
 

@@ -217,6 +217,23 @@ services:
     volumes:
       - storage_data:/data/storage
 
+  external-worker:
+    image: medai-external-worker:${IMAGE_TAG:-latest}
+    pull_policy: never
+    command: ["python", "-m", "app.external.worker"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+    volumes:
+      - storage_data:/data/storage
+
   kb-worker:
     image: medai-kb-worker:${IMAGE_TAG:-latest}
     pull_policy: never

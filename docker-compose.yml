@@ -269,6 +269,30 @@ services:
       - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
     restart: unless-stopped
 
+  external-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    command: ["python", "-m", "app.external.worker"]
+    env_file:
+      - ./backend/.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    environment:
+      PG_DSN: postgresql://postgres:postgres@postgres:5432/pharmacy_review
+      REDIS_URL: redis://redis:6379
+      QDRANT_URL: http://qdrant:6333
+      STORAGE_ROOT: /data/storage
+      SANDBOX_HOST_STORAGE_ROOT: ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}
+    volumes:
+      - ${HOST_STORAGE_ROOT:-${HOME}/.yxdp2/storage}:/data/storage
+    restart: unless-stopped
+
   kb-worker:
     build:
       context: ./backend

@@ -61,7 +61,7 @@ service_enabled() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant backend frontend worker kb-worker nginx)
+  local services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -94,7 +94,7 @@ assert_service_ready() {
     postgres|redis|qdrant|backend|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
-    frontend|worker|kb-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+    frontend|worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
       [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
       ;;
     *)
@@ -266,6 +266,38 @@ check_frontend() {
   curl -fsS "$BASE_URL/" >/dev/null
 }
 
+# 只读 SQL 检查：如果 external_skill_runs 里存在 status='accepted' 且 created_at
+# 已经超过 10 分钟仍未被 external-worker 认领，说明 worker 缺失或 stuck — 必须
+# FAIL，避免部署在「服务全绿但 worker 实际未消费」的状态下放行。
+check_external_runs_not_stuck_accepted() {
+  log "检查 external_skill_runs 没有长期停留 accepted 的 run"
+  if ! compose exec -T backend python - <<'PY'
+import sys
+
+from app.core.database import fetch_one, get_conn
+
+with get_conn() as conn:
+    row = fetch_one(
+        conn,
+        """
+        SELECT count(*) AS stuck_count
+        FROM external_skill_runs
+        WHERE status = 'accepted'
+          AND created_at < now() - interval '10 minutes'
+        """,
+    )
+
+stuck = (row or {}).get("stuck_count", 0) or 0
+if stuck:
+    print(f"stuck_accepted_external_runs={stuck}", file=sys.stderr)
+    sys.exit(1)
+print("stuck_accepted_external_runs=0")
+PY
+  then
+    die "external_skill_runs 存在 status=accepted 且超过 10 分钟未认领的记录 — 优先检查 external-worker 是否常驻"
+  fi
+}
+
 check_optional_modules() {
   if env_true "${FEATURE_MCP:-false}"; then
     log "检查 MCP 代理健康状态"
@@ -289,6 +321,7 @@ main() {
   check_seeded_skills "$token"
   check_frontend
   check_optional_modules
+  check_external_runs_not_stuck_accepted
   log "全部检查通过"
 }
 

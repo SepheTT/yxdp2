@@ -306,7 +306,7 @@ service_enabled() {
 }
 
 runtime_services() {
-  local services=(frontend worker kb-worker)
+  local services=(frontend worker kb-worker external-worker)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -320,7 +320,7 @@ runtime_services() {
 }
 
 application_layer_services() {
-  local services=(backend frontend worker kb-worker nginx)
+  local services=(backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -334,7 +334,7 @@ application_layer_services() {
 }
 
 expected_services() {
-  local services=(postgres redis qdrant backend frontend worker kb-worker nginx)
+  local services=(postgres redis qdrant backend frontend worker kb-worker external-worker nginx)
   if env_true "${FEATURE_SCHEDULER:-false}"; then
     services+=(scheduler scheduled-worker)
   fi
@@ -358,6 +358,7 @@ image_ref_for_service() {
     frontend) printf 'medai-frontend:%s\n' "$tag" ;;
     worker) printf 'medai-worker:%s\n' "$tag" ;;
     kb-worker) printf 'medai-kb-worker:%s\n' "$tag" ;;
+    external-worker) printf 'medai-external-worker:%s\n' "$tag" ;;
     scheduler) printf 'medai-scheduler:%s\n' "$tag" ;;
     scheduled-worker) printf 'medai-scheduled-worker:%s\n' "$tag" ;;
     sandbox-build-worker) printf 'medai-sandbox-build-worker:%s\n' "$tag" ;;
@@ -453,7 +454,7 @@ assert_service_ready() {
     postgres|redis|qdrant|backend|hmac-proxy)
       [[ "$state" == "healthy" ]] || die "服务 $service 未就绪，期望 healthy，实际为 $state"
       ;;
-    frontend|worker|kb-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
+    frontend|worker|kb-worker|external-worker|scheduler|scheduled-worker|sandbox-build-worker|nanobot|nginx)
       [[ "$state" == "running" || "$state" == "healthy" ]] || die "服务 $service 未运行，实际为 $state"
       ;;
     *)
@@ -732,7 +733,7 @@ PY
 print_container_states() {
   local service container_id status
   printf 'containers:\n'
-  for service in postgres redis qdrant backend frontend worker kb-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
+  for service in postgres redis qdrant backend frontend worker kb-worker external-worker scheduler scheduled-worker sandbox-build-worker hmac-proxy nanobot nginx; do
     container_id="$(compose ps -q "$service" 2>/dev/null || true)"
     if [[ -z "$container_id" ]]; then
       printf '  %-24s %s\n' "$service" "not_created"
