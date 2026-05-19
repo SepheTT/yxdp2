@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from collections.abc import Iterable
 
 from .mappings import FACT_NAME_MAP, SECTION_NAME_MAP
 from .schema import BlueprintIR, ClinicalLineIR, CompileResult
@@ -199,7 +200,10 @@ def _normalize_condition_text(text: str) -> str:
 
 
 def _compile_structured_precondition(
-    raw: dict, warnings: list[str],
+    raw: dict,
+    warnings: list[str],
+    *,
+    active_contract_ids: Iterable[str] | str | None = None,
 ) -> dict | None:
     """Validate and normalize a structured applies_when entry."""
     from .validator import _is_valid_fact_path
@@ -218,7 +222,7 @@ def _compile_structured_precondition(
             f"结构化 applies_when op='{op}' 不支持（目前支持 {sorted(_SUPPORTED_OPS)}，跳过）"
         )
         return None
-    if not _is_valid_fact_path(path):
+    if not _is_valid_fact_path(path, active_contract_ids=active_contract_ids):
         warnings.append(
             f"结构化 applies_when path='{path}' 不在已知 fact 白名单里（跳过）"
         )
@@ -260,7 +264,12 @@ def _compile_structured_precondition(
     return pc
 
 
-def _compile_preconditions(applies_when: list, warnings: list[str]) -> list[dict]:
+def _compile_preconditions(
+    applies_when: list,
+    warnings: list[str],
+    *,
+    active_contract_ids: Iterable[str] | str | None = None,
+) -> list[dict]:
     """Compile applies_when conditions into Phase C precondition format.
 
     Each entry is either:
@@ -276,7 +285,11 @@ def _compile_preconditions(applies_when: list, warnings: list[str]) -> list[dict
 
     for cond in applies_when:
         if isinstance(cond, dict):
-            compiled = _compile_structured_precondition(cond, warnings)
+            compiled = _compile_structured_precondition(
+                cond,
+                warnings,
+                active_contract_ids=active_contract_ids,
+            )
             if compiled:
                 preconditions.append(compiled)
             continue
@@ -336,6 +349,7 @@ def _compile_unit(
     warnings: list[str],
     *,
     disambiguate: bool = False,
+    active_contract_ids: Iterable[str] | str | None = None,
 ) -> dict:
     """Compile a single ClinicalLineIR into a reasoning_unit dict."""
     unit_id = _make_unit_id(review_goal, line.name, disambiguate=disambiguate)
@@ -367,14 +381,22 @@ def _compile_unit(
         },
     }
 
-    preconditions = _compile_preconditions(line.applies_when, warnings)
+    preconditions = _compile_preconditions(
+        line.applies_when,
+        warnings,
+        active_contract_ids=active_contract_ids,
+    )
     if preconditions:
         unit["preconditions"] = preconditions
 
     return unit
 
 
-def compile_blueprint(ir: BlueprintIR) -> CompileResult:
+def compile_blueprint(
+    ir: BlueprintIR,
+    *,
+    active_contract_ids: Iterable[str] | str | None = None,
+) -> CompileResult:
     """Compile a BlueprintIR into a reasoning_schema + metadata.
 
     This is a deterministic, rule-based compilation — no LLM involved.
@@ -390,7 +412,14 @@ def compile_blueprint(ir: BlueprintIR) -> CompileResult:
 
     for idx, line in enumerate(ir.clinical_lines):
         needs_disambig = slugs[idx] in colliding_slugs
-        unit = _compile_unit(line, ir.review_goal, idx, warnings, disambiguate=needs_disambig)
+        unit = _compile_unit(
+            line,
+            ir.review_goal,
+            idx,
+            warnings,
+            disambiguate=needs_disambig,
+            active_contract_ids=active_contract_ids,
+        )
         units.append(unit)
 
     reasoning_schema = {"reasoning_units": units}
