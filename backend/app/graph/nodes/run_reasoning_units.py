@@ -24,6 +24,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from app.graph.cancellation import ReviewRunCancelled
+from app.graph.nodes.checkpoint_evidence_selector import select_checkpoint_evidence_snippets
 from app.graph.nodes.chart_qc_json_parser import parse_chart_qc_json_output
 from app.graph.nodes._unit_lineage import record_unit_lineage
 from app.graph.progress import ProgressEvent
@@ -1261,6 +1262,7 @@ def execute_review_unit_standalone(
     hybrid_deterministic_first: bool = False,
     deterministic_hint_policy: dict[str, Any] | None = None,
     formal_rules_by_checkpoint: dict[str, dict[str, Any]] | None = None,
+    evidence_selection_policy: dict[str, Any] | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """Execute a single review-type reasoning unit. Shared by pipeline and dry-run.
 
@@ -1473,9 +1475,24 @@ def execute_review_unit_standalone(
         )
         batch_t0 = time.monotonic()
         batch_unit = dict(unit, checkpoints=batch_cps, _batch_id=bid)
+        selector_result = select_checkpoint_evidence_snippets(
+            unit=batch_unit,
+            checkpoints=batch_cps,
+            section_files=section_files,
+            role_map=role_map,
+            policy=evidence_selection_policy,
+            fallback_section_texts=section_texts,
+        )
+        selected_evidence_text = ""
+        prompt_section_texts = section_texts
+        selector_trace = selector_result.get("trace") if selector_result.get("enabled") else None
+        if selector_result.get("use_selected_evidence"):
+            selected_evidence_text = str(selector_result.get("prompt_text") or "")
+            prompt_section_texts = ""
         prompt = _assemble_prompt(
             unit=batch_unit, clinical_intent=clinical_intent, logic_notes=logic_notes,
-            section_texts=section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
+            section_texts=prompt_section_texts, fact_data=fact_data, unit_fact_pack=unit_fact_pack,
+            selected_evidence_text=selected_evidence_text,
         )
         source_context = {
             "source_kind": "review_run",
@@ -1496,6 +1513,8 @@ def execute_review_unit_standalone(
                 source_context=source_context,
             )
             unit_llm_events.append(llm_event)
+            if selector_trace:
+                llm_event["checkpoint_evidence_selector"] = selector_trace
             parsed_event = llm_event
             parsed = _parse_review_response(
                 llm_response,
@@ -1535,6 +1554,8 @@ def execute_review_unit_standalone(
                 retry_event["retry_attempt"] = 1
                 retry_event["retry_of_error_code"] = parsed.get("error_code")
                 unit_llm_events.append(retry_event)
+                if selector_trace:
+                    retry_event["checkpoint_evidence_selector"] = selector_trace
                 parsed_event = retry_event
                 retry_parsed = _parse_review_response(
                     retry_response,
@@ -1728,6 +1749,11 @@ def run_reasoning_units(state: GraphState) -> GraphState:
         units = reasoning_schema.get("reasoning_units") or []
         formal_rules_by_checkpoint = _formal_rules_by_checkpoint(reasoning_schema)
         deterministic_hint_policy = resolve_deterministic_hint_policy(reasoning_schema)
+        evidence_selection_policy = (
+            reasoning_schema.get("evidence_selection_policy")
+            if isinstance(reasoning_schema, dict)
+            else None
+        )
         log_deterministic_hint_policy_diagnostics(
             deterministic_hint_policy,
             context={
@@ -1774,6 +1800,7 @@ def run_reasoning_units(state: GraphState) -> GraphState:
                     hybrid_deterministic_first=hybrid_deterministic_first,
                     deterministic_hint_policy=deterministic_hint_policy,
                     formal_rules_by_checkpoint=formal_rules_by_checkpoint,
+                    evidence_selection_policy=evidence_selection_policy,
                 )
 
                 # Note: High-severity pass gate for non-platform units is not applicable
@@ -2343,6 +2370,7 @@ def _assemble_prompt(
     section_texts: str,
     fact_data: str,
     unit_fact_pack: str = "",
+    selected_evidence_text: str = "",
 ) -> str:
     """Assemble the complete LLM prompt for one reasoning unit."""
     unit_type = unit.get("unit_type", "review")
@@ -2382,6 +2410,9 @@ def _assemble_prompt(
 
     if fact_data:
         parts.append(f"## 患者基本信息\n{fact_data}")
+
+    if selected_evidence_text:
+        parts.append(f"## 精选病历证据（用于本批次优先核对）\n{selected_evidence_text}")
 
     if section_texts:
         parts.append(f"## 病历原文（用于补充验证）\n{section_texts}")

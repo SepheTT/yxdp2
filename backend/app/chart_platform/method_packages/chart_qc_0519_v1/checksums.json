@@ -6,7 +6,7 @@
     },
     {
       "path": "compiled/authoring_bundle.json",
-      "sha256": "sha256:0414f0ee8977ceaa36f953e46a4861b336a252d61d18a479c7fdbf13dfc13494"
+      "sha256": "sha256:3e120baebda2426b67904b7261ab46b2d1ac02f89057e7f619c5870521d78ccd"
     },
     {
       "path": "compiled/compiled_dsl.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "compiled/runtime_bundle.json",
-      "sha256": "sha256:b45c09300341d3c731dfe25a352ac61a214d33c0557e2f10b6f2d2e1e30c5e89"
+      "sha256": "sha256:8c454852a39eff14cb2501b39b0dba422bf0f213f5d71f1ad7a55665dcb928e1"
     },
     {
       "path": "dependencies/capabilities.json",
@@ -54,7 +54,7 @@
     },
     {
       "path": "skill.pkg.json",
-      "sha256": "sha256:b6cb20002e3222b178c7e26d5b0fcf5585458d6b876fadbfd11755f3b592e239"
+      "sha256": "sha256:2f47563ecac441aece2466cf5c43634527b896de734592e26265cde5a1078447"
     },
     {
       "path": "source/authoring_meta.json",
@@ -86,7 +86,7 @@
     },
     {
       "path": "source/reasoning_schema.json",
-      "sha256": "sha256:3358692e12e50e863ed60cc055fb2629666b41a3b5bda6e9b3bdb39e4eacc365"
+      "sha256": "sha256:e4f3b9303fd76f9ceabb775c66021bceba91a8fada049b11e69d20456490c233"
     },
     {
       "path": "source/report_template.json",
@@ -98,7 +98,7 @@
     },
     {
       "path": "source/rules_0519.json",
-      "sha256": "sha256:ebf2b71062ae1a9bd19becf14c60e096d2b0268efc4c8147b7bfd17a70e2f809"
+      "sha256": "sha256:9fe1f4d45be9b2ba2c4f423fbf0764a7fec9c56a132316fc7836e4a8d24f9d0a"
     },
     {
       "path": "source/section_schema.json",

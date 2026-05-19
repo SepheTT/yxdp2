@@ -1382,6 +1382,21 @@
       "pass_confidence_min": "medium",
       "unresolved_action": "fallback_to_llm"
     },
+    "evidence_selection_policy": {
+      "applies_to_qc_lanes": [
+        "content_qc",
+        "core_system_qc"
+      ],
+      "clinical_meaning_inference_allowed": false,
+      "enabled": true,
+      "fallback_policy": "batch_section_text_when_any_checkpoint_misses",
+      "max_selected_chars_per_batch": 4200,
+      "max_snippets_per_checkpoint": 3,
+      "mode": "checkpoint_snippets_v1",
+      "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+      "snippet_window_chars": 520,
+      "trace_max_chars": 4000
+    },
     "formal_qc_deterministic_subset": {
       "checker_type": "formal_qc",
       "checkpoint_count": 13,
@@ -2480,6 +2495,29 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "入院",
+                  "入院记录完整",
+                  "入院记录",
+                  "准确」",
+                  "住院记录",
+                  "入院病历",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "history_and_physical",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.1.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2513,6 +2551,31 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "入院",
+                  "及时开展入院评估",
+                  "对入院患者全面",
+                  "规范查体",
+                  "准确」",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "history_and_physical",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.1.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2546,6 +2609,32 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "入院",
+                  "检查",
+                  "无遗漏",
+                  "既往辅助检查",
+                  "既往辅助",
+                  "无遗漏」",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "history_and_physical",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.1.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2666,6 +2755,30 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "出院",
+                  "出院症状",
+                  "体征",
+                  "准确」",
+                  "出院记录",
+                  "出院小结",
+                  "出院摘要",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "discharge_summary",
+                  "orders"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.2.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2699,6 +2812,34 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "出院",
+                  "医嘱",
+                  "出院医嘱规范",
+                  "系统",
+                  "出院带药用法",
+                  "用量明确",
+                  "出院医嘱",
+                  "用量明确」",
+                  "出院记录",
+                  "出院小结",
+                  "出院摘要",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "discharge_summary",
+                  "orders"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.2.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2732,6 +2873,31 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "出院",
+                  "告知",
+                  "预后",
+                  "复诊",
+                  "完整」",
+                  "出院记录",
+                  "出院小结",
+                  "出院摘要",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "discharge_summary",
+                  "orders"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.2.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2851,6 +3017,35 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "诊断",
+                  "入院",
+                  "入院诊断准确",
+                  "诊断依据明确",
+                  "无漏诊或误诊",
+                  "无漏诊或误诊」",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "出院记录",
+                  "出院小结",
+                  "出院摘要",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "discharge_summary",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.3.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2884,6 +3079,36 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "诊断",
+                  "出院",
+                  "出院诊断准确",
+                  "诊断依据明确",
+                  "无漏诊或误诊",
+                  "符合疾病转归",
+                  "符合疾病转归」",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "出院记录",
+                  "出院小结",
+                  "出院摘要",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "discharge_summary",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.3.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -2917,6 +3142,32 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "诊断",
+                  "诊疗思路清晰",
+                  "诊疗思路清晰」",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "出院记录",
+                  "出院小结",
+                  "出院摘要",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "discharge_summary",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.3.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3037,6 +3288,44 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "操作",
+                  "穿刺",
+                  "活检",
+                  "置管",
+                  "诊刮等有创性操作",
+                  "诊刮等有创性",
+                  "时送检并出具检测报告",
+                  "时送检并出具检测",
+                  "有创诊疗操作记录",
+                  "穿刺记录",
+                  "置管记录",
+                  "胸腔穿刺",
+                  "腹腔穿刺",
+                  "腰椎穿刺",
+                  "骨髓穿刺",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "invasive_procedure_note",
+                  "diagnostic_report"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.4.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3070,6 +3359,44 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "操作",
+                  "出院",
+                  "病程",
+                  "医嘱",
+                  "与医嘱",
+                  "病程中完整记录操作",
+                  "病程中完整记录",
+                  "出院记录",
+                  "有创诊疗操作记录",
+                  "穿刺记录",
+                  "置管记录",
+                  "胸腔穿刺",
+                  "腹腔穿刺",
+                  "腰椎穿刺",
+                  "骨髓穿刺",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "invasive_procedure_note",
+                  "diagnostic_report"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.4.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3103,6 +3430,39 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "操作",
+                  "有充分风险评估",
+                  "有创诊疗操作记录",
+                  "穿刺记录",
+                  "置管记录",
+                  "胸腔穿刺",
+                  "腹腔穿刺",
+                  "腰椎穿刺",
+                  "骨髓穿刺",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "invasive_procedure_note",
+                  "diagnostic_report"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.4.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3229,6 +3589,46 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "手术",
+                  "术前",
+                  "同意书",
+                  "医嘱",
+                  "开展术前讨论",
+                  "前讨论完成后开具手术",
+                  "前讨论完成后开具",
+                  "签署手术知情同意书",
+                  "签署手术知情",
+                  "手术记录",
+                  "手术操作记录",
+                  "术前讨论及小结记录",
+                  "术前小结",
+                  "术前讨论",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗",
+                  "手术安全核查表",
+                  "手术安全核查记录",
+                  "麻醉记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "procedure_note",
+                  "preop_discussion_note",
+                  "consent_form",
+                  "surgical_safety_checklist",
+                  "anesthesia_record"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.5.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3262,6 +3662,44 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "手术",
+                  "手术指征充分",
+                  "手术风险评估充分",
+                  "落实手术安全核查制度",
+                  "落实手术安全核查",
+                  "不存在越权手术",
+                  "不存在越权",
+                  "手术记录",
+                  "手术操作记录",
+                  "术前讨论及小结记录",
+                  "术前小结",
+                  "术前讨论",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗",
+                  "手术安全核查表",
+                  "手术安全核查记录",
+                  "麻醉记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "procedure_note",
+                  "preop_discussion_note",
+                  "consent_form",
+                  "surgical_safety_checklist",
+                  "anesthesia_record"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.5.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3295,6 +3733,42 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "手术",
+                  "用药",
+                  "麻醉",
+                  "麻醉方式",
+                  "用药等合理",
+                  "手术记录",
+                  "手术操作记录",
+                  "术前讨论及小结记录",
+                  "术前小结",
+                  "术前讨论",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗",
+                  "手术安全核查表",
+                  "手术安全核查记录",
+                  "麻醉记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "procedure_note",
+                  "preop_discussion_note",
+                  "consent_form",
+                  "surgical_safety_checklist",
+                  "anesthesia_record"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.5.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3424,6 +3898,30 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "治疗",
+                  "共识",
+                  "规范等开展治疗",
+                  "规范等开展治疗」",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "daily_progress_note",
+                  "orders"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.6.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3457,6 +3955,28 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "治疗",
+                  "治疗符合规范",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "daily_progress_note",
+                  "orders"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.6.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3490,6 +4010,28 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "治疗",
+                  "无过度治疗",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "daily_progress_note",
+                  "orders"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.6.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3609,6 +4151,40 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "用药",
+                  "合理用药",
+                  "药物使用指征明确",
+                  "药物类型",
+                  "给药方式",
+                  "用药时间等合理",
+                  "无超范围使用情况",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "orders",
+                  "daily_progress_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.7.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3642,6 +4218,39 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "用药",
+                  "合理用药",
+                  "控制用药时间",
+                  "监测血药浓度等",
+                  "确保用药安全",
+                  "确保用药安全」",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "orders",
+                  "daily_progress_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.7.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3675,6 +4284,44 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "用药",
+                  "合理用药",
+                  "同意书",
+                  "特殊使用级抗生素",
+                  "抗肿瘤药物",
+                  "免疫制剂",
+                  "靶向药物",
+                  "大剂量激素",
+                  "规范",
+                  "并签署知情同意书",
+                  "并签署知情",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "orders",
+                  "daily_progress_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.7.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3708,6 +4355,45 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "用药",
+                  "合理用药",
+                  "会诊",
+                  "授权",
+                  "分级",
+                  "抗菌药物",
+                  "落实处方授权管理",
+                  "实行抗菌药物分级管理",
+                  "实行抗菌药物分级",
+                  "落实处方授权",
+                  "用级抗菌药物应用会诊",
+                  "用级抗菌药物应用",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "orders",
+                  "daily_progress_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.7.4",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3828,6 +4514,32 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "护理",
+                  "入院",
+                  "开展入院宣教",
+                  "入院护理",
+                  "开展入院宣教」",
+                  "护理记录",
+                  "护理单",
+                  "病重（病危）患者护理记录",
+                  "病危护理记录",
+                  "病重护理记录",
+                  "体温单"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "nursing_note",
+                  "critical_nursing_note",
+                  "nursing_temperature_sheet"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.8.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3861,6 +4573,33 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "护理",
+                  "分级",
+                  "落实分级护理制度",
+                  "落实分级护理",
+                  "患者病情及时调整护理",
+                  "患者病情及时调整",
+                  "护理记录",
+                  "护理单",
+                  "病重（病危）患者护理记录",
+                  "病危护理记录",
+                  "病重护理记录",
+                  "体温单"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "nursing_note",
+                  "critical_nursing_note",
+                  "nursing_temperature_sheet"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.8.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -3894,6 +4633,31 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "护理",
+                  "护理记录",
+                  "护理措施落实到位",
+                  "危重患者护理记录",
+                  "危重患者护理",
+                  "护理单",
+                  "病重（病危）患者护理记录",
+                  "病危护理记录",
+                  "病重护理记录",
+                  "体温单"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "nursing_note",
+                  "critical_nursing_note",
+                  "nursing_temperature_sheet"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.8.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4014,6 +4778,37 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "检验",
+                  "检查",
+                  "检查检验",
+                  "诊断",
+                  "治疗",
+                  "治疗需要",
+                  "无遗漏",
+                  "具有循证医学证据",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.9.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4047,6 +4842,34 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "检验",
+                  "检查",
+                  "检查检验",
+                  "异常检查检验",
+                  "异常检查",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.9.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4080,6 +4903,41 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "检验",
+                  "检查",
+                  "检查检验",
+                  "无过度检查检验",
+                  "进行大型检查",
+                  "有评估分析记录",
+                  "无过度检查",
+                  "进行大型",
+                  "有创性检查检验",
+                  "有创性检查",
+                  "有评估分析",
+                  "有评估分析记录」",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.9.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4198,6 +5056,27 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "会诊",
+                  "病情需要及时安排会诊",
+                  "病情需要及时安排",
+                  "前往或邀请机构外会诊",
+                  "前往或邀请机构外",
+                  "会诊记录",
+                  "会诊意见",
+                  "会诊申请"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "consultation_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.10.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4231,6 +5110,27 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "会诊",
+                  "机构内急会诊在会诊",
+                  "机构内急会诊在",
+                  "普通会诊在会诊",
+                  "普通会诊在",
+                  "会诊记录",
+                  "会诊意见",
+                  "会诊申请"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "consultation_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.10.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4264,6 +5164,26 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "会诊",
+                  "病程",
+                  "处置情况在病程中记录",
+                  "处置情况在病程中",
+                  "会诊记录",
+                  "会诊意见",
+                  "会诊申请"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "consultation_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.10.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4382,6 +5302,34 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "临床用血",
+                  "输血",
+                  "严格临床用血审核",
+                  "输血方式",
+                  "成分选择合理",
+                  "输血效果评估及时",
+                  "全面」",
+                  "输血护理记录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "transfusion_nursing_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.11.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4415,6 +5363,35 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "临床用血",
+                  "治疗",
+                  "输血",
+                  "病程",
+                  "各类病历记录",
+                  "各类病历",
+                  "输血治疗病程记录",
+                  "输血治疗病程",
+                  "输血护理记录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "transfusion_nursing_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.11.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4448,6 +5425,31 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "临床用血",
+                  "输血",
+                  "发生时处置及时",
+                  "发生时处置及时」",
+                  "输血护理记录",
+                  "知情同意书",
+                  "手术同意书",
+                  "麻醉同意书",
+                  "输血治疗知情同意书",
+                  "特殊检查",
+                  "特殊治疗"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "transfusion_nursing_note",
+                  "consent_form"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "1.11.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4574,6 +5576,29 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "首诊负责制度",
+                  "首诊负责",
+                  "责该患者全程诊疗管理",
+                  "责该患者全程诊疗",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.1.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4607,6 +5632,29 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "首诊负责制度",
+                  "首诊负责",
+                  "首诊医师做好医疗记录",
+                  "首诊医师做好医疗",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.1.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4640,6 +5688,28 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "首诊负责制度",
+                  "首诊负责",
+                  "告知",
+                  "入院记录",
+                  "住院记录",
+                  "入院病历",
+                  "首次病程记录",
+                  "首次病程"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "admission_record",
+                  "initial_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.1.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4759,6 +5829,33 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "查房",
+                  "三级查房制度",
+                  "三级查房",
+                  "术前",
+                  "术后",
+                  "严格落实三级医师查房",
+                  "严格落实三级医师",
+                  "小时内查房",
+                  "小时内",
+                  "上级医师查房记录",
+                  "主任医师查房",
+                  "副主任医师查房",
+                  "主治医师查房",
+                  "上级医师查房"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "attending_round_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.2.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4792,6 +5889,34 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "查房",
+                  "三级查房制度",
+                  "三级查房",
+                  "查房频次符合要求",
+                  "工作日每天至少查房",
+                  "工作日每天至少",
+                  "非工作日每天至少查房",
+                  "非工作日每天至少",
+                  "别的医师每周至少查房",
+                  "别的医师每周至少",
+                  "上级医师查房记录",
+                  "主任医师查房",
+                  "副主任医师查房",
+                  "主治医师查房",
+                  "上级医师查房"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "attending_round_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.2.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4825,6 +5950,28 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "查房",
+                  "三级查房制度",
+                  "三级查房",
+                  "上级医师查房",
+                  "上级医师",
+                  "上级医师查房记录",
+                  "主任医师查房",
+                  "副主任医师查房",
+                  "主治医师查房"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "attending_round_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.2.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4943,6 +6090,29 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "交接班",
+                  "值班",
+                  "值班和交接班制度",
+                  "值班和交接班",
+                  "交接班/转科/阶段小结",
+                  "交班记录",
+                  "接班记录",
+                  "转出记录",
+                  "转入记录",
+                  "阶段小结"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "handoff_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.3.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -4976,6 +6146,32 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "交接班",
+                  "值班",
+                  "值班和交接班制度",
+                  "值班和交接班",
+                  "手术",
+                  "四级手术患者手术",
+                  "四级手术患者",
+                  "交接班/转科/阶段小结",
+                  "交班记录",
+                  "接班记录",
+                  "转出记录",
+                  "转入记录",
+                  "阶段小结"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "handoff_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.3.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5009,6 +6205,29 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "交接班",
+                  "值班",
+                  "值班和交接班制度",
+                  "值班和交接班",
+                  "交接班/转科/阶段小结",
+                  "交班记录",
+                  "接班记录",
+                  "转出记录",
+                  "转入记录",
+                  "阶段小结"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "handoff_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.3.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5127,6 +6346,30 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "疑难病例",
+                  "疑难病例讨论制度",
+                  "疑难病例讨论",
+                  "会诊",
+                  "据病情组织多学科会诊",
+                  "据病情组织多学科",
+                  "疑难病例讨论记录",
+                  "会诊记录",
+                  "会诊意见",
+                  "会诊申请"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "case_discussion_note",
+                  "consultation_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.4.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5160,6 +6403,29 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "疑难病例",
+                  "疑难病例讨论制度",
+                  "疑难病例讨论",
+                  "记入病历",
+                  "记入病历」",
+                  "疑难病例讨论记录",
+                  "会诊记录",
+                  "会诊意见",
+                  "会诊申请"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "case_discussion_note",
+                  "consultation_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.4.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5193,6 +6459,28 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "疑难病例",
+                  "疑难病例讨论制度",
+                  "疑难病例讨论",
+                  "不流于形式",
+                  "疑难病例讨论记录",
+                  "会诊记录",
+                  "会诊意见",
+                  "会诊申请"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "case_discussion_note",
+                  "consultation_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.4.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5319,6 +6607,30 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "抢救",
+                  "急危重患者抢救制度",
+                  "急危重患者抢救",
+                  "诊疗符合规范",
+                  "未延误患者病情",
+                  "未延误患者病情」",
+                  "抢救记录",
+                  "病重（病危）患者护理记录",
+                  "病危护理记录",
+                  "病重护理记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "resuscitation_note",
+                  "critical_nursing_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.5.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5352,6 +6664,30 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "抢救",
+                  "急危重患者抢救制度",
+                  "急危重患者抢救",
+                  "主持抢救人员签字",
+                  "小时内将抢救记录",
+                  "小时内将抢救",
+                  "抢救记录",
+                  "病重（病危）患者护理记录",
+                  "病危护理记录",
+                  "病重护理记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "resuscitation_note",
+                  "critical_nursing_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.5.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5478,6 +6814,28 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "死亡",
+                  "死亡病例讨论制度",
+                  "死亡病例讨论",
+                  "讨论结果记入病历",
+                  "尸检病例在尸检报告",
+                  "尸检病例在尸检",
+                  "死亡记录",
+                  "死亡病例讨论记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "death_note",
+                  "death_discussion_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.6.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5511,6 +6869,27 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "死亡",
+                  "死亡病例讨论制度",
+                  "死亡病例讨论",
+                  "不流于形式",
+                  "全面梳理诊疗过程",
+                  "死亡记录",
+                  "死亡病例讨论记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "death_note",
+                  "death_discussion_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.6.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5637,6 +7016,46 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "查对制度",
+                  "查对",
+                  "检验",
+                  "检查",
+                  "输血",
+                  "麻醉",
+                  "无检查",
+                  "输液",
+                  "出入量",
+                  "麻醉等记录",
+                  "麻醉等",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report",
+                  "orders",
+                  "anesthesia_record",
+                  "transfusion_nursing_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.7.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5670,6 +7089,41 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "查对制度",
+                  "查对",
+                  "无患者姓名",
+                  "年龄",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜",
+                  "医嘱单",
+                  "长期医嘱",
+                  "临时医嘱",
+                  "麻醉记录",
+                  "输血护理记录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report",
+                  "orders",
+                  "anesthesia_record",
+                  "transfusion_nursing_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.7.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5791,6 +7245,37 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "危急值",
+                  "危急值报告制度",
+                  "危急值报告",
+                  "无缝衔接且可追溯",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report",
+                  "daily_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.8.1",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5824,6 +7309,38 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "危急值",
+                  "危急值报告制度",
+                  "危急值报告",
+                  "处理过程记录",
+                  "处理过程",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report",
+                  "daily_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.8.2",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -5857,6 +7374,36 @@
               "reference_rule"
             ],
             "evidence_required": true,
+            "evidence_selectors": [
+              {
+                "keywords": [
+                  "危急值",
+                  "危急值报告制度",
+                  "危急值报告",
+                  "检查检验报告",
+                  "检查报告",
+                  "检验报告",
+                  "报告单",
+                  "病理报告",
+                  "超声",
+                  "心电图",
+                  "CT",
+                  "MRI",
+                  "内镜",
+                  "日常病程记录",
+                  "病程记录",
+                  "病程录"
+                ],
+                "max_snippets": 3,
+                "section_roles": [
+                  "diagnostic_report",
+                  "daily_progress_note"
+                ],
+                "seed_source": "rule_metadata_plus_section_schema_keywords_v1",
+                "type": "keyword_window",
+                "version": "checkpoint_snippets_v1"
+              }
+            ],
             "id": "2.8.3",
             "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
             "qc_category": "内涵质控",
@@ -10335,7 +11882,7 @@
     "schema_version": "chart-qc-rule-catalog/v1",
     "source": {
       "effective_rule_rows": 68,
-      "generated_at": "2026-05-19T15:55:22.507575+00:00",
+      "generated_at": "2026-05-19T18:40:11.523745+00:00",
       "kind": "xlsx",
       "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
       "workbook": "重点病案质量评价系统-质控规则表.xlsx"
