@@ -45,26 +45,38 @@ SECTION_SELECTORS_BY_GROUP: dict[str, list[str]] = {
     "1.1": ["admission_record", "history_and_physical", "initial_progress_note"],
     "1.2": ["discharge_summary", "orders"],
     "1.3": ["admission_record", "discharge_summary", "initial_progress_note"],
-    "1.4": ["invasive_procedure_note", "daily_progress_note", "diagnostic_report"],
-    "1.5": ["preop_discussion_note", "consent_form", "procedure_note", "surgical_safety_checklist", "anesthesia_record"],
+    "1.4": ["invasive_procedure_note", "diagnostic_report"],
+    "1.5": ["procedure_note", "preop_discussion_note", "consent_form", "surgical_safety_checklist", "anesthesia_record"],
     "1.6": ["daily_progress_note", "orders"],
     "1.7": ["orders", "daily_progress_note", "consent_form"],
     "1.8": ["nursing_note", "critical_nursing_note", "nursing_temperature_sheet"],
-    "1.9": ["diagnostic_report", "daily_progress_note"],
-    "1.10": ["consultation_note", "daily_progress_note"],
-    "1.11": ["transfusion_nursing_note", "consent_form", "daily_progress_note"],
-    "2.1": ["admission_record", "initial_progress_note", "daily_progress_note"],
-    "2.2": ["attending_round_note", "daily_progress_note", "procedure_note"],
-    "2.3": ["handoff_note", "daily_progress_note"],
-    "2.4": ["case_discussion_note", "consultation_note", "daily_progress_note"],
-    "2.5": ["resuscitation_note", "critical_nursing_note", "daily_progress_note"],
-    "2.6": ["death_discussion_note", "death_note"],
+    "1.9": ["diagnostic_report"],
+    "1.10": ["consultation_note"],
+    "1.11": ["transfusion_nursing_note", "consent_form"],
+    "2.1": ["admission_record", "initial_progress_note"],
+    "2.2": ["attending_round_note"],
+    "2.3": ["handoff_note"],
+    "2.4": ["case_discussion_note", "consultation_note"],
+    "2.5": ["resuscitation_note", "critical_nursing_note"],
+    "2.6": ["death_note", "death_discussion_note"],
     "2.7": ["diagnostic_report", "orders", "anesthesia_record", "transfusion_nursing_note"],
     "2.8": ["diagnostic_report", "daily_progress_note"],
-    "3.1": [],
+    "3.1": ["cover_sheet", "admission_record", "initial_progress_note", "discharge_summary", "orders", "diagnostic_report", "consent_form"],
     "3.2": ["admission_record", "initial_progress_note", "daily_progress_note"],
     "3.3": ["cover_sheet", "administrative_summary"],
     "3.4": ["consent_form"],
+}
+
+REQUIRED_SECTION_ROLES_BY_GROUP: dict[str, list[str]] = {
+    "1.4": ["invasive_procedure_note"],
+    "1.5": ["procedure_note"],
+    "1.9": ["diagnostic_report"],
+    "1.10": ["consultation_note"],
+    "1.11": ["transfusion_nursing_note"],
+    "2.3": ["handoff_note"],
+    "2.4": ["case_discussion_note"],
+    "2.5": ["resuscitation_note"],
+    "2.6": ["death_note"],
 }
 
 
@@ -242,14 +254,26 @@ def _section_selectors(group_code: str) -> list[dict[str, Any]]:
     roles = SECTION_SELECTORS_BY_GROUP.get(group_code, [])
     if not roles:
         return []
-    return [
+    required_roles = set(REQUIRED_SECTION_ROLES_BY_GROUP.get(group_code, []))
+    selectors: list[dict[str, Any]] = [
         {
+            "by": "semantic_role",
+            "display_name": f"{group_code}必看文书：{role}",
+            "required": True,
+            "values": [role],
+        }
+        for role in roles
+        if role in required_roles
+    ]
+    optional_roles = [role for role in roles if role not in required_roles]
+    if optional_roles:
+        selectors.append({
             "by": "semantic_role",
             "display_name": f"{group_code}相关文书",
             "required": False,
-            "values": roles,
-        }
-    ]
+            "values": optional_roles,
+        })
+    return selectors
 
 
 def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
@@ -299,6 +323,7 @@ def _formal_checkpoint_stub(rule: dict[str, Any]) -> dict[str, Any]:
             "enabled": True,
             "engine": "document_field_hints_v1",
             "formal_rule_id": formal_rule_id,
+            "unresolved_action": "insufficient_info",
         },
         "rule_code": rule["rule_code"],
         "rule_name": rule["rule_name"],
@@ -322,7 +347,7 @@ def _full_formal_checkpoint(rule: dict[str, Any]) -> dict[str, Any]:
         "checker_type": "formal_qc",
         "engine": "document_field_hints_v1",
         "hint_source": "document_field_hints",
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "evidence_required": True,
         "formal_rule_id": formal_rule_id,
         "formal_rules_ref": f"source/formal_rules.json#{formal_rule_id}",
@@ -439,7 +464,7 @@ def _formal_rules(rules: list[dict[str, Any]]) -> dict[str, Any]:
                     "engine": "document_field_hints_v1",
                     "hint_source": "document_field_hints",
                     "evidence_required": True,
-                    "unresolved_action": "fallback_to_llm",
+                    "unresolved_action": "insufficient_info",
                     "review_to_fail_min_confidence": "medium",
                     "review_to_fail_reasons": ["empty_value", "placeholder_value", "missing_time_component"],
                     "unsafe_pass_reasons": ["value_present"],
@@ -491,8 +516,8 @@ def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any])
             "unit_count": formal_unit_count,
             "clinical_meaning_inference_allowed": False,
             "deterministic_when": "A compiled formal rule matches an evidence-backed document field hint.",
-            "unresolved_action": "fallback_to_llm",
-            "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules remain in the LLM batch.",
+            "unresolved_action": "insufficient_info",
+            "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules are emitted as insufficient_info without LLM fallback.",
             "marker_version": "2026-05-19-v1",
         },
         "reasoning_units": units,

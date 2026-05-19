@@ -1390,7 +1390,7 @@
       "compiled_formal_rules_file": "compiled/formal_rules.json",
       "deterministic_when": "A compiled formal rule matches an evidence-backed document field hint.",
       "engine": "document_field_hints_v1",
-      "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules remain in the LLM batch.",
+      "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules are emitted as insufficient_info without LLM fallback.",
       "execution_point": "run_reasoning_units.formal_rules_engine",
       "formal_rules_file": "source/formal_rules.json",
       "hint_source": "document_field_hints",
@@ -1399,7 +1399,7 @@
       "schema_version": "chart-qc-formal-deterministic-subset/v2",
       "subset_id": "chart_qc_0519_formal_qc_v1",
       "unit_count": 4,
-      "unresolved_action": "fallback_to_llm"
+      "unresolved_action": "insufficient_info"
     },
     "formal_rules": {
       "defaults": {
@@ -1425,7 +1425,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_1_1",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1470,7 +1470,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1502,7 +1502,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_1_2",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1547,7 +1547,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1579,7 +1579,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_1_3",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1624,7 +1624,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1656,7 +1656,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_1_4",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1701,7 +1701,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1733,7 +1733,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_2_1",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1778,7 +1778,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1810,7 +1810,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_2_2",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1855,7 +1855,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1887,7 +1887,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_2_3",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -1932,7 +1932,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -1964,7 +1964,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_3_1",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -2009,7 +2009,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -2041,7 +2041,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_3_2",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -2086,7 +2086,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -2118,7 +2118,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_3_3",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -2163,7 +2163,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -2195,7 +2195,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_4_1",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -2240,7 +2240,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -2272,7 +2272,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_4_2",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -2317,7 +2317,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -2349,7 +2349,7 @@
               "formal_rule_id": "chart_qc_0519_formal_3_4_3",
               "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
               "hint_source": "document_field_hints",
-              "unresolved_action": "fallback_to_llm",
+              "unresolved_action": "insufficient_info",
               "version": "2026-05-19-v1"
             },
             "evidence_fields": [
@@ -2394,7 +2394,7 @@
               "placeholder_value",
               "missing_time_component"
             ],
-            "unresolved_action": "fallback_to_llm",
+            "unresolved_action": "insufficient_info",
             "unsafe_pass_reasons": [
               "value_present"
             ]
@@ -3194,11 +3194,17 @@
         "section_selectors": [
           {
             "by": "semantic_role",
+            "display_name": "1.4必看文书：invasive_procedure_note",
+            "required": true,
+            "values": [
+              "invasive_procedure_note"
+            ]
+          },
+          {
+            "by": "semantic_role",
             "display_name": "1.4相关文书",
             "required": false,
             "values": [
-              "invasive_procedure_note",
-              "daily_progress_note",
               "diagnostic_report"
             ]
           }
@@ -3380,12 +3386,19 @@
         "section_selectors": [
           {
             "by": "semantic_role",
+            "display_name": "1.5必看文书：procedure_note",
+            "required": true,
+            "values": [
+              "procedure_note"
+            ]
+          },
+          {
+            "by": "semantic_role",
             "display_name": "1.5相关文书",
             "required": false,
             "values": [
               "preop_discussion_note",
               "consent_form",
-              "procedure_note",
               "surgical_safety_checklist",
               "anesthesia_record"
             ]
@@ -4158,11 +4171,10 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.9相关文书",
-            "required": false,
+            "display_name": "1.9必看文书：diagnostic_report",
+            "required": true,
             "values": [
-              "diagnostic_report",
-              "daily_progress_note"
+              "diagnostic_report"
             ]
           }
         ],
@@ -4343,11 +4355,10 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "1.10相关文书",
-            "required": false,
+            "display_name": "1.10必看文书：consultation_note",
+            "required": true,
             "values": [
-              "consultation_note",
-              "daily_progress_note"
+              "consultation_note"
             ]
           }
         ],
@@ -4528,12 +4539,18 @@
         "section_selectors": [
           {
             "by": "semantic_role",
+            "display_name": "1.11必看文书：transfusion_nursing_note",
+            "required": true,
+            "values": [
+              "transfusion_nursing_note"
+            ]
+          },
+          {
+            "by": "semantic_role",
             "display_name": "1.11相关文书",
             "required": false,
             "values": [
-              "transfusion_nursing_note",
-              "consent_form",
-              "daily_progress_note"
+              "consent_form"
             ]
           }
         ],
@@ -4718,8 +4735,7 @@
             "required": false,
             "values": [
               "admission_record",
-              "initial_progress_note",
-              "daily_progress_note"
+              "initial_progress_note"
             ]
           }
         ],
@@ -4903,9 +4919,7 @@
             "display_name": "2.2相关文书",
             "required": false,
             "values": [
-              "attending_round_note",
-              "daily_progress_note",
-              "procedure_note"
+              "attending_round_note"
             ]
           }
         ],
@@ -5086,11 +5100,10 @@
         "section_selectors": [
           {
             "by": "semantic_role",
-            "display_name": "2.3相关文书",
-            "required": false,
+            "display_name": "2.3必看文书：handoff_note",
+            "required": true,
             "values": [
-              "handoff_note",
-              "daily_progress_note"
+              "handoff_note"
             ]
           }
         ],
@@ -5271,12 +5284,18 @@
         "section_selectors": [
           {
             "by": "semantic_role",
+            "display_name": "2.4必看文书：case_discussion_note",
+            "required": true,
+            "values": [
+              "case_discussion_note"
+            ]
+          },
+          {
+            "by": "semantic_role",
             "display_name": "2.4相关文书",
             "required": false,
             "values": [
-              "case_discussion_note",
-              "consultation_note",
-              "daily_progress_note"
+              "consultation_note"
             ]
           }
         ],
@@ -5424,12 +5443,18 @@
         "section_selectors": [
           {
             "by": "semantic_role",
+            "display_name": "2.5必看文书：resuscitation_note",
+            "required": true,
+            "values": [
+              "resuscitation_note"
+            ]
+          },
+          {
+            "by": "semantic_role",
             "display_name": "2.5相关文书",
             "required": false,
             "values": [
-              "resuscitation_note",
-              "critical_nursing_note",
-              "daily_progress_note"
+              "critical_nursing_note"
             ]
           }
         ],
@@ -5577,11 +5602,18 @@
         "section_selectors": [
           {
             "by": "semantic_role",
+            "display_name": "2.6必看文书：death_note",
+            "required": true,
+            "values": [
+              "death_note"
+            ]
+          },
+          {
+            "by": "semantic_role",
             "display_name": "2.6相关文书",
             "required": false,
             "values": [
-              "death_discussion_note",
-              "death_note"
+              "death_discussion_note"
             ]
           }
         ],
@@ -5938,7 +5970,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_1_1"
+              "formal_rule_id": "chart_qc_0519_formal_3_1_1",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_1_1",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
@@ -5959,7 +5992,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_1_2"
+              "formal_rule_id": "chart_qc_0519_formal_3_1_2",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_1_2",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
@@ -5980,7 +6014,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_1_3"
+              "formal_rule_id": "chart_qc_0519_formal_3_1_3",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_1_3",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
@@ -6001,7 +6036,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_1_4"
+              "formal_rule_id": "chart_qc_0519_formal_3_1_4",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_1_4",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
@@ -6083,7 +6119,22 @@
         "qc_lanes": [
           "formal_qc"
         ],
-        "section_selectors": [],
+        "section_selectors": [
+          {
+            "by": "semantic_role",
+            "display_name": "3.1相关文书",
+            "required": false,
+            "values": [
+              "cover_sheet",
+              "admission_record",
+              "initial_progress_note",
+              "discharge_summary",
+              "orders",
+              "diagnostic_report",
+              "consent_form"
+            ]
+          }
+        ],
         "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
         "task_template": "请围绕「病历资料完整性」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
         "unit_id": "chart_qc_0519_unit_3_1",
@@ -6098,7 +6149,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_2_1"
+              "formal_rule_id": "chart_qc_0519_formal_3_2_1",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_2_1",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
@@ -6119,7 +6171,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_2_2"
+              "formal_rule_id": "chart_qc_0519_formal_3_2_2",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_2_2",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
@@ -6140,7 +6193,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_2_3"
+              "formal_rule_id": "chart_qc_0519_formal_3_2_3",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_2_3",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
@@ -6248,7 +6302,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_3_1"
+              "formal_rule_id": "chart_qc_0519_formal_3_3_1",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_3_1",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
@@ -6269,7 +6324,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_3_2"
+              "formal_rule_id": "chart_qc_0519_formal_3_3_2",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_3_2",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
@@ -6290,7 +6346,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_3_3"
+              "formal_rule_id": "chart_qc_0519_formal_3_3_3",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_3_3",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
@@ -6397,7 +6454,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_4_1"
+              "formal_rule_id": "chart_qc_0519_formal_3_4_1",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_4_1",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
@@ -6418,7 +6476,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_4_2"
+              "formal_rule_id": "chart_qc_0519_formal_3_4_2",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_4_2",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
@@ -6439,7 +6498,8 @@
             "deterministic_formal_qc": {
               "enabled": true,
               "engine": "document_field_hints_v1",
-              "formal_rule_id": "chart_qc_0519_formal_3_4_3"
+              "formal_rule_id": "chart_qc_0519_formal_3_4_3",
+              "unresolved_action": "insufficient_info"
             },
             "formal_rule_id": "chart_qc_0519_formal_3_4_3",
             "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
@@ -10275,7 +10335,7 @@
     "schema_version": "chart-qc-rule-catalog/v1",
     "source": {
       "effective_rule_rows": 68,
-      "generated_at": "2026-05-19T05:50:44.560760+00:00",
+      "generated_at": "2026-05-19T15:55:22.507575+00:00",
       "kind": "xlsx",
       "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
       "workbook": "重点病案质量评价系统-质控规则表.xlsx"

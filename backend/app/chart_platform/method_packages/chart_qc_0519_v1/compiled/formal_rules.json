@@ -23,7 +23,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_1_1",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -68,7 +68,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -100,7 +100,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_1_2",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -145,7 +145,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -177,7 +177,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_1_3",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -222,7 +222,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -254,7 +254,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_1_4",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -299,7 +299,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -331,7 +331,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_2_1",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -376,7 +376,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -408,7 +408,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_2_2",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -453,7 +453,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -485,7 +485,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_2_3",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -530,7 +530,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -562,7 +562,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_3_1",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -607,7 +607,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -639,7 +639,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_3_2",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -684,7 +684,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -716,7 +716,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_3_3",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -761,7 +761,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -793,7 +793,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_4_1",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -838,7 +838,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -870,7 +870,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_4_2",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -915,7 +915,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]
@@ -947,7 +947,7 @@
           "formal_rule_id": "chart_qc_0519_formal_3_4_3",
           "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
           "hint_source": "document_field_hints",
-          "unresolved_action": "fallback_to_llm",
+          "unresolved_action": "insufficient_info",
           "version": "2026-05-19-v1"
         },
         "evidence_fields": [
@@ -992,7 +992,7 @@
           "placeholder_value",
           "missing_time_component"
         ],
-        "unresolved_action": "fallback_to_llm",
+        "unresolved_action": "insufficient_info",
         "unsafe_pass_reasons": [
           "value_present"
         ]

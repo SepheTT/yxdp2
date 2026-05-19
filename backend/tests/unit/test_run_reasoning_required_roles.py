@@ -1193,6 +1193,78 @@ class ExecuteReviewUnitMissingRolesTests(unittest.TestCase):
         self.assertEqual(findings[0]["finding_type"], "insufficient_info")
         self.assertEqual(outcomes[0]["source"], "llm")
 
+    def test_formal_qc_unresolved_direct_insufficient_skips_llm(self):
+        unit = {
+            "unit_id": "formal_marker",
+            "unit_name": "显式形式质控",
+            "unit_type": "review",
+            "task_template": "检查字段",
+            "section_selectors": [
+                {"by": "semantic_role", "values": ["orders"], "required": True, "display_name": "医嘱单"},
+            ],
+            "fact_selectors": [],
+            "checkpoints": [
+                {
+                    "id": "FORMAL-UNRESOLVED",
+                    "check": "出院时间是否完整",
+                    "severity": "一般缺陷",
+                    "source": "chart_qc_0516_formal_qc",
+                    "field": "出院时间",
+                    "deterministic_formal_qc": {
+                        "enabled": True,
+                        "engine": "document_field_hints_v1",
+                        "checker_type": "formal_qc",
+                        "unresolved_action": "insufficient_info",
+                    },
+                },
+            ],
+            "completion_policy": {
+                "all_checkpoints_required": True,
+                "allow_insufficient_info": True,
+                "missing_evidence_action": "downgrade_to_insufficient",
+            },
+        }
+        sections = [
+            {
+                "section_type": "医嘱单",
+                "text": "医嘱单正文",
+                "field_hints": [
+                    {
+                        "item_id": "FORMAL-UNRESOLVED",
+                        "suggested_result": "review",
+                        "confidence": "medium",
+                        "reason": "field_not_found",
+                        "evidence": "",
+                    }
+                ],
+            }
+        ]
+
+        with patch("app.graph.nodes.run_reasoning_units._call_llm") as mock_llm:
+            findings, outcomes, _events = execute_review_unit_standalone(
+                unit_idx=0,
+                unit=unit,
+                section_files=sections,
+                role_map=_role_map(),
+                patient_facts={},
+                clinical_facts={},
+                clinical_intent="山东 chart QC",
+                logic_notes="",
+                review_type="chart_qc_case_review",
+                state={},
+                settings=object(),
+                total_units=1,
+                hybrid_deterministic_first=True,
+            )
+
+        mock_llm.assert_not_called()
+        self.assertEqual(findings, [])
+        self.assertEqual(len(outcomes), 1)
+        self.assertEqual(outcomes[0]["checkpoint_id"], "FORMAL-UNRESOLVED")
+        self.assertEqual(outcomes[0]["status"], "insufficient")
+        self.assertEqual(outcomes[0]["raw_result"], "insufficient_info")
+        self.assertEqual(outcomes[0]["source"], "deterministic_formal_qc_unresolved")
+
     def test_formal_rule_lookup_missing_fails_closed_without_llm(self):
         unit = {
             "unit_id": "formal_marker",

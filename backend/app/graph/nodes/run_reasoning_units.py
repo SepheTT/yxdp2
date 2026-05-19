@@ -63,6 +63,12 @@ _FORMAL_QC_UNSAFE_PASS_REASONS = frozenset({
     "value_present",
 })
 _FORMAL_RULE_LOOKUP_MISSING_CODE = "formal_rule_lookup_missing"
+_FORMAL_QC_DIRECT_INSUFFICIENT_ACTIONS = frozenset({
+    "insufficient_info",
+    "direct_insufficient",
+    "emit_insufficient",
+    "skip_llm_insufficient",
+})
 _LLM_FAILURE_ERROR_CODES = frozenset({
     "llm_call_failed",
     "llm_provider_insufficient_balance",
@@ -1113,6 +1119,61 @@ def _resolve_deterministic_checkpoint_results(
     return normalized_results, findings, hint_result_by_id
 
 
+def _formal_qc_unresolved_direct_action(checkpoint: dict[str, Any]) -> str:
+    if _explicit_formal_qc_engine(checkpoint) is None:
+        return ""
+    formal_qc = checkpoint.get("deterministic_formal_qc")
+    if not isinstance(formal_qc, dict):
+        return ""
+    action = str(formal_qc.get("unresolved_action") or "").strip().lower()
+    if action in _FORMAL_QC_DIRECT_INSUFFICIENT_ACTIONS:
+        return "insufficient_info"
+    return ""
+
+
+def _resolve_unresolved_formal_qc_results(
+    *,
+    checkpoints: list[dict[str, Any]],
+    unit_name: str,
+) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    normalized_results: list[dict[str, Any]] = []
+    direct_by_id: dict[str, str] = {}
+    for checkpoint in checkpoints:
+        if _formal_qc_unresolved_direct_action(checkpoint) != "insufficient_info":
+            continue
+        cp_id = str(checkpoint.get("id") or "").strip()
+        if not cp_id:
+            continue
+        field_name = str(
+            checkpoint.get("field")
+            or checkpoint.get("rule_name")
+            or checkpoint.get("check")
+            or cp_id
+        ).strip()
+        reasoning = (
+            "结论：[insufficient] 形式质控字段提示未能形成高置信度结论\n"
+            "人话解释：该检查点配置为形式质控优先直出；当前未命中可直接判定的结构化字段证据，"
+            "因此不再调用 LLM 做主观补判。\n"
+            f"判定依据：检查点={cp_id}；字段/规则={field_name}；质控单元={unit_name}。\n"
+            "病历具体情况：未获得可直接复用的结构化字段提示。\n"
+            "建议：请人工复核对应文书字段或补充更稳定的字段抽取规则。"
+        )
+        normalized_results.append(
+            _build_normalized_result(
+                cp_id=cp_id,
+                result="insufficient_info",
+                reasoning=reasoning,
+                recommendation="请人工复核对应形式质控字段。",
+                severity=str(checkpoint.get("severity") or "").strip(),
+                source="deterministic_formal_qc_unresolved",
+                confidence=_default_platform_confidence("insufficient_info", str(checkpoint.get("severity") or "")),
+                kb_query_hints=[],
+            )
+        )
+        direct_by_id[cp_id] = "insufficient_info"
+    return normalized_results, direct_by_id
+
+
 def _runtime_deterministic_policy_from_legacy_bool(enabled: bool) -> dict[str, Any]:
     defaults = HYBRID_DETERMINISTIC_HINT_POLICY
     return {
@@ -1357,6 +1418,21 @@ def execute_review_unit_standalone(
                 "  [%s] hybrid deterministic resolved %d/%d checkpoints before LLM",
                 unit_name[:10], len(deterministic_results), len(all_cp),
             )
+
+    formal_unresolved_results, formal_unresolved_by_id = _resolve_unresolved_formal_qc_results(
+        checkpoints=llm_checkpoints,
+        unit_name=str(unit_name),
+    )
+    if formal_unresolved_results:
+        merged_results.extend(formal_unresolved_results)
+        llm_checkpoints = [
+            cp for cp in llm_checkpoints
+            if str(cp.get("id") or "").strip() not in formal_unresolved_by_id
+        ]
+        logger.info(
+            "  [%s] formal QC direct insufficient resolved %d checkpoints before LLM",
+            unit_name[:10], len(formal_unresolved_results),
+        )
 
     if llm_checkpoints and any(_explicit_formal_qc_engine(cp) for cp in all_cp):
         _emit_reasoning_progress(
