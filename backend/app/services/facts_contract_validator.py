@@ -5,9 +5,30 @@ import json
 from pathlib import Path
 from typing import Any
 
+from app.blueprint.validator import is_valid_fact_path
+
 _FACTS_REGISTRY_PATH = (
     Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "facts" / "registry.json"
 )
+
+_RUNTIME_FACT_ROOTS = frozenset({"patient_facts", "clinical_facts", "clinical_decision_facts"})
+
+
+def _runtime_fact_path_blocker(path: str, *, code: str) -> dict[str, str] | None:
+    """Validate fact-like paths while leaving non-runtime bundle refs alone."""
+    fact = str(path or "").strip()
+    if not fact:
+        return None
+    root = fact.split(".", 1)[0]
+    if root not in _RUNTIME_FACT_ROOTS:
+        return None
+    if is_valid_fact_path(fact):
+        return None
+    hint = "；clinical_decision_facts 在契约/规则选择器中应写为 clinical_facts" if root == "clinical_decision_facts" else ""
+    return {
+        "code": code,
+        "message": f"事实契约声明了当前运行时不支持的事实路径: {fact}{hint}",
+    }
 
 
 def _load_known_extension_ids() -> set[str]:
@@ -85,6 +106,23 @@ def validate_facts_contract(
                 warnings.append({
                     "code": "empty_required_fact",
                     "message": "required_facts 中存在空值",
+                })
+                continue
+            blocker = _runtime_fact_path_blocker(fact, code="invalid_required_fact_path")
+            if blocker:
+                blockers.append(blocker)
+
+    for group_idx, group in enumerate(facts_contract.get("fact_groups") or []):
+        if not isinstance(group, dict):
+            continue
+        for output in group.get("required_outputs") or []:
+            if not isinstance(output, str) or not output.strip():
+                continue
+            blocker = _runtime_fact_path_blocker(output, code="invalid_fact_group_output_path")
+            if blocker:
+                blockers.append({
+                    "code": blocker["code"],
+                    "message": f"fact_groups[{group_idx}] {blocker['message']}",
                 })
 
     return blockers, warnings

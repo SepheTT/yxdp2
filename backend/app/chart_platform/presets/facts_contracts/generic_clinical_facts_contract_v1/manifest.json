@@ -3,11 +3,12 @@
   "contract_name": "通用临床事实契约 V1",
   "source_schema_id": "inpatient_cn_base_v1",
   "required_facts": [
-    "patient_facts.demographics",
     "patient_facts.diagnoses",
     "patient_facts.medications",
-    "patient_facts.labs",
-    "clinical_decision_facts.medication_profile",
+    "patient_facts.medication_timeline",
+    "patient_facts.lab_results",
+    "clinical_facts.clinical_typing",
+    "clinical_facts.missing_critical_info",
     "document_sections_bundle"
   ],
   "fact_groups": [
@@ -15,8 +16,8 @@
       "key": "case_context",
       "label": "病例上下文",
       "required_outputs": [
-        "patient_facts.demographics",
-        "patient_facts.diagnoses"
+        "patient_facts.diagnoses",
+        "clinical_facts.clinical_typing"
       ]
     },
     {
@@ -24,14 +25,15 @@
       "label": "用药信息",
       "required_outputs": [
         "patient_facts.medications",
-        "clinical_decision_facts.medication_profile"
+        "patient_facts.medication_timeline"
       ]
     },
     {
       "key": "clinical_evidence",
       "label": "检验检查与证据",
       "required_outputs": [
-        "patient_facts.labs",
+        "patient_facts.lab_results",
+        "clinical_facts.missing_critical_info",
         "document_sections_bundle"
       ]
     }

@@ -75,9 +75,16 @@ def _merge_hybrid_hits(lexical_hits: list[dict], semantic_hits: list[dict], *, t
 def index_kb_chunks(chunks: list[dict[str, Any]]) -> int:
     if not chunks:
         return 0
-    ensure_pg_schema()
-    upsert_retrieval_chunks(chunks)
-    upsert_semantic_chunks(chunks)
+    if not ensure_pg_schema():
+        raise RuntimeError("retrieval_chunks schema is not available")
+    expected = len(chunks)
+    fts_count = upsert_retrieval_chunks(chunks, raise_on_error=True)
+    if fts_count != expected:
+        raise RuntimeError(f"PG FTS indexed {fts_count}/{expected} KB chunks")
+    vec_count = upsert_semantic_chunks(chunks, raise_on_error=True)
+    settings = get_settings()
+    if settings.vector_backend == "qdrant" and settings.qdrant_url and vec_count != expected:
+        raise RuntimeError(f"Qdrant indexed {vec_count}/{expected} KB chunks")
     return len(chunks)
 
 

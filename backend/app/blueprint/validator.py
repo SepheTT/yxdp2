@@ -72,6 +72,11 @@ def _is_valid_fact_path(path: str) -> bool:
     return False
 
 
+def is_valid_fact_path(path: str) -> bool:
+    """Return whether a runtime fact selector path is recognized."""
+    return _is_valid_fact_path(path)
+
+
 def validate_compiled_schema(schema: dict) -> list[str]:
     """Validate a compiled reasoning_schema. Returns list of error messages."""
     errors: list[str] = []

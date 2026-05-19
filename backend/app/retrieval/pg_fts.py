@@ -155,10 +155,16 @@ def _build_tsquery(query: str) -> str:
     return " | ".join(f"{term}:*" for term in escaped[:24])
 
 
-def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
-    if not chunks or not pg_available():
+def upsert_retrieval_chunks(chunks: list[dict[str, Any]], *, raise_on_error: bool = False) -> int:
+    if not chunks:
+        return 0
+    if not pg_available():
+        if raise_on_error:
+            raise RuntimeError("PostgreSQL retrieval index is not available")
         return 0
     if not ensure_pg_schema():
+        if raise_on_error:
+            raise RuntimeError("retrieval_chunks schema is not available")
         return 0
 
     table_name = _table_name()
@@ -231,7 +237,10 @@ def upsert_retrieval_chunks(chunks: list[dict[str, Any]]) -> int:
                 cur.executemany(sql, payload)
             conn.commit()
         return len(payload)
-    except Exception:
+    except Exception as exc:
+        logger.exception("Failed to upsert retrieval_chunks: %s", exc)
+        if raise_on_error:
+            raise
         return 0
 
 

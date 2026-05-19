@@ -128,9 +128,15 @@ def _ensure_qdrant_collection(base_url: str, collection: str) -> bool:
     return False
 
 
-def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) -> None:
+def _upsert_qdrant_points(
+    base_url: str,
+    collection: str,
+    chunks: list[dict],
+    *,
+    raise_on_error: bool = False,
+) -> int:
     if not chunks:
-        return
+        return 0
 
     rows: list[tuple[int, dict]] = []
     for chunk in chunks:
@@ -145,6 +151,7 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
     except ValueError:
         configured_batch = 64
     batch_size = max(8, min(configured_batch, 256))
+    written = 0
     for idx in range(0, len(rows), batch_size):
         window = rows[idx : idx + batch_size]
 
@@ -187,7 +194,11 @@ def _upsert_qdrant_points(base_url: str, collection: str, chunks: list[dict]) ->
             {"points": points},
         )
         if code >= 300:
-            return
+            if raise_on_error:
+                raise RuntimeError(f"Qdrant upsert failed: status={code}")
+            return written
+        written += len(points)
+    return written
 
 
 def _search_qdrant(base_url: str, collection: str, chunks: list[dict], query: str, limit: int) -> list[dict]:
@@ -254,7 +265,7 @@ def search_semantic(chunks: list[dict], query: str, limit: int = 5) -> list[dict
     return _local_search(chunks, query, limit)
 
 
-def upsert_semantic_chunks(chunks: list[dict]) -> int:
+def upsert_semantic_chunks(chunks: list[dict], *, raise_on_error: bool = False) -> int:
     settings = get_settings()
     if not chunks:
         return 0
@@ -263,9 +274,38 @@ def upsert_semantic_chunks(chunks: list[dict]) -> int:
     base = settings.qdrant_url.rstrip("/")
     collection = settings.qdrant_collection
     if not _ensure_qdrant_collection(base, collection):
+        if raise_on_error:
+            raise RuntimeError("Qdrant collection is not available")
         return 0
-    _upsert_qdrant_points(base, collection, chunks)
-    return len(chunks)
+    return _upsert_qdrant_points(base, collection, chunks, raise_on_error=raise_on_error)
+
+
+def count_qdrant_points_by_doc(doc_id: str, *, source_scope: str = "kb") -> int | None:
+    """Return Qdrant point count for a doc, or None when Qdrant is disabled."""
+    doc_key = str(doc_id or "").strip()
+    if not doc_key:
+        return 0
+    settings = get_settings()
+    if settings.vector_backend != "qdrant" or not settings.qdrant_url:
+        return None
+    base = settings.qdrant_url.rstrip("/")
+    collection = settings.qdrant_collection
+    payload = {
+        "filter": {
+            "must": [
+                {"key": "doc_id", "match": {"value": doc_key}},
+                {"key": "source_scope", "match": {"value": str(source_scope or "kb")}},
+            ]
+        },
+        "exact": True,
+    }
+    code, data = _qdrant_request("POST", f"{base}/collections/{collection}/points/count", payload)
+    if code >= 300:
+        raise RuntimeError(f"Qdrant count failed: status={code}")
+    result = data.get("result") if isinstance(data, dict) else {}
+    if not isinstance(result, dict):
+        return 0
+    return int(result.get("count") or 0)
 
 
 def search_semantic_remote(

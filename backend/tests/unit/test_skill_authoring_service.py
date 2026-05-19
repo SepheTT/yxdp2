@@ -92,7 +92,8 @@ class SkillAuthoringServiceTests(unittest.TestCase):
         self.assertEqual(bundle["facts_contract"]["contract_id"], "generic_clinical_facts_contract_v1")
         self.assertEqual(bundle["facts_contract"]["outputs"], [])
         self.assertEqual(bundle["facts_contract"]["section_result_contract"]["mode"], "generic_case_sections")
-        self.assertIn("clinical_decision_facts.medication_profile", bundle["facts_contract"]["required_facts"])
+        self.assertIn("clinical_facts.clinical_typing", bundle["facts_contract"]["required_facts"])
+        self.assertIn("patient_facts.lab_results", bundle["facts_contract"]["required_facts"])
         self.assertEqual(bundle["report_template"]["template_id"], "medication_analysis_case_review_v1")
         self.assertEqual(
             bundle["authoring_meta"]["preset_refs"]["facts_contract_id"],
