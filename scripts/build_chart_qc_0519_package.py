@@ -1,0 +1,969 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree as ET
+
+from app.services.portable_method_package_contract import (
+    build_checksums_manifest,
+    compute_package_hash,
+    sha256_uri,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_SOURCE_XLSX = Path("/Volumes/ryantt/Docs/重点病案质量评价系统-质控规则表.xlsx")
+BASE_PACKAGE_ROOT = ROOT / "backend" / "app" / "chart_platform" / "method_packages" / "chart_qc_0516_v1"
+PACKAGE_ROOT = ROOT / "backend" / "app" / "chart_platform" / "method_packages" / "chart_qc_0519_v1"
+
+SHEET_NAME = "STD_EVALUATION_STANDARD-标准评价子表字"
+SOURCE_WORKBOOK_NAME = "重点病案质量评价系统-质控规则表.xlsx"
+PACKAGE_ID = "canonical-chart-qc-0519-package"
+SKILL_CODE = "platform-chart-qc-0519-v1"
+SKILL_NAME = "病历质控0519"
+RULE_SET_ID = "chart_qc_0519_formal_rules_v1"
+METHOD_VERSION = "chart-qc-0519-package-rules/v1.0.0"
+
+NS = {
+    "main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
+    "rel": "http://schemas.openxmlformats.org/package/2006/relationships",
+    "office_rel": "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+}
+
+EVIDENCE_FIELDS = ["case_quote", "section_type", "page", "fact_path", "reference_rule"]
+STATUS_ENUM = ["pass", "issue", "na", "insufficient_info", "skipped", "error"]
+
+SECTION_SELECTORS_BY_GROUP: dict[str, list[str]] = {
+    "1.1": ["admission_record", "history_and_physical", "initial_progress_note"],
+    "1.2": ["discharge_summary", "orders"],
+    "1.3": ["admission_record", "discharge_summary", "initial_progress_note"],
+    "1.4": ["invasive_procedure_note", "daily_progress_note", "diagnostic_report"],
+    "1.5": ["preop_discussion_note", "consent_form", "procedure_note", "surgical_safety_checklist", "anesthesia_record"],
+    "1.6": ["daily_progress_note", "orders"],
+    "1.7": ["orders", "daily_progress_note", "consent_form"],
+    "1.8": ["nursing_note", "critical_nursing_note", "nursing_temperature_sheet"],
+    "1.9": ["diagnostic_report", "daily_progress_note"],
+    "1.10": ["consultation_note", "daily_progress_note"],
+    "1.11": ["transfusion_nursing_note", "consent_form", "daily_progress_note"],
+    "2.1": ["admission_record", "initial_progress_note", "daily_progress_note"],
+    "2.2": ["attending_round_note", "daily_progress_note", "procedure_note"],
+    "2.3": ["handoff_note", "daily_progress_note"],
+    "2.4": ["case_discussion_note", "consultation_note", "daily_progress_note"],
+    "2.5": ["resuscitation_note", "critical_nursing_note", "daily_progress_note"],
+    "2.6": ["death_discussion_note", "death_note"],
+    "2.7": ["diagnostic_report", "orders", "anesthesia_record", "transfusion_nursing_note"],
+    "2.8": ["diagnostic_report", "daily_progress_note"],
+    "3.1": [],
+    "3.2": ["admission_record", "initial_progress_note", "daily_progress_note"],
+    "3.3": ["cover_sheet", "administrative_summary"],
+    "3.4": ["consent_form"],
+}
+
+
+def _json_bytes(value: Any) -> bytes:
+    return (json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
+
+def _write_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_json_bytes(value))
+
+
+def _write_text(path: Path, value: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(value.rstrip() + "\n", encoding="utf-8")
+
+
+def _load_base_json(rel_path: str) -> Any:
+    return json.loads((BASE_PACKAGE_ROOT / rel_path).read_text(encoding="utf-8"))
+
+
+def _column_name_to_index(name: str) -> int:
+    value = 0
+    for char in name:
+        value = value * 26 + (ord(char.upper()) - ord("A") + 1)
+    return value
+
+
+def _cell_text(cell: ET.Element, shared_strings: list[str]) -> str:
+    raw = cell.find("main:v", NS)
+    value = "" if raw is None else str(raw.text or "")
+    if cell.attrib.get("t") == "s" and value:
+        return shared_strings[int(value)]
+    if cell.attrib.get("t") == "inlineStr":
+        texts = [node.text or "" for node in cell.findall(".//main:t", NS)]
+        return "".join(texts)
+    return value
+
+
+def _worksheet_target(zip_file: zipfile.ZipFile) -> str:
+    workbook = ET.fromstring(zip_file.read("xl/workbook.xml"))
+    rels = ET.fromstring(zip_file.read("xl/_rels/workbook.xml.rels"))
+    rel_by_id = {
+        rel.attrib["Id"]: rel.attrib["Target"]
+        for rel in rels.findall("rel:Relationship", NS)
+    }
+    first_target = "worksheets/sheet1.xml"
+    for sheet in workbook.findall("main:sheets/main:sheet", NS):
+        if sheet.attrib.get("name") == SHEET_NAME:
+            rel_id = sheet.attrib.get(f"{{{NS['office_rel']}}}id")
+            if rel_id and rel_id in rel_by_id:
+                return "xl/" + rel_by_id[rel_id].lstrip("/")
+        rel_id = sheet.attrib.get(f"{{{NS['office_rel']}}}id")
+        if rel_id and rel_id in rel_by_id:
+            first_target = rel_by_id[rel_id]
+    return "xl/" + first_target.lstrip("/")
+
+
+def _read_xlsx_rows(path: Path) -> list[dict[str, str]]:
+    with zipfile.ZipFile(path) as zf:
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            shared_root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for item in shared_root.findall("main:si", NS):
+                shared_strings.append("".join(node.text or "" for node in item.findall(".//main:t", NS)))
+        sheet_root = ET.fromstring(zf.read(_worksheet_target(zf)))
+        raw_rows: list[dict[int, str]] = []
+        for row in sheet_root.findall(".//main:sheetData/main:row", NS):
+            values: dict[int, str] = {}
+            for cell in row.findall("main:c", NS):
+                ref = cell.attrib.get("r", "")
+                col_name = "".join(char for char in ref if char.isalpha())
+                if not col_name:
+                    continue
+                values[_column_name_to_index(col_name)] = _cell_text(cell, shared_strings).strip()
+            raw_rows.append(values)
+    if not raw_rows:
+        return []
+    headers = raw_rows[0]
+    rows: list[dict[str, str]] = []
+    for raw in raw_rows[1:]:
+        row = {headers.get(index, f"COL{index}"): value for index, value in raw.items() if headers.get(index)}
+        rows.append(row)
+    return rows
+
+
+def _safe_id(value: str) -> str:
+    return re.sub(r"[^0-9A-Za-z]+", "_", value).strip("_")
+
+
+def _group_code(rule_code: str) -> str:
+    parts = str(rule_code).split(".")
+    return ".".join(parts[:2]) if len(parts) >= 2 else str(rule_code)
+
+
+def _classify_rule(rule_code: str) -> tuple[str, str]:
+    if str(rule_code).startswith("3."):
+        return "形式质控", "formal_qc"
+    if str(rule_code).startswith("2."):
+        return "内涵质控", "core_system_qc"
+    return "内涵质控", "content_qc"
+
+
+def _requires_system_data(rule_code: str, rule_name: str) -> bool:
+    if str(rule_code).startswith("2."):
+        return True
+    markers = ("10分钟", "24小时", "每周", "分级管理", "授权", "越权", "会诊制度", "处方授权")
+    return any(marker in rule_name for marker in markers)
+
+
+def _normalize_rows(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
+    rules: list[dict[str, Any]] = []
+    for row in rows:
+        row_id = str(row.get("ID") or "").strip()
+        code = str(row.get("CODE") or "").strip()
+        name = str(row.get("NAME") or "").strip()
+        if not row_id.isdigit() or not code or not name:
+            continue
+        group_code = _group_code(code)
+        group_name = str(row.get("STD_EVALUATION_NAME") or "").strip()
+        qc_category, qc_lane = _classify_rule(code)
+        requires_system_data = _requires_system_data(code, name)
+        rules.append(
+            {
+                "source_row_id": row_id,
+                "source_workbook": SOURCE_WORKBOOK_NAME,
+                "source_sheet": SHEET_NAME,
+                "source_columns": {
+                    "ID": row_id,
+                    "STD_EVALUATION_CODE": str(row.get("STD_EVALUATION_CODE") or "").strip(),
+                    "STD_EVALUATION_NAME": group_name,
+                    "CODE": code,
+                    "NAME": name,
+                },
+                "rule_id": f"chart_qc_0519_rule_{_safe_id(code)}",
+                "rule_code": code,
+                "rule_name": name,
+                "rule_group_code": group_code,
+                "rule_group_name": group_name,
+                "parent_number": str(row.get("PARENT_NUMBER") or "").strip(),
+                "qc_category": qc_category,
+                "qc_lane": qc_lane,
+                "severity": "一般缺陷",
+                "risk_level": "medium",
+                "deduct_points": 0,
+                "scoring_source": "default_not_scored",
+                "single_reject": False,
+                "trigger_condition": f"病历证据显示不符合规则 {code}「{name}」，或必需证据缺失导致无法判断。",
+                "evidence_required": True,
+                "evidence_fields": EVIDENCE_FIELDS,
+                "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+                "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+                "missing_evidence_action": "insufficient_info",
+                "requires_system_data": requires_system_data,
+                "default_result_when_unjudged": "insufficient_info",
+                "result_status_enum": STATUS_ENUM,
+                "reference": f"{SOURCE_WORKBOOK_NAME} / {group_code} {group_name}",
+                "rule_ref": f"0519规则{code}",
+                "suggestion": f"请围绕「{group_name}」核对并补充/修正：{name}",
+            }
+        )
+    return rules
+
+
+def _group_rules(rules: list[dict[str, Any]]) -> list[tuple[str, str, list[dict[str, Any]]]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    names: dict[str, str] = {}
+    for rule in rules:
+        grouped.setdefault(str(rule["rule_group_code"]), []).append(rule)
+        names[str(rule["rule_group_code"])] = str(rule["rule_group_name"])
+    return [(code, names[code], grouped[code]) for code in sorted(grouped, key=lambda c: [int(p) for p in c.split(".")])]
+
+
+def _section_selectors(group_code: str) -> list[dict[str, Any]]:
+    roles = SECTION_SELECTORS_BY_GROUP.get(group_code, [])
+    if not roles:
+        return []
+    return [
+        {
+            "by": "semantic_role",
+            "display_name": f"{group_code}相关文书",
+            "required": False,
+            "values": roles,
+        }
+    ]
+
+
+def _base_checkpoint(rule: dict[str, Any], *, source: str) -> dict[str, Any]:
+    return {
+        "id": rule["rule_code"],
+        "check": f"{rule['qc_category']}规则 {rule['rule_code']}：{rule['rule_name']}",
+        "severity": rule["severity"],
+        "source": source,
+        "rule_id": rule["rule_id"],
+        "rule_code": rule["rule_code"],
+        "rule_name": rule["rule_name"],
+        "rule_group_code": rule["rule_group_code"],
+        "rule_group_name": rule["rule_group_name"],
+        "qc_category": rule["qc_category"],
+        "qc_lane": rule["qc_lane"],
+        "deduct_points": rule["deduct_points"],
+        "scoring_source": rule["scoring_source"],
+        "single_reject": rule["single_reject"],
+        "trigger_condition": rule["trigger_condition"],
+        "evidence_required": rule["evidence_required"],
+        "evidence_fields": rule["evidence_fields"],
+        "applicable_when": rule["applicable_when"],
+        "not_applicable_when": rule["not_applicable_when"],
+        "requires_system_data": rule["requires_system_data"],
+        "source_row_id": rule["source_row_id"],
+        "source_workbook": rule["source_workbook"],
+        "rule_ref": rule["rule_ref"],
+        "reference": rule["reference"],
+        "suggestion": rule["suggestion"],
+    }
+
+
+def _formal_rule_id(rule_code: str) -> str:
+    return f"chart_qc_0519_formal_{_safe_id(rule_code)}"
+
+
+def _formal_checkpoint_stub(rule: dict[str, Any]) -> dict[str, Any]:
+    formal_rule_id = _formal_rule_id(str(rule["rule_code"]))
+    return {
+        "id": rule["rule_code"],
+        "check": f"形式质控代码规则：{rule['rule_code']}",
+        "severity": rule["severity"],
+        "source": "formal_rules",
+        "formal_rule_id": formal_rule_id,
+        "formal_rules_ref": f"source/formal_rules.json#{formal_rule_id}",
+        "deterministic_formal_qc": {
+            "enabled": True,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": formal_rule_id,
+        },
+        "rule_code": rule["rule_code"],
+        "rule_name": rule["rule_name"],
+        "rule_group_code": rule["rule_group_code"],
+        "rule_group_name": rule["rule_group_name"],
+        "qc_category": rule["qc_category"],
+        "qc_lane": rule["qc_lane"],
+        "deduct_points": rule["deduct_points"],
+        "single_reject": rule["single_reject"],
+    }
+
+
+def _full_formal_checkpoint(rule: dict[str, Any]) -> dict[str, Any]:
+    formal_rule_id = _formal_rule_id(str(rule["rule_code"]))
+    checkpoint = _base_checkpoint(rule, source="formal_rules")
+    checkpoint["formal_rule_id"] = formal_rule_id
+    checkpoint["formal_rules_ref"] = f"source/formal_rules.json#{formal_rule_id}"
+    checkpoint["deterministic_formal_qc"] = {
+        "enabled": True,
+        "version": "2026-05-19-v1",
+        "checker_type": "formal_qc",
+        "engine": "document_field_hints_v1",
+        "hint_source": "document_field_hints",
+        "unresolved_action": "fallback_to_llm",
+        "evidence_required": True,
+        "formal_rule_id": formal_rule_id,
+        "formal_rules_ref": f"source/formal_rules.json#{formal_rule_id}",
+        "clinical_meaning_inference_allowed": False,
+    }
+    return checkpoint
+
+
+def _reasoning_unit(group_code: str, group_name: str, group_rules: list[dict[str, Any]]) -> dict[str, Any]:
+    checkpoints: list[dict[str, Any]] = []
+    for rule in group_rules:
+        if rule["qc_lane"] == "formal_qc":
+            checkpoints.append(_formal_checkpoint_stub(rule))
+        else:
+            checkpoints.append(_base_checkpoint(rule, source="rules_0519"))
+    lanes = sorted({str(rule["qc_lane"]) for rule in group_rules})
+    return {
+        "unit_id": f"chart_qc_0519_unit_{_safe_id(group_code)}",
+        "unit_name": f"0519·{group_name}",
+        "unit_type": "review",
+        "method_version": METHOD_VERSION,
+        "qc_category": "形式质控" if lanes == ["formal_qc"] else "内涵质控",
+        "qc_lanes": lanes,
+        "section_selectors": _section_selectors(group_code),
+        "fact_selectors": [
+            {"alias": "诊断", "path": "patient_facts.diagnoses", "required": False},
+            {"alias": "手术/操作", "path": "patient_facts.procedures", "required": False},
+            {"alias": "用药", "path": "patient_facts.medications", "required": False},
+            {"alias": "关键信息缺失", "path": "clinical_facts.missing_critical_info", "required": False},
+        ],
+        "evidence_plan": {
+            "citation_policy": "require_for_fail",
+            "intents": [group_name, "重点病案质量评价", "病历质控"],
+            "max_chunks": 8,
+            "query_templates": [f"重点病案质量评价 {group_name} 病历质控"],
+        },
+        "completion_policy": {
+            "all_checkpoints_required": True,
+            "allow_insufficient_info": True,
+            "missing_evidence_action": "downgrade_to_insufficient",
+        },
+        "output_schema": {
+            "schema_version": "v0",
+            "type": "checklist_review",
+            "citation_policy": "require_for_fail",
+            "per_item": ["id", "result", "reasoning", "recommendation", "severity", "kb_query_hints"],
+            "result_status_enum": STATUS_ENUM,
+        },
+        "system_template": (
+            "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。"
+            "只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。"
+        ),
+        "task_template": (
+            f"请围绕「{group_name}」逐项执行检查点。"
+            "必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。"
+            "results 必须覆盖本批次所有检查点 id，不得新增 id。"
+            "result 只能使用 pass、fail、insufficient_info、na。"
+            "问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。"
+        ),
+        "policy_notes": (
+            "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。"
+            "严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。"
+            "调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。"
+        ),
+        "checkpoints": checkpoints,
+    }
+
+
+def _formal_rules(rules: list[dict[str, Any]]) -> dict[str, Any]:
+    formal = [rule for rule in rules if rule["qc_lane"] == "formal_qc"]
+    units = []
+    for group_code, group_name, group_rules in _group_rules(formal):
+        units.append(
+            {
+                "unit_id": f"chart_qc_0519_unit_{_safe_id(group_code)}",
+                "unit_name": f"0519·{group_name}",
+                "rule_count": len(group_rules),
+                "rule_codes": [rule["rule_code"] for rule in group_rules],
+            }
+        )
+    return {
+        "schema_version": "chart-qc-formal-rules/v1",
+        "rule_set_id": RULE_SET_ID,
+        "source": {
+            "kind": "xlsx",
+            "workbook": SOURCE_WORKBOOK_NAME,
+            "sheet": SHEET_NAME,
+            "source_file_hint": str(DEFAULT_SOURCE_XLSX),
+        },
+        "defaults": {
+            "severity": "一般缺陷",
+            "deduct_points": 0,
+            "single_reject": False,
+            "missing_evidence_action": "insufficient_info",
+        },
+        "units": units,
+        "rules": [
+            {
+                "formal_rule_id": _formal_rule_id(str(rule["rule_code"])),
+                "checkpoint_id": rule["rule_code"],
+                "unit_id": f"chart_qc_0519_unit_{_safe_id(str(rule['rule_group_code']))}",
+                "unit_name": f"0519·{rule['rule_group_name']}",
+                "field": rule["rule_name"],
+                "check": f"形式质控规则 {rule['rule_code']}：{rule['rule_name']}",
+                "severity": rule["severity"],
+                "single_reject": rule["single_reject"],
+                "source": "chart_qc_0519_xlsx",
+                "rule_ref": rule["rule_ref"],
+                "reference": rule["reference"],
+                "suggestion": rule["suggestion"],
+                "marker_version": "2026-05-19-v1",
+                "checkpoint": _full_formal_checkpoint(rule),
+                "execution": {
+                    "engine": "document_field_hints_v1",
+                    "hint_source": "document_field_hints",
+                    "evidence_required": True,
+                    "unresolved_action": "fallback_to_llm",
+                    "review_to_fail_min_confidence": "medium",
+                    "review_to_fail_reasons": ["empty_value", "placeholder_value", "missing_time_component"],
+                    "unsafe_pass_reasons": ["value_present"],
+                },
+            }
+            for rule in formal
+        ],
+    }
+
+
+def _reasoning_schema(rules: list[dict[str, Any]], formal_rules: dict[str, Any]) -> dict[str, Any]:
+    units = [_reasoning_unit(code, name, group_rules) for code, name, group_rules in _group_rules(rules)]
+    formal_rule_count = len(formal_rules["rules"])
+    formal_unit_count = len(formal_rules["units"])
+    return {
+        "schema_version": "reasoning_schema_v0",
+        "schema_id": "chart_qc_0519_v1",
+        "review_type": "chart_qc_case_review",
+        "method_version": METHOD_VERSION,
+        "max_parallel": 2,
+        "reference_kb_titles": ["卫健委2025病历质控规范", "病历内涵质控规则"],
+        "deterministic_hint_policy": {
+            "enabled": True,
+            "hint_source": "document_field_hints",
+            "fail_confidence_min": "high",
+            "pass_confidence_min": "medium",
+            "unresolved_action": "fallback_to_llm",
+        },
+        "rule_catalog": {
+            "source_file": "source/rules_0519.json",
+            "rule_count": len(rules),
+            "group_count": len(units),
+            "rule_code_is_authoritative": True,
+            "note": "Do not derive group identity from STD_EVALUATION_CODE because Excel stores 1.10 as numeric 1.1.",
+        },
+        "formal_rules": formal_rules,
+        "formal_qc_deterministic_subset": {
+            "schema_version": "chart-qc-formal-deterministic-subset/v2",
+            "subset_id": "chart_qc_0519_formal_qc_v1",
+            "rule_set_id": RULE_SET_ID,
+            "checker_type": "formal_qc",
+            "engine": "document_field_hints_v1",
+            "hint_source": "document_field_hints",
+            "execution_point": "run_reasoning_units.formal_rules_engine",
+            "checkpoint_source_filter": "formal_rules",
+            "formal_rules_file": "source/formal_rules.json",
+            "compiled_formal_rules_file": "compiled/formal_rules.json",
+            "checkpoint_count": formal_rule_count,
+            "unit_count": formal_unit_count,
+            "clinical_meaning_inference_allowed": False,
+            "deterministic_when": "A compiled formal rule matches an evidence-backed document field hint.",
+            "unresolved_action": "fallback_to_llm",
+            "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules remain in the LLM batch.",
+            "marker_version": "2026-05-19-v1",
+        },
+        "reasoning_units": units,
+    }
+
+
+def _rules_payload(rules: list[dict[str, Any]]) -> dict[str, Any]:
+    groups = [
+        {
+            "rule_group_code": code,
+            "rule_group_name": name,
+            "rule_count": len(group_rules),
+            "qc_lanes": sorted({str(rule["qc_lane"]) for rule in group_rules}),
+            "rule_codes": [rule["rule_code"] for rule in group_rules],
+        }
+        for code, name, group_rules in _group_rules(rules)
+    ]
+    return {
+        "schema_version": "chart-qc-rule-catalog/v1",
+        "catalog_id": "chart_qc_0519_rules_v1",
+        "source": {
+            "kind": "xlsx",
+            "workbook": SOURCE_WORKBOOK_NAME,
+            "sheet": SHEET_NAME,
+            "effective_rule_rows": len(rules),
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        },
+        "defaults": {
+            "severity": "一般缺陷",
+            "deduct_points": 0,
+            "scoring_source": "default_not_scored",
+            "single_reject": False,
+            "missing_evidence_action": "insufficient_info",
+            "result_status_enum": STATUS_ENUM,
+        },
+        "groups": groups,
+        "rules": rules,
+    }
+
+
+def _output_contract() -> dict[str, Any]:
+    return {
+        "schema_version": "chart-qc-output-contract/v1",
+        "result_shape": "case_review_report",
+        "public_full_result_field": "rule_results",
+        "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows.",
+        "compatibility": {
+            "actionable_findings": "issue/needs_plan/insufficient only",
+            "findings": "compatibility alias of actionable_findings",
+            "rule_results": "all checkpoint outcomes, including pass, issue, na, insufficient_info, skipped, and error",
+        },
+        "rule_result_fields": {
+            "evaluationId": "string; caller alias of rule_group_code, derived from CODE parent such as 1.10",
+            "evaluationName": "string; caller alias of rule_group_name",
+            "standardId": "string; caller alias of rule_code, original CODE from workbook",
+            "standardName": "string; caller alias of rule_name, original NAME from workbook",
+            "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/insufficient_info/skipped/error=NULL",
+            "reason": "string; caller alias of rationale",
+            "conclusion": "string; caller-facing status label",
+            "standardOriginalId": "string; original workbook ID row value when available",
+            "rule_id": "string",
+            "rule_code": "string; original CODE from workbook",
+            "rule_name": "string; original NAME from workbook",
+            "rule_group_code": "string",
+            "rule_group_name": "string",
+            "qc_category": "形式质控|内涵质控",
+            "qc_lane": "formal_qc|content_qc|core_system_qc",
+            "severity": "string; default 一般缺陷",
+            "deduct_points": "number; default 0",
+            "single_reject": "boolean; default false",
+            "status": "|".join(STATUS_ENUM),
+            "result_label": "string",
+            "trigger_condition": "string",
+            "applicable_when": "string",
+            "not_applicable_when": "string",
+            "evidence": "array<object>",
+            "rationale": "string",
+            "recommendation": "string",
+        },
+    }
+
+
+def _rule_pack(rules: list[dict[str, Any]], formal_rules: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "schema_version": "clinical-rule-pack/v1",
+        "rule_pack_id": "chart_qc_0519_v1",
+        "review_type": "chart_qc_case_review",
+        "dimensions": ["formal_qc", "content_qc", "core_system_qc"],
+        "coverage_status": "xlsx_rule_catalog_plus_reasoning_units",
+        "rule_schema": {
+            "rule_code_source": "CODE",
+            "rule_code_is_authoritative": True,
+            "metadata_defaults": {
+                "severity": "一般缺陷",
+                "deduct_points": 0,
+                "single_reject": False,
+            },
+        },
+        "formal_qc_deterministic_subset": {
+            "runtime_source_of_truth": "source/formal_rules.json",
+            "rule_set_id": RULE_SET_ID,
+            "checkpoint_count": len(formal_rules["rules"]),
+            "unit_count": len(formal_rules["units"]),
+            "rule_pack_runtime_enabled": True,
+        },
+        "rules": [
+            {
+                "rule_id": rule["rule_id"],
+                "rule_code": rule["rule_code"],
+                "rule_name": rule["rule_name"],
+                "rule_group_code": rule["rule_group_code"],
+                "rule_group_name": rule["rule_group_name"],
+                "qc_category": rule["qc_category"],
+                "qc_lane": rule["qc_lane"],
+                "severity": rule["severity"],
+                "deduct_points": rule["deduct_points"],
+                "single_reject": rule["single_reject"],
+                "runtime_enabled": False,
+                "runtime_source": "source/reasoning_schema.json",
+            }
+            for rule in rules
+        ],
+        "notes": [
+            "0519 uses source/reasoning_schema.json as the runtime checklist.",
+            "source/rules_0519.json keeps the original Excel CODE/NAME rows and display metadata.",
+            "source/output_contract.json documents the rule_results public projection expected by external callers.",
+        ],
+    }
+
+
+def _compiled_dsl(rules: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "schema_version": "compiled-dsl/v1",
+        "compiled_from": "source/rules_0519.json",
+        "review_type": "chart_qc_case_review",
+        "rules": [
+            {
+                "rule_id": rule["rule_id"],
+                "rule_code": rule["rule_code"],
+                "rule_name": rule["rule_name"],
+                "qc_lane": rule["qc_lane"],
+                "runtime_source": "reasoning_schema",
+            }
+            for rule in rules
+        ],
+    }
+
+
+def _runtime_bundle(reasoning_schema: dict[str, Any], rules_payload: dict[str, Any], output_contract: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "bundle_type": "clinical_method_bundle",
+        "schema_version": "clinical-method-runtime-bundle/v1",
+        "clinical_intent": "基于重点病案质量评价系统规则，对住院病历 PDF 进行形式质控与内涵质控。",
+        "logic_notes": "0519版保留每条规则的编号、分类和保守默认扣分/否决元数据；全量质控结果通过 rule_results 返回。",
+        "reasoning_mode": "platform_prompt",
+        "reasoning_schema": reasoning_schema,
+        "rules_catalog": rules_payload,
+        "output_contract": output_contract,
+        "section_schema": _load_base_json("source/section_schema.json"),
+        "facts_contract": _load_base_json("source/facts_contract.json"),
+        "report_template": _report_template(),
+        "skill_config": _skill_config(),
+    }
+
+
+def _authoring_bundle(reasoning_schema: dict[str, Any], rules_payload: dict[str, Any], output_contract: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "bundle_type": "clinical_method_authoring_bundle",
+        "schema_version": "clinical-method-authoring-bundle/v1",
+        "source": "method_package",
+        "authoring_status": "pilot",
+        "reasoning_schema": reasoning_schema,
+        "rules_catalog": rules_payload,
+        "output_contract": output_contract,
+        "section_schema": _load_base_json("source/section_schema.json"),
+        "facts_contract": _load_base_json("source/facts_contract.json"),
+    }
+
+
+def _skill_config() -> dict[str, Any]:
+    config = _load_base_json("source/skill_config.json")
+    config["rule_asset_collection_id"] = "chart_qc_0519_rules_v1"
+    config["required_case_views"] = ["patient_facts", "clinical_typing", "missing_critical_info"]
+    config["ui_manifest"] = {
+        "display_name": SKILL_NAME,
+        "short_description": "重点病案质量评价：68条规则，区分形式质控、内涵质控和核心制度质控，并保留全量规则结果。",
+        "empty_state_hint": "上传住院病历 PDF 后运行；调用方可用 rule_results 展示每条规则的质控结果。",
+        "badges": ["病历质控", "0519", "形式+内涵", "rule_results"],
+    }
+    return config
+
+
+def _report_template() -> dict[str, Any]:
+    template = _load_base_json("source/report_template.json")
+    template["template_id"] = "chart_qc_0519_v1"
+    template["template_name"] = "重点病案质量评价0519审核报告模板 V1"
+    template["header"]["title"] = "重点病案质量评价0519审核报告"
+    template["footer_note"] = "本报告基于《重点病案质量评价系统-质控规则表.xlsx》生成；扣分、严重程度、单项否决字段在本版先采用保守默认值，需临床/管理方复核后再用于正式评分。"
+    return template
+
+
+def _input_contract() -> dict[str, Any]:
+    return {
+        "schema_version": "clinical-input-contract/v1",
+        "input_kind": "case_pdf",
+        "accepted_file_types": ["pdf"],
+        "max_files_per_run": 1,
+        "max_file_size_mb": 50,
+        "requires_upload": True,
+        "case_document": {
+            "required": True,
+            "semantic": "inpatient_medical_record_pdf",
+            "deidentified_examples_only": True,
+        },
+        "disallowed_file_types": ["xlsx", "xls", "csv"],
+    }
+
+
+def _launch_contract() -> dict[str, Any]:
+    return {
+        "schema_version": "clinical-launch-contract/v1",
+        "result_surface": "case_review_report",
+        "needs_case_pdf": True,
+        "accepts_file_types": ["pdf"],
+        "max_files_per_run": 1,
+        "needs_table_file": False,
+        "external_output_fields": ["actionable_findings", "findings", "rule_results"],
+    }
+
+
+def _authoring_meta(source_path: Path) -> dict[str, Any]:
+    return {
+        "schema_version": "clinical-authoring-meta/v1",
+        "authoring_source": "method_package",
+        "method_owner": "clinical-platform",
+        "clinical_owner": None,
+        "pilot_status": "pilot",
+        "source_rule_workbook": {
+            "path_hint": str(source_path),
+            "workbook": SOURCE_WORKBOOK_NAME,
+            "sheet": SHEET_NAME,
+        },
+        "materialized_skill_name": SKILL_NAME,
+        "materialized_package_id": PACKAGE_ID,
+    }
+
+
+def _source_compile_hash(files: dict[str, bytes]) -> str:
+    digest = hashlib.sha256()
+    for path in ("source/rules_0519.json", "source/reasoning_schema.json", "source/output_contract.json"):
+        digest.update(path.encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(files[path])
+        digest.update(b"\0")
+    return f"sha256:{digest.hexdigest()}"
+
+
+def _skill_manifest(
+    files: dict[str, bytes],
+    *,
+    package_hash: str = "sha256:pending",
+    source_compile_hash: str = "sha256:pending",
+) -> dict[str, Any]:
+    return {
+        "schema_version": "portable-skill-package/v2",
+        "export_kind": "portable_method_package",
+        "pack_format": "clinical_method_bundle",
+        "export_mode": "portable",
+        "exported_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "source_environment": {"app": "yxdp2", "runtime_contract_version": "v1"},
+        "source_skill": {
+            "skill_id": PACKAGE_ID,
+            "skill_name": SKILL_NAME,
+            "skill_code": SKILL_CODE,
+            "skill_kind": "package",
+            "domain_engine": "clinical",
+            "capability_type": "chart_qc",
+            "capability_family": "chart_qc",
+            "execution_profile": "medical_strict",
+            "source_of_truth": "xlsx_rule_workbook",
+            "source_workbook": SOURCE_WORKBOOK_NAME,
+        },
+        "source_version": {
+            "skill_version_id": "canonical-chart-qc-0519-package-v1",
+            "version_label": "v1.0.0-package-rules",
+            "method_version": METHOD_VERSION,
+            "method_compile_hash": source_compile_hash,
+            "is_published": False,
+            "source_version_label": "重点病案质量评价系统-质控规则表-0519",
+        },
+        "method": {
+            "method_type": "chart_qc_case_review",
+            "review_type": "chart_qc_case_review",
+            "product_id": "chart_qc_case_review",
+            "runtime_adapter": "clinical_case",
+            "capability_type": "chart_qc",
+            "human_review_required": True,
+        },
+        "dependencies": {
+            "capabilities_file": "dependencies/capabilities.json",
+            "kb_dependencies_file": "dependencies/kb_dependencies.json",
+            "runtime_dependencies_file": "dependencies/runtime_dependencies.json",
+            "package_dependency_report_file": "dependencies/package_dependency_report.json",
+        },
+        "files": [
+            {"path": path, "sha256": sha256_uri(payload)}
+            for path, payload in sorted(files.items())
+            if path not in {"checksums.json", "skill.pkg.json"}
+        ],
+        "package_hash": package_hash,
+    }
+
+
+def _build_files(source_path: Path) -> dict[str, bytes]:
+    rows = _read_xlsx_rows(source_path)
+    rules = _normalize_rows(rows)
+    if len(rules) != 68:
+        raise RuntimeError(f"expected 68 effective rules, got {len(rules)}")
+
+    formal_rules = _formal_rules(rules)
+    compiled_formal_rules = {
+        **formal_rules,
+        "schema_version": "chart-qc-compiled-formal-rules/v1",
+        "compiled_from": "source/formal_rules.json",
+    }
+    reasoning_schema = _reasoning_schema(rules, formal_rules)
+    rules_payload = _rules_payload(rules)
+    output_contract = _output_contract()
+
+    files: dict[str, bytes] = {
+        "SKILL.md": (
+            f"# {SKILL_NAME}\n\n"
+            "重点病案质量评价0519规则包。规则来源为 `重点病案质量评价系统-质控规则表.xlsx`，"
+            "有效规则 68 条，按原始 `CODE` 保留编号，并区分形式质控、内涵质控和核心制度质控。\n\n"
+            "本包采用保守默认评分元数据：严重程度=一般缺陷，扣分=0，单项否决=false。"
+            "这些字段用于发布和调用方展示，不代表最终评分标准已经完成临床/管理确认。\n\n"
+            "外部调用方完整展示应使用 `rule_results`；`actionable_findings` 仍只表示问题项/待核查项。\n"
+        ).encode("utf-8"),
+        "source/rules_0519.json": _json_bytes(rules_payload),
+        "source/output_contract.json": _json_bytes(output_contract),
+        "source/formal_rules.json": _json_bytes(formal_rules),
+        "compiled/formal_rules.json": _json_bytes(compiled_formal_rules),
+        "source/reasoning_schema.json": _json_bytes(reasoning_schema),
+        "compiled/runtime_bundle.json": _json_bytes(_runtime_bundle(reasoning_schema, rules_payload, output_contract)),
+        "compiled/authoring_bundle.json": _json_bytes(_authoring_bundle(reasoning_schema, rules_payload, output_contract)),
+        "compiled/compiled_dsl.json": _json_bytes(_compiled_dsl(rules)),
+        "compiled/launch_contract.json": _json_bytes(_launch_contract()),
+        "source/input_contract.json": _json_bytes(_input_contract()),
+        "source/parser_preset.json": _json_bytes(_load_base_json("source/parser_preset.json")),
+        "source/section_schema.json": _json_bytes(_load_base_json("source/section_schema.json")),
+        "source/facts_contract.json": _json_bytes(_load_base_json("source/facts_contract.json")),
+        "source/report_template.json": _json_bytes(_report_template()),
+        "source/skill_config.json": _json_bytes(_skill_config()),
+        "source/rule_pack.json": _json_bytes(_rule_pack(rules, formal_rules)),
+        "source/authoring_meta.json": _json_bytes(_authoring_meta(source_path)),
+        "source/known_limits.md": (
+            "# Known Limits\n\n"
+            "- 0519 规则来自 Excel 表，未包含正式扣分、严重程度、单项否决配置；本包先采用保守默认值。\n"
+            "- `2.*` 核心制度类规则多依赖 HIS/医嘱/时间轴等系统数据。PDF 证据不足时必须返回 `insufficient_info`。\n"
+            "- `STD_EVALUATION_CODE` 在 Excel 中为数值字段，`1.10` 会显示为 `1.1`；规则编号必须以 `CODE` 为准。\n"
+            "- 本包为可发布试点资产，正式评分前需要临床和质控管理方 signoff。\n"
+        ).encode("utf-8"),
+        "dependencies/capabilities.json": _json_bytes(
+            {
+                "schema_version": "package-capabilities/v1",
+                "capabilities": ["chart_qc", "clinical_case", "case_pdf", "llm_reasoning", "rule_results_projection"],
+                "non_capabilities": ["clinical_table_batch", "spreadsheet_input", "final_scoring_standard"],
+            }
+        ),
+        "dependencies/kb_dependencies.json": _json_bytes(
+            {
+                **_load_base_json("dependencies/kb_dependencies.json"),
+                "source_rule_workbook": SOURCE_WORKBOOK_NAME,
+                "reason": "0519 rules are packaged from the source workbook; existing chart-QC KB titles are retained as optional reference evidence.",
+            }
+        ),
+        "dependencies/runtime_dependencies.json": _json_bytes(_load_base_json("dependencies/runtime_dependencies.json")),
+        "dependencies/package_dependency_report.json": _json_bytes(
+            {
+                "schema_version": "package-dependency-report/v1",
+                "status": "ready",
+                "blocking": [],
+                "warnings": [
+                    "正式扣分、严重程度和单项否决标准未在源表给出，当前使用保守默认值。",
+                    "核心制度类规则可能需要系统数据；仅凭 PDF 证据不足时返回 insufficient_info。",
+                ],
+            }
+        ),
+        "examples/chart_qc_0519_sample_001.input.json": _json_bytes(
+            {
+                "schema_version": "clinical-example-input/v1",
+                "example_id": "chart_qc_0519_sample_001",
+                "input_kind": "case_pdf",
+                "source_file_ref": "deidentified-inpatient-record.pdf",
+                "deidentified": True,
+                "expected_rule_count": len(rules),
+            }
+        ),
+        "expected_outputs/chart_qc_0519_sample_001.expected.json": _json_bytes(
+            {
+                "schema_version": "clinical-expected-output/v1",
+                "example_id": "chart_qc_0519_sample_001",
+                "assertions": [
+                    {
+                        "assertion_id": "report_section_present_overview",
+                        "kind": "report_section_present",
+                        "args": {"section": "overview"},
+                        "expected": True,
+                    },
+                    {
+                        "assertion_id": "finding_count_non_negative",
+                        "kind": "finding_count_at_least",
+                        "args": {"finding_type": "issue"},
+                        "expected": 0,
+                    },
+                ],
+            }
+        ),
+        "signoff/clinical_signoff.json": _json_bytes(
+            {
+                "schema_version": "clinical-signoff/v1",
+                "product_validation_status": "pending",
+                "clinical_decision_status": "pending",
+                "signed_by": None,
+                "signed_at": None,
+                "notes": "0519 rule catalog is generated from the workbook with conservative default scoring metadata.",
+            }
+        ),
+    }
+    source_compile_hash = _source_compile_hash(files)
+    manifest = _skill_manifest(files, source_compile_hash=source_compile_hash)
+    files["skill.pkg.json"] = _json_bytes(manifest)
+    files["checksums.json"] = _json_bytes(build_checksums_manifest(files))
+    package_hash = compute_package_hash(files)
+    manifest = _skill_manifest(files, package_hash=package_hash, source_compile_hash=source_compile_hash)
+    files["skill.pkg.json"] = _json_bytes(manifest)
+    files["checksums.json"] = _json_bytes(build_checksums_manifest(files))
+    return files
+
+
+def write_package(source_path: Path, package_root: Path = PACKAGE_ROOT) -> dict[str, Any]:
+    files = _build_files(source_path)
+    if package_root.exists():
+        shutil.rmtree(package_root)
+    for rel_path, payload in files.items():
+        target = package_root / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(payload)
+    rules_payload = json.loads(files["source/rules_0519.json"].decode("utf-8"))
+    manifest = json.loads(files["skill.pkg.json"].decode("utf-8"))
+    return {
+        "package_root": str(package_root),
+        "rule_count": len(rules_payload["rules"]),
+        "group_count": len(rules_payload["groups"]),
+        "formal_rule_count": sum(1 for rule in rules_payload["rules"] if rule["qc_lane"] == "formal_qc"),
+        "content_rule_count": sum(1 for rule in rules_payload["rules"] if rule["qc_lane"] == "content_qc"),
+        "core_system_rule_count": sum(1 for rule in rules_payload["rules"] if rule["qc_lane"] == "core_system_qc"),
+        "package_hash": manifest["package_hash"],
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build chart_qc_0519_v1 method package from the 0519 rules workbook.")
+    parser.add_argument("--source-xlsx", type=Path, default=DEFAULT_SOURCE_XLSX)
+    parser.add_argument("--package-root", type=Path, default=PACKAGE_ROOT)
+    args = parser.parse_args()
+    if not args.source_xlsx.exists():
+        raise SystemExit(f"source workbook not found: {args.source_xlsx}")
+    report = write_package(args.source_xlsx, args.package_root)
+    print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

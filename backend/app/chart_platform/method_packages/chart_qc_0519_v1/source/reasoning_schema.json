@@ -1,0 +1,5179 @@
+{
+  "deterministic_hint_policy": {
+    "enabled": true,
+    "fail_confidence_min": "high",
+    "hint_source": "document_field_hints",
+    "pass_confidence_min": "medium",
+    "unresolved_action": "fallback_to_llm"
+  },
+  "formal_qc_deterministic_subset": {
+    "checker_type": "formal_qc",
+    "checkpoint_count": 13,
+    "checkpoint_source_filter": "formal_rules",
+    "clinical_meaning_inference_allowed": false,
+    "compiled_formal_rules_file": "compiled/formal_rules.json",
+    "deterministic_when": "A compiled formal rule matches an evidence-backed document field hint.",
+    "engine": "document_field_hints_v1",
+    "evidence_policy": "Deterministic findings must carry field-hint evidence; unresolved formal rules remain in the LLM batch.",
+    "execution_point": "run_reasoning_units.formal_rules_engine",
+    "formal_rules_file": "source/formal_rules.json",
+    "hint_source": "document_field_hints",
+    "marker_version": "2026-05-19-v1",
+    "rule_set_id": "chart_qc_0519_formal_rules_v1",
+    "schema_version": "chart-qc-formal-deterministic-subset/v2",
+    "subset_id": "chart_qc_0519_formal_qc_v1",
+    "unit_count": 4,
+    "unresolved_action": "fallback_to_llm"
+  },
+  "formal_rules": {
+    "defaults": {
+      "deduct_points": 0,
+      "missing_evidence_action": "insufficient_info",
+      "severity": "一般缺陷",
+      "single_reject": false
+    },
+    "rule_set_id": "chart_qc_0519_formal_rules_v1",
+    "rules": [
+      {
+        "check": "形式质控规则 3.1.1：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.1.1：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_1_1",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_1_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
+          "id": "3.1.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+          "requires_system_data": false,
+          "rule_code": "3.1.1",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_id": "chart_qc_0519_rule_3_1_1",
+          "rule_name": "诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+          "rule_ref": "0519规则3.1.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "56",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历资料完整性」核对并补充/修正：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+          "trigger_condition": "病历证据显示不符合规则 3.1.1「诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.1.1",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+        "formal_rule_id": "chart_qc_0519_formal_3_1_1",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+        "rule_ref": "0519规则3.1.1",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+        "unit_id": "chart_qc_0519_unit_3_1",
+        "unit_name": "0519·病历资料完整性"
+      },
+      {
+        "check": "形式质控规则 3.1.2：检查检验等报告单齐全，粘贴格式规范",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.1.2：检查检验等报告单齐全，粘贴格式规范",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_1_2",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_1_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
+          "id": "3.1.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+          "requires_system_data": false,
+          "rule_code": "3.1.2",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_id": "chart_qc_0519_rule_3_1_2",
+          "rule_name": "检查检验等报告单齐全，粘贴格式规范",
+          "rule_ref": "0519规则3.1.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "57",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历资料完整性」核对并补充/修正：检查检验等报告单齐全，粘贴格式规范",
+          "trigger_condition": "病历证据显示不符合规则 3.1.2「检查检验等报告单齐全，粘贴格式规范」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.1.2",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "检查检验等报告单齐全，粘贴格式规范",
+        "formal_rule_id": "chart_qc_0519_formal_3_1_2",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+        "rule_ref": "0519规则3.1.2",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：检查检验等报告单齐全，粘贴格式规范",
+        "unit_id": "chart_qc_0519_unit_3_1",
+        "unit_name": "0519·病历资料完整性"
+      },
+      {
+        "check": "形式质控规则 3.1.3：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.1.3：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_1_3",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_1_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
+          "id": "3.1.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+          "requires_system_data": false,
+          "rule_code": "3.1.3",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_id": "chart_qc_0519_rule_3_1_3",
+          "rule_name": "患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+          "rule_ref": "0519规则3.1.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "58",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历资料完整性」核对并补充/修正：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+          "trigger_condition": "病历证据显示不符合规则 3.1.3「患者出现疾病变化、死亡等客观判定资料（如心电图）齐全」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.1.3",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+        "formal_rule_id": "chart_qc_0519_formal_3_1_3",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+        "rule_ref": "0519规则3.1.3",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+        "unit_id": "chart_qc_0519_unit_3_1",
+        "unit_name": "0519·病历资料完整性"
+      },
+      {
+        "check": "形式质控规则 3.1.4：医师、患者或家属签字无遗漏",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.1.4：医师、患者或家属签字无遗漏",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_1_4",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_1_4",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
+          "id": "3.1.4",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+          "requires_system_data": false,
+          "rule_code": "3.1.4",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_id": "chart_qc_0519_rule_3_1_4",
+          "rule_name": "医师、患者或家属签字无遗漏",
+          "rule_ref": "0519规则3.1.4",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "59",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历资料完整性」核对并补充/修正：医师、患者或家属签字无遗漏",
+          "trigger_condition": "病历证据显示不符合规则 3.1.4「医师、患者或家属签字无遗漏」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.1.4",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "医师、患者或家属签字无遗漏",
+        "formal_rule_id": "chart_qc_0519_formal_3_1_4",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.1 病历资料完整性",
+        "rule_ref": "0519规则3.1.4",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历资料完整性」核对并补充/修正：医师、患者或家属签字无遗漏",
+        "unit_id": "chart_qc_0519_unit_3_1",
+        "unit_name": "0519·病历资料完整性"
+      },
+      {
+        "check": "形式质控规则 3.2.1：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.2.1：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_2_1",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_2_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
+          "id": "3.2.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.2 病历书写",
+          "requires_system_data": true,
+          "rule_code": "3.2.1",
+          "rule_group_code": "3.2",
+          "rule_group_name": "病历书写",
+          "rule_id": "chart_qc_0519_rule_3_2_1",
+          "rule_name": "病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+          "rule_ref": "0519规则3.2.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "60",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+          "trigger_condition": "病历证据显示不符合规则 3.2.1「病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.2.1",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+        "formal_rule_id": "chart_qc_0519_formal_3_2_1",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.2 病历书写",
+        "rule_ref": "0519规则3.2.1",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+        "unit_id": "chart_qc_0519_unit_3_2",
+        "unit_name": "0519·病历书写"
+      },
+      {
+        "check": "形式质控规则 3.2.2：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.2.2：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_2_2",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_2_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
+          "id": "3.2.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.2 病历书写",
+          "requires_system_data": false,
+          "rule_code": "3.2.2",
+          "rule_group_code": "3.2",
+          "rule_group_name": "病历书写",
+          "rule_id": "chart_qc_0519_rule_3_2_2",
+          "rule_name": "病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+          "rule_ref": "0519规则3.2.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "61",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历书写」核对并补充/修正：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+          "trigger_condition": "病历证据显示不符合规则 3.2.2「病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.2.2",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+        "formal_rule_id": "chart_qc_0519_formal_3_2_2",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.2 病历书写",
+        "rule_ref": "0519规则3.2.2",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历书写」核对并补充/修正：病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+        "unit_id": "chart_qc_0519_unit_3_2",
+        "unit_name": "0519·病历书写"
+      },
+      {
+        "check": "形式质控规则 3.2.3：病历书写无明显、低级错误，不存在前后矛盾情况",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.2.3：病历书写无明显、低级错误，不存在前后矛盾情况",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_2_3",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_2_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
+          "id": "3.2.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.2 病历书写",
+          "requires_system_data": false,
+          "rule_code": "3.2.3",
+          "rule_group_code": "3.2",
+          "rule_group_name": "病历书写",
+          "rule_id": "chart_qc_0519_rule_3_2_3",
+          "rule_name": "病历书写无明显、低级错误，不存在前后矛盾情况",
+          "rule_ref": "0519规则3.2.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "62",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写无明显、低级错误，不存在前后矛盾情况",
+          "trigger_condition": "病历证据显示不符合规则 3.2.3「病历书写无明显、低级错误，不存在前后矛盾情况」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.2.3",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "病历书写无明显、低级错误，不存在前后矛盾情况",
+        "formal_rule_id": "chart_qc_0519_formal_3_2_3",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.2 病历书写",
+        "rule_ref": "0519规则3.2.3",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历书写」核对并补充/修正：病历书写无明显、低级错误，不存在前后矛盾情况",
+        "unit_id": "chart_qc_0519_unit_3_2",
+        "unit_name": "0519·病历书写"
+      },
+      {
+        "check": "形式质控规则 3.3.1：首页填写完整、准确",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.3.1：首页填写完整、准确",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_3_1",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_3_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
+          "id": "3.3.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.3 病历首页管理",
+          "requires_system_data": false,
+          "rule_code": "3.3.1",
+          "rule_group_code": "3.3",
+          "rule_group_name": "病历首页管理",
+          "rule_id": "chart_qc_0519_rule_3_3_1",
+          "rule_name": "首页填写完整、准确",
+          "rule_ref": "0519规则3.3.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "63",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历首页管理」核对并补充/修正：首页填写完整、准确",
+          "trigger_condition": "病历证据显示不符合规则 3.3.1「首页填写完整、准确」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.3.1",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "首页填写完整、准确",
+        "formal_rule_id": "chart_qc_0519_formal_3_3_1",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.3 病历首页管理",
+        "rule_ref": "0519规则3.3.1",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历首页管理」核对并补充/修正：首页填写完整、准确",
+        "unit_id": "chart_qc_0519_unit_3_3",
+        "unit_name": "0519·病历首页管理"
+      },
+      {
+        "check": "形式质控规则 3.3.2：主要诊断编码选择正确，与病历书写相符",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.3.2：主要诊断编码选择正确，与病历书写相符",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_3_2",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_3_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
+          "id": "3.3.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.3 病历首页管理",
+          "requires_system_data": false,
+          "rule_code": "3.3.2",
+          "rule_group_code": "3.3",
+          "rule_group_name": "病历首页管理",
+          "rule_id": "chart_qc_0519_rule_3_3_2",
+          "rule_name": "主要诊断编码选择正确，与病历书写相符",
+          "rule_ref": "0519规则3.3.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "64",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历首页管理」核对并补充/修正：主要诊断编码选择正确，与病历书写相符",
+          "trigger_condition": "病历证据显示不符合规则 3.3.2「主要诊断编码选择正确，与病历书写相符」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.3.2",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "主要诊断编码选择正确，与病历书写相符",
+        "formal_rule_id": "chart_qc_0519_formal_3_3_2",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.3 病历首页管理",
+        "rule_ref": "0519规则3.3.2",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历首页管理」核对并补充/修正：主要诊断编码选择正确，与病历书写相符",
+        "unit_id": "chart_qc_0519_unit_3_3",
+        "unit_name": "0519·病历首页管理"
+      },
+      {
+        "check": "形式质控规则 3.3.3：手术操作项目及编码填写准确、规范",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.3.3：手术操作项目及编码填写准确、规范",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_3_3",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_3_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
+          "id": "3.3.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.3 病历首页管理",
+          "requires_system_data": false,
+          "rule_code": "3.3.3",
+          "rule_group_code": "3.3",
+          "rule_group_name": "病历首页管理",
+          "rule_id": "chart_qc_0519_rule_3_3_3",
+          "rule_name": "手术操作项目及编码填写准确、规范",
+          "rule_ref": "0519规则3.3.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "65",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「病历首页管理」核对并补充/修正：手术操作项目及编码填写准确、规范",
+          "trigger_condition": "病历证据显示不符合规则 3.3.3「手术操作项目及编码填写准确、规范」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.3.3",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "手术操作项目及编码填写准确、规范",
+        "formal_rule_id": "chart_qc_0519_formal_3_3_3",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.3 病历首页管理",
+        "rule_ref": "0519规则3.3.3",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「病历首页管理」核对并补充/修正：手术操作项目及编码填写准确、规范",
+        "unit_id": "chart_qc_0519_unit_3_3",
+        "unit_name": "0519·病历首页管理"
+      },
+      {
+        "check": "形式质控规则 3.4.1：家属签字时有授权同意书和知情同意书，签署或填写规范",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.4.1：家属签字时有授权同意书和知情同意书，签署或填写规范",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_4_1",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_4_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
+          "id": "3.4.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.4 知情告知",
+          "requires_system_data": true,
+          "rule_code": "3.4.1",
+          "rule_group_code": "3.4",
+          "rule_group_name": "知情告知",
+          "rule_id": "chart_qc_0519_rule_3_4_1",
+          "rule_name": "家属签字时有授权同意书和知情同意书，签署或填写规范",
+          "rule_ref": "0519规则3.4.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "66",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「知情告知」核对并补充/修正：家属签字时有授权同意书和知情同意书，签署或填写规范",
+          "trigger_condition": "病历证据显示不符合规则 3.4.1「家属签字时有授权同意书和知情同意书，签署或填写规范」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.4.1",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "家属签字时有授权同意书和知情同意书，签署或填写规范",
+        "formal_rule_id": "chart_qc_0519_formal_3_4_1",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.4 知情告知",
+        "rule_ref": "0519规则3.4.1",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「知情告知」核对并补充/修正：家属签字时有授权同意书和知情同意书，签署或填写规范",
+        "unit_id": "chart_qc_0519_unit_3_4",
+        "unit_name": "0519·知情告知"
+      },
+      {
+        "check": "形式质控规则 3.4.2：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.4.2：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_4_2",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_4_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
+          "id": "3.4.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.4 知情告知",
+          "requires_system_data": false,
+          "rule_code": "3.4.2",
+          "rule_group_code": "3.4",
+          "rule_group_name": "知情告知",
+          "rule_id": "chart_qc_0519_rule_3_4_2",
+          "rule_name": "手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+          "rule_ref": "0519规则3.4.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "67",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「知情告知」核对并补充/修正：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+          "trigger_condition": "病历证据显示不符合规则 3.4.2「手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.4.2",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+        "formal_rule_id": "chart_qc_0519_formal_3_4_2",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.4 知情告知",
+        "rule_ref": "0519规则3.4.2",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「知情告知」核对并补充/修正：手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+        "unit_id": "chart_qc_0519_unit_3_4",
+        "unit_name": "0519·知情告知"
+      },
+      {
+        "check": "形式质控规则 3.4.3：及时告知手术或输血治疗替代方案",
+        "checkpoint": {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "形式质控规则 3.4.3：及时告知手术或输血治疗替代方案",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "checker_type": "formal_qc",
+            "clinical_meaning_inference_allowed": false,
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "evidence_required": true,
+            "formal_rule_id": "chart_qc_0519_formal_3_4_3",
+            "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
+            "hint_source": "document_field_hints",
+            "unresolved_action": "fallback_to_llm",
+            "version": "2026-05-19-v1"
+          },
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "formal_rule_id": "chart_qc_0519_formal_3_4_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
+          "id": "3.4.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.4 知情告知",
+          "requires_system_data": false,
+          "rule_code": "3.4.3",
+          "rule_group_code": "3.4",
+          "rule_group_name": "知情告知",
+          "rule_id": "chart_qc_0519_rule_3_4_3",
+          "rule_name": "及时告知手术或输血治疗替代方案",
+          "rule_ref": "0519规则3.4.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules",
+          "source_row_id": "68",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「知情告知」核对并补充/修正：及时告知手术或输血治疗替代方案",
+          "trigger_condition": "病历证据显示不符合规则 3.4.3「及时告知手术或输血治疗替代方案」，或必需证据缺失导致无法判断。"
+        },
+        "checkpoint_id": "3.4.3",
+        "execution": {
+          "engine": "document_field_hints_v1",
+          "evidence_required": true,
+          "hint_source": "document_field_hints",
+          "review_to_fail_min_confidence": "medium",
+          "review_to_fail_reasons": [
+            "empty_value",
+            "placeholder_value",
+            "missing_time_component"
+          ],
+          "unresolved_action": "fallback_to_llm",
+          "unsafe_pass_reasons": [
+            "value_present"
+          ]
+        },
+        "field": "及时告知手术或输血治疗替代方案",
+        "formal_rule_id": "chart_qc_0519_formal_3_4_3",
+        "marker_version": "2026-05-19-v1",
+        "reference": "重点病案质量评价系统-质控规则表.xlsx / 3.4 知情告知",
+        "rule_ref": "0519规则3.4.3",
+        "severity": "一般缺陷",
+        "single_reject": false,
+        "source": "chart_qc_0519_xlsx",
+        "suggestion": "请围绕「知情告知」核对并补充/修正：及时告知手术或输血治疗替代方案",
+        "unit_id": "chart_qc_0519_unit_3_4",
+        "unit_name": "0519·知情告知"
+      }
+    ],
+    "schema_version": "chart-qc-formal-rules/v1",
+    "source": {
+      "kind": "xlsx",
+      "sheet": "STD_EVALUATION_STANDARD-标准评价子表字",
+      "source_file_hint": "/Volumes/ryantt/Docs/重点病案质量评价系统-质控规则表.xlsx",
+      "workbook": "重点病案质量评价系统-质控规则表.xlsx"
+    },
+    "units": [
+      {
+        "rule_codes": [
+          "3.1.1",
+          "3.1.2",
+          "3.1.3",
+          "3.1.4"
+        ],
+        "rule_count": 4,
+        "unit_id": "chart_qc_0519_unit_3_1",
+        "unit_name": "0519·病历资料完整性"
+      },
+      {
+        "rule_codes": [
+          "3.2.1",
+          "3.2.2",
+          "3.2.3"
+        ],
+        "rule_count": 3,
+        "unit_id": "chart_qc_0519_unit_3_2",
+        "unit_name": "0519·病历书写"
+      },
+      {
+        "rule_codes": [
+          "3.3.1",
+          "3.3.2",
+          "3.3.3"
+        ],
+        "rule_count": 3,
+        "unit_id": "chart_qc_0519_unit_3_3",
+        "unit_name": "0519·病历首页管理"
+      },
+      {
+        "rule_codes": [
+          "3.4.1",
+          "3.4.2",
+          "3.4.3"
+        ],
+        "rule_count": 3,
+        "unit_id": "chart_qc_0519_unit_3_4",
+        "unit_name": "0519·知情告知"
+      }
+    ]
+  },
+  "max_parallel": 2,
+  "method_version": "chart-qc-0519-package-rules/v1.0.0",
+  "reasoning_units": [
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.1.1：入院记录完整，既往诊疗情况描述全面、准确",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.1.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.1 入院",
+          "requires_system_data": false,
+          "rule_code": "1.1.1",
+          "rule_group_code": "1.1",
+          "rule_group_name": "入院",
+          "rule_id": "chart_qc_0519_rule_1_1_1",
+          "rule_name": "入院记录完整，既往诊疗情况描述全面、准确",
+          "rule_ref": "0519规则1.1.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "1",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「入院」核对并补充/修正：入院记录完整，既往诊疗情况描述全面、准确",
+          "trigger_condition": "病历证据显示不符合规则 1.1.1「入院记录完整，既往诊疗情况描述全面、准确」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.1.2：及时开展入院评估，对入院患者全面、规范查体，特殊部位查体描述清晰、准确",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.1.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.1 入院",
+          "requires_system_data": false,
+          "rule_code": "1.1.2",
+          "rule_group_code": "1.1",
+          "rule_group_name": "入院",
+          "rule_id": "chart_qc_0519_rule_1_1_2",
+          "rule_name": "及时开展入院评估，对入院患者全面、规范查体，特殊部位查体描述清晰、准确",
+          "rule_ref": "0519规则1.1.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "2",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「入院」核对并补充/修正：及时开展入院评估，对入院患者全面、规范查体，特殊部位查体描述清晰、准确",
+          "trigger_condition": "病历证据显示不符合规则 1.1.2「及时开展入院评估，对入院患者全面、规范查体，特殊部位查体描述清晰、准确」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.1.3：既往辅助检查情况全面，无遗漏",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.1.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.1 入院",
+          "requires_system_data": false,
+          "rule_code": "1.1.3",
+          "rule_group_code": "1.1",
+          "rule_group_name": "入院",
+          "rule_id": "chart_qc_0519_rule_1_1_3",
+          "rule_name": "既往辅助检查情况全面，无遗漏",
+          "rule_ref": "0519规则1.1.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "3",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「入院」核对并补充/修正：既往辅助检查情况全面，无遗漏",
+          "trigger_condition": "病历证据显示不符合规则 1.1.3「既往辅助检查情况全面，无遗漏」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "入院",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 入院 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.1相关文书",
+          "required": false,
+          "values": [
+            "admission_record",
+            "history_and_physical",
+            "initial_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「入院」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_1",
+      "unit_name": "0519·入院",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.2.1：出院症状、体征、疾病转归等描述清晰、准确",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.2.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.2 出院",
+          "requires_system_data": false,
+          "rule_code": "1.2.1",
+          "rule_group_code": "1.2",
+          "rule_group_name": "出院",
+          "rule_id": "chart_qc_0519_rule_1_2_1",
+          "rule_name": "出院症状、体征、疾病转归等描述清晰、准确",
+          "rule_ref": "0519规则1.2.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "4",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「出院」核对并补充/修正：出院症状、体征、疾病转归等描述清晰、准确",
+          "trigger_condition": "病历证据显示不符合规则 1.2.1「出院症状、体征、疾病转归等描述清晰、准确」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.2.2：出院医嘱规范、系统、全面，出院带药用法、用量明确",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.2.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.2 出院",
+          "requires_system_data": false,
+          "rule_code": "1.2.2",
+          "rule_group_code": "1.2",
+          "rule_group_name": "出院",
+          "rule_id": "chart_qc_0519_rule_1_2_2",
+          "rule_name": "出院医嘱规范、系统、全面，出院带药用法、用量明确",
+          "rule_ref": "0519规则1.2.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "5",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「出院」核对并补充/修正：出院医嘱规范、系统、全面，出院带药用法、用量明确",
+          "trigger_condition": "病历证据显示不符合规则 1.2.2「出院医嘱规范、系统、全面，出院带药用法、用量明确」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.2.3：预后、复诊、随访等告知事项详细、完整",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.2.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.2 出院",
+          "requires_system_data": false,
+          "rule_code": "1.2.3",
+          "rule_group_code": "1.2",
+          "rule_group_name": "出院",
+          "rule_id": "chart_qc_0519_rule_1_2_3",
+          "rule_name": "预后、复诊、随访等告知事项详细、完整",
+          "rule_ref": "0519规则1.2.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "6",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「出院」核对并补充/修正：预后、复诊、随访等告知事项详细、完整",
+          "trigger_condition": "病历证据显示不符合规则 1.2.3「预后、复诊、随访等告知事项详细、完整」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "出院",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 出院 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.2相关文书",
+          "required": false,
+          "values": [
+            "discharge_summary",
+            "orders"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「出院」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_2",
+      "unit_name": "0519·出院",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.3.1：入院诊断准确、全面，诊断依据明确，无漏诊或误诊",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.3.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.3 诊断",
+          "requires_system_data": false,
+          "rule_code": "1.3.1",
+          "rule_group_code": "1.3",
+          "rule_group_name": "诊断",
+          "rule_id": "chart_qc_0519_rule_1_3_1",
+          "rule_name": "入院诊断准确、全面，诊断依据明确，无漏诊或误诊",
+          "rule_ref": "0519规则1.3.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "7",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「诊断」核对并补充/修正：入院诊断准确、全面，诊断依据明确，无漏诊或误诊",
+          "trigger_condition": "病历证据显示不符合规则 1.3.1「入院诊断准确、全面，诊断依据明确，无漏诊或误诊」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.3.2：出院诊断准确、全面，诊断依据明确，无漏诊或误诊，符合疾病转归",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.3.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.3 诊断",
+          "requires_system_data": false,
+          "rule_code": "1.3.2",
+          "rule_group_code": "1.3",
+          "rule_group_name": "诊断",
+          "rule_id": "chart_qc_0519_rule_1_3_2",
+          "rule_name": "出院诊断准确、全面，诊断依据明确，无漏诊或误诊，符合疾病转归",
+          "rule_ref": "0519规则1.3.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "8",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「诊断」核对并补充/修正：出院诊断准确、全面，诊断依据明确，无漏诊或误诊，符合疾病转归",
+          "trigger_condition": "病历证据显示不符合规则 1.3.2「出院诊断准确、全面，诊断依据明确，无漏诊或误诊，符合疾病转归」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.3.3：诊断和鉴别诊断区分准确，诊疗思路清晰",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.3.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.3 诊断",
+          "requires_system_data": false,
+          "rule_code": "1.3.3",
+          "rule_group_code": "1.3",
+          "rule_group_name": "诊断",
+          "rule_id": "chart_qc_0519_rule_1_3_3",
+          "rule_name": "诊断和鉴别诊断区分准确，诊疗思路清晰",
+          "rule_ref": "0519规则1.3.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "9",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「诊断」核对并补充/修正：诊断和鉴别诊断区分准确，诊疗思路清晰",
+          "trigger_condition": "病历证据显示不符合规则 1.3.3「诊断和鉴别诊断区分准确，诊疗思路清晰」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "诊断",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 诊断 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.3相关文书",
+          "required": false,
+          "values": [
+            "admission_record",
+            "discharge_summary",
+            "initial_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「诊断」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_3",
+      "unit_name": "0519·诊断",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.4.1：穿刺、活检、置管、诊刮等有创性操作符合适应症，获取的标本及组织根据病情及时送检并出具检测报告",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.4.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.4 操作",
+          "requires_system_data": false,
+          "rule_code": "1.4.1",
+          "rule_group_code": "1.4",
+          "rule_group_name": "操作",
+          "rule_id": "chart_qc_0519_rule_1_4_1",
+          "rule_name": "穿刺、活检、置管、诊刮等有创性操作符合适应症，获取的标本及组织根据病情及时送检并出具检测报告",
+          "rule_ref": "0519规则1.4.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "10",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「操作」核对并补充/修正：穿刺、活检、置管、诊刮等有创性操作符合适应症，获取的标本及组织根据病情及时送检并出具检测报告",
+          "trigger_condition": "病历证据显示不符合规则 1.4.1「穿刺、活检、置管、诊刮等有创性操作符合适应症，获取的标本及组织根据病情及时送检并出具检测报告」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.4.2：病程中完整记录操作过程，与医嘱、出院记录等信息一致",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.4.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.4 操作",
+          "requires_system_data": false,
+          "rule_code": "1.4.2",
+          "rule_group_code": "1.4",
+          "rule_group_name": "操作",
+          "rule_id": "chart_qc_0519_rule_1_4_2",
+          "rule_name": "病程中完整记录操作过程，与医嘱、出院记录等信息一致",
+          "rule_ref": "0519规则1.4.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "11",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「操作」核对并补充/修正：病程中完整记录操作过程，与医嘱、出院记录等信息一致",
+          "trigger_condition": "病历证据显示不符合规则 1.4.2「病程中完整记录操作过程，与医嘱、出院记录等信息一致」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.4.3：有充分风险评估，未造成患者明显损害",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.4.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.4 操作",
+          "requires_system_data": false,
+          "rule_code": "1.4.3",
+          "rule_group_code": "1.4",
+          "rule_group_name": "操作",
+          "rule_id": "chart_qc_0519_rule_1_4_3",
+          "rule_name": "有充分风险评估，未造成患者明显损害",
+          "rule_ref": "0519规则1.4.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "12",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「操作」核对并补充/修正：有充分风险评估，未造成患者明显损害",
+          "trigger_condition": "病历证据显示不符合规则 1.4.3「有充分风险评估，未造成患者明显损害」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "操作",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 操作 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.4相关文书",
+          "required": false,
+          "values": [
+            "invasive_procedure_note",
+            "daily_progress_note",
+            "diagnostic_report"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「操作」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_4",
+      "unit_name": "0519·操作",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.5.1：开展术前讨论，术前讨论完成后开具手术医嘱，签署手术知情同意书",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.5.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.5 手术",
+          "requires_system_data": false,
+          "rule_code": "1.5.1",
+          "rule_group_code": "1.5",
+          "rule_group_name": "手术",
+          "rule_id": "chart_qc_0519_rule_1_5_1",
+          "rule_name": "开展术前讨论，术前讨论完成后开具手术医嘱，签署手术知情同意书",
+          "rule_ref": "0519规则1.5.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "13",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「手术」核对并补充/修正：开展术前讨论，术前讨论完成后开具手术医嘱，签署手术知情同意书",
+          "trigger_condition": "病历证据显示不符合规则 1.5.1「开展术前讨论，术前讨论完成后开具手术医嘱，签署手术知情同意书」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.5.2：落实手术安全核查制度，手术指征充分，手术风险评估充分，不存在越权手术情况",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.5.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.5 手术",
+          "requires_system_data": true,
+          "rule_code": "1.5.2",
+          "rule_group_code": "1.5",
+          "rule_group_name": "手术",
+          "rule_id": "chart_qc_0519_rule_1_5_2",
+          "rule_name": "落实手术安全核查制度，手术指征充分，手术风险评估充分，不存在越权手术情况",
+          "rule_ref": "0519规则1.5.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "14",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「手术」核对并补充/修正：落实手术安全核查制度，手术指征充分，手术风险评估充分，不存在越权手术情况",
+          "trigger_condition": "病历证据显示不符合规则 1.5.2「落实手术安全核查制度，手术指征充分，手术风险评估充分，不存在越权手术情况」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.5.3：麻醉方式、用药等合理，麻醉风险及应对措施评估充分",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.5.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.5 手术",
+          "requires_system_data": false,
+          "rule_code": "1.5.3",
+          "rule_group_code": "1.5",
+          "rule_group_name": "手术",
+          "rule_id": "chart_qc_0519_rule_1_5_3",
+          "rule_name": "麻醉方式、用药等合理，麻醉风险及应对措施评估充分",
+          "rule_ref": "0519规则1.5.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "15",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「手术」核对并补充/修正：麻醉方式、用药等合理，麻醉风险及应对措施评估充分",
+          "trigger_condition": "病历证据显示不符合规则 1.5.3「麻醉方式、用药等合理，麻醉风险及应对措施评估充分」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "手术",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 手术 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.5相关文书",
+          "required": false,
+          "values": [
+            "preop_discussion_note",
+            "consent_form",
+            "procedure_note",
+            "surgical_safety_checklist",
+            "anesthesia_record"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「手术」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_5",
+      "unit_name": "0519·手术",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.6.1：治疗方式选择具有循证医学证据，参照国内外最新临床治疗指南、共识、规范等开展治疗",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.6.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.6 治疗",
+          "requires_system_data": false,
+          "rule_code": "1.6.1",
+          "rule_group_code": "1.6",
+          "rule_group_name": "治疗",
+          "rule_id": "chart_qc_0519_rule_1_6_1",
+          "rule_name": "治疗方式选择具有循证医学证据，参照国内外最新临床治疗指南、共识、规范等开展治疗",
+          "rule_ref": "0519规则1.6.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "16",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「治疗」核对并补充/修正：治疗方式选择具有循证医学证据，参照国内外最新临床治疗指南、共识、规范等开展治疗",
+          "trigger_condition": "病历证据显示不符合规则 1.6.1「治疗方式选择具有循证医学证据，参照国内外最新临床治疗指南、共识、规范等开展治疗」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.6.2：治疗符合规范，根据患者病情变化及相关风险因素处置及时，不存在延误患者病情的情况",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.6.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.6 治疗",
+          "requires_system_data": false,
+          "rule_code": "1.6.2",
+          "rule_group_code": "1.6",
+          "rule_group_name": "治疗",
+          "rule_id": "chart_qc_0519_rule_1_6_2",
+          "rule_name": "治疗符合规范，根据患者病情变化及相关风险因素处置及时，不存在延误患者病情的情况",
+          "rule_ref": "0519规则1.6.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "17",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「治疗」核对并补充/修正：治疗符合规范，根据患者病情变化及相关风险因素处置及时，不存在延误患者病情的情况",
+          "trigger_condition": "病历证据显示不符合规则 1.6.2「治疗符合规范，根据患者病情变化及相关风险因素处置及时，不存在延误患者病情的情况」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.6.3：无过度治疗",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.6.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.6 治疗",
+          "requires_system_data": false,
+          "rule_code": "1.6.3",
+          "rule_group_code": "1.6",
+          "rule_group_name": "治疗",
+          "rule_id": "chart_qc_0519_rule_1_6_3",
+          "rule_name": "无过度治疗",
+          "rule_ref": "0519规则1.6.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "18",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「治疗」核对并补充/修正：无过度治疗",
+          "trigger_condition": "病历证据显示不符合规则 1.6.3「无过度治疗」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "治疗",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 治疗 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.6相关文书",
+          "required": false,
+          "values": [
+            "daily_progress_note",
+            "orders"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「治疗」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_6",
+      "unit_name": "0519·治疗",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.7.1：药物使用指征明确，药物类型、给药方式、用药时间等合理，无超范围使用情况",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.7.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.7 合理用药",
+          "requires_system_data": false,
+          "rule_code": "1.7.1",
+          "rule_group_code": "1.7",
+          "rule_group_name": "合理用药",
+          "rule_id": "chart_qc_0519_rule_1_7_1",
+          "rule_name": "药物使用指征明确，药物类型、给药方式、用药时间等合理，无超范围使用情况",
+          "rule_ref": "0519规则1.7.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "19",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「合理用药」核对并补充/修正：药物使用指征明确，药物类型、给药方式、用药时间等合理，无超范围使用情况",
+          "trigger_condition": "病历证据显示不符合规则 1.7.1「药物使用指征明确，药物类型、给药方式、用药时间等合理，无超范围使用情况」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.7.2：不良反应较多的药物及时调整剂量、控制用药时间、监测血药浓度等，确保用药安全",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.7.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.7 合理用药",
+          "requires_system_data": false,
+          "rule_code": "1.7.2",
+          "rule_group_code": "1.7",
+          "rule_group_name": "合理用药",
+          "rule_id": "chart_qc_0519_rule_1_7_2",
+          "rule_name": "不良反应较多的药物及时调整剂量、控制用药时间、监测血药浓度等，确保用药安全",
+          "rule_ref": "0519规则1.7.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "20",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「合理用药」核对并补充/修正：不良反应较多的药物及时调整剂量、控制用药时间、监测血药浓度等，确保用药安全",
+          "trigger_condition": "病历证据显示不符合规则 1.7.2「不良反应较多的药物及时调整剂量、控制用药时间、监测血药浓度等，确保用药安全」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.7.3：特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物、大剂量激素、贵重药品等特殊药物使用合理、规范，并签署知情同意书",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.7.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.7 合理用药",
+          "requires_system_data": false,
+          "rule_code": "1.7.3",
+          "rule_group_code": "1.7",
+          "rule_group_name": "合理用药",
+          "rule_id": "chart_qc_0519_rule_1_7_3",
+          "rule_name": "特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物、大剂量激素、贵重药品等特殊药物使用合理、规范，并签署知情同意书",
+          "rule_ref": "0519规则1.7.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "21",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「合理用药」核对并补充/修正：特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物、大剂量激素、贵重药品等特殊药物使用合理、规范，并签署知情同意书",
+          "trigger_condition": "病历证据显示不符合规则 1.7.3「特殊使用级抗生素、抗肿瘤药物、免疫制剂、靶向药物、大剂量激素、贵重药品等特殊药物使用合理、规范，并签署知情同意书」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.7.4：实行抗菌药物分级管理，落实处方授权管理、特殊使用级抗菌药物应用会诊制度",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.7.4",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.7 合理用药",
+          "requires_system_data": true,
+          "rule_code": "1.7.4",
+          "rule_group_code": "1.7",
+          "rule_group_name": "合理用药",
+          "rule_id": "chart_qc_0519_rule_1_7_4",
+          "rule_name": "实行抗菌药物分级管理，落实处方授权管理、特殊使用级抗菌药物应用会诊制度",
+          "rule_ref": "0519规则1.7.4",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "22",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「合理用药」核对并补充/修正：实行抗菌药物分级管理，落实处方授权管理、特殊使用级抗菌药物应用会诊制度",
+          "trigger_condition": "病历证据显示不符合规则 1.7.4「实行抗菌药物分级管理，落实处方授权管理、特殊使用级抗菌药物应用会诊制度」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "合理用药",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 合理用药 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.7相关文书",
+          "required": false,
+          "values": [
+            "orders",
+            "daily_progress_note",
+            "consent_form"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「合理用药」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_7",
+      "unit_name": "0519·合理用药",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.8.1：入院护理级别评估合理，开展入院宣教",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.8.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.8 护理",
+          "requires_system_data": false,
+          "rule_code": "1.8.1",
+          "rule_group_code": "1.8",
+          "rule_group_name": "护理",
+          "rule_id": "chart_qc_0519_rule_1_8_1",
+          "rule_name": "入院护理级别评估合理，开展入院宣教",
+          "rule_ref": "0519规则1.8.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "23",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「护理」核对并补充/修正：入院护理级别评估合理，开展入院宣教",
+          "trigger_condition": "病历证据显示不符合规则 1.8.1「入院护理级别评估合理，开展入院宣教」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.8.2：落实分级护理制度，根据患者病情及时调整护理级别",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.8.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.8 护理",
+          "requires_system_data": false,
+          "rule_code": "1.8.2",
+          "rule_group_code": "1.8",
+          "rule_group_name": "护理",
+          "rule_id": "chart_qc_0519_rule_1_8_2",
+          "rule_name": "落实分级护理制度，根据患者病情及时调整护理级别",
+          "rule_ref": "0519规则1.8.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "24",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「护理」核对并补充/修正：落实分级护理制度，根据患者病情及时调整护理级别",
+          "trigger_condition": "病历证据显示不符合规则 1.8.2「落实分级护理制度，根据患者病情及时调整护理级别」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.8.3：护理措施落实到位，危重患者护理记录单齐全",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.8.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.8 护理",
+          "requires_system_data": false,
+          "rule_code": "1.8.3",
+          "rule_group_code": "1.8",
+          "rule_group_name": "护理",
+          "rule_id": "chart_qc_0519_rule_1_8_3",
+          "rule_name": "护理措施落实到位，危重患者护理记录单齐全",
+          "rule_ref": "0519规则1.8.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "25",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「护理」核对并补充/修正：护理措施落实到位，危重患者护理记录单齐全",
+          "trigger_condition": "病历证据显示不符合规则 1.8.3「护理措施落实到位，危重患者护理记录单齐全」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "护理",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 护理 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.8相关文书",
+          "required": false,
+          "values": [
+            "nursing_note",
+            "critical_nursing_note",
+            "nursing_temperature_sheet"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「护理」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_8",
+      "unit_name": "0519·护理",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.9.1：检查检验符合疾病诊断、治疗需要，无遗漏，具有循证医学证据",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.9.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.9 检查检验",
+          "requires_system_data": false,
+          "rule_code": "1.9.1",
+          "rule_group_code": "1.9",
+          "rule_group_name": "检查检验",
+          "rule_id": "chart_qc_0519_rule_1_9_1",
+          "rule_name": "检查检验符合疾病诊断、治疗需要，无遗漏，具有循证医学证据",
+          "rule_ref": "0519规则1.9.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "26",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「检查检验」核对并补充/修正：检查检验符合疾病诊断、治疗需要，无遗漏，具有循证医学证据",
+          "trigger_condition": "病历证据显示不符合规则 1.9.1「检查检验符合疾病诊断、治疗需要，无遗漏，具有循证医学证据」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.9.2：异常检查检验结果及时处置",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.9.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.9 检查检验",
+          "requires_system_data": false,
+          "rule_code": "1.9.2",
+          "rule_group_code": "1.9",
+          "rule_group_name": "检查检验",
+          "rule_id": "chart_qc_0519_rule_1_9_2",
+          "rule_name": "异常检查检验结果及时处置",
+          "rule_ref": "0519规则1.9.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "27",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「检查检验」核对并补充/修正：异常检查检验结果及时处置",
+          "trigger_condition": "病历证据显示不符合规则 1.9.2「异常检查检验结果及时处置」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.9.3：无过度检查检验，进行大型检查、有创性检查检验时依据充分，有评估分析记录",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.9.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.9 检查检验",
+          "requires_system_data": false,
+          "rule_code": "1.9.3",
+          "rule_group_code": "1.9",
+          "rule_group_name": "检查检验",
+          "rule_id": "chart_qc_0519_rule_1_9_3",
+          "rule_name": "无过度检查检验，进行大型检查、有创性检查检验时依据充分，有评估分析记录",
+          "rule_ref": "0519规则1.9.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "28",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「检查检验」核对并补充/修正：无过度检查检验，进行大型检查、有创性检查检验时依据充分，有评估分析记录",
+          "trigger_condition": "病历证据显示不符合规则 1.9.3「无过度检查检验，进行大型检查、有创性检查检验时依据充分，有评估分析记录」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "检查检验",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 检查检验 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.9相关文书",
+          "required": false,
+          "values": [
+            "diagnostic_report",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「检查检验」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_9",
+      "unit_name": "0519·检查检验",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.10.1：根据患者病情需要及时安排会诊，前往或邀请机构外会诊，严格遵照国家有关规定执行",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.10.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.10 会诊",
+          "requires_system_data": false,
+          "rule_code": "1.10.1",
+          "rule_group_code": "1.10",
+          "rule_group_name": "会诊",
+          "rule_id": "chart_qc_0519_rule_1_10_1",
+          "rule_name": "根据患者病情需要及时安排会诊，前往或邀请机构外会诊，严格遵照国家有关规定执行",
+          "rule_ref": "0519规则1.10.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "29",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「会诊」核对并补充/修正：根据患者病情需要及时安排会诊，前往或邀请机构外会诊，严格遵照国家有关规定执行",
+          "trigger_condition": "病历证据显示不符合规则 1.10.1「根据患者病情需要及时安排会诊，前往或邀请机构外会诊，严格遵照国家有关规定执行」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.10.2：机构内急会诊在会诊请求发出后10分钟内到位，普通会诊在会诊发出后24小时内完成",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.10.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.10 会诊",
+          "requires_system_data": true,
+          "rule_code": "1.10.2",
+          "rule_group_code": "1.10",
+          "rule_group_name": "会诊",
+          "rule_id": "chart_qc_0519_rule_1_10_2",
+          "rule_name": "机构内急会诊在会诊请求发出后10分钟内到位，普通会诊在会诊发出后24小时内完成",
+          "rule_ref": "0519规则1.10.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "30",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「会诊」核对并补充/修正：机构内急会诊在会诊请求发出后10分钟内到位，普通会诊在会诊发出后24小时内完成",
+          "trigger_condition": "病历证据显示不符合规则 1.10.2「机构内急会诊在会诊请求发出后10分钟内到位，普通会诊在会诊发出后24小时内完成」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.10.3：会诊及处置情况在病程中记录",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.10.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.10 会诊",
+          "requires_system_data": false,
+          "rule_code": "1.10.3",
+          "rule_group_code": "1.10",
+          "rule_group_name": "会诊",
+          "rule_id": "chart_qc_0519_rule_1_10_3",
+          "rule_name": "会诊及处置情况在病程中记录",
+          "rule_ref": "0519规则1.10.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "31",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「会诊」核对并补充/修正：会诊及处置情况在病程中记录",
+          "trigger_condition": "病历证据显示不符合规则 1.10.3「会诊及处置情况在病程中记录」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "会诊",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 会诊 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.10相关文书",
+          "required": false,
+          "values": [
+            "consultation_note",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「会诊」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_10",
+      "unit_name": "0519·会诊",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.11.1：严格临床用血审核，输血方式、成分选择合理，输血效果评估及时、全面",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.11.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.11 临床用血",
+          "requires_system_data": false,
+          "rule_code": "1.11.1",
+          "rule_group_code": "1.11",
+          "rule_group_name": "临床用血",
+          "rule_id": "chart_qc_0519_rule_1_11_1",
+          "rule_name": "严格临床用血审核，输血方式、成分选择合理，输血效果评估及时、全面",
+          "rule_ref": "0519规则1.11.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "32",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「临床用血」核对并补充/修正：严格临床用血审核，输血方式、成分选择合理，输血效果评估及时、全面",
+          "trigger_condition": "病历证据显示不符合规则 1.11.1「严格临床用血审核，输血方式、成分选择合理，输血效果评估及时、全面」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.11.2：各类病历记录中出血与输血量一致、输血量与发血量一致，输血治疗病程记录完整详细",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.11.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.11 临床用血",
+          "requires_system_data": false,
+          "rule_code": "1.11.2",
+          "rule_group_code": "1.11",
+          "rule_group_name": "临床用血",
+          "rule_id": "chart_qc_0519_rule_1_11_2",
+          "rule_name": "各类病历记录中出血与输血量一致、输血量与发血量一致，输血治疗病程记录完整详细",
+          "rule_ref": "0519规则1.11.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "33",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「临床用血」核对并补充/修正：各类病历记录中出血与输血量一致、输血量与发血量一致，输血治疗病程记录完整详细",
+          "trigger_condition": "病历证据显示不符合规则 1.11.2「各类病历记录中出血与输血量一致、输血量与发血量一致，输血治疗病程记录完整详细」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 1.11.3：对输血不良反应进行监测，发生时处置及时",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "1.11.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "content_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 1.11 临床用血",
+          "requires_system_data": false,
+          "rule_code": "1.11.3",
+          "rule_group_code": "1.11",
+          "rule_group_name": "临床用血",
+          "rule_id": "chart_qc_0519_rule_1_11_3",
+          "rule_name": "对输血不良反应进行监测，发生时处置及时",
+          "rule_ref": "0519规则1.11.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "34",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「临床用血」核对并补充/修正：对输血不良反应进行监测，发生时处置及时",
+          "trigger_condition": "病历证据显示不符合规则 1.11.3「对输血不良反应进行监测，发生时处置及时」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "临床用血",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 临床用血 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "content_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "1.11相关文书",
+          "required": false,
+          "values": [
+            "transfusion_nursing_note",
+            "consent_form",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「临床用血」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_1_11",
+      "unit_name": "0519·临床用血",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.1.1：首诊医师在一次就诊过程结束前或由其他医师接诊前，负责该患者全程诊疗管理",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.1.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.1 首诊负责制度",
+          "requires_system_data": true,
+          "rule_code": "2.1.1",
+          "rule_group_code": "2.1",
+          "rule_group_name": "首诊负责制度",
+          "rule_id": "chart_qc_0519_rule_2_1_1",
+          "rule_name": "首诊医师在一次就诊过程结束前或由其他医师接诊前，负责该患者全程诊疗管理",
+          "rule_ref": "0519规则2.1.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "35",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「首诊负责制度」核对并补充/修正：首诊医师在一次就诊过程结束前或由其他医师接诊前，负责该患者全程诊疗管理",
+          "trigger_condition": "病历证据显示不符合规则 2.1.1「首诊医师在一次就诊过程结束前或由其他医师接诊前，负责该患者全程诊疗管理」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.1.2：首诊医师做好医疗记录，保障医疗行为可追溯",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.1.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.1 首诊负责制度",
+          "requires_system_data": true,
+          "rule_code": "2.1.2",
+          "rule_group_code": "2.1",
+          "rule_group_name": "首诊负责制度",
+          "rule_id": "chart_qc_0519_rule_2_1_2",
+          "rule_name": "首诊医师做好医疗记录，保障医疗行为可追溯",
+          "rule_ref": "0519规则2.1.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "36",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「首诊负责制度」核对并补充/修正：首诊医师做好医疗记录，保障医疗行为可追溯",
+          "trigger_condition": "病历证据显示不符合规则 2.1.2「首诊医师做好医疗记录，保障医疗行为可追溯」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.1.3：非本医疗机构诊疗科目范围内疾病，告知患者或其法定代理人，并建议患者前往相应医疗机构就诊",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.1.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.1 首诊负责制度",
+          "requires_system_data": true,
+          "rule_code": "2.1.3",
+          "rule_group_code": "2.1",
+          "rule_group_name": "首诊负责制度",
+          "rule_id": "chart_qc_0519_rule_2_1_3",
+          "rule_name": "非本医疗机构诊疗科目范围内疾病，告知患者或其法定代理人，并建议患者前往相应医疗机构就诊",
+          "rule_ref": "0519规则2.1.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "37",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「首诊负责制度」核对并补充/修正：非本医疗机构诊疗科目范围内疾病，告知患者或其法定代理人，并建议患者前往相应医疗机构就诊",
+          "trigger_condition": "病历证据显示不符合规则 2.1.3「非本医疗机构诊疗科目范围内疾病，告知患者或其法定代理人，并建议患者前往相应医疗机构就诊」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "首诊负责制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 首诊负责制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.1相关文书",
+          "required": false,
+          "values": [
+            "admission_record",
+            "initial_progress_note",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「首诊负责制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_1",
+      "unit_name": "0519·首诊负责制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.2.1：严格落实三级医师查房制度，术者必须亲自在术前和术后24小时内查房",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.2.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.2 三级查房制度",
+          "requires_system_data": true,
+          "rule_code": "2.2.1",
+          "rule_group_code": "2.2",
+          "rule_group_name": "三级查房制度",
+          "rule_id": "chart_qc_0519_rule_2_2_1",
+          "rule_name": "严格落实三级医师查房制度，术者必须亲自在术前和术后24小时内查房",
+          "rule_ref": "0519规则2.2.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "38",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「三级查房制度」核对并补充/修正：严格落实三级医师查房制度，术者必须亲自在术前和术后24小时内查房",
+          "trigger_condition": "病历证据显示不符合规则 2.2.1「严格落实三级医师查房制度，术者必须亲自在术前和术后24小时内查房」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.2.2：查房频次符合要求：工作日每天至少查房2次，非工作日每天至少查房1次，三级医师中最高级别的医师每周至少查房2次，中间级别的医师每周至少查房3次",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.2.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.2 三级查房制度",
+          "requires_system_data": true,
+          "rule_code": "2.2.2",
+          "rule_group_code": "2.2",
+          "rule_group_name": "三级查房制度",
+          "rule_id": "chart_qc_0519_rule_2_2_2",
+          "rule_name": "查房频次符合要求：工作日每天至少查房2次，非工作日每天至少查房1次，三级医师中最高级别的医师每周至少查房2次，中间级别的医师每周至少查房3次",
+          "rule_ref": "0519规则2.2.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "39",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「三级查房制度」核对并补充/修正：查房频次符合要求：工作日每天至少查房2次，非工作日每天至少查房1次，三级医师中最高级别的医师每周至少查房2次，中间级别的医师每周至少查房3次",
+          "trigger_condition": "病历证据显示不符合规则 2.2.2「查房频次符合要求：工作日每天至少查房2次，非工作日每天至少查房1次，三级医师中最高级别的医师每周至少查房2次，中间级别的医师每周至少查房3次」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.2.3：上级医师查房体现对病情的分析和诊疗计划的指导",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.2.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.2 三级查房制度",
+          "requires_system_data": true,
+          "rule_code": "2.2.3",
+          "rule_group_code": "2.2",
+          "rule_group_name": "三级查房制度",
+          "rule_id": "chart_qc_0519_rule_2_2_3",
+          "rule_name": "上级医师查房体现对病情的分析和诊疗计划的指导",
+          "rule_ref": "0519规则2.2.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "40",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「三级查房制度」核对并补充/修正：上级医师查房体现对病情的分析和诊疗计划的指导",
+          "trigger_condition": "病历证据显示不符合规则 2.2.3「上级医师查房体现对病情的分析和诊疗计划的指导」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "三级查房制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 三级查房制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.2相关文书",
+          "required": false,
+          "values": [
+            "attending_round_note",
+            "daily_progress_note",
+            "procedure_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「三级查房制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_2",
+      "unit_name": "0519·三级查房制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.3.1：当值医务人员中必须有本机构执业的医务人员，非本机构执业医务人员不得单独值班，当值人员不得擅自离岗",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.3.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.3 值班和交接班制度",
+          "requires_system_data": true,
+          "rule_code": "2.3.1",
+          "rule_group_code": "2.3",
+          "rule_group_name": "值班和交接班制度",
+          "rule_id": "chart_qc_0519_rule_2_3_1",
+          "rule_name": "当值医务人员中必须有本机构执业的医务人员，非本机构执业医务人员不得单独值班，当值人员不得擅自离岗",
+          "rule_ref": "0519规则2.3.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "41",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「值班和交接班制度」核对并补充/修正：当值医务人员中必须有本机构执业的医务人员，非本机构执业医务人员不得单独值班，当值人员不得擅自离岗",
+          "trigger_condition": "病历证据显示不符合规则 2.3.1「当值医务人员中必须有本机构执业的医务人员，非本机构执业医务人员不得单独值班，当值人员不得擅自离岗」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.3.2：四级手术患者手术当日和急危重患者必须床旁交班",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.3.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.3 值班和交接班制度",
+          "requires_system_data": true,
+          "rule_code": "2.3.2",
+          "rule_group_code": "2.3",
+          "rule_group_name": "值班和交接班制度",
+          "rule_id": "chart_qc_0519_rule_2_3_2",
+          "rule_name": "四级手术患者手术当日和急危重患者必须床旁交班",
+          "rule_ref": "0519规则2.3.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "42",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「值班和交接班制度」核对并补充/修正：四级手术患者手术当日和急危重患者必须床旁交班",
+          "trigger_condition": "病历证据显示不符合规则 2.3.2「四级手术患者手术当日和急危重患者必须床旁交班」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.3.3：值班期间所有诊疗活动及时记入病历",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.3.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.3 值班和交接班制度",
+          "requires_system_data": true,
+          "rule_code": "2.3.3",
+          "rule_group_code": "2.3",
+          "rule_group_name": "值班和交接班制度",
+          "rule_id": "chart_qc_0519_rule_2_3_3",
+          "rule_name": "值班期间所有诊疗活动及时记入病历",
+          "rule_ref": "0519规则2.3.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "43",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「值班和交接班制度」核对并补充/修正：值班期间所有诊疗活动及时记入病历",
+          "trigger_condition": "病历证据显示不符合规则 2.3.3「值班期间所有诊疗活动及时记入病历」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "值班和交接班制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 值班和交接班制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.3相关文书",
+          "required": false,
+          "values": [
+            "handoff_note",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「值班和交接班制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_3",
+      "unit_name": "0519·值班和交接班制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.4.1：及时开展疑难病例讨论，根据病情组织多学科会诊",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.4.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.4 疑难病例讨论制度",
+          "requires_system_data": true,
+          "rule_code": "2.4.1",
+          "rule_group_code": "2.4",
+          "rule_group_name": "疑难病例讨论制度",
+          "rule_id": "chart_qc_0519_rule_2_4_1",
+          "rule_name": "及时开展疑难病例讨论，根据病情组织多学科会诊",
+          "rule_ref": "0519规则2.4.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "44",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「疑难病例讨论制度」核对并补充/修正：及时开展疑难病例讨论，根据病情组织多学科会诊",
+          "trigger_condition": "病历证据显示不符合规则 2.4.1「及时开展疑难病例讨论，根据病情组织多学科会诊」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.4.2：参加讨论成员至少2人具有主治及以上职称，讨论内容主持人审核签字，记入病历",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.4.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.4 疑难病例讨论制度",
+          "requires_system_data": true,
+          "rule_code": "2.4.2",
+          "rule_group_code": "2.4",
+          "rule_group_name": "疑难病例讨论制度",
+          "rule_id": "chart_qc_0519_rule_2_4_2",
+          "rule_name": "参加讨论成员至少2人具有主治及以上职称，讨论内容主持人审核签字，记入病历",
+          "rule_ref": "0519规则2.4.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "45",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「疑难病例讨论制度」核对并补充/修正：参加讨论成员至少2人具有主治及以上职称，讨论内容主持人审核签字，记入病历",
+          "trigger_condition": "病历证据显示不符合规则 2.4.2「参加讨论成员至少2人具有主治及以上职称，讨论内容主持人审核签字，记入病历」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.4.3：不流于形式，及时解决患者面临的诊疗难题",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.4.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.4 疑难病例讨论制度",
+          "requires_system_data": true,
+          "rule_code": "2.4.3",
+          "rule_group_code": "2.4",
+          "rule_group_name": "疑难病例讨论制度",
+          "rule_id": "chart_qc_0519_rule_2_4_3",
+          "rule_name": "不流于形式，及时解决患者面临的诊疗难题",
+          "rule_ref": "0519规则2.4.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "46",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「疑难病例讨论制度」核对并补充/修正：不流于形式，及时解决患者面临的诊疗难题",
+          "trigger_condition": "病历证据显示不符合规则 2.4.3「不流于形式，及时解决患者面临的诊疗难题」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "疑难病例讨论制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 疑难病例讨论制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.4相关文书",
+          "required": false,
+          "values": [
+            "case_discussion_note",
+            "consultation_note",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「疑难病例讨论制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_4",
+      "unit_name": "0519·疑难病例讨论制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.5.1：急危重患者抢救及时，诊疗符合规范，未延误患者病情",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.5.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.5 急危重患者抢救制度",
+          "requires_system_data": true,
+          "rule_code": "2.5.1",
+          "rule_group_code": "2.5",
+          "rule_group_name": "急危重患者抢救制度",
+          "rule_id": "chart_qc_0519_rule_2_5_1",
+          "rule_name": "急危重患者抢救及时，诊疗符合规范，未延误患者病情",
+          "rule_ref": "0519规则2.5.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "47",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「急危重患者抢救制度」核对并补充/修正：急危重患者抢救及时，诊疗符合规范，未延误患者病情",
+          "trigger_condition": "病历证据显示不符合规则 2.5.1「急危重患者抢救及时，诊疗符合规范，未延误患者病情」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.5.2：抢救完成后6小时内将抢救记录记入病历，记录时间具体到分钟，主持抢救人员签字",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.5.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.5 急危重患者抢救制度",
+          "requires_system_data": true,
+          "rule_code": "2.5.2",
+          "rule_group_code": "2.5",
+          "rule_group_name": "急危重患者抢救制度",
+          "rule_id": "chart_qc_0519_rule_2_5_2",
+          "rule_name": "抢救完成后6小时内将抢救记录记入病历，记录时间具体到分钟，主持抢救人员签字",
+          "rule_ref": "0519规则2.5.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "48",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「急危重患者抢救制度」核对并补充/修正：抢救完成后6小时内将抢救记录记入病历，记录时间具体到分钟，主持抢救人员签字",
+          "trigger_condition": "病历证据显示不符合规则 2.5.2「抢救完成后6小时内将抢救记录记入病历，记录时间具体到分钟，主持抢救人员签字」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "急危重患者抢救制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 急危重患者抢救制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.5相关文书",
+          "required": false,
+          "values": [
+            "resuscitation_note",
+            "critical_nursing_note",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「急危重患者抢救制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_5",
+      "unit_name": "0519·急危重患者抢救制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.6.1：死亡病例讨论在患者死亡1周内完成，尸检病例在尸检报告出具后1周内必须再次讨论，讨论结果记入病历",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.6.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.6 死亡病例讨论制度",
+          "requires_system_data": true,
+          "rule_code": "2.6.1",
+          "rule_group_code": "2.6",
+          "rule_group_name": "死亡病例讨论制度",
+          "rule_id": "chart_qc_0519_rule_2_6_1",
+          "rule_name": "死亡病例讨论在患者死亡1周内完成，尸检病例在尸检报告出具后1周内必须再次讨论，讨论结果记入病历",
+          "rule_ref": "0519规则2.6.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "49",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「死亡病例讨论制度」核对并补充/修正：死亡病例讨论在患者死亡1周内完成，尸检病例在尸检报告出具后1周内必须再次讨论，讨论结果记入病历",
+          "trigger_condition": "病历证据显示不符合规则 2.6.1「死亡病例讨论在患者死亡1周内完成，尸检病例在尸检报告出具后1周内必须再次讨论，讨论结果记入病历」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.6.2：不流于形式，全面梳理诊疗过程，深刻分析患者死亡原因",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.6.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.6 死亡病例讨论制度",
+          "requires_system_data": true,
+          "rule_code": "2.6.2",
+          "rule_group_code": "2.6",
+          "rule_group_name": "死亡病例讨论制度",
+          "rule_id": "chart_qc_0519_rule_2_6_2",
+          "rule_name": "不流于形式，全面梳理诊疗过程，深刻分析患者死亡原因",
+          "rule_ref": "0519规则2.6.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "50",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「死亡病例讨论制度」核对并补充/修正：不流于形式，全面梳理诊疗过程，深刻分析患者死亡原因",
+          "trigger_condition": "病历证据显示不符合规则 2.6.2「不流于形式，全面梳理诊疗过程，深刻分析患者死亡原因」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "死亡病例讨论制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 死亡病例讨论制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.6相关文书",
+          "required": false,
+          "values": [
+            "death_discussion_note",
+            "death_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「死亡病例讨论制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_6",
+      "unit_name": "0519·死亡病例讨论制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.7.1：无检查、检验、输血、输液、出入量、麻醉等记录前后不一致情况",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.7.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.7 查对制度",
+          "requires_system_data": true,
+          "rule_code": "2.7.1",
+          "rule_group_code": "2.7",
+          "rule_group_name": "查对制度",
+          "rule_id": "chart_qc_0519_rule_2_7_1",
+          "rule_name": "无检查、检验、输血、输液、出入量、麻醉等记录前后不一致情况",
+          "rule_ref": "0519规则2.7.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "51",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「查对制度」核对并补充/修正：无检查、检验、输血、输液、出入量、麻醉等记录前后不一致情况",
+          "trigger_condition": "病历证据显示不符合规则 2.7.1「无检查、检验、输血、输液、出入量、麻醉等记录前后不一致情况」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.7.2：无患者姓名、年龄、性别等个人信息前后不一致的情况",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.7.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.7 查对制度",
+          "requires_system_data": true,
+          "rule_code": "2.7.2",
+          "rule_group_code": "2.7",
+          "rule_group_name": "查对制度",
+          "rule_id": "chart_qc_0519_rule_2_7_2",
+          "rule_name": "无患者姓名、年龄、性别等个人信息前后不一致的情况",
+          "rule_ref": "0519规则2.7.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "52",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「查对制度」核对并补充/修正：无患者姓名、年龄、性别等个人信息前后不一致的情况",
+          "trigger_condition": "病历证据显示不符合规则 2.7.2「无患者姓名、年龄、性别等个人信息前后不一致的情况」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "查对制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 查对制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.7相关文书",
+          "required": false,
+          "values": [
+            "diagnostic_report",
+            "orders",
+            "anesthesia_record",
+            "transfusion_nursing_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「查对制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_7",
+      "unit_name": "0519·查对制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.8.1：危急值信息传递及时、无缝衔接且可追溯",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.8.1",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.8 危急值报告制度",
+          "requires_system_data": true,
+          "rule_code": "2.8.1",
+          "rule_group_code": "2.8",
+          "rule_group_name": "危急值报告制度",
+          "rule_id": "chart_qc_0519_rule_2_8_1",
+          "rule_name": "危急值信息传递及时、无缝衔接且可追溯",
+          "rule_ref": "0519规则2.8.1",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "53",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「危急值报告制度」核对并补充/修正：危急值信息传递及时、无缝衔接且可追溯",
+          "trigger_condition": "病历证据显示不符合规则 2.8.1「危急值信息传递及时、无缝衔接且可追溯」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.8.2：接诊医师对上报的危急值及时处理，处理过程记录在病历里",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.8.2",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.8 危急值报告制度",
+          "requires_system_data": true,
+          "rule_code": "2.8.2",
+          "rule_group_code": "2.8",
+          "rule_group_name": "危急值报告制度",
+          "rule_id": "chart_qc_0519_rule_2_8_2",
+          "rule_name": "接诊医师对上报的危急值及时处理，处理过程记录在病历里",
+          "rule_ref": "0519规则2.8.2",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "54",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「危急值报告制度」核对并补充/修正：接诊医师对上报的危急值及时处理，处理过程记录在病历里",
+          "trigger_condition": "病历证据显示不符合规则 2.8.2「接诊医师对上报的危急值及时处理，处理过程记录在病历里」，或必需证据缺失导致无法判断。"
+        },
+        {
+          "applicable_when": "病历中存在相关诊疗、文书或制度场景；通用病历要求在住院病历中默认适用。",
+          "check": "内涵质控规则 2.8.3：涉及危急值的指标根据诊疗情况及时复查",
+          "deduct_points": 0,
+          "evidence_fields": [
+            "case_quote",
+            "section_type",
+            "page",
+            "fact_path",
+            "reference_rule"
+          ],
+          "evidence_required": true,
+          "id": "2.8.3",
+          "not_applicable_when": "病历明确不存在相关诊疗场景，且该规则不是住院病历通用必查项。",
+          "qc_category": "内涵质控",
+          "qc_lane": "core_system_qc",
+          "reference": "重点病案质量评价系统-质控规则表.xlsx / 2.8 危急值报告制度",
+          "requires_system_data": true,
+          "rule_code": "2.8.3",
+          "rule_group_code": "2.8",
+          "rule_group_name": "危急值报告制度",
+          "rule_id": "chart_qc_0519_rule_2_8_3",
+          "rule_name": "涉及危急值的指标根据诊疗情况及时复查",
+          "rule_ref": "0519规则2.8.3",
+          "scoring_source": "default_not_scored",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "rules_0519",
+          "source_row_id": "55",
+          "source_workbook": "重点病案质量评价系统-质控规则表.xlsx",
+          "suggestion": "请围绕「危急值报告制度」核对并补充/修正：涉及危急值的指标根据诊疗情况及时复查",
+          "trigger_condition": "病历证据显示不符合规则 2.8.3「涉及危急值的指标根据诊疗情况及时复查」，或必需证据缺失导致无法判断。"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "危急值报告制度",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 危急值报告制度 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "内涵质控",
+      "qc_lanes": [
+        "core_system_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "2.8相关文书",
+          "required": false,
+          "values": [
+            "diagnostic_report",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「危急值报告制度」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_2_8",
+      "unit_name": "0519·危急值报告制度",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "check": "形式质控代码规则：3.1.1",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_1_1"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_1_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_1",
+          "id": "3.1.1",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.1.1",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_name": "诊疗记录完整：住院病案首页、入院记录、病程记录、出院记录、术前讨论记录、手术同意书、麻醉同意书、麻醉术前访视记录、手术安全核查记录、手术清点记录、麻醉记录、手术记录、麻醉术后访视记录、术后病程记录、输血治疗知情同意书、特殊检查（特殊治疗）同意书、病危（重）通知书、体温单、医嘱单等齐全",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.1.2",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_1_2"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_1_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_2",
+          "id": "3.1.2",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.1.2",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_name": "检查检验等报告单齐全，粘贴格式规范",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.1.3",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_1_3"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_1_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_3",
+          "id": "3.1.3",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.1.3",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_name": "患者出现疾病变化、死亡等客观判定资料（如心电图）齐全",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.1.4",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_1_4"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_1_4",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_1_4",
+          "id": "3.1.4",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.1.4",
+          "rule_group_code": "3.1",
+          "rule_group_name": "病历资料完整性",
+          "rule_name": "医师、患者或家属签字无遗漏",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "病历资料完整性",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 病历资料完整性 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "形式质控",
+      "qc_lanes": [
+        "formal_qc"
+      ],
+      "section_selectors": [],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「病历资料完整性」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_3_1",
+      "unit_name": "0519·病历资料完整性",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "check": "形式质控代码规则：3.2.1",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_2_1"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_2_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_1",
+          "id": "3.2.1",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.2.1",
+          "rule_group_code": "3.2",
+          "rule_group_name": "病历书写",
+          "rule_name": "病历书写及时：入院记录在患者入院后24小时内完成；首次病程记录在入院后8小时内完成；病危患者至少1天、病重患者至少2天、病情稳定患者至少3天记录一次病程",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.2.2",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_2_2"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_2_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_2",
+          "id": "3.2.2",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.2.2",
+          "rule_group_code": "3.2",
+          "rule_group_name": "病历书写",
+          "rule_name": "病程记录完整，无粘贴复制情况，体现对病情的分析与思考，及时记录病情变化",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.2.3",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_2_3"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_2_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_2_3",
+          "id": "3.2.3",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.2.3",
+          "rule_group_code": "3.2",
+          "rule_group_name": "病历书写",
+          "rule_name": "病历书写无明显、低级错误，不存在前后矛盾情况",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "病历书写",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 病历书写 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "形式质控",
+      "qc_lanes": [
+        "formal_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "3.2相关文书",
+          "required": false,
+          "values": [
+            "admission_record",
+            "initial_progress_note",
+            "daily_progress_note"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「病历书写」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_3_2",
+      "unit_name": "0519·病历书写",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "check": "形式质控代码规则：3.3.1",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_3_1"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_3_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_1",
+          "id": "3.3.1",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.3.1",
+          "rule_group_code": "3.3",
+          "rule_group_name": "病历首页管理",
+          "rule_name": "首页填写完整、准确",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.3.2",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_3_2"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_3_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_2",
+          "id": "3.3.2",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.3.2",
+          "rule_group_code": "3.3",
+          "rule_group_name": "病历首页管理",
+          "rule_name": "主要诊断编码选择正确，与病历书写相符",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.3.3",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_3_3"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_3_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_3_3",
+          "id": "3.3.3",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.3.3",
+          "rule_group_code": "3.3",
+          "rule_group_name": "病历首页管理",
+          "rule_name": "手术操作项目及编码填写准确、规范",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "病历首页管理",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 病历首页管理 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "形式质控",
+      "qc_lanes": [
+        "formal_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "3.3相关文书",
+          "required": false,
+          "values": [
+            "cover_sheet",
+            "administrative_summary"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「病历首页管理」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_3_3",
+      "unit_name": "0519·病历首页管理",
+      "unit_type": "review"
+    },
+    {
+      "checkpoints": [
+        {
+          "check": "形式质控代码规则：3.4.1",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_4_1"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_4_1",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_1",
+          "id": "3.4.1",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.4.1",
+          "rule_group_code": "3.4",
+          "rule_group_name": "知情告知",
+          "rule_name": "家属签字时有授权同意书和知情同意书，签署或填写规范",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.4.2",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_4_2"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_4_2",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_2",
+          "id": "3.4.2",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.4.2",
+          "rule_group_code": "3.4",
+          "rule_group_name": "知情告知",
+          "rule_name": "手术、麻醉、有创操作、输血、自费药品、病危病重、尸检等重要事项履行告知义务",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        },
+        {
+          "check": "形式质控代码规则：3.4.3",
+          "deduct_points": 0,
+          "deterministic_formal_qc": {
+            "enabled": true,
+            "engine": "document_field_hints_v1",
+            "formal_rule_id": "chart_qc_0519_formal_3_4_3"
+          },
+          "formal_rule_id": "chart_qc_0519_formal_3_4_3",
+          "formal_rules_ref": "source/formal_rules.json#chart_qc_0519_formal_3_4_3",
+          "id": "3.4.3",
+          "qc_category": "形式质控",
+          "qc_lane": "formal_qc",
+          "rule_code": "3.4.3",
+          "rule_group_code": "3.4",
+          "rule_group_name": "知情告知",
+          "rule_name": "及时告知手术或输血治疗替代方案",
+          "severity": "一般缺陷",
+          "single_reject": false,
+          "source": "formal_rules"
+        }
+      ],
+      "completion_policy": {
+        "all_checkpoints_required": true,
+        "allow_insufficient_info": true,
+        "missing_evidence_action": "downgrade_to_insufficient"
+      },
+      "evidence_plan": {
+        "citation_policy": "require_for_fail",
+        "intents": [
+          "知情告知",
+          "重点病案质量评价",
+          "病历质控"
+        ],
+        "max_chunks": 8,
+        "query_templates": [
+          "重点病案质量评价 知情告知 病历质控"
+        ]
+      },
+      "fact_selectors": [
+        {
+          "alias": "诊断",
+          "path": "patient_facts.diagnoses",
+          "required": false
+        },
+        {
+          "alias": "手术/操作",
+          "path": "patient_facts.procedures",
+          "required": false
+        },
+        {
+          "alias": "用药",
+          "path": "patient_facts.medications",
+          "required": false
+        },
+        {
+          "alias": "关键信息缺失",
+          "path": "clinical_facts.missing_critical_info",
+          "required": false
+        }
+      ],
+      "method_version": "chart-qc-0519-package-rules/v1.0.0",
+      "output_schema": {
+        "citation_policy": "require_for_fail",
+        "per_item": [
+          "id",
+          "result",
+          "reasoning",
+          "recommendation",
+          "severity",
+          "kb_query_hints"
+        ],
+        "result_status_enum": [
+          "pass",
+          "issue",
+          "na",
+          "insufficient_info",
+          "skipped",
+          "error"
+        ],
+        "schema_version": "v0",
+        "type": "checklist_review"
+      },
+      "policy_notes": "0519规则来自《重点病案质量评价系统-质控规则表.xlsx》。严重程度、扣分、单项否决等字段在本版先采用保守默认值：一般缺陷、0分、不单项否决。调用方完整展示以 rule_code/rule_name/qc_category/qc_lane/status 为准。",
+      "qc_category": "形式质控",
+      "qc_lanes": [
+        "formal_qc"
+      ],
+      "section_selectors": [
+        {
+          "by": "semantic_role",
+          "display_name": "3.4相关文书",
+          "required": false,
+          "values": [
+            "consent_form"
+          ]
+        }
+      ],
+      "system_template": "你是一名病历质量评价专家，按照重点病案质量评价规则审核住院病历。只能根据病历原文、结构化事实和已绑定规范作出判断；不得猜测未出现内容。",
+      "task_template": "请围绕「知情告知」逐项执行检查点。必须只输出 JSON 对象，顶层格式为 {\"results\":[...]}。results 必须覆盖本批次所有检查点 id，不得新增 id。result 只能使用 pass、fail、insufficient_info、na。问题项必须在 reasoning 中写出最短必要病历原文依据；证据不足时返回 insufficient_info。",
+      "unit_id": "chart_qc_0519_unit_3_4",
+      "unit_name": "0519·知情告知",
+      "unit_type": "review"
+    }
+  ],
+  "reference_kb_titles": [
+    "卫健委2025病历质控规范",
+    "病历内涵质控规则"
+  ],
+  "review_type": "chart_qc_case_review",
+  "rule_catalog": {
+    "group_count": 23,
+    "note": "Do not derive group identity from STD_EVALUATION_CODE because Excel stores 1.10 as numeric 1.1.",
+    "rule_code_is_authoritative": true,
+    "rule_count": 68,
+    "source_file": "source/rules_0519.json"
+  },
+  "schema_id": "chart_qc_0519_v1",
+  "schema_version": "reasoning_schema_v0"
+}

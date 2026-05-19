@@ -165,6 +165,84 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
                         "evidence": [],
                     },
                 ],
+                "trace": {
+                    "unit_outcomes": [
+                        {
+                            "unit_id": "u1",
+                            "unit_name": "入院",
+                            "checkpoint_id": "1.1.1",
+                            "checkpoint_text": "入院记录完整",
+                            "rule_id": "chart_qc_0519_rule_1_1_1",
+                            "rule_code": "1.1.1",
+                            "rule_name": "入院记录完整",
+                            "rule_group_code": "1.1",
+                            "rule_group_name": "入院",
+                            "qc_category": "内涵质控",
+                            "qc_lane": "content_qc",
+                            "deduct_points": 0,
+                            "single_reject": False,
+                            "trigger_condition": "发现入院记录不完整",
+                            "evidence_required": True,
+                            "evidence_fields": ["case_quote", "section_type"],
+                            "applicable_when": "存在住院入院文书",
+                            "not_applicable_when": "非住院病历",
+                            "requires_system_data": False,
+                            "source_row_id": "1",
+                            "checkpoint_severity": "一般缺陷",
+                            "raw_result": "pass",
+                            "status": "pass",
+                            "source": "llm",
+                            "confidence": 0.86,
+                            "clinician_visible": True,
+                            "rationale": "通过",
+                            "recommendation": "",
+                        },
+                        {
+                            "unit_id": "u1",
+                            "unit_name": "入院",
+                            "checkpoint_id": "cp-1",
+                            "checkpoint_text": "问题规则",
+                            "rule_code": "cp-1",
+                            "rule_name": "问题规则",
+                            "checkpoint_severity": "一般缺陷",
+                            "raw_result": "fail",
+                            "status": "issue",
+                            "source": "llm",
+                            "confidence": 0.72,
+                            "clinician_visible": True,
+                            "rationale": "不通过",
+                            "recommendation": "rec",
+                        },
+                        {
+                            "unit_id": "u2",
+                            "unit_name": "手术",
+                            "checkpoint_id": "1.5.1",
+                            "checkpoint_text": "无手术场景",
+                            "rule_code": "1.5.1",
+                            "rule_name": "术前讨论",
+                            "checkpoint_severity": "一般缺陷",
+                            "raw_result": "na",
+                            "status": "na",
+                            "source": "llm",
+                            "confidence": 0.45,
+                            "clinician_visible": True,
+                        },
+                        {
+                            "unit_id": "u3",
+                            "unit_name": "病历书写",
+                            "checkpoint_id": "3.2.1",
+                            "checkpoint_text": "证据不足",
+                            "rule_code": "3.2.1",
+                            "rule_name": "病历书写及时",
+                            "checkpoint_severity": "一般缺陷",
+                            "raw_result": "missing",
+                            "status": "insufficient",
+                            "source": "completion_policy",
+                            "confidence": None,
+                            "clinician_visible": True,
+                        },
+                    ]
+                },
                 "artifacts": [
                     {
                         "artifact_id": "artifact-1",
@@ -192,6 +270,22 @@ class CaseReviewPdfAdapterTests(unittest.TestCase):
         self.assertEqual(result.result_json["findings"], result.result_json["actionable_findings"])
         self.assertEqual(result.result_json["findings"][0]["checkpoint_id"], "cp-1")
         self.assertEqual(result.result_json["findings"][0]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
+        self.assertEqual([item["status"] for item in result.result_json["rule_results"]], ["pass", "issue", "na", "insufficient_info"])
+        self.assertEqual([item["result"] for item in result.result_json["rule_results"]], ["1", "0", "NULL", "NULL"])
+        self.assertEqual(result.result_json["rule_results"][0]["rule_code"], "1.1.1")
+        self.assertEqual(result.result_json["rule_results"][0]["evaluationId"], "1.1")
+        self.assertEqual(result.result_json["rule_results"][0]["evaluationName"], "入院")
+        self.assertEqual(result.result_json["rule_results"][0]["standardId"], "1.1.1")
+        self.assertEqual(result.result_json["rule_results"][0]["standardName"], "入院记录完整")
+        self.assertEqual(result.result_json["rule_results"][0]["standardOriginalId"], "1")
+        self.assertEqual(result.result_json["rule_results"][0]["reason"], "通过")
+        self.assertEqual(result.result_json["rule_results"][0]["conclusion"], "通过")
+        self.assertEqual(result.result_json["rule_results"][0]["qc_category"], "内涵质控")
+        self.assertEqual(result.result_json["rule_results"][0]["deduct_points"], 0)
+        self.assertEqual(result.result_json["rule_results"][0]["result_label"], "通过")
+        self.assertEqual(result.result_json["rule_results"][1]["evaluationId"], "u1")
+        self.assertEqual(result.result_json["rule_results"][1]["standardId"], "cp-1")
+        self.assertEqual(result.result_json["rule_results"][1]["evidence"], [{"doc_title": "Guideline", "page_no": 2, "quote_text": "quote"}])
         self.assertEqual(result.result_json["artifacts"], [{"artifact_kind": "doctor_report", "title": "Report", "status": "published"}])
         self.assertNotIn("review_run_id", json.dumps(result.result_json))
         for internal_key in (

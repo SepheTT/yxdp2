@@ -77,6 +77,7 @@ def _project_case_review_report_v1(result: Mapping[str, Any]) -> dict[str, Any]:
         "counts",
         "actionable_findings",
         "findings",
+        "rule_results",
         "artifacts",
     ):
         if key in sanitized:

@@ -460,6 +460,213 @@ def _project_external_findings(findings: list[dict[str, Any]], *, actionable_onl
     return projected
 
 
+_RULE_RESULT_STATUS_LABELS = {
+    "pass": "通过",
+    "issue": "不通过",
+    "needs_plan": "需制定计划",
+    "insufficient_info": "证据不足",
+    "na": "不适用",
+    "skipped": "跳过",
+    "error": "执行异常",
+}
+
+
+def _public_rule_result_value(status: str) -> str:
+    if status == "pass":
+        return "1"
+    if status in {"issue", "needs_plan"}:
+        return "0"
+    return "NULL"
+
+
+def _public_rule_result_status(value: Any) -> str:
+    status = str(value or "").strip().lower()
+    if status == "insufficient":
+        return "insufficient_info"
+    if status in _RULE_RESULT_STATUS_LABELS:
+        return status
+    return "error"
+
+
+def _public_bool(value: Any, *, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None or value == "":
+        return default
+    if isinstance(value, (int, float)):
+        return bool(value)
+    normalized = str(value).strip().lower()
+    if normalized in {"true", "1", "yes", "y"}:
+        return True
+    if normalized in {"false", "0", "no", "n"}:
+        return False
+    return default
+
+
+def _first_text(*values: Any) -> str:
+    for value in values:
+        if value is None:
+            continue
+        text = str(value).strip()
+        if text:
+            return text
+    return ""
+
+
+def _parent_rule_code(rule_code: str) -> str:
+    parts = [part for part in str(rule_code or "").strip().split(".") if part]
+    if len(parts) >= 2:
+        return ".".join(parts[:2])
+    return ""
+
+
+def _checkpoint_id_from_finding(finding: dict[str, Any]) -> str:
+    for key in ("_checkpoint_id", "checkpoint_id", "rule_code"):
+        value = str(finding.get(key) or "").strip()
+        if value:
+            return value
+    for condition in finding.get("trigger_conditions") or []:
+        if not isinstance(condition, dict):
+            continue
+        value = str(condition.get("checkpoint_id") or condition.get("rule_code") or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def _evidence_by_checkpoint(findings: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    evidence_by_cp: dict[str, list[dict[str, Any]]] = {}
+    for finding in findings or []:
+        if not isinstance(finding, dict):
+            continue
+        checkpoint_id = _checkpoint_id_from_finding(finding)
+        if not checkpoint_id:
+            continue
+        projected_evidence = _project_external_evidence(finding.get("evidence") or [])
+        if projected_evidence:
+            evidence_by_cp.setdefault(checkpoint_id, []).extend(projected_evidence)
+    return evidence_by_cp
+
+
+def _project_external_rule_results(detail: dict[str, Any]) -> list[dict[str, Any]]:
+    trace = detail.get("trace") if isinstance(detail, dict) else None
+    unit_outcomes = trace.get("unit_outcomes") if isinstance(trace, dict) else None
+    if not isinstance(unit_outcomes, list):
+        return []
+
+    evidence_by_cp = _evidence_by_checkpoint(detail.get("findings") or [])
+    projected: list[dict[str, Any]] = []
+    for outcome in unit_outcomes:
+        if not isinstance(outcome, dict):
+            continue
+        metadata = outcome.get("checkpoint_metadata")
+        if not isinstance(metadata, dict):
+            metadata = {}
+        checkpoint_id = str(outcome.get("checkpoint_id") or metadata.get("rule_code") or "").strip()
+        public_status = _public_rule_result_status(outcome.get("status"))
+        rule_code = str(outcome.get("rule_code") or metadata.get("rule_code") or checkpoint_id).strip()
+        rule_name = str(
+            outcome.get("rule_name")
+            or metadata.get("rule_name")
+            or outcome.get("checkpoint_text")
+            or ""
+        ).strip()
+        rule_group_code = _first_text(
+            outcome.get("evaluation_id"),
+            metadata.get("evaluation_id"),
+            outcome.get("evaluationId"),
+            metadata.get("evaluationId"),
+            outcome.get("rule_group_code"),
+            metadata.get("rule_group_code"),
+            _parent_rule_code(rule_code),
+            outcome.get("unit_id"),
+            rule_code or checkpoint_id,
+        )
+        rule_group_name = _first_text(
+            outcome.get("evaluation_name"),
+            metadata.get("evaluation_name"),
+            outcome.get("evaluationName"),
+            metadata.get("evaluationName"),
+            outcome.get("rule_group_name"),
+            metadata.get("rule_group_name"),
+            outcome.get("unit_name"),
+        )
+        standard_id = _first_text(
+            outcome.get("standard_id"),
+            metadata.get("standard_id"),
+            outcome.get("standardId"),
+            metadata.get("standardId"),
+            rule_code,
+            checkpoint_id,
+        )
+        standard_name = _first_text(
+            outcome.get("standard_name"),
+            metadata.get("standard_name"),
+            outcome.get("standardName"),
+            metadata.get("standardName"),
+            rule_name,
+        )
+        reason = _first_text(outcome.get("reason"), outcome.get("rationale"))
+        conclusion = _first_text(
+            outcome.get("conclusion"),
+            outcome.get("conclusion_text"),
+            _RULE_RESULT_STATUS_LABELS[public_status],
+        )
+        source_row_id = _first_text(outcome.get("source_row_id"), metadata.get("source_row_id"))
+        item: dict[str, Any] = {
+            "rule_id": outcome.get("rule_id") or metadata.get("rule_id") or rule_code or checkpoint_id,
+            "rule_code": rule_code or checkpoint_id,
+            "rule_name": rule_name,
+            "evaluationId": rule_group_code,
+            "evaluationName": rule_group_name,
+            "standardId": standard_id,
+            "standardName": standard_name,
+            "result": _public_rule_result_value(public_status),
+            "reason": reason,
+            "conclusion": conclusion,
+            "standardOriginalId": source_row_id or None,
+            "unit_id": outcome.get("unit_id"),
+            "unit_name": outcome.get("unit_name"),
+            "status": public_status,
+            "result_label": _RULE_RESULT_STATUS_LABELS[public_status],
+            "raw_result": outcome.get("raw_result"),
+            "source": outcome.get("source"),
+            "confidence": outcome.get("confidence"),
+            "clinician_visible": outcome.get("clinician_visible"),
+            "severity": outcome.get("checkpoint_severity") or metadata.get("severity") or "一般缺陷",
+            "deduct_points": outcome.get("deduct_points", metadata.get("deduct_points", 0)),
+            "single_reject": _public_bool(outcome.get("single_reject", metadata.get("single_reject")), default=False),
+            "evidence": evidence_by_cp.get(checkpoint_id) or evidence_by_cp.get(rule_code) or [],
+        }
+        for key in (
+            "rule_group_code",
+            "rule_group_name",
+            "qc_category",
+            "qc_lane",
+            "scoring_source",
+            "trigger_condition",
+            "evidence_required",
+            "evidence_fields",
+            "applicable_when",
+            "not_applicable_when",
+            "requires_system_data",
+            "source_row_id",
+            "source_workbook",
+            "rule_ref",
+            "reference",
+            "formal_rule_id",
+        ):
+            value = outcome.get(key, metadata.get(key))
+            if value is not None:
+                item[key] = value
+        for key in ("rationale", "recommendation", "missing_required_inputs", "kb_query_hints"):
+            value = outcome.get(key)
+            if value not in (None, "", []):
+                item[key] = value
+        projected.append({key: value for key, value in item.items() if value is not None})
+    return projected
+
+
 def _project_external_doctor_report(report: Any, *, actionable_only: bool = False) -> dict[str, Any] | None:
     if not isinstance(report, dict):
         return None
@@ -596,6 +803,7 @@ class CaseReviewPdfAdapter:
                 current_user_role="member",
             ) or {}
             actionable_findings = _project_external_findings(detail.get("findings") or [], actionable_only=True)
+            rule_results = _project_external_rule_results(detail)
             result = {
                 "schema_version": CASE_REVIEW_REPORT_SCHEMA_VERSION,
                 "final_outcome": review.get("final_outcome"),
@@ -606,6 +814,7 @@ class CaseReviewPdfAdapter:
                 "actionable_findings": actionable_findings,
                 # Backward-compatible alias. External case review V1 no longer returns pass/na rows here.
                 "findings": actionable_findings,
+                "rule_results": rule_results,
                 "artifacts": _project_external_artifacts(detail.get("artifacts") or []),
             }
             return AdapterSyncResult(status="succeeded", result_json=result, completed_at=review.get("ended_at"))

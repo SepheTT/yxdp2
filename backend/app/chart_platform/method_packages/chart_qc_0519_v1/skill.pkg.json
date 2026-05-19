@@ -1,0 +1,152 @@
+{
+  "dependencies": {
+    "capabilities_file": "dependencies/capabilities.json",
+    "kb_dependencies_file": "dependencies/kb_dependencies.json",
+    "package_dependency_report_file": "dependencies/package_dependency_report.json",
+    "runtime_dependencies_file": "dependencies/runtime_dependencies.json"
+  },
+  "export_kind": "portable_method_package",
+  "export_mode": "portable",
+  "exported_at": "2026-05-19T05:50:44Z",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "sha256:2ed07a035e699970c24045cfcd01a3649c9d993bf623721315247dbca1799055"
+    },
+    {
+      "path": "compiled/authoring_bundle.json",
+      "sha256": "sha256:f4ca23d5b3b09d421d9271b4b1c6deb0379e916804f9e21281a4527600aca14b"
+    },
+    {
+      "path": "compiled/compiled_dsl.json",
+      "sha256": "sha256:08e46ff119bc2a10ee8a3c40b3baec459488fffe4f4a407f7faaa42e1f48bb69"
+    },
+    {
+      "path": "compiled/formal_rules.json",
+      "sha256": "sha256:bf02507b606be4a465ed4067a852659c629dd52f68a942df879272a357cc67b2"
+    },
+    {
+      "path": "compiled/launch_contract.json",
+      "sha256": "sha256:7d0b871d539eed66c4581770e1c50fda1be55bf271b1882f82a101f85311e584"
+    },
+    {
+      "path": "compiled/runtime_bundle.json",
+      "sha256": "sha256:01554ba87451e921d3c4adae21d910b65f0f37cb6275af3d1f38b6e7bd09e4bb"
+    },
+    {
+      "path": "dependencies/capabilities.json",
+      "sha256": "sha256:1362ac1cf75016493796680237c35d8fc99a629b9bd04599dcae7e15b349c22c"
+    },
+    {
+      "path": "dependencies/kb_dependencies.json",
+      "sha256": "sha256:b7ea7f704ef339dc014e813cd4cf8280283a9e27426eab7bcae195afe780e1e4"
+    },
+    {
+      "path": "dependencies/package_dependency_report.json",
+      "sha256": "sha256:921c43a4cc6a26a3a86eb3a24fa6fddda107df171f96feed58a448109899d380"
+    },
+    {
+      "path": "dependencies/runtime_dependencies.json",
+      "sha256": "sha256:5e4f20dec9560fbda05ec4b432ece64cfb8af6c1549bca353998ae3a4447482a"
+    },
+    {
+      "path": "examples/chart_qc_0519_sample_001.input.json",
+      "sha256": "sha256:54abe292a17344009f2d7b78c233eeb3449522299f456721c9613da0343e0a9a"
+    },
+    {
+      "path": "expected_outputs/chart_qc_0519_sample_001.expected.json",
+      "sha256": "sha256:2228c49cd6386c544475ce3a6777443b30c3c976810c5d7206695d7848de189f"
+    },
+    {
+      "path": "signoff/clinical_signoff.json",
+      "sha256": "sha256:ba12364fb3a5ba8e263f05871e751bc724fe7d5ac21b455225ccc9d329b39264"
+    },
+    {
+      "path": "source/authoring_meta.json",
+      "sha256": "sha256:8efdfbeb298d7fcf47febfb1b5a4c2bb0120bfc3e643d7a26e55d2b7083e69cf"
+    },
+    {
+      "path": "source/facts_contract.json",
+      "sha256": "sha256:047b19f5d243d1017a10a276d6ba942e5bb4143d55cf8eb0255205831f095218"
+    },
+    {
+      "path": "source/formal_rules.json",
+      "sha256": "sha256:75cf1c44cf63d41edf9be87a1bb794b678c3d6efd14f10004af673170913dd74"
+    },
+    {
+      "path": "source/input_contract.json",
+      "sha256": "sha256:ee3cc908f92e7b129f02e62d0f95932aefeb0d97c0967fa9ecc73c2045e9e524"
+    },
+    {
+      "path": "source/known_limits.md",
+      "sha256": "sha256:f6ceccc3b8d6a02f5227736b6cc24b405748414007909209027259b0be2296f8"
+    },
+    {
+      "path": "source/output_contract.json",
+      "sha256": "sha256:746dd4a6e93cb0481c23a333f902ea30c7af5cfb206f3382bddc2ab0bf9b724d"
+    },
+    {
+      "path": "source/parser_preset.json",
+      "sha256": "sha256:5b6ed9270b75e7f854ed7ebb080bbb6c6631163d651159aec1cbd696684f32c3"
+    },
+    {
+      "path": "source/reasoning_schema.json",
+      "sha256": "sha256:d9c9a1ea4b92b482a76ce8632d1abe24ada9fea1adab5f5ed3fccda86aef1b52"
+    },
+    {
+      "path": "source/report_template.json",
+      "sha256": "sha256:bc17cce364948bc1eb490721daad9072f41d1c7ea07db29e785f97ddc16c1565"
+    },
+    {
+      "path": "source/rule_pack.json",
+      "sha256": "sha256:6f007308d99e6693a47bd43ce02a9987deec22527bcd874a6c6628498010a984"
+    },
+    {
+      "path": "source/rules_0519.json",
+      "sha256": "sha256:a11e4b38318956a6e293f9b902c82d2509bb93efe6717a033cb66886ad0c87e1"
+    },
+    {
+      "path": "source/section_schema.json",
+      "sha256": "sha256:65cb2dd99ac77fbd573171e560677086eee704821d5d74fc1996f829db2fffb8"
+    },
+    {
+      "path": "source/skill_config.json",
+      "sha256": "sha256:10d3dcc0c9848e60c5e80f159eea75e8cabd555973106e27b2e124f353a4b444"
+    }
+  ],
+  "method": {
+    "capability_type": "chart_qc",
+    "human_review_required": true,
+    "method_type": "chart_qc_case_review",
+    "product_id": "chart_qc_case_review",
+    "review_type": "chart_qc_case_review",
+    "runtime_adapter": "clinical_case"
+  },
+  "pack_format": "clinical_method_bundle",
+  "package_hash": "sha256:b0c90cfb3012e38a5377576ff17619676e973ff17511aafb376d9097192d81b1",
+  "schema_version": "portable-skill-package/v2",
+  "source_environment": {
+    "app": "yxdp2",
+    "runtime_contract_version": "v1"
+  },
+  "source_skill": {
+    "capability_family": "chart_qc",
+    "capability_type": "chart_qc",
+    "domain_engine": "clinical",
+    "execution_profile": "medical_strict",
+    "skill_code": "platform-chart-qc-0519-v1",
+    "skill_id": "canonical-chart-qc-0519-package",
+    "skill_kind": "package",
+    "skill_name": "病历质控0519",
+    "source_of_truth": "xlsx_rule_workbook",
+    "source_workbook": "重点病案质量评价系统-质控规则表.xlsx"
+  },
+  "source_version": {
+    "is_published": false,
+    "method_compile_hash": "sha256:ec9e711e0029a9480ccb221f6347334a4f5967f4e78d7d8c901aed62f687cd27",
+    "method_version": "chart-qc-0519-package-rules/v1.0.0",
+    "skill_version_id": "canonical-chart-qc-0519-package-v1",
+    "source_version_label": "重点病案质量评价系统-质控规则表-0519",
+    "version_label": "v1.0.0-package-rules"
+  }
+}

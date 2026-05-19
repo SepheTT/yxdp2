@@ -1,0 +1,9 @@
+{
+  "blocking": [],
+  "schema_version": "package-dependency-report/v1",
+  "status": "ready",
+  "warnings": [
+    "正式扣分、严重程度和单项否决标准未在源表给出，当前使用保守默认值。",
+    "核心制度类规则可能需要系统数据；仅凭 PDF 证据不足时返回 insufficient_info。"
+  ]
+}

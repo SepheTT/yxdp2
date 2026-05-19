@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+
+from app.services.portable_method_package_contract import validate_portable_package_files
+
+
+PACKAGE_ROOT = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "chart_qc_0519_v1"
+
+
+def _package_files() -> dict[str, bytes]:
+    return {
+        path.relative_to(PACKAGE_ROOT).as_posix(): path.read_bytes()
+        for path in sorted(PACKAGE_ROOT.rglob("*"))
+        if path.is_file()
+    }
+
+
+def _package_json(path: str) -> dict[str, object]:
+    return json.loads((PACKAGE_ROOT / path).read_text(encoding="utf-8"))
+
+
+class ChartQc0519PackageTests(unittest.TestCase):
+    def test_package_validates_as_portable_v2_case_pdf_method(self) -> None:
+        files = _package_files()
+        manifest = _package_json("skill.pkg.json")
+
+        self.assertEqual(manifest["schema_version"], "portable-skill-package/v2")
+        self.assertEqual(manifest["source_skill"]["skill_name"], "病历质控0519")
+        self.assertEqual(manifest["source_skill"]["skill_id"], "canonical-chart-qc-0519-package")
+        self.assertEqual(manifest["source_skill"]["source_of_truth"], "xlsx_rule_workbook")
+        self.assertEqual(manifest["method"]["product_id"], "chart_qc_case_review")
+        self.assertEqual(manifest["method"]["runtime_adapter"], "clinical_case")
+        self.assertEqual(validate_portable_package_files(files), [])
+
+    def test_rule_catalog_preserves_all_excel_rules_and_uses_code_as_authoritative_id(self) -> None:
+        catalog = _package_json("source/rules_0519.json")
+        rules = catalog["rules"]
+
+        self.assertEqual(len(rules), 68)
+        self.assertEqual(len(catalog["groups"]), 23)
+        self.assertEqual(catalog["defaults"]["severity"], "一般缺陷")
+        self.assertEqual(catalog["defaults"]["deduct_points"], 0)
+        self.assertIs(catalog["defaults"]["single_reject"], False)
+
+        rule_by_code = {rule["rule_code"]: rule for rule in rules}
+        self.assertIn("1.10.1", rule_by_code)
+        self.assertEqual(rule_by_code["1.10.1"]["rule_group_code"], "1.10")
+        self.assertEqual(rule_by_code["1.10.1"]["source_columns"]["STD_EVALUATION_CODE"], "1.1")
+        self.assertEqual(rule_by_code["1.10.1"]["rule_group_name"], "会诊")
+
+    def test_rules_are_split_into_formal_content_and_core_system_lanes(self) -> None:
+        rules = _package_json("source/rules_0519.json")["rules"]
+        counts: dict[str, int] = {}
+        for rule in rules:
+            counts[rule["qc_lane"]] = counts.get(rule["qc_lane"], 0) + 1
+
+        self.assertEqual(counts, {"content_qc": 34, "core_system_qc": 21, "formal_qc": 13})
+        self.assertTrue(all(rule["qc_category"] == "形式质控" for rule in rules if rule["qc_lane"] == "formal_qc"))
+        self.assertTrue(all(rule["qc_category"] == "内涵质控" for rule in rules if rule["qc_lane"] != "formal_qc"))
+        self.assertTrue(all(rule["requires_system_data"] is True for rule in rules if rule["qc_lane"] == "core_system_qc"))
+
+    def test_reasoning_schema_has_one_checkpoint_per_rule_and_formal_subset(self) -> None:
+        schema = _package_json("source/reasoning_schema.json")
+        units = schema["reasoning_units"]
+        checkpoints = [checkpoint for unit in units for checkpoint in unit["checkpoints"]]
+        formal_marked = [checkpoint for checkpoint in checkpoints if checkpoint.get("source") == "formal_rules"]
+
+        self.assertEqual(len(units), 23)
+        self.assertEqual(len(checkpoints), 68)
+        self.assertEqual(schema["max_parallel"], 2)
+        self.assertEqual(len(formal_marked), 13)
+        self.assertEqual(schema["formal_qc_deterministic_subset"]["checkpoint_count"], 13)
+        self.assertEqual(schema["formal_qc_deterministic_subset"]["unit_count"], 4)
+        self.assertEqual(len(schema["formal_rules"]["rules"]), 13)
+
+    def test_output_contract_declares_full_rule_results_projection(self) -> None:
+        output_contract = _package_json("source/output_contract.json")
+        launch_contract = _package_json("compiled/launch_contract.json")
+
+        self.assertEqual(output_contract["public_full_result_field"], "rule_results")
+        self.assertIn("rule_results", launch_contract["external_output_fields"])
+        self.assertEqual(output_contract["rule_result_fields"]["rule_code"], "string; original CODE from workbook")
+        self.assertIn("caller alias of rule_group_code", output_contract["rule_result_fields"]["evaluationId"])
+        self.assertIn("caller alias of rule_code", output_contract["rule_result_fields"]["standardId"])
+        self.assertIn("1|0|NULL", output_contract["rule_result_fields"]["result"])
+        self.assertIn("original workbook ID", output_contract["rule_result_fields"]["standardOriginalId"])
+        self.assertIn("insufficient_info", output_contract["rule_result_fields"]["status"])
+
+
+if __name__ == "__main__":
+    unittest.main()

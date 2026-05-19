@@ -1,0 +1,39 @@
+{
+  "compatibility": {
+    "actionable_findings": "issue/needs_plan/insufficient only",
+    "findings": "compatibility alias of actionable_findings",
+    "rule_results": "all checkpoint outcomes, including pass, issue, na, insufficient_info, skipped, and error"
+  },
+  "public_full_result_field": "rule_results",
+  "result_shape": "case_review_report",
+  "rule_result_fields": {
+    "applicable_when": "string",
+    "conclusion": "string; caller-facing status label",
+    "deduct_points": "number; default 0",
+    "evaluationId": "string; caller alias of rule_group_code, derived from CODE parent such as 1.10",
+    "evaluationName": "string; caller alias of rule_group_name",
+    "evidence": "array<object>",
+    "not_applicable_when": "string",
+    "qc_category": "形式质控|内涵质控",
+    "qc_lane": "formal_qc|content_qc|core_system_qc",
+    "rationale": "string",
+    "reason": "string; caller alias of rationale",
+    "recommendation": "string",
+    "result": "1|0|NULL; pass=1, issue/needs_plan=0, na/insufficient_info/skipped/error=NULL",
+    "result_label": "string",
+    "rule_code": "string; original CODE from workbook",
+    "rule_group_code": "string",
+    "rule_group_name": "string",
+    "rule_id": "string",
+    "rule_name": "string; original NAME from workbook",
+    "severity": "string; default 一般缺陷",
+    "single_reject": "boolean; default false",
+    "standardId": "string; caller alias of rule_code, original CODE from workbook",
+    "standardName": "string; caller alias of rule_name, original NAME from workbook",
+    "standardOriginalId": "string; original workbook ID row value when available",
+    "status": "pass|issue|na|insufficient_info|skipped|error",
+    "trigger_condition": "string"
+  },
+  "schema_version": "chart-qc-output-contract/v1",
+  "summary": "External callers should use rule_results for full rule display and actionable_findings for issue-only workflows."
+}

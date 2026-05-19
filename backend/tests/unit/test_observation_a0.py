@@ -114,6 +114,41 @@ class TestEmitOutcome(unittest.TestCase):
         self.assertEqual(o["missing_required_inputs"], ["nursing_note"])
         self.assertEqual(o["batch_id"], "1/2")
 
+    def test_rule_metadata_is_preserved_for_public_projection(self):
+        o = emit_outcome(
+            unit=self._unit(),
+            checkpoint=self._cp(
+                rule_id="chart_qc_0519_rule_1_1_1",
+                rule_code="1.1.1",
+                rule_name="入院记录完整",
+                rule_group_code="1.1",
+                rule_group_name="入院",
+                qc_category="内涵质控",
+                qc_lane="content_qc",
+                deduct_points=0,
+                single_reject=False,
+                trigger_condition="发现入院记录不完整",
+                evidence_required=True,
+                evidence_fields=["case_quote", "section_type"],
+                applicable_when="存在入院记录",
+                not_applicable_when="非住院病历",
+                requires_system_data=False,
+                source_row_id="1",
+            ),
+            raw_result="pass",
+            status="pass",
+            source="llm",
+        )
+
+        self.assertEqual(o["rule_code"], "1.1.1")
+        self.assertEqual(o["rule_name"], "入院记录完整")
+        self.assertEqual(o["qc_category"], "内涵质控")
+        self.assertEqual(o["qc_lane"], "content_qc")
+        self.assertEqual(o["deduct_points"], 0)
+        self.assertEqual(o["single_reject"], False)
+        self.assertEqual(o["checkpoint_metadata"]["rule_group_name"], "入院")
+        self.assertEqual(o["checkpoint_metadata"]["evidence_fields"], ["case_quote", "section_type"])
+
 
 class TestMapRawResultToStatus(unittest.TestCase):
     def test_known_mappings(self):

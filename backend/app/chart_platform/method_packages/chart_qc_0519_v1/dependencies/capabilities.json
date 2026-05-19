@@ -1,0 +1,15 @@
+{
+  "capabilities": [
+    "chart_qc",
+    "clinical_case",
+    "case_pdf",
+    "llm_reasoning",
+    "rule_results_projection"
+  ],
+  "non_capabilities": [
+    "clinical_table_batch",
+    "spreadsheet_input",
+    "final_scoring_standard"
+  ],
+  "schema_version": "package-capabilities/v1"
+}

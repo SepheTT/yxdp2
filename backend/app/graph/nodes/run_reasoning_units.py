@@ -264,6 +264,49 @@ _OUTCOME_STATUS_VALUES = frozenset(
     ("pass", "na", "issue", "needs_plan", "insufficient", "skipped", "error")
 )
 
+_OUTCOME_CHECKPOINT_METADATA_KEYS = (
+    "rule_id",
+    "rule_code",
+    "rule_name",
+    "rule_group_code",
+    "rule_group_name",
+    "qc_category",
+    "qc_lane",
+    "deduct_points",
+    "scoring_source",
+    "single_reject",
+    "trigger_condition",
+    "evidence_required",
+    "evidence_fields",
+    "applicable_when",
+    "not_applicable_when",
+    "requires_system_data",
+    "source_row_id",
+    "source_workbook",
+    "rule_ref",
+    "reference",
+    "formal_rule_id",
+)
+
+
+def _outcome_checkpoint_metadata(checkpoint: dict[str, Any]) -> dict[str, Any]:
+    metadata: dict[str, Any] = {}
+    for key in _OUTCOME_CHECKPOINT_METADATA_KEYS:
+        value = checkpoint.get(key)
+        if value is None or value == "":
+            continue
+        metadata[key] = value
+    checkpoint_id = str(checkpoint.get("id") or checkpoint.get("checkpoint_id") or "").strip()
+    if checkpoint_id:
+        metadata.setdefault("rule_code", checkpoint_id)
+    checkpoint_text = str(checkpoint.get("check") or "").strip()
+    if checkpoint_text:
+        metadata.setdefault("rule_name", checkpoint_text[:200])
+    severity = str(checkpoint.get("severity") or "").strip()
+    if severity:
+        metadata.setdefault("severity", severity)
+    return metadata
+
 
 def emit_outcome(
     *,
@@ -290,8 +333,9 @@ def emit_outcome(
     """
     # clinician_visible: error/timeout/exception outcomes don't project into findings
     clinician_visible = source not in ("parser", "timeout", "exception") and status != "error"
+    checkpoint_metadata = _outcome_checkpoint_metadata(checkpoint)
 
-    return {
+    outcome = {
         "unit_id": str(unit.get("unit_id", "")),
         "unit_name": str(unit.get("unit_name", "")),
         "checkpoint_id": str(checkpoint.get("id", checkpoint.get("checkpoint_id", ""))),
@@ -311,6 +355,12 @@ def emit_outcome(
         "batch_id": batch_id,
         "llm_event_id": llm_event_id,
     }
+    if checkpoint_metadata:
+        outcome["checkpoint_metadata"] = checkpoint_metadata
+        for key in _OUTCOME_CHECKPOINT_METADATA_KEYS:
+            if key in checkpoint_metadata:
+                outcome[key] = checkpoint_metadata[key]
+    return outcome
 
 
 # ---------------------------------------------------------------------------

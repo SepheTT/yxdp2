@@ -53,6 +53,11 @@ def external_output_schema_for_result_shape(result_shape: object, *, adapter_kin
                 "counts": "object",
                 "actionable_findings": "array<object>",
                 "findings": "array<object>; compatibility alias of actionable_findings",
+                "rule_results": (
+                    "array<object>; full checkpoint/rule results including pass, issue, na, "
+                    "insufficient_info, skipped, and error; includes caller aliases "
+                    "evaluationId/evaluationName/standardId/standardName/result/reason/conclusion"
+                ),
                 "doctor_report": "object|null; structured summary only, markdown omitted",
                 "artifacts": "array<object>",
             },
