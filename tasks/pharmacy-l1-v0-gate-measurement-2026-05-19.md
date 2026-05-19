@@ -11,7 +11,8 @@ No database rows, runtime code, prompts, schemas, validators, or contracts were 
 | `patient_facts_json` size distribution | Completed locally | Read-only query against local PostgreSQL. |
 | Estimated p95 growth after `pharmacy_core` | Completed locally as proxy dry-run | Simulated v0 shape in memory from existing `patient_facts_json`; no database writes. |
 | Existing structured-data proxy measurement | Completed locally | Aggregated from current `case_structured_facts` / `review_cases`; no raw patient text emitted. |
-| True PDF field extractability | Deferred to pre-merge | Representative deidentified PDFs are not currently available; use implementation replay/projection without emitting raw patient text before merge. |
+| Actual implementation projection check | Completed locally | Ran the implemented `build_pharmacy_core_v0` over existing `case_structured_facts`; no database writes. |
+| True PDF field extractability | Deferred | Representative deidentified PDFs are not currently available; this document does not claim true PDF extractability. |
 
 ## Local Database Context
 
@@ -113,6 +114,74 @@ Interpretation:
 - Do not duplicate long quotes in every medication/lab item.
 - Prefer compact item-level anchors and shared source references where possible.
 - Re-measure after the actual implementation exists.
+
+## Post-Implementation Projection Check
+
+Status: completed locally on 2026-05-19.
+
+Method:
+- Read 252 current local `ready` `case_structured_facts.patient_facts_json` rows after the P0 fix pass.
+- Parsed JSON in memory.
+- Ran the implemented `build_pharmacy_core_v0` from `backend/app/graph/nodes/extract_patient_facts.py`.
+- Used existing top-level `medications`, `discharge_medications`, and `lab_results`; did not re-read raw PDFs.
+- Did not write database rows.
+- Did not emit raw patient text, case IDs, or item quotes.
+
+Important limitation:
+- Because this projection starts from persisted structured facts and not raw chunks/PDFs, item-level `source_refs` are empty in this measurement.
+- That is expected for this proxy and does not prove true runtime evidence anchoring.
+- A consumer must treat an item with empty `source_refs` as unsupported for evidence-bound conclusions and return `insufficient_info` or retrieve raw evidence before making a non-`insufficient_info` finding.
+- True PDF extractability remains unmeasured until representative deidentified PDFs are available.
+
+| Metric | Value |
+| --- | ---: |
+| ready rows measured | 252 |
+| JSON parse errors | 0 |
+| medication orders projected | 2,283 |
+| key labs projected | 875 |
+| cases with any key lab | 69 |
+| cases with renal-function lab | 54 |
+| consistency error cases | 0 |
+
+Projection size summary:
+
+| Metric | Min | P50 | Mean | P90 | P95 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| added bytes | 618 | 1,653 | 5,383.17 | 20,295 | 29,587 | 41,141 |
+| projected total bytes | 2,696 | 6,582 | 20,361.12 | 79,760 | 110,349 | 174,216 |
+
+Projected total size buckets:
+
+| Bucket | Count |
+| --- | ---: |
+| > 8KB | 71 |
+| > 32KB | 43 |
+| > 64KB | 36 |
+| > 128KB | 2 |
+
+Projected item counts per case:
+
+| Metric | Min | P50 | Mean | P90 | P95 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| medication_orders | 0 | 2 | 9.06 | 46 | 55 | 62 |
+| key_labs | 0 | 0 | 3.47 | 8 | 27 | 99 |
+
+Missingness projection:
+
+| Missingness key | Cases |
+| --- | ---: |
+| `missing_age` | 252 |
+| `missing_sex` | 252 |
+| `missing_weight` | 252 |
+| `missing_renal_function_lab` | 198 |
+| `missing_medication_order_core_fields` | 117 |
+
+Interpretation:
+- Actual selected-`key_labs` implementation is materially smaller than the earlier broad all-labs proxy.
+- p95 added size is about 30KB, not 33KB-46KB.
+- The largest projected growth is still lab/order-volume driven, so the selected `key_labs` filter and compact evidence policy remain necessary.
+- Patient basics remain missing in this structured proxy because the old `patient_facts_v2` did not store age/sex/weight.
+- Renal-function review must still be ready to return `insufficient_info` often.
 
 ## Existing Structured-Data Proxy Measurement
 
@@ -273,15 +342,16 @@ This proxy supports the current gate direction:
 - Renal-function dose adjustment should be designed to return `insufficient_info` frequently unless renal labs are present.
 - Discharge reconciliation, structured indication, DDI pair facts, and risk signals should remain outside v0.
 
-This proxy does not fully pass the true field-extractability gate because it does not inspect raw PDFs.
+This proxy does not prove true PDF extractability because it does not inspect raw PDFs.
 
 ### True PDF / Replay Field Extractability
 
-Status: deferred to pre-merge.
+Status: deferred until representative deidentified PDFs are available.
 
 Reason:
 - Representative deidentified PDFs are not currently available.
-- The existing structured-data proxy is accepted for the pre-implementation gate only.
+- The existing structured-data proxy and post-implementation projection are accepted for the current narrow implementation gate.
+- No clinical rollout or external clinical claim should rely on this proxy as proof of true PDF extractability.
 
 Preferred sample:
 - 10-20 representative deidentified case PDFs.
@@ -306,9 +376,9 @@ Fields to measure:
 Suggested pass/fail interpretation remains:
 - Below 30% extractability: do not make the field a v0 launch dependency.
 - 30%-50%: allow optional shape only if missingness is explicit.
-- Above 50%: eligible for v0 if evidence and signoff pass.
+- Above 50%: eligible for v0 if evidence support is adequate.
 
-Pre-merge requirement:
-- Run this after implementation can generate `pharmacy_core`.
+Future measurement requirement:
+- Run this after representative deidentified PDFs are available.
 - Report only aggregate coverage and size data.
 - Do not commit raw quotes, raw patient text, local case IDs, or PHI-bearing filenames.

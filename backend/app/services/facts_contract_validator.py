@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
-from app.blueprint.validator import is_valid_fact_path
+from app.blueprint.validator import PHARMACY_L1_CORE_V0_CONTRACT_ID, is_valid_fact_path
 
 _FACTS_REGISTRY_PATH = (
     Path(__file__).resolve().parents[1] / "chart_platform" / "presets" / "facts" / "registry.json"
@@ -14,7 +14,28 @@ _FACTS_REGISTRY_PATH = (
 _RUNTIME_FACT_ROOTS = frozenset({"patient_facts", "clinical_facts", "clinical_decision_facts"})
 
 
-def _runtime_fact_path_blocker(path: str, *, code: str) -> dict[str, str] | None:
+def _contract_ids_for_validation(
+    facts_contract: dict[str, Any],
+    active_contract_ids: Iterable[str] | str | None = None,
+) -> frozenset[str]:
+    ids: set[str] = set()
+    contract_id = str(facts_contract.get("contract_id") or "").strip()
+    if contract_id:
+        ids.add(contract_id)
+    if isinstance(active_contract_ids, str):
+        if active_contract_ids.strip():
+            ids.add(active_contract_ids.strip())
+    elif active_contract_ids is not None:
+        ids.update(str(item or "").strip() for item in active_contract_ids if str(item or "").strip())
+    return frozenset(ids)
+
+
+def _runtime_fact_path_blocker(
+    path: str,
+    *,
+    code: str,
+    active_contract_ids: Iterable[str] | str | None = None,
+) -> dict[str, str] | None:
     """Validate fact-like paths while leaving non-runtime bundle refs alone."""
     fact = str(path or "").strip()
     if not fact:
@@ -22,7 +43,7 @@ def _runtime_fact_path_blocker(path: str, *, code: str) -> dict[str, str] | None
     root = fact.split(".", 1)[0]
     if root not in _RUNTIME_FACT_ROOTS:
         return None
-    if is_valid_fact_path(fact):
+    if is_valid_fact_path(fact, active_contract_ids=active_contract_ids):
         return None
     hint = "；clinical_decision_facts 在契约/规则选择器中应写为 clinical_facts" if root == "clinical_decision_facts" else ""
     return {
@@ -46,6 +67,8 @@ def _load_known_extension_ids() -> set[str]:
 
 def validate_facts_contract(
     facts_contract: dict[str, Any] | None,
+    *,
+    active_contract_ids: Iterable[str] | str | None = None,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Validate a facts_contract and return (blockers, warnings).
 
@@ -61,6 +84,30 @@ def validate_facts_contract(
             "message": "缺少事实契约定义",
         })
         return blockers, warnings
+    contract_ids = _contract_ids_for_validation(facts_contract, active_contract_ids)
+    contract_id = str(facts_contract.get("contract_id") or "").strip()
+    is_pharmacy_contract = contract_id == PHARMACY_L1_CORE_V0_CONTRACT_ID
+
+    def _append_runtime_blocker(path: str, *, code: str, prefix: str = "") -> None:
+        fact = str(path or "").strip()
+        if fact.startswith("patient_facts.pharmacy_core.") and not is_pharmacy_contract:
+            blockers.append({
+                "code": code,
+                "message": f"{prefix}只有 {PHARMACY_L1_CORE_V0_CONTRACT_ID} 可以声明药学 L1 v0 路径: {fact}",
+            })
+            return
+        if is_pharmacy_contract and fact.split(".", 1)[0] in _RUNTIME_FACT_ROOTS and not fact.startswith("patient_facts.pharmacy_core."):
+            blockers.append({
+                "code": code,
+                "message": f"{prefix}药学 L1 v0 契约只能声明 patient_facts.pharmacy_core.* 路径: {fact}",
+            })
+            return
+        blocker = _runtime_fact_path_blocker(fact, code=code, active_contract_ids=contract_ids)
+        if blocker:
+            blockers.append({
+                "code": blocker["code"],
+                "message": f"{prefix}{blocker['message']}",
+            })
 
     # Check outputs (checklist definitions)
     outputs = facts_contract.get("outputs")
@@ -108,9 +155,7 @@ def validate_facts_contract(
                     "message": "required_facts 中存在空值",
                 })
                 continue
-            blocker = _runtime_fact_path_blocker(fact, code="invalid_required_fact_path")
-            if blocker:
-                blockers.append(blocker)
+            _append_runtime_blocker(fact, code="invalid_required_fact_path")
 
     for group_idx, group in enumerate(facts_contract.get("fact_groups") or []):
         if not isinstance(group, dict):
@@ -118,11 +163,10 @@ def validate_facts_contract(
         for output in group.get("required_outputs") or []:
             if not isinstance(output, str) or not output.strip():
                 continue
-            blocker = _runtime_fact_path_blocker(output, code="invalid_fact_group_output_path")
-            if blocker:
-                blockers.append({
-                    "code": blocker["code"],
-                    "message": f"fact_groups[{group_idx}] {blocker['message']}",
-                })
+            _append_runtime_blocker(
+                output,
+                code="invalid_fact_group_output_path",
+                prefix=f"fact_groups[{group_idx}] ",
+            )
 
     return blockers, warnings

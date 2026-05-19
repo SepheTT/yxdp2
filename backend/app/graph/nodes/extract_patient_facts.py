@@ -23,11 +23,40 @@ from app.constants.medication_constants import (
 
 DATE_PATTERN = re.compile(r"(?:19|20)\d{2}[年./-]\d{1,2}[月./-]\d{1,2}日?")
 DOSE_PATTERN = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:mg|g|ml|μg|ug|iu|单位|片|粒|支|次|qd|bid|tid|q\d+h))", re.IGNORECASE)
+DOSE_VALUE_UNIT_PATTERN = re.compile(r"(\d+(?:\.\d+)?)\s*(mg|g|ml|μg|ug|iu|单位|片|粒|支)", re.IGNORECASE)
 EXCLUSION_TEXT_PATTERN = re.compile(r"(?:可排除|已排除|排除|除外|不考虑|未见|阴性)")
 DIAGNOSIS_TOKEN_PATTERN = re.compile(
     r"(?:脑梗|梗死|卒中|高血压|糖尿病|房颤|冠心病|狭窄|感染|肺炎|出血|肾病|缺血|栓塞|硬化|闭塞|损伤|异常|综合征|功能不全|衰竭|肿瘤|癌|炎|病)$",
     re.IGNORECASE,
 )
+AGE_PATTERN = re.compile(r"(?:年龄|Age)\s*[:：]?\s*(\d{1,3})\s*岁?", re.IGNORECASE)
+AGE_SEX_PATTERN = re.compile(r"(\d{1,3})\s*岁\s*[，,、 ]{0,3}(男|女|男性|女性)")
+SEX_AGE_PATTERN = re.compile(r"(男|女|男性|女性)\s*[，,、 ]{0,3}(\d{1,3})\s*岁")
+SEX_PATTERN = re.compile(r"(?:性别|Sex)\s*[:：]?\s*(男|女|男性|女性|male|female)", re.IGNORECASE)
+WEIGHT_PATTERN = re.compile(r"(?:体重|Weight|BW)\s*[:：]?\s*(\d{1,3}(?:\.\d+)?)\s*(kg|KG|公斤|千克)", re.IGNORECASE)
+ADMISSION_TIME_PATTERN = re.compile(r"(?:入院时间|入院日期|入院于)\s*[:：]?\s*([^\n，,；;。]{4,30})")
+DISCHARGE_TIME_PATTERN = re.compile(r"(?:出院时间|出院日期|出院于)\s*[:：]?\s*([^\n，,；;。]{4,30})")
+_MAX_PHARMACY_KEY_LABS = 100
+_PHARMACY_KEY_LAB_SUBSTRINGS = (
+    "肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "尿素", "尿素氮", "bun",
+    "谷丙", "谷草", "胆红素", "bilirubin", "tbil", "白蛋白", "albumin", "alp", "ggt",
+    "inr", "aptt", "凝血", "血小板", "plt", "血红蛋白",
+    "血糖", "葡萄糖", "glucose", "glu",
+    "白细胞", "wbc", "c反应蛋白", "crp", "降钙素原", "pct",
+)
+_PHARMACY_KEY_LAB_EXACT_TERMS = frozenset({
+    "cr", "scr", "egfr", "e-gfr", "crcl", "bun",
+    "alt", "ast", "alp", "ggt", "tbil", "dbil",
+    "inr", "pt", "aptt", "plt", "hb", "hgb",
+    "k", "k+", "na", "na+", "ca", "ca2+", "mg", "mg2+",
+    "glu", "wbc", "crp", "pct",
+})
+_CN_ELECTROLYTE_TERMS = ("钾", "钠", "钙", "镁")
+_CN_ELECTROLYTE_ALLOWED_PATTERNS = (
+    "血{term}", "血清{term}", "尿{term}", "{term}离子", "血{term}离子",
+    "血清{term}离子", "尿{term}离子", "血气分析{term}", "血气分析{term}离子",
+)
+_RENAL_LAB_TERMS = ("肌酐", "血肌酐", "scr", "creatinine", "egfr", "e-gfr", "crcl", "尿素氮", "bun")
 _SEGMENT_JSON_OUTPUT_CONTRACT = """## JSON 输出硬约束
 - 只返回一个顶层 JSON object，不要返回数组、多个 JSON 对象、Markdown 代码块或解释文字。
 - 不确定的信息用空数组、空字符串或 null，不要输出半截字段。
@@ -730,7 +759,14 @@ def _normalize_lab_results(values: list) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        normalized.append({"item": name, "value": value, "unit": unit, "time": time})
+        normalized.append({
+            "item": name,
+            "value": value,
+            "unit": unit,
+            "time": time,
+            "reference_range": _compact_text(raw.get("reference_range")),
+            "abnormal_flag": _compact_text(raw.get("abnormal_flag")),
+        })
     return normalized
 
 
@@ -798,6 +834,474 @@ def _build_source_refs(tool_hits: list[dict], chunks: list[dict]) -> list[dict]:
             }
         )
     return refs
+
+
+def _pharmacy_source_ref_from_chunk(chunk: dict) -> dict:
+    text = _compact_text(chunk.get("text") or "")[:80]
+    source_kind = "manual_context" if str(chunk.get("chunk_id") or "").startswith("case_manual_") else "pdf_extracted"
+    return {
+        "source_kind": source_kind,
+        "page_no": chunk.get("global_page_no") or chunk.get("page_no"),
+        "section_id": chunk.get("section_id") or chunk.get("paragraph_id"),
+        "chunk_id": chunk.get("chunk_id"),
+        "quote": text,
+    }
+
+
+def _find_pharmacy_source_refs(terms: list[str], chunks: list[dict], *, limit: int = 1) -> list[dict]:
+    normalized_terms = [_compact_text(term).lower() for term in terms if _compact_text(term)]
+    if not normalized_terms:
+        return []
+    refs: list[dict] = []
+    seen: set[str] = set()
+    for chunk in chunks or []:
+        text = _compact_text(chunk.get("text") or "")
+        lowered = text.lower()
+        if not lowered:
+            continue
+        if not any(term in lowered for term in normalized_terms):
+            continue
+        chunk_id = str(chunk.get("chunk_id") or "")
+        if chunk_id in seen:
+            continue
+        seen.add(chunk_id)
+        refs.append(_pharmacy_source_ref_from_chunk(chunk))
+        if len(refs) >= limit:
+            break
+    return refs
+
+
+def _extract_number(value: Any) -> float | None:
+    text = _compact_text(value)
+    if not text:
+        return None
+    match = re.search(r"\d+(?:\.\d+)?", text.replace(",", ""))
+    if not match:
+        return None
+    try:
+        return float(match.group(0))
+    except ValueError:
+        return None
+
+
+def _parse_dose_value_unit(dose_text: str) -> tuple[float | None, str]:
+    match = DOSE_VALUE_UNIT_PATTERN.search(dose_text or "")
+    if not match:
+        return None, ""
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        value = None
+    return value, match.group(2)
+
+
+def _normalize_pharmacy_sex(value: Any) -> str:
+    text = _compact_text(value).lower()
+    if not text:
+        return "unknown"
+    if text in {"男", "男性", "male", "m"}:
+        return "male"
+    if text in {"女", "女性", "female", "f"}:
+        return "female"
+    return _compact_text(value) or "unknown"
+
+
+def _first_context_value(*sources: dict, keys: tuple[str, ...]) -> Any:
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for key in keys:
+            value = source.get(key)
+            if value not in (None, "", []):
+                return value
+    return None
+
+
+def _extract_patient_basics(
+    *,
+    parsed_text: str,
+    patient_context: dict,
+    case_basic: dict,
+    chunks: list[dict],
+) -> dict:
+    age_value = _first_context_value(patient_context, case_basic, keys=("age_years", "age", "patient_age"))
+    age_text = _compact_text(age_value)
+    if age_value in (None, ""):
+        age_match = AGE_PATTERN.search(parsed_text or "") or AGE_SEX_PATTERN.search(parsed_text or "")
+        if age_match:
+            age_value = age_match.group(1)
+            age_text = f"{age_value}岁"
+        else:
+            sex_age_match = SEX_AGE_PATTERN.search(parsed_text or "")
+            if sex_age_match:
+                age_value = sex_age_match.group(2)
+                age_text = f"{age_value}岁"
+    age_years = _extract_number(age_value)
+    if age_years is not None and not (0 <= age_years <= 120):
+        age_years = None
+        age_text = ""
+
+    sex_value = _first_context_value(patient_context, case_basic, keys=("sex", "gender", "patient_sex"))
+    if sex_value in (None, ""):
+        sex_match = SEX_PATTERN.search(parsed_text or "")
+        if sex_match:
+            sex_value = sex_match.group(1)
+        else:
+            age_sex_match = AGE_SEX_PATTERN.search(parsed_text or "")
+            if age_sex_match:
+                sex_value = age_sex_match.group(2)
+            else:
+                sex_age_match = SEX_AGE_PATTERN.search(parsed_text or "")
+                if sex_age_match:
+                    sex_value = sex_age_match.group(1)
+    sex = _normalize_pharmacy_sex(sex_value)
+
+    weight_value = _first_context_value(patient_context, case_basic, keys=("weight_kg", "weight", "body_weight"))
+    weight_text = _compact_text(weight_value)
+    if weight_value in (None, ""):
+        weight_match = WEIGHT_PATTERN.search(parsed_text or "")
+        if weight_match:
+            weight_value = weight_match.group(1)
+            weight_text = f"{weight_match.group(1)}{weight_match.group(2)}"
+    weight_kg = _extract_number(weight_value)
+    if weight_kg is not None and not (0 < weight_kg < 400):
+        weight_kg = None
+        weight_text = ""
+
+    refs_by_field: dict[str, list[dict]] = {}
+    if age_text:
+        refs_by_field["age_years"] = _find_pharmacy_source_refs([age_text], chunks)
+    if sex != "unknown":
+        refs_by_field["sex"] = _find_pharmacy_source_refs([str(sex_value or "")], chunks)
+    if weight_text:
+        refs_by_field["weight_kg"] = _find_pharmacy_source_refs([weight_text], chunks)
+
+    return {
+        "age_years": age_years,
+        "age_text": age_text,
+        "sex": sex,
+        "weight_kg": weight_kg,
+        "weight_text": weight_text,
+        "source_refs_by_field": refs_by_field,
+    }
+
+
+def _extract_encounter_context(
+    *,
+    parsed_text: str,
+    patient_context: dict,
+    case_basic: dict,
+    chunks: list[dict],
+) -> dict:
+    admission_time = _compact_text(_first_context_value(patient_context, case_basic, keys=("admission_time", "admission_date")))
+    if not admission_time:
+        match = ADMISSION_TIME_PATTERN.search(parsed_text or "")
+        if match:
+            admission_time = _compact_text(match.group(1))
+    discharge_time = _compact_text(_first_context_value(patient_context, case_basic, keys=("discharge_time", "discharge_date")))
+    if not discharge_time:
+        match = DISCHARGE_TIME_PATTERN.search(parsed_text or "")
+        if match:
+            discharge_time = _compact_text(match.group(1))
+    raw_phase = _compact_text(_first_context_value(patient_context, case_basic, keys=("encounter_phase", "phase")))
+    phase_map = {
+        "admission": "admission", "入院": "admission",
+        "inpatient": "inpatient", "住院": "inpatient",
+        "discharge": "discharge", "出院": "discharge",
+        "outpatient": "outpatient", "门诊": "outpatient",
+    }
+    encounter_phase = phase_map.get(raw_phase.lower()) or phase_map.get(raw_phase) or "unknown"
+    if encounter_phase == "unknown" and discharge_time:
+        encounter_phase = "discharge"
+
+    refs_by_field: dict[str, list[dict]] = {}
+    if admission_time:
+        refs_by_field["admission_time"] = _find_pharmacy_source_refs([admission_time], chunks)
+    if discharge_time:
+        refs_by_field["discharge_time"] = _find_pharmacy_source_refs([discharge_time], chunks)
+    if encounter_phase != "unknown" and raw_phase:
+        refs_by_field["encounter_phase"] = _find_pharmacy_source_refs([raw_phase], chunks)
+    return {
+        "admission_time": admission_time,
+        "discharge_time": discharge_time,
+        "encounter_phase": encounter_phase,
+        "source_refs_by_field": refs_by_field,
+    }
+
+
+def _medication_phase(source: str) -> str:
+    value = _compact_text(source).lower()
+    if value in {"home", "admission", "inpatient_active", "temporary", "discharge", "unknown"}:
+        return value
+    if value == "inpatient":
+        return "inpatient_active"
+    if "discharge" in value or "出院" in value:
+        return "discharge"
+    if "admission" in value or "入院" in value:
+        return "admission"
+    if "home" in value or "长期" in value or "院前" in value:
+        return "home"
+    if "temporary" in value or "临时" in value:
+        return "temporary"
+    if "inpatient" in value or "住院" in value:
+        return "inpatient_active"
+    return "unknown"
+
+
+def _build_pharmacy_medication_orders(medications: list[dict], chunks: list[dict]) -> list[dict]:
+    orders: list[dict] = []
+    seen: set[tuple[str, str, str, str, str, str, str]] = set()
+    for idx, med in enumerate(medications or [], start=1):
+        if not isinstance(med, dict):
+            continue
+        raw_name = _compact_text(med.get("name"))
+        if not raw_name:
+            continue
+        dose_text = _compact_text(med.get("dose"))
+        dose_value, dose_unit = _parse_dose_value_unit(dose_text)
+        phase = _medication_phase(med.get("source") or "")
+        key = (
+            raw_name.lower(),
+            dose_text.lower(),
+            _compact_text(med.get("frequency")).lower(),
+            _compact_text(med.get("route")).lower(),
+            _compact_text(med.get("start")).lower(),
+            _compact_text(med.get("stop")).lower(),
+            phase,
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        source_refs = _find_pharmacy_source_refs([raw_name], chunks)
+        orders.append(
+            {
+                "order_id": f"med_{idx}",
+                "raw_name": raw_name,
+                "normalized_name": _compact_text(med.get("normalized_name") or med.get("canonical_name")),
+                "dose_value": dose_value,
+                "dose_unit": dose_unit,
+                "dose_text": dose_text,
+                "frequency": _compact_text(med.get("frequency")),
+                "route": _compact_text(med.get("route")),
+                "start_time": _compact_text(med.get("start")),
+                "stop_time": _compact_text(med.get("stop")),
+                "phase": phase,
+                "status": "unknown",
+                "source_refs": source_refs,
+            }
+        )
+    return orders
+
+
+def _is_renal_lab_name(name: str) -> bool:
+    lowered = _compact_text(name).lower()
+    if not lowered:
+        return False
+    if lowered in {"cr", "scr", "egfr", "e-gfr", "crcl", "bun"}:
+        return True
+    return any(term in lowered for term in _RENAL_LAB_TERMS)
+
+
+def _is_pharmacy_key_lab_name(name: str) -> bool:
+    lowered = _compact_text(name).lower()
+    if not lowered:
+        return False
+    compact = re.sub(r"\s+", "", lowered)
+    if "钙镁磷" in compact:
+        return True
+    for term in _CN_ELECTROLYTE_TERMS:
+        if compact == term:
+            return True
+        if any(pattern.format(term=term) in compact for pattern in _CN_ELECTROLYTE_ALLOWED_PATTERNS):
+            return True
+    if compact in _PHARMACY_KEY_LAB_EXACT_TERMS:
+        return True
+    tokens = [token for token in re.split(r"[^a-z0-9+.-]+", lowered) if token]
+    if any(token in _PHARMACY_KEY_LAB_EXACT_TERMS for token in tokens):
+        return True
+    return any(term in lowered for term in _PHARMACY_KEY_LAB_SUBSTRINGS)
+
+
+def _build_pharmacy_key_labs(lab_results: list[dict], chunks: list[dict]) -> list[dict]:
+    labs: list[dict] = []
+    for idx, lab in enumerate(lab_results or [], start=1):
+        if not isinstance(lab, dict):
+            continue
+        name = _compact_text(lab.get("item") or lab.get("name"))
+        if not name or not _is_pharmacy_key_lab_name(name):
+            continue
+        value_text = _compact_text(lab.get("value"))
+        source_refs = _find_pharmacy_source_refs([name], chunks)
+        labs.append(
+            {
+                "lab_id": f"lab_{idx}",
+                "name": name,
+                "value_text": value_text,
+                "value_num": _extract_number(value_text),
+                "unit": _compact_text(lab.get("unit")),
+                "time_text": _compact_text(lab.get("time")),
+                "reference_range": _compact_text(lab.get("reference_range")),
+                "abnormal_flag": _compact_text(lab.get("abnormal_flag")) or "unknown",
+                "source_refs": source_refs,
+            }
+        )
+        if len(labs) >= _MAX_PHARMACY_KEY_LABS:
+            break
+    return labs
+
+
+def _pharmacy_missingness_item(
+    *,
+    key: str,
+    related_path: str,
+    detail: str,
+    source_refs: list[dict] | None = None,
+    status: str = "unknown",
+) -> dict:
+    return {
+        "key": key,
+        "status": status,
+        "related_path": related_path,
+        "detail": detail,
+        "source_refs": list(source_refs or []),
+    }
+
+
+def _build_pharmacy_missingness(patient_basics: dict, medication_orders: list[dict], key_labs: list[dict]) -> list[dict]:
+    missing: list[dict] = []
+    if patient_basics.get("age_years") is None:
+        missing.append(_pharmacy_missingness_item(
+            key="missing_age",
+            related_path="patient_facts.pharmacy_core.patient_basics.age_years",
+            detail="No explicit patient age was extracted.",
+        ))
+    if patient_basics.get("sex") in (None, "", "unknown"):
+        missing.append(_pharmacy_missingness_item(
+            key="missing_sex",
+            related_path="patient_facts.pharmacy_core.patient_basics.sex",
+            detail="No explicit patient sex was extracted.",
+        ))
+    if patient_basics.get("weight_kg") is None:
+        missing.append(_pharmacy_missingness_item(
+            key="missing_weight",
+            related_path="patient_facts.pharmacy_core.patient_basics.weight_kg",
+            detail="No explicit body weight was extracted.",
+        ))
+    if not any(_is_renal_lab_name(lab.get("name") or "") for lab in key_labs if isinstance(lab, dict)):
+        missing.append(_pharmacy_missingness_item(
+            key="missing_renal_function_lab",
+            related_path="patient_facts.pharmacy_core.key_labs",
+            detail="No Scr/Cr, eGFR, CrCl, or BUN-style renal-function lab was extracted.",
+        ))
+
+    for order in medication_orders:
+        missing_parts = [
+            key
+            for key in ("dose_text", "frequency", "route")
+            if not _compact_text(order.get(key))
+        ]
+        if missing_parts:
+            normalized_parts = ["dose" if part == "dose_text" else part for part in missing_parts]
+            missing.append(_pharmacy_missingness_item(
+                key="missing_medication_order_core_fields",
+                related_path=f"patient_facts.pharmacy_core.medication_orders.{order.get('order_id') or ''}",
+                detail=(
+                    f"Medication order {order.get('order_id') or ''} "
+                    f"({order.get('raw_name') or 'unknown drug'}) is missing "
+                    f"{', '.join(normalized_parts)}."
+                ),
+                source_refs=order.get("source_refs") or [],
+            ))
+    return missing
+
+
+def _combined_pharmacy_medications(
+    medications: list[dict],
+    discharge_medications: list[dict] | None = None,
+) -> list[dict]:
+    combined: list[dict] = []
+    for med in medications or []:
+        if isinstance(med, dict):
+            combined.append(dict(med))
+    for med in discharge_medications or []:
+        if not isinstance(med, dict):
+            continue
+        item = dict(med)
+        if not _compact_text(item.get("source")):
+            item["source"] = "discharge"
+        combined.append(item)
+    return combined
+
+
+def build_pharmacy_core_v0(
+    *,
+    parsed_text: str,
+    patient_context: dict,
+    case_basic: dict,
+    chunks: list[dict],
+    medications: list[dict],
+    lab_results: list[dict],
+    discharge_medications: list[dict] | None = None,
+) -> dict:
+    patient_basics = _extract_patient_basics(
+        parsed_text=parsed_text,
+        patient_context=patient_context,
+        case_basic=case_basic,
+        chunks=chunks,
+    )
+    encounter_context = _extract_encounter_context(
+        parsed_text=parsed_text,
+        patient_context=patient_context,
+        case_basic=case_basic,
+        chunks=chunks,
+    )
+    medication_orders = _build_pharmacy_medication_orders(
+        _combined_pharmacy_medications(medications, discharge_medications),
+        chunks,
+    )
+    key_labs = _build_pharmacy_key_labs(lab_results, chunks)
+    return {
+        "schema_version": "pharmacy_l1_core_v0",
+        "patient_basics": patient_basics,
+        "encounter_context": encounter_context,
+        "medication_orders": medication_orders,
+        "key_labs": key_labs,
+        "missingness": _build_pharmacy_missingness(patient_basics, medication_orders, key_labs),
+    }
+
+
+def validate_pharmacy_core_v0_consistency(patient_facts: dict) -> list[str]:
+    pharmacy_core = patient_facts.get("pharmacy_core") if isinstance(patient_facts, dict) else None
+    if not isinstance(pharmacy_core, dict):
+        return ["missing pharmacy_core"]
+
+    errors: list[str] = []
+    order_names = {
+        _compact_text(order.get("raw_name")).lower()
+        for order in (pharmacy_core.get("medication_orders") or [])
+        if isinstance(order, dict) and _compact_text(order.get("raw_name"))
+    }
+    top_level_medications = list(patient_facts.get("medications") or []) + list(patient_facts.get("discharge_medications") or [])
+    for med in top_level_medications:
+        if not isinstance(med, dict):
+            continue
+        name = _compact_text(med.get("name"))
+        if name and name.lower() not in order_names:
+            errors.append(f"pharmacy_core medication_orders missing top-level medication: {name}")
+
+    lab_names = {
+        _compact_text(lab.get("item") or lab.get("name")).lower()
+        for lab in (patient_facts.get("lab_results") or [])
+        if isinstance(lab, dict) and _compact_text(lab.get("item") or lab.get("name"))
+    }
+    for lab in pharmacy_core.get("key_labs") or []:
+        if not isinstance(lab, dict):
+            continue
+        name = _compact_text(lab.get("name"))
+        if name and name.lower() not in lab_names:
+            errors.append(f"pharmacy_core key_labs item missing from top-level lab_results: {name}")
+
+    return errors
 
 
 def extract_patient_facts(state: GraphState) -> GraphState:
@@ -1174,6 +1678,15 @@ def extract_patient_facts(state: GraphState) -> GraphState:
         "missing_fields": missing_fields,
         "source_refs": source_refs,
     }
+    patient_facts["pharmacy_core"] = build_pharmacy_core_v0(
+        parsed_text=parsed_text,
+        patient_context=ctx if isinstance(ctx, dict) else {},
+        case_basic=state.get("case_basic") or {},
+        chunks=chunks,
+        medications=medications,
+        lab_results=lab_results,
+        discharge_medications=discharge_medications,
+    )
 
     has_structured_context = bool(manual_notes_user or chief_complaint or known_allergies or comorbidities)
     has_document_coverage = domain_hit_count >= 2

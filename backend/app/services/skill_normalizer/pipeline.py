@@ -942,8 +942,12 @@ def preview_draft(
         )
         validation_issues = validate_blueprint_draft(draft)
         ir = to_blueprint_ir(draft)
-        compile_result = compile_blueprint(ir)
-        compile_errors = validate_compiled_schema(compile_result.reasoning_schema)
+        active_contract_ids = [facts_contract_id_hint] if facts_contract_id_hint else None
+        compile_result = compile_blueprint(ir, active_contract_ids=active_contract_ids)
+        compile_errors = validate_compiled_schema(
+            compile_result.reasoning_schema,
+            active_contract_ids=active_contract_ids,
+        )
         if compile_errors:
             raise ValueError("compiled_schema_invalid: " + "; ".join(compile_errors))
     except Exception as exc:

@@ -11,6 +11,10 @@ Drift between these sets and the real preset / extractor is caught by
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
+
+PHARMACY_L1_CORE_V0_CONTRACT_ID = "pharmacy_l1_core_v0_contract"
+
 # Mirrors chart_platform/presets/sections/inpatient_cn_base_v1.json
 _KNOWN_SEMANTIC_ROLES = frozenset({
     "cover_sheet", "administrative_summary",
@@ -50,12 +54,32 @@ _CLINICAL_FACTS_TOP_KEYS = frozenset({
 })
 
 
-def _is_valid_fact_path(path: str) -> bool:
+def _normalize_contract_ids(active_contract_ids: Iterable[str] | str | None = None) -> frozenset[str]:
+    if active_contract_ids is None:
+        return frozenset()
+    if isinstance(active_contract_ids, str):
+        return frozenset({active_contract_ids.strip()} if active_contract_ids.strip() else set())
+    return frozenset(str(item or "").strip() for item in active_contract_ids if str(item or "").strip())
+
+
+def _is_pharmacy_core_path(parts: list[str], active_contract_ids: frozenset[str]) -> bool:
+    return (
+        len(parts) >= 3
+        and parts[0] == "patient_facts"
+        and parts[1] == "pharmacy_core"
+        and PHARMACY_L1_CORE_V0_CONTRACT_ID in active_contract_ids
+    )
+
+
+def _is_valid_fact_path(path: str, *, active_contract_ids: Iterable[str] | str | None = None) -> bool:
     if not path:
         return False
     parts = path.split(".")
     if not parts:
         return False
+    contract_ids = _normalize_contract_ids(active_contract_ids)
+    if _is_pharmacy_core_path(parts, contract_ids):
+        return True
     root = parts[0]
     if root == "patient_facts":
         # Any path under a known patient_facts key is accepted — nested shapes
@@ -72,14 +96,19 @@ def _is_valid_fact_path(path: str) -> bool:
     return False
 
 
-def is_valid_fact_path(path: str) -> bool:
+def is_valid_fact_path(path: str, *, active_contract_ids: Iterable[str] | str | None = None) -> bool:
     """Return whether a runtime fact selector path is recognized."""
-    return _is_valid_fact_path(path)
+    return _is_valid_fact_path(path, active_contract_ids=active_contract_ids)
 
 
-def validate_compiled_schema(schema: dict) -> list[str]:
+def validate_compiled_schema(
+    schema: dict,
+    *,
+    active_contract_ids: Iterable[str] | str | None = None,
+) -> list[str]:
     """Validate a compiled reasoning_schema. Returns list of error messages."""
     errors: list[str] = []
+    contract_ids = _normalize_contract_ids(active_contract_ids)
 
     units = schema.get("reasoning_units")
     if not units or not isinstance(units, list):
@@ -111,7 +140,7 @@ def validate_compiled_schema(schema: dict) -> list[str]:
         # Validate fact_selectors full paths
         for sel in (unit.get("fact_selectors") or []):
             path = sel.get("path", "")
-            if not _is_valid_fact_path(path):
+            if not _is_valid_fact_path(path, active_contract_ids=contract_ids):
                 errors.append(f"unit '{uid}': unknown fact path '{path}'")
 
     return errors

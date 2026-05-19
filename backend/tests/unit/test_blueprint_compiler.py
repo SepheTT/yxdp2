@@ -302,7 +302,7 @@ clinical_lines:
 class TestPreconditionCompilation(unittest.TestCase):
     """applies_when 的两种写法：结构化 dict（长期）+ 自然语言字面匹配（兼容）。"""
 
-    def _compile_one_line(self, applies_when_yaml: str) -> dict:
+    def _compile_one_line(self, applies_when_yaml: str, *, active_contract_ids=None) -> dict:
         yaml = f"""\
 review_goal: 测试
 clinical_lines:
@@ -312,7 +312,7 @@ clinical_lines:
 {applies_when_yaml}
 """
         ir = parse_blueprint(yaml)
-        result = compile_blueprint(ir)
+        result = compile_blueprint(ir, active_contract_ids=active_contract_ids)
         return result.reasoning_schema["reasoning_units"][0], result.warnings
 
     # --- 结构化写法 ---
@@ -452,6 +452,25 @@ clinical_lines:
         )
         self.assertTrue(any("not_a_real_field" in w for w in warnings),
                         f"expected warning flagging phantom path, got {warnings}")
+
+    def test_structured_pharmacy_path_requires_pharmacy_contract(self):
+        unit, warnings = self._compile_one_line(
+            "      - path: patient_facts.pharmacy_core.missingness\n"
+            "        op: truthy\n"
+        )
+        self.assertNotIn("preconditions", unit)
+        self.assertTrue(any("pharmacy_core" in w for w in warnings), f"warnings={warnings}")
+
+        pharmacy_unit, pharmacy_warnings = self._compile_one_line(
+            "      - path: patient_facts.pharmacy_core.missingness\n"
+            "        op: truthy\n",
+            active_contract_ids=["pharmacy_l1_core_v0_contract"],
+        )
+        self.assertIn("preconditions", pharmacy_unit, f"warnings={pharmacy_warnings}")
+        self.assertEqual(
+            pharmacy_unit["preconditions"][0]["path"],
+            "patient_facts.pharmacy_core.missingness",
+        )
 
     # --- 自然语言写法：归一化后字面匹配 ---
     def test_nl_trailing_punctuation_still_matches(self):
@@ -764,6 +783,33 @@ clinical_lines:
         )
         self.assertEqual(resp.status_code, 422, f"got {resp.status_code}: {resp.text[:200]}")
         self.assertIn("duplicate", resp.text.lower())
+
+    def test_compile_endpoint_threads_active_contract_ids_to_preconditions(self):
+        self._authed()
+        yaml = """\
+review_goal: 药学检查
+clinical_lines:
+  - name: 缺失肾功能时阻断
+    judge: 判断是否缺少肾功能
+    applies_when:
+      - path: patient_facts.pharmacy_core.missingness
+        op: truthy
+"""
+        resp = self.client.post(
+            "/api/v1/chart-studio/blueprint/compile",
+            json={
+                "blueprint_yaml": yaml,
+                "active_contract_ids": ["pharmacy_l1_core_v0_contract"],
+            },
+        )
+
+        self.assertEqual(resp.status_code, 200, f"got {resp.status_code}: {resp.text[:200]}")
+        payload = resp.json()["data"]
+        unit = payload["reasoning_schema"]["reasoning_units"][0]
+        self.assertEqual(
+            unit["preconditions"][0]["path"],
+            "patient_facts.pharmacy_core.missingness",
+        )
 
 
 if __name__ == "__main__":

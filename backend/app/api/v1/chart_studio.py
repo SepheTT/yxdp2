@@ -1561,6 +1561,7 @@ def dry_run_unit(
 
 class _BlueprintCompileRequest(_BaseModel):
     blueprint_yaml: str
+    active_contract_ids: list[str] | None = None
 
 
 @router.post("/blueprint/compile")
@@ -1589,9 +1590,12 @@ def blueprint_compile(
     except BlueprintParseError as exc:
         raise HTTPException(status_code=422, detail=f"Blueprint parse error: {exc}")
 
-    result = compile_blueprint(ir)
+    result = compile_blueprint(ir, active_contract_ids=payload.active_contract_ids)
 
-    validation_errors = validate_compiled_schema(result.reasoning_schema)
+    validation_errors = validate_compiled_schema(
+        result.reasoning_schema,
+        active_contract_ids=payload.active_contract_ids,
+    )
     if validation_errors:
         raise HTTPException(
             status_code=422,
