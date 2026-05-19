@@ -191,6 +191,12 @@ def enrich_patient_facts_with_ner(
     - Negated medication markers
     - Normalized drug names (brand → generic)
     """
+    if isinstance(patient_facts.get("pharmacy_core"), dict):
+        raise ValueError(
+            "enrich_patient_facts_with_ner must run before pharmacy_core projection "
+            "or rebuild patient_facts.pharmacy_core after medication mutation"
+        )
+
     entities = extract_medical_entities(parsed_text, entity_types=["drug"])
 
     medications = patient_facts.get("medications", [])
