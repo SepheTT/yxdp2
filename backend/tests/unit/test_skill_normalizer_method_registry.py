@@ -18,6 +18,8 @@ from app.services.skill_normalizer.registry import (
     canonical_method_types,
     capability_type_for_review_type,
     default_facts_contract_for_review_type,
+    get_method_type_entry,
+    get_review_type_entry,
     is_chart_qc_compatible,
     list_chart_qc_compatibility_entries,
     list_method_type_registry_entries,
@@ -99,12 +101,50 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
         self.assertTrue(entry.method_run_assertion_required)
         self.assertTrue(entry.knowledge_evidence_required)
 
+    def test_medication_order_safety_review_uses_pharmacy_l1_contract(self) -> None:
+        entries = {entry.review_type: entry for entry in list_method_type_registry_entries()}
+        entry = entries["medication_order_safety_review"]
+
+        self.assertEqual(entry.phase, "Pharmacy L1 v0")
+        self.assertEqual(entry.method_type, "medication_analysis_case_review")
+        self.assertEqual(entry.domain_variant, "medication_order_safety_review")
+        self.assertEqual(entry.support_status, "v2_mvp_supported")
+        self.assertEqual(entry.publish_gate, "after_dryrun")
+        self.assertEqual(entry.publish_blocked_reason, "awaiting_dryrun")
+        self.assertEqual(entry.facts_contract_id, "pharmacy_l1_core_v0_contract")
+        self.assertEqual(entry.facts_contract_label, "药学 L1 核心事实契约 V0")
+        self.assertEqual(entry.capability_type, "medication_analysis")
+        self.assertTrue(entry.authoring_hint_allowed)
+        self.assertFalse(entry.nl_authoring_persist_supported)
+        self.assertTrue(entry.method_run_assertion_required)
+        self.assertTrue(entry.knowledge_evidence_required)
+        self.assertEqual(default_facts_contract_for_review_type("medication_order_safety_review"), "pharmacy_l1_core_v0_contract")
+        self.assertEqual(
+            available_facts_contracts_for_review_type("medication_order_safety_review"),
+            ("pharmacy_l1_core_v0_contract",),
+        )
+
+    def test_medication_order_safety_review_does_not_pollute_method_type_fallback(self) -> None:
+        self.assertEqual(
+            get_review_type_entry("medication_order_safety_review").facts_contract_id,  # type: ignore[union-attr]
+            "pharmacy_l1_core_v0_contract",
+        )
+        self.assertEqual(
+            get_method_type_entry("medication_analysis_case_review").facts_contract_id,  # type: ignore[union-attr]
+            "generic_clinical_facts_contract_v1",
+        )
+        self.assertEqual(
+            readiness_base_for_method_type("medication_analysis_case_review")["facts_contract_id"],
+            "generic_clinical_facts_contract_v1",
+        )
+
     def test_authoring_whitelist_includes_preview_types_while_persist_whitelist_tracks_publishable_types(self) -> None:
         self.assertEqual(
             authoring_hint_review_types(),
             (
                 "chart_qc_case_review",
                 "medication_analysis_case_review",
+                "medication_order_safety_review",
                 "stroke_medication_review",
                 "pneumonia_medication_review",
                 "ppi_medication_review",
@@ -297,6 +337,7 @@ class TestMethodTypeRegistrySkeleton(unittest.TestCase):
         self.assertEqual(capability_type_for_review_type("followup_plan"), "clinical_method")
         self.assertEqual(capability_type_for_review_type("insurance_appeal"), "hybrid_method")
         self.assertEqual(capability_type_for_review_type("stroke_medication_review"), "medication_analysis")
+        self.assertEqual(capability_type_for_review_type("medication_order_safety_review"), "medication_analysis")
         self.assertEqual(capability_type_for_review_type("unknown_review_type"), "medication_review")
         self.assertEqual(capability_type_for_review_type(None), "chart_qc")
 

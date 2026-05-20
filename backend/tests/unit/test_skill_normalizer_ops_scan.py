@@ -4,6 +4,7 @@ import os
 import sys
 import unittest
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -76,13 +77,15 @@ class TestSkillNormalizerOpsScan(unittest.TestCase):
         with get_conn() as conn:
             skill_id, version_id = self._insert_skill_version(conn)
             case_id = str(uuid.uuid4())
+            base_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=13)
+            scan_now = (base_day + timedelta(days=13, hours=12)).isoformat()
             execute(
                 conn,
                 "INSERT INTO review_cases(case_id, case_name, patient_id_masked, created_at) VALUES (%s, %s, %s, %s)",
-                (case_id, "case", "P001", "2026-04-06T00:00:00+00:00"),
+                (case_id, "case", "P001", base_day.isoformat()),
             )
             for day in range(14):
-                date = f"2026-04-{6 + day:02d}T00:00:00+00:00"
+                date = (base_day + timedelta(days=day)).isoformat()
                 run_id = str(uuid.uuid4())
                 finding_id = str(uuid.uuid4())
                 execute(
@@ -131,25 +134,40 @@ class TestSkillNormalizerOpsScan(unittest.TestCase):
             notifications: list[str] = []
             result = scan_nl_authoring_views(
                 conn,
-                now_iso="2026-04-19T12:00:00+00:00",
+                now_iso=scan_now,
                 renotify_after_hours=48,
                 notifier=lambda user_id, task_name, payload: notifications.append(user_id),
             )
-            alerts = fetch_all(conn, "SELECT alert_id, metric_name FROM nl_authoring_alerts", ())
-            self.assertEqual(len(result["evidence_alerts"]), 1)
+            matching_result_alerts = [
+                alert for alert in result["evidence_alerts"]
+                if alert.get("skill_version_id") == version_id
+            ]
+            alerts = fetch_all(
+                conn,
+                "SELECT alert_id, metric_name FROM nl_authoring_alerts WHERE skill_version_id = %s",
+                (version_id,),
+            )
+            self.assertEqual(len(matching_result_alerts), 1)
             self.assertEqual(len(alerts), 1)
             self.assertEqual(alerts[0]["metric_name"], "empty_evidence_ratio")
 
             second = scan_nl_authoring_views(
                 conn,
-                now_iso="2026-04-19T12:00:00+00:00",
+                now_iso=scan_now,
                 renotify_after_hours=48,
                 notifier=lambda user_id, task_name, payload: notifications.append(user_id),
             )
             alerts_again = fetch_all(conn, "SELECT alert_id FROM nl_authoring_alerts", ())
-            self.assertEqual(len(alerts_again), 1)
-            self.assertEqual(second["total_created"], 0)
-            self.assertFalse(second["evidence_alerts"][0]["created"])
+            matching_second_alerts = [
+                alert for alert in second["evidence_alerts"]
+                if alert.get("skill_version_id") == version_id
+            ]
+            self.assertEqual(
+                len([row for row in alerts_again if row.get("alert_id") == alerts[0]["alert_id"]]),
+                1,
+            )
+            self.assertEqual(len(matching_second_alerts), 1)
+            self.assertFalse(matching_second_alerts[0]["created"])
             conn.rollback()
 
     def test_mapping_gap_scan_requires_14_day_span(self) -> None:

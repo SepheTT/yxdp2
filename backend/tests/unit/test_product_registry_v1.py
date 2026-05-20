@@ -24,6 +24,7 @@ from app.api.v1.skill_platform import (
 )
 from app.core.config import get_settings
 from app.schemas.auth import CurrentUser
+from app.blueprint.validator import validate_compiled_schema
 from app.services.bootstrap import PLATFORM_DEMO_SKILL_FILES
 from app.services.launch_contract_service import infer_launch_contract
 from app.services.skill_normalizer.create_skill_from_plan import create_skill_from_plan
@@ -54,6 +55,23 @@ class ProductRegistryV1Tests(unittest.TestCase):
         manifest = json.loads((root / "skill.pkg.json").read_text(encoding="utf-8"))
         return SimpleNamespace(
             package_id="canonical-ppi-table-batch-package",
+            bundle_root=root,
+            manifest=manifest,
+            files=files,
+            method_version=manifest["source_version"]["method_version"],
+            method_compile_hash=manifest["source_version"]["method_compile_hash"],
+        )
+
+    def _medication_order_safety_package_context(self) -> SimpleNamespace:
+        root = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "medication_order_safety_v0"
+        files = {
+            path.relative_to(root).as_posix(): path.read_bytes()
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+        }
+        manifest = json.loads((root / "skill.pkg.json").read_text(encoding="utf-8"))
+        return SimpleNamespace(
+            package_id="canonical-medication-order-safety-v0-package",
             bundle_root=root,
             manifest=manifest,
             files=files,
@@ -145,10 +163,10 @@ class ProductRegistryV1Tests(unittest.TestCase):
                 os.environ.update(saved)
                 get_settings.cache_clear()
 
-    def test_registry_has_nine_three_axis_consistent_entries(self) -> None:
+    def test_registry_has_ten_three_axis_consistent_entries(self) -> None:
         entries = list_product_entries()
 
-        self.assertEqual(len(entries), 9)
+        self.assertEqual(len(entries), 10)
         for entry in entries:
             entry.assert_three_axis_consistent()
 
@@ -165,6 +183,54 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertIn("xlsx", entry.accepts_file_types)
         self.assertEqual(entry.canonical_package_id, "canonical-ppi-table-batch-package")
         self.assertEqual(entry.canonical_package_path, "chart_platform/method_packages/ppi_table_batch_v1")
+
+    def test_medication_order_safety_entry_locks_pharmacy_l1_contract(self) -> None:
+        entry = get_product_entry("medication_order_safety_case_review")
+
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        self.assertEqual(entry.review_type, "medication_order_safety_review")
+        self.assertEqual(entry.method_type, "medication_analysis_case_review")
+        self.assertEqual(entry.domain_variant, "medication_order_safety_review")
+        self.assertEqual(entry.runtime_adapter, "clinical_case")
+        self.assertEqual(entry.support_status, "pilot")
+        self.assertEqual(entry.facts_contract_preset, "pharmacy_l1_core_v0_contract")
+        self.assertEqual(entry.report_template_preset, "medication_analysis_case_review_v1")
+        self.assertIn("pdf", entry.accepts_file_types)
+        self.assertTrue(entry.needs_kb_docs)
+        self.assertTrue(entry.needs_rule_assets)
+        self.assertFalse(entry.uses_legacy_rule_reasoner)
+        self.assertEqual(entry.canonical_package_id, "canonical-medication-order-safety-v0-package")
+        self.assertEqual(entry.canonical_package_path, "chart_platform/method_packages/medication_order_safety_v0")
+
+    def test_medication_order_safety_reasoning_schema_requires_pharmacy_contract(self) -> None:
+        root = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "medication_order_safety_v0"
+        reasoning_schema = json.loads((root / "source" / "reasoning_schema.json").read_text(encoding="utf-8"))
+
+        errors_without_contract = validate_compiled_schema(reasoning_schema)
+        self.assertTrue(
+            any("pharmacy_core" in error for error in errors_without_contract),
+            f"pharmacy_core paths must fail closed without active pharmacy contract, got {errors_without_contract}",
+        )
+
+        errors_with_contract = validate_compiled_schema(
+            reasoning_schema,
+            active_contract_ids=["pharmacy_l1_core_v0_contract"],
+        )
+        self.assertEqual(errors_with_contract, [])
+
+    def test_medication_order_safety_pending_signoff_requires_pilot_status(self) -> None:
+        entry = get_product_entry("medication_order_safety_case_review")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+        root = Path(__file__).resolve().parents[2] / "app" / "chart_platform" / "method_packages" / "medication_order_safety_v0"
+        signoff = json.loads((root / "signoff" / "clinical_signoff.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            signoff.get("clinical_decision_status") == "pending",
+            entry.support_status == "pilot",
+            "signoff pending status and product pilot status must stay aligned",
+        )
 
     def test_payload_marks_unavailable_when_feature_flag_disabled(self) -> None:
         entry = get_product_entry("clinical_table_batch_review")
@@ -214,8 +280,8 @@ class ProductRegistryV1Tests(unittest.TestCase):
             response = list_skill_platform_products(current_user={})  # type: ignore[arg-type]
 
         data = response["data"]
-        self.assertEqual(data["total"], 9)
-        self.assertEqual(len(data["items"]), 9)
+        self.assertEqual(data["total"], 10)
+        self.assertEqual(len(data["items"]), 10)
         self.assertEqual(data["items"][0]["product_id"], "chart_qc_case_review")
         self.assertNotIn("enabled_feature_flag", data["items"][0])
         self.assertNotIn("owner", data["items"][0])
@@ -614,6 +680,79 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertIn("医嘱项目", authoring_bundle["parser_preset"]["column_mapping"]["medications.raw_name"])
         self.assertIn("medications.raw_name", authoring_bundle["parser_preset"]["column_mapping"])
 
+    def test_create_skill_from_plan_writes_clinical_case_canonical_package_assets(self) -> None:
+        plan = dry_run_skill_plan(
+            "用药医嘱安全检查",
+            hint={"product_id": "medication_order_safety_case_review"},
+        ).payload()
+
+        with (
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill",
+                return_value="skill-order-safety",
+            ),
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill_version",
+                return_value="version-order-safety",
+            ) as create_version,
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan._ensure_canonical_product_package",
+                return_value=self._medication_order_safety_package_context(),
+            ) as ensure_package,
+        ):
+            result = create_skill_from_plan(object(), plan, owner_user_id="user-1")
+
+        self.assertEqual(result, {"skill_id": "skill-order-safety", "skill_version_id": "version-order-safety"})
+        ensure_package.assert_called_once()
+        version_payload = create_version.call_args.args[2]
+        authoring_bundle = version_payload["authoring_bundle"]
+
+        self.assertEqual(version_payload["runtime_adapter"], "clinical_case")
+        self.assertEqual(version_payload["package_id"], "canonical-medication-order-safety-v0-package")
+        self.assertEqual(version_payload["facts_contract"]["contract_id"], "pharmacy_l1_core_v0_contract")
+        self.assertEqual(version_payload["report_template"]["template_id"], "medication_order_safety_case_report_v0")
+        self.assertEqual(version_payload["launch_contract"]["mode"], "job")
+        self.assertEqual(version_payload["launch_contract"]["result_surface"], "review_detail")
+        self.assertEqual(version_payload["reasoning_schema"]["runtime_adapter"], "clinical_case")
+        self.assertGreater(len(version_payload["reasoning_schema"]["reasoning_units"]), 0)
+        self.assertEqual(version_payload["runtime_bundle"]["runtime_adapter"], "clinical_case")
+        self.assertEqual(version_payload["authoring_meta"]["product_id"], "medication_order_safety_case_review")
+        self.assertEqual(version_payload["compiled_dsl"]["dsl_schema_version"], "clinical_case_compiled_dsl/v1")
+        self.assertEqual(authoring_bundle["package_id"], "canonical-medication-order-safety-v0-package")
+        self.assertEqual(authoring_bundle["product_id"], "medication_order_safety_case_review")
+        self.assertNotIn("parser_preset", authoring_bundle)
+        self.assertNotIn("clinical_dictionaries", authoring_bundle)
+
+    def test_create_skill_from_plan_does_not_package_plain_clinical_case_products(self) -> None:
+        plan = dry_run_skill_plan(
+            "通用用药点评",
+            hint={"product_id": "medication_analysis_case_review"},
+        ).payload()
+
+        with (
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill",
+                return_value="skill-plain",
+            ),
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill_version",
+                return_value="version-plain",
+            ) as create_version,
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan._ensure_canonical_product_package",
+            ) as ensure_package,
+        ):
+            result = create_skill_from_plan(object(), plan, owner_user_id="user-1")
+
+        self.assertEqual(result, {"skill_id": "skill-plain", "skill_version_id": "version-plain"})
+        ensure_package.assert_not_called()
+        version_payload = create_version.call_args.args[2]
+        self.assertEqual(version_payload["runtime_adapter"], "clinical_case")
+        self.assertNotIn("facts_contract", version_payload)
+        self.assertNotIn("report_template", version_payload)
+        self.assertNotIn("launch_contract", version_payload)
+        self.assertNotIn("package_id", version_payload)
+
     def test_create_skill_from_plan_requires_table_batch_confirmation_answers(self) -> None:
         plan = dry_run_skill_plan(
             "PPI 表格批量点评",
@@ -645,6 +784,32 @@ class ProductRegistryV1Tests(unittest.TestCase):
         self.assertEqual(kwargs["source_type"], "repo_canonical_method_package")
         self.assertEqual(kwargs["compatibility_status"], "compatible")
         self.assertEqual(kwargs["manifest"]["package_hash"], context.manifest["package_hash"])
+
+    def test_medication_order_safety_package_can_be_created_from_repo_asset(self) -> None:
+        entry = get_product_entry("medication_order_safety_case_review")
+        self.assertIsNotNone(entry)
+        assert entry is not None
+
+        with (
+            patch("app.services.skill_normalizer.create_skill_from_plan.fetch_one", return_value=None),
+            patch(
+                "app.services.skill_normalizer.create_skill_from_plan.create_skill_package",
+                return_value="canonical-medication-order-safety-v0-package",
+            ) as create_package,
+        ):
+            context = creator_module._ensure_canonical_product_package(object(), entry)
+
+        self.assertIsNotNone(context)
+        assert context is not None
+        self.assertEqual(context.package_id, "canonical-medication-order-safety-v0-package")
+        self.assertEqual(context.method_version, "medication-order-safety-method/v0.1.0")
+        self.assertTrue(context.method_compile_hash.startswith("sha256:"))
+        facts_contract = json.loads(context.files["source/facts_contract.json"].decode("utf-8"))
+        self.assertEqual(facts_contract["contract_id"], "pharmacy_l1_core_v0_contract")
+        kwargs = create_package.call_args.kwargs
+        self.assertEqual(kwargs["package_id"], "canonical-medication-order-safety-v0-package")
+        self.assertEqual(kwargs["source_type"], "repo_canonical_method_package")
+        self.assertEqual(kwargs["compatibility_status"], "compatible")
 
     def test_canonical_product_package_missing_fails_closed(self) -> None:
         entry = get_product_entry("clinical_table_batch_review")
