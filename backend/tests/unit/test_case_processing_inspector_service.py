@@ -62,6 +62,67 @@ class CaseProcessingInspectorServiceTest(unittest.TestCase):
         self.assertIn("不保证等同于当前 run", payload["warning"])
         self.assertNotIn("patient_facts", payload)
 
+    def test_structured_facts_returns_pharmacy_core_summary(self) -> None:
+        from app.services.case_processing_inspector_service import get_case_processing_structured_facts
+
+        run = {
+            "run_id": "run-current",
+            "case_id": "case-1",
+            "run_status": "success",
+            "owner_user_id": "u1",
+        }
+        patient_facts = {
+            "pharmacy_core": {
+                "schema_version": "pharmacy_l1_core_v0",
+                "patient_basics": {"age_years": 67, "sex": "male", "weight_kg": None},
+                "encounter_context": {"admission_time": "", "discharge_time": "2026-01-10", "encounter_phase": "discharge"},
+                "medication_orders": [
+                    {"raw_name": "奥美拉唑", "phase": "discharge", "source_refs": [{"chunk_id": "c1"}]},
+                    {"raw_name": "阿司匹林", "phase": "unknown", "source_refs": []},
+                ],
+                "key_labs": [
+                    {"name": "肌酐", "source_refs": []},
+                ],
+                "missingness": [
+                    {"key": "missing_weight", "status": "unknown", "related_path": "patient_facts.pharmacy_core.patient_basics.weight_kg", "detail": "", "source_refs": []},
+                ],
+            }
+        }
+        row = {
+            "case_id": "case-1",
+            "case_version": 1,
+            "patient_facts_json": json.dumps(patient_facts, ensure_ascii=False),
+            "clinical_facts_json": "{}",
+            "source_run_id": "run-current",
+            "structured_status": "ready",
+            "error_text": None,
+            "created_at": "2026-04-29T00:00:00Z",
+            "updated_at": "2026-04-29T00:00:00Z",
+        }
+
+        with patch("app.services.case_processing_inspector_service._load_run_context", return_value=run), \
+             patch("app.services.case_processing_inspector_service.fetch_one", return_value=row):
+            payload = get_case_processing_structured_facts(
+                object(),
+                "run-current",
+                user_id="u1",
+                role="member",
+                department=None,
+                is_department_head=False,
+                mode="summary",
+            )
+
+        summary = payload["pharmacy_core_summary"]
+        self.assertEqual(summary["status"], "ready")
+        self.assertEqual(summary["schema_version"], "pharmacy_l1_core_v0")
+        self.assertEqual(summary["medication_order_count"], 2)
+        self.assertEqual(summary["key_lab_count"], 1)
+        self.assertEqual(summary["orders_without_source_refs"], 1)
+        self.assertEqual(summary["key_labs_without_source_refs"], 1)
+        self.assertEqual(summary["missingness_keys"], ["missing_weight"])
+        self.assertEqual(summary["phase_counts"], {"discharge": 1, "unknown": 1})
+        self.assertNotIn("patient_facts", payload)
+
     def test_structured_facts_full_records_access_for_owner(self) -> None:
         from app.services.case_processing_inspector_service import get_case_processing_structured_facts
 

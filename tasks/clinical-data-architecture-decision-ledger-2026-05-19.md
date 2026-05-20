@@ -143,10 +143,10 @@ Strong guardrail:
 
 ## L1 Patient Facts Field Expansion
 
-Status: Now
+Status: Completed for Pharmacy L1 v0; future field expansion Deferred
 
 Decision:
-Activate Pharmacy L1 Core v0 design because upcoming pharmacy agents need a shared patient-fact substrate. This is design-only. Runtime code, extraction prompts, schemas, and database changes still require explicit user confirmation before implementation.
+Pharmacy L1 Core v0 was activated and implemented narrowly because upcoming pharmacy agents need a shared patient-fact substrate. This does not approve further L1 field expansion, extraction-prompt broadening, schemas, or database changes without a new explicit decision.
 
 Why:
 The previous decision remains true: do not add demographics, imaging results, medication phases, physical exam, or patient history as part of facts contract drift repair. However, broad pharmacy-agent work is now a real product trigger for designing the minimal medication-review L1 core.
@@ -156,6 +156,7 @@ Design artifact:
 - `tasks/pharmacy-agent-fact-matrix-and-l1-field-backlog-2026-05-19.md`
 - `tasks/pharmacy-l1-v0-implementation-gate-2026-05-19.md`
 - `tasks/pharmacy-l1-v0-gate-measurement-2026-05-19.md`
+- `tasks/pharmacy-l1-v0-readiness-followup-2026-05-20.md`
 
 Current design decisions:
 - Use controlled dual-write: keep current top-level `patient_facts_v2` fields for existing generic consumers while adding `patient_facts.pharmacy_core.*` for pharmacy-specific consumers after a dedicated pharmacy contract exists.
@@ -202,6 +203,11 @@ Measurement note:
 - Because representative deidentified PDFs are not currently available, the structured-data proxy is accepted as the pre-implementation extractability basis for narrow v0.
 - Actual implementation projection was rerun locally on 2026-05-19 after P0 fixes against 252 current local ready structured-facts rows: added p95 is 29,587 bytes, projected total p95 is 110,349 bytes, selected `key_labs` p95 is 27 items per case, and consistency error cases are 0.
 - True PDF extractability is not claimed; re-run with representative deidentified PDFs before clinical rollout or whenever such samples become available.
+
+Completed implementation note:
+- PR #332 merged the narrow Pharmacy L1 v0 substrate: dedicated pharmacy facts contract, contract-aware path validation, final `pharmacy_core` projection, NER post-projection mutation guard, focused tests, and gate documentation.
+- The 2026-05-20 readiness follow-up keeps this substrate observable through the case-processing inspector and adds a non-blocking runtime consistency warning.
+- Future L1 v0.x/v1 fields still require the matrix promotion rules. Do not treat the existence of `pharmacy_core` as approval to add more fields opportunistically.
 
 ## Canonical Facts Shadow
 

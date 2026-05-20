@@ -118,6 +118,67 @@ def _safe_json_summary(value: Any) -> dict[str, Any]:
     return {"type": type(value).__name__, "count": 1}
 
 
+def _pharmacy_core_summary(patient_facts: Any) -> dict[str, Any]:
+    if not isinstance(patient_facts, dict):
+        return {"status": "missing"}
+    pharmacy_core = patient_facts.get("pharmacy_core")
+    if not isinstance(pharmacy_core, dict):
+        return {"status": "missing"}
+
+    patient_basics = _as_dict(pharmacy_core.get("patient_basics"))
+    encounter_context = _as_dict(pharmacy_core.get("encounter_context"))
+    medication_orders = _as_list(pharmacy_core.get("medication_orders"))
+    key_labs = _as_list(pharmacy_core.get("key_labs"))
+    missingness = _as_list(pharmacy_core.get("missingness"))
+
+    phase_counts: dict[str, int] = {}
+    for order in medication_orders:
+        if not isinstance(order, dict):
+            continue
+        phase = str(order.get("phase") or "unknown").strip() or "unknown"
+        phase_counts[phase] = phase_counts.get(phase, 0) + 1
+
+    missingness_keys: list[str] = []
+    for item in missingness:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("key") or "").strip()
+        if key:
+            missingness_keys.append(key)
+
+    return {
+        "status": "ready",
+        "schema_version": str(pharmacy_core.get("schema_version") or ""),
+        "medication_order_count": len(medication_orders),
+        "key_lab_count": len(key_labs),
+        "missingness_count": len(missingness),
+        "missingness_keys": missingness_keys[:20],
+        "orders_without_source_refs": sum(
+            1
+            for order in medication_orders
+            if isinstance(order, dict) and not _as_list(order.get("source_refs"))
+        ),
+        "key_labs_without_source_refs": sum(
+            1
+            for lab in key_labs
+            if isinstance(lab, dict) and not _as_list(lab.get("source_refs"))
+        ),
+        "phase_counts": phase_counts,
+        "patient_basics_presence": {
+            "age_years": patient_basics.get("age_years") is not None,
+            "sex": bool(str(patient_basics.get("sex") or "").strip())
+            and str(patient_basics.get("sex") or "").strip() != "unknown",
+            "weight_kg": patient_basics.get("weight_kg") is not None,
+        },
+        "encounter_context_presence": {
+            "admission_time": bool(str(encounter_context.get("admission_time") or "").strip()),
+            "discharge_time": bool(str(encounter_context.get("discharge_time") or "").strip()),
+            "encounter_phase": bool(str(encounter_context.get("encounter_phase") or "").strip())
+            and str(encounter_context.get("encounter_phase") or "").strip() != "unknown",
+        },
+    }
+
+
 def _extract_document_sections(value: Any) -> list[Any]:
     if isinstance(value, list):
         return value
@@ -1077,6 +1138,7 @@ def get_case_processing_structured_facts(
             "is_current_run_source": False,
             "patient_facts_summary": {"type": "missing", "count": 0},
             "clinical_facts_summary": {"type": "missing", "count": 0},
+            "pharmacy_core_summary": {"status": "missing"},
         }
         _log_access(endpoint="structured-facts", run_id=run_id, tab="facts", status="empty", started_at=started, payload=payload)
         return payload
@@ -1097,6 +1159,7 @@ def get_case_processing_structured_facts(
         "updated_at": row.get("updated_at"),
         "patient_facts_summary": _safe_json_summary(patient_facts),
         "clinical_facts_summary": _safe_json_summary(clinical_facts),
+        "pharmacy_core_summary": _pharmacy_core_summary(patient_facts),
     }
     if full:
         primary_file_id = _primary_case_file_id(conn, case_id=str(row.get("case_id") or run.get("case_id") or ""))

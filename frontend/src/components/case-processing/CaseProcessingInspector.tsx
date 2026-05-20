@@ -686,23 +686,35 @@ function StructuredFactsTab({ runId, summary }: { runId: string; summary: CasePr
         {loading ? <Skeleton className="h-64 w-full" /> : error ? <ErrorState message={error} /> : !data ? (
           <EmptyState title="暂无结构化事实" />
         ) : (
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card className="gap-0">
-              <CardHeader className="border-b border-border-faint py-3">
-                <CardTitle className="text-sm">患者事实</CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <pre className="max-h-[520px] overflow-auto whitespace-pre-wrap bg-secondary p-4 text-xs leading-6">{formatJson(mode === "full" ? data.patient_facts : data.patient_facts_summary)}</pre>
-              </CardContent>
-            </Card>
-            <Card className="gap-0">
-              <CardHeader className="border-b border-border-faint py-3">
-                <CardTitle className="text-sm">临床事实</CardTitle>
-              </CardHeader>
-              <CardContent className="p-0">
-                <pre className="max-h-[520px] overflow-auto whitespace-pre-wrap bg-secondary p-4 text-xs leading-6">{formatJson(mode === "full" ? data.clinical_facts : data.clinical_facts_summary)}</pre>
-              </CardContent>
-            </Card>
+          <div className="space-y-4">
+            {data.pharmacy_core_summary ? (
+              <Card className="gap-0">
+                <CardHeader className="border-b border-border-faint py-3">
+                  <CardTitle className="text-sm">药学 L1 v0 摘要</CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <pre className="max-h-80 overflow-auto whitespace-pre-wrap bg-secondary p-4 text-xs leading-6">{formatJson(data.pharmacy_core_summary)}</pre>
+                </CardContent>
+              </Card>
+            ) : null}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="gap-0">
+                <CardHeader className="border-b border-border-faint py-3">
+                  <CardTitle className="text-sm">患者事实</CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <pre className="max-h-[520px] overflow-auto whitespace-pre-wrap bg-secondary p-4 text-xs leading-6">{formatJson(mode === "full" ? data.patient_facts : data.patient_facts_summary)}</pre>
+                </CardContent>
+              </Card>
+              <Card className="gap-0">
+                <CardHeader className="border-b border-border-faint py-3">
+                  <CardTitle className="text-sm">临床事实</CardTitle>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <pre className="max-h-[520px] overflow-auto whitespace-pre-wrap bg-secondary p-4 text-xs leading-6">{formatJson(mode === "full" ? data.clinical_facts : data.clinical_facts_summary)}</pre>
+                </CardContent>
+              </Card>
+            </div>
           </div>
         )}
       </CardContent>

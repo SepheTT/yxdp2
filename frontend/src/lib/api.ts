@@ -1527,6 +1527,7 @@ export type CaseProcessingStructuredFactsResponse = {
   updated_at?: string | null;
   patient_facts_summary?: Record<string, unknown>;
   clinical_facts_summary?: Record<string, unknown>;
+  pharmacy_core_summary?: Record<string, unknown>;
   patient_facts?: unknown;
   clinical_facts?: unknown;
 };

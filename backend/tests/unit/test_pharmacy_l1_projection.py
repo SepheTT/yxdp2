@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -162,6 +165,49 @@ class PharmacyL1ProjectionTests(unittest.TestCase):
 
         self.assertEqual(pharmacy_core["key_labs"][0]["reference_range"], "0-40")
         self.assertEqual(pharmacy_core["key_labs"][0]["abnormal_flag"], "high")
+
+    def test_finalize_records_pharmacy_core_consistency_warning(self) -> None:
+        from app.graph.nodes.finalize_run import finalize_run  # noqa: E402
+
+        executed: list[tuple[str, tuple]] = []
+
+        def _record_execute(_conn: object, query: str, params: tuple) -> None:
+            executed.append((" ".join(query.split()), params))
+
+        state = {
+            "run_id": "run-pharmacy-drift",
+            "flags": {},
+            "errors": [],
+            "warnings": [],
+            "patient_facts": {
+                "medications": [
+                    {"name": "奥美拉唑", "dose": "20mg", "frequency": "bid", "route": "口服"},
+                    {"name": "阿司匹林", "dose": "100mg", "frequency": "qd", "route": "口服"},
+                ],
+                "lab_results": [],
+                "pharmacy_core": {
+                    "schema_version": "pharmacy_l1_core_v0",
+                    "medication_orders": [{"raw_name": "奥美拉唑", "source_refs": []}],
+                    "key_labs": [],
+                },
+            },
+            "clinical_decision_facts": {},
+            "resolved_rule_assets": [],
+            "reference_scope": {"doc_ids": []},
+            "resolved_data_sources": [],
+            "report": {"overall_summary": "done", "overall_risk_level": "low"},
+        }
+
+        with patch("app.graph.nodes.finalize_run.execute", side_effect=_record_execute):
+            finalize_run(state, object(), datetime.now(timezone.utc))
+
+        params = executed[0][1]
+        warnings = json.loads(params[5])
+        self.assertEqual(params[0], "success")
+        self.assertEqual(warnings[0]["type"], "pharmacy_core_consistency_drift")
+        self.assertEqual(warnings[0]["node"], "finalize")
+        self.assertTrue(any("阿司匹林" in issue for issue in warnings[0]["issues"]))
+        self.assertIn("pharmacy_core_consistency_errors", state)
 
 
 if __name__ == "__main__":
