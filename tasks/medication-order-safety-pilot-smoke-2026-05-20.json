@@ -1,0 +1,70 @@
+{
+  "schema_version": "medication_order_safety_pilot_smoke/v1",
+  "generated_at": "2026-05-20T15:43:24.537113+00:00",
+  "package": "medication_order_safety_v0",
+  "synthetic_no_phi": true,
+  "scenario_count": 4,
+  "passed": true,
+  "scenarios": [
+    {
+      "scenario": "missing_context",
+      "passed": true,
+      "expected_status": {
+        "order_core_fields_source_backed": "insufficient_info",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "actual_status": {
+        "order_core_fields_source_backed": "insufficient_info",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "blocked": false,
+      "finding_count": 2,
+      "warning_count": 1
+    },
+    {
+      "scenario": "disallowed_pass",
+      "passed": true,
+      "expected_status": {
+        "order_core_fields_source_backed": "insufficient_info",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "actual_status": {
+        "order_core_fields_source_backed": "insufficient_info",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "blocked": false,
+      "finding_count": 2,
+      "warning_count": 1
+    },
+    {
+      "scenario": "renal_missingness",
+      "passed": true,
+      "expected_status": {
+        "order_core_fields_source_backed": "insufficient_info",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "actual_status": {
+        "order_core_fields_source_backed": "insufficient_info",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "blocked": false,
+      "finding_count": 2,
+      "warning_count": 1
+    },
+    {
+      "scenario": "source_backed_issue",
+      "passed": true,
+      "expected_status": {
+        "order_core_fields_source_backed": "issue",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "actual_status": {
+        "order_core_fields_source_backed": "issue",
+        "renal_dose_context_source_backed": "insufficient_info"
+      },
+      "blocked": false,
+      "finding_count": 2,
+      "warning_count": 1
+    }
+  ]
+}
